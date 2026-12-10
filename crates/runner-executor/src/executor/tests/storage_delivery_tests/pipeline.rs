@@ -9,9 +9,8 @@ use sandbox::{
     AgentInstructionsRequest, CopyFileOptions, CopyFileResult, ExecRequest, ExecResult,
     ExecTermination, GuestAgentProcessHandle, GuestProcessHandle, GuestStateRestoreRequest,
     ProcessExit, Sandbox, StartAgentProcessRequest, StartProcessRequest,
-    StorageManifestGatedPipelineResult, StorageManifestPipelineContinuation,
-    StorageManifestPipelineGate, StorageManifestPipelineOutcome, StorageManifestRequest,
-    StorageManifestTiming, WriteFileEntry,
+    StorageManifestGatedPipelineResult, StorageManifestPipelineGate,
+    StorageManifestPipelineOutcome, StorageManifestRequest, StorageManifestTiming, WriteFileEntry,
 };
 
 use super::super::super::storage::{
@@ -147,61 +146,9 @@ impl Sandbox for PipelineRecordingSandbox {
             .lock()
             .unwrap()
             .push((requests.len(), gate.as_ref().map(|g| g.batch_index)));
-        let Some(gate) = gate else {
-            return StorageManifestGatedPipelineResult {
-                outcomes: self
-                    .apply_storage_manifest_pipeline_with_timing(requests, timings)
-                    .await,
-                continuation: StorageManifestPipelineContinuation::Completed,
-            };
-        };
-        let split = gate.batch_index.min(timings.len());
-        let (prefix_timings, suffix_timings) = timings.split_at_mut(split);
-        let mut outcomes = self
-            .apply_storage_manifest_pipeline_with_timing(
-                &requests[..gate.batch_index],
-                prefix_timings,
-            )
-            .await;
-        // Record only the top-level gated call in `gated_pipeline_calls`, not synthetic prefix/suffix splits.
-        self.pipeline_calls.lock().unwrap().pop();
-        let prefix_ok = outcomes.len() == gate.batch_index
-            && outcomes.last().is_some_and(|outcome| {
-                matches!(
-                    &outcome.result,
-                    Ok(exec) if exec.termination == ExecTermination::Exited { exit_code: 0 }
-                )
-            });
-        if !prefix_ok {
-            return StorageManifestGatedPipelineResult {
-                outcomes,
-                continuation: StorageManifestPipelineContinuation::Completed,
-            };
-        }
-        match gate.ready.await {
-            Ok(true) => {
-                let suffix = self
-                    .apply_storage_manifest_pipeline_with_timing(
-                        &requests[gate.batch_index..],
-                        suffix_timings,
-                    )
-                    .await;
-                self.pipeline_calls.lock().unwrap().pop();
-                outcomes.extend(suffix);
-                StorageManifestGatedPipelineResult {
-                    outcomes,
-                    continuation: StorageManifestPipelineContinuation::Completed,
-                }
-            }
-            Ok(false) => StorageManifestGatedPipelineResult {
-                outcomes,
-                continuation: StorageManifestPipelineContinuation::Declined,
-            },
-            Err(_) => StorageManifestGatedPipelineResult {
-                outcomes,
-                continuation: StorageManifestPipelineContinuation::Lost,
-            },
-        }
+        self.inner
+            .apply_storage_manifest_gated_pipeline_with_timing(requests, gate, timings)
+            .await
     }
 
     async fn run_agent_instructions(

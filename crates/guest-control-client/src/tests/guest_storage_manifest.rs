@@ -16,6 +16,7 @@ use tokio::sync::oneshot;
 use crate::operation_tracker::NormalOperationReadiness;
 use crate::tests::support::{
     MockGuest, host_from_stream, make_pair, normal_operation_readiness, pending_request_count,
+    wait_for_pending_request_count,
 };
 use crate::{GuestControlClient, GuestStorageManifestPipelineRequest};
 
@@ -1496,9 +1497,7 @@ async fn gated_pipeline_sends_fresh_0x18_when_gate_opens_after_active_succeeds()
         res = &mut pipeline => panic!("pipeline finished before gate resolved: {}", res.outcomes.len()),
         sent = &mut reply0_sent_rx => sent.unwrap(),
     }
-    while pending_request_count(&host) > 0 {
-        tokio::task::yield_now().await;
-    }
+    wait_for_pending_request_count(&host, 0).await;
     std::future::poll_fn(|cx| {
         assert!(pipeline.as_mut().poll(cx).is_pending());
         Poll::Ready(())
@@ -1632,8 +1631,8 @@ async fn gated_pipeline_declined_or_dropped_while_active_awaits_active_without_s
 
 #[tokio::test]
 async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_or_after_gate() {
-    // 1. Active succeeds before gate declines -> skips tail cleanly.
-    {
+    // 1. Active succeeds before gate declines or drops -> skips tail cleanly.
+    for drop_sender in [false, true] {
         let (host_stream, guest_stream) = make_pair();
         let (reply0_sent_tx, mut reply0_sent_rx) = oneshot::channel();
         let (release_tx, release_rx) = oneshot::channel();
@@ -1683,15 +1682,21 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
             res = &mut pipeline => panic!("finished before gate: {}", res.outcomes.len()),
             sent = &mut reply0_sent_rx => sent.unwrap(),
         }
-        while pending_request_count(&host) > 0 {
-            tokio::task::yield_now().await;
+        wait_for_pending_request_count(&host, 0).await;
+        if drop_sender {
+            drop(gate_tx);
+        } else {
+            gate_tx.send(false).unwrap();
         }
-        gate_tx.send(false).unwrap();
         let result = pipeline.await;
         assert_eq!(result.outcomes.len(), 1);
         assert_eq!(
             result.continuation,
-            sandbox::StorageManifestPipelineContinuation::Declined
+            if drop_sender {
+                sandbox::StorageManifestPipelineContinuation::Lost
+            } else {
+                sandbox::StorageManifestPipelineContinuation::Declined
+            }
         );
         assert_eq!(
             normal_operation_readiness(&host),
@@ -1900,6 +1905,16 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
             seen = &mut req0_seen_rx => seen.unwrap(),
         }
         gate_tx.send(true).unwrap();
+        // Poll once before releasing req0 reply so the gated 0x2A write error definitely
+        // happens while batch 0 is active and must still await batch 0.
+        std::future::poll_fn(|cx| {
+            use std::future::Future;
+            use std::task::Poll;
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(pending_request_count(&host), 1);
         allow_reply0_tx.send(()).unwrap();
         let result = pipeline.await;
         assert_eq!(result.outcomes.len(), 2);

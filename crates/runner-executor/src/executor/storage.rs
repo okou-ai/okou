@@ -337,32 +337,6 @@ pub(super) async fn download_prepared_storage(
             return Err(error);
         }
     };
-    if !pending_archives.is_empty() && pending_archives.inline_input(&initial_json).is_none() {
-        download_storages_with_files_inner(
-            sandbox,
-            context,
-            initial.manifest,
-            &initial.files,
-            telemetry,
-            BatchControl {
-                cancel: Some(cancel),
-                continuation_gate: None,
-            },
-            pending_archives,
-        )
-        .await?;
-        await_population_ready(wait_population).await?;
-        return download_storages_sequential(
-            sandbox,
-            context,
-            tail.manifest,
-            &tail.files,
-            telemetry,
-            PendingGuestArchives::default(),
-        )
-        .await;
-    }
-
     let tail_inputs = prepare_delivery(tail.manifest, &tail.files)
         .and_then(PreparedDelivery::into_ordinary_inputs);
     telemetry.record(
@@ -388,47 +362,108 @@ pub(super) async fn download_prepared_storage(
     }
 
     let total_batches = 1 + tail_inputs.len();
-    let (result, succeeded_batches) = {
-        let mut target = StorageApplyTarget {
+    let mut wait_population = Some(wait_population);
+    let (mut result, succeeded_batches, inlined_counts) = if pending_archives.is_empty() {
+        let (result, succeeded_batches) = apply_prepared_split_batches(
             sandbox,
             context,
+            StorageInput::Json(initial_json),
+            tail_inputs,
             telemetry,
-            cancel: Some(cancel),
-        };
-        let initial_input = if pending_archives.is_empty() {
-            StorageInput::Json(initial_json)
+            cancel,
+            &mut wait_population,
+        )
+        .await;
+        pending_archives.finish_without_staging(telemetry);
+        (result, succeeded_batches, (0, 0))
+    } else {
+        let inline_attempt = if let Some(vectored) = pending_archives.inline_input(&initial_json) {
+            Ok(apply_prepared_split_batches(
+                sandbox,
+                context,
+                binary_storage_input(vectored),
+                tail_inputs,
+                telemetry,
+                cancel,
+                &mut wait_population,
+            )
+            .await)
         } else {
-            let Some(vectored) = pending_archives.inline_input(&initial_json) else {
-                pending_archives.finish_without_staging(telemetry);
-                return Err(RunnerError::Internal(
-                    "inline archive batch unexpectedly exceeded binary limit".into(),
-                ));
-            };
-            binary_storage_input(vectored)
+            Err(tail_inputs)
         };
-        let mut batches = Vec::with_capacity(total_batches);
-        batches.push(PlannedBatch {
-            input: initial_input,
-            ordered_pair_encoding: None,
-        });
-        batches.extend(tail_inputs.into_iter().map(|prepared| PlannedBatch {
-            input: prepared.into_input(),
-            ordered_pair_encoding: None,
-        }));
-        let gate = (total_batches >= 2).then_some(StorageManifestPipelineGate {
-            batch_index: 1,
-            ready: wait_population,
-        });
-        apply_batch_sequence_with_gate(&mut target, batches, (0, total_batches), gate).await
+        match inline_attempt {
+            Ok((result, succeeded_batches)) => {
+                let counts = (
+                    pending_archives.source_count(),
+                    pending_archives.fresh_source_count(),
+                );
+                pending_archives.finish_without_staging(telemetry);
+                (result, succeeded_batches, counts)
+            }
+            Err(tail_inputs) => {
+                pending_archives.stage(sandbox, telemetry).await?;
+                if cancel.is_cancelled() {
+                    return Err(RunnerError::Cancelled);
+                }
+                let (result, succeeded_batches) = apply_prepared_split_batches(
+                    sandbox,
+                    context,
+                    StorageInput::Json(initial_json),
+                    tail_inputs,
+                    telemetry,
+                    cancel,
+                    &mut wait_population,
+                )
+                .await;
+                (result, succeeded_batches, (0, 0))
+            }
+        }
     };
-    let source_count = pending_archives.source_count();
-    let fresh_count = pending_archives.fresh_source_count();
-    pending_archives.finish_without_staging(telemetry);
-    if succeeded_batches >= 1 && source_count > 0 {
-        record_inline_archive_telemetry(telemetry, source_count, fresh_count);
+    if succeeded_batches >= 1 && inlined_counts.0 > 0 {
+        record_inline_archive_telemetry(telemetry, inlined_counts.0, inlined_counts.1);
     }
     record_storage_batch_count(telemetry, total_batches);
+    if result.is_ok()
+        && let Some(wait_population) = wait_population
+    {
+        result = await_population_ready(wait_population).await;
+    }
     result
+}
+
+async fn apply_prepared_split_batches<'a>(
+    sandbox: &dyn Sandbox,
+    context: &ExecutionContext,
+    initial_input: StorageInput<'a>,
+    tail_inputs: Vec<PreparedStorageInput<'a>>,
+    telemetry: &mut JobTelemetry,
+    cancel: &tokio_util::sync::CancellationToken,
+    wait_population: &mut Option<tokio::sync::oneshot::Receiver<bool>>,
+) -> (RunnerResult<()>, usize) {
+    let total_batches = 1 + tail_inputs.len();
+    let mut target = StorageApplyTarget {
+        sandbox,
+        context,
+        telemetry,
+        cancel: Some(cancel),
+    };
+    let mut batches = Vec::with_capacity(total_batches);
+    batches.push(PlannedBatch {
+        input: initial_input,
+        ordered_pair_encoding: None,
+    });
+    batches.extend(tail_inputs.into_iter().map(|prepared| PlannedBatch {
+        input: prepared.into_input(),
+        ordered_pair_encoding: None,
+    }));
+    let gate = (total_batches >= 2)
+        .then(|| wait_population.take())
+        .flatten()
+        .map(|ready| StorageManifestPipelineGate {
+            batch_index: 1,
+            ready,
+        });
+    apply_batch_sequence_with_gate(&mut target, batches, (0, total_batches), gate).await
 }
 
 async fn download_storages_with_files_inner(

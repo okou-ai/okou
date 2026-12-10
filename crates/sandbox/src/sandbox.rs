@@ -1011,7 +1011,7 @@ pub trait Sandbox: Send + Sync + Any {
             .apply_storage_manifest_pipeline_with_timing(prefix_requests, prefix_timings)
             .await;
         let prefix_succeeded = outcomes.len() == gate.batch_index
-            && outcomes.last().is_some_and(|outcome| {
+            && outcomes.iter().all(|outcome| {
                 matches!(
                     &outcome.result,
                     Ok(exec) if exec.termination == ExecTermination::Exited { exit_code: 0 }
