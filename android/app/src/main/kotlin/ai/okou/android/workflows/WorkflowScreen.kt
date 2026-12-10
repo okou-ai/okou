@@ -26,8 +26,8 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.rememberContentFade
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -1029,7 +1029,7 @@ private fun WorkflowDetailPane(
     onUseFocusRestored: () -> Unit,
 ) {
     val listPadding = workflowDetailPadding(wide)
-    val bodyFade = rememberContentFade(tab)
+    val bodyFade = Modifier.contentFade(tab)
     val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
     var listHeight by remember { mutableIntStateOf(0) }
     var tabsHeight by remember { mutableIntStateOf(0) }

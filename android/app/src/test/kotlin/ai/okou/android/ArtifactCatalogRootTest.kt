@@ -3080,7 +3080,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 )
                 assertEquals(pending.height, loadingFrame.height)
                 assertEquals(pending.width.value, loadingFrame.width.value, 1f)
-                assertTrue(pending.left > loadingFrame.left)
+                assertEquals(
+                    pending.left.value + pending.right.value,
+                    loadingFrame.left.value + loadingFrame.right.value,
+                    1f,
+                )
                 compose.mainClock.autoAdvance = true
                 compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
                 assertToolbarButtonSize("Back to artifacts")
