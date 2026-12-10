@@ -438,7 +438,15 @@ needed (including during fast-path startup before remaining memberships finish
 loading), dismisses open overlays, opens the target chat (resolving newly
 created threads via the workspace list read when absent from cache), scrolls to
 and briefly highlights the target run, and returns to the workspace list on
-Back. Active status-bar notifications are reconciled against the server on
+Back. Ordinary navigation cancels only a pending route for the current
+workspace. A deliberate workspace selection takes precedence over an automatic
+switch. Show one session Snackbar if the automatic workspace switch fails.
+On a failed chat list read, return to the Inbox and show its conversation
+load failure Snackbar. If the target run is absent from ready network history,
+keep the chat open and show its message unavailable Snackbar. A cancelled or
+superseded tap and an incomplete history read stay silent.
+
+Active status-bar notifications are reconciled against the server on
 foreground resume, local read/mute/archive/delete confirmations, and debounced
 realtime updates, and prior-account tray notifications are cleared locally on
 sign-out or account switch. Publishing and deleting local run notifications
@@ -707,7 +715,10 @@ installed catalog.
   as appropriate and refreshes status on foreground return. Verify cold and warm
   notification taps switch workspaces when needed, open the target thread and
   highlight the run, ignore mismatched user or Recents-replayed intents, and
-  reconcile/clear active status-bar notifications on resume, local
+  report a failed switch or chat read in the appropriate Snackbar. Hold network
+  catch-up to verify an absent run stays silent until confirmed missing. Verify
+  local navigation leaves a tap for a different workspace pending. Reconcile
+  and clear active status-bar notifications on resume, local
   read/mute/archive/delete, realtime updates, and sign-out.
 - With `_debug` disabled, verify `Developer options` is hidden in Settings and
   cold start or direct Model Accounts entry performs zero feature-switch reads.

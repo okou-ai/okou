@@ -6,6 +6,7 @@ import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -15,6 +16,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalBankingActions
 import ai.okou.android.chat.LocalBrowserSessions
@@ -33,6 +35,7 @@ import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.push.NotificationTapInbox
+import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.DefaultModelSetting
@@ -121,6 +124,8 @@ internal fun SessionRoot(
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
     notificationTaps: NotificationTapInbox? = null,
+    notificationSwitchFailureId: String? = null,
+    dismissNotificationSwitchFailure: (String) -> Unit = {},
     dismissHostOverlays: () -> Unit = {},
 ) {
     var switchTarget by rememberWorkspaceSwitchTarget()
@@ -180,6 +185,18 @@ internal fun SessionRoot(
                     val settingsModel = ready?.settings ?: entries?.settings
                     val debugRunLinksEnabled =
                         settingsModel?.debugEnabled?.collectAsStateWithLifecycle()?.value == true
+                    val pendingNotification = notificationTaps?.let { inbox ->
+                        val destination =
+                            inbox.pending.collectAsStateWithLifecycle().value?.takeIf {
+                                it.userId == identity.userId &&
+                                    it.workspaceId == identity.workspaceId &&
+                                    startupRecovery == null &&
+                                    workspaceSwitch?.failed != false
+                            }
+                        remember(inbox, destination) {
+                            destination?.let { WorkspaceNotificationTap(it, inbox) }
+                        }
+                    }
                     OkouApp(
                         ready?.chats ?: opened?.chats,
                         ready?.composer
@@ -295,19 +312,7 @@ internal fun SessionRoot(
                                 startupRecovery != null || workspaceSwitch?.failed == false
                             },
                         consumeIncomingShare = consumeIncomingShare,
-                        pendingNotification =
-                            notificationTaps
-                                ?.pending
-                                ?.collectAsStateWithLifecycle()
-                                ?.value
-                                ?.takeIf {
-                                    it.userId == identity.userId &&
-                                        it.workspaceId == identity.workspaceId
-                                }
-                                ?.takeUnless {
-                                    startupRecovery != null || workspaceSwitch?.failed == false
-                                },
-                        notificationTaps = notificationTaps,
+                        pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
                             dismissHostOverlays()
@@ -349,6 +354,28 @@ internal fun SessionRoot(
                 NativeAuthentication()
             } else {
                 SessionEntryScreen(state, retry, chooseWorkspace, signOut, openWorkspaceSetup)
+            }
+        }
+        if (
+            notificationSwitchFailureId != null &&
+                !state.signingOut &&
+                state.stage != SessionStage.SignIn &&
+                state.stage != SessionStage.UpdateRequired &&
+                state.stage != SessionStage.AccessRemoved
+        ) {
+            val snackbar = remember { SnackbarHostState() }
+            PaneFeedbackFailure(
+                snackbar,
+                notificationSwitchFailureId,
+                stringResource(R.string.auth_switch_workspace_failed),
+            ) {
+                dismissNotificationSwitchFailure(notificationSwitchFailureId)
+            }
+            Box(
+                Modifier.fillMaxSize().safeDrawingPadding(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                WorkspaceFeedbackHost(snackbar, Modifier.padding(bottom = 8.dp))
             }
         }
     }

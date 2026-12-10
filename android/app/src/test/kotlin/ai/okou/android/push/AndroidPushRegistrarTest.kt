@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -352,6 +353,56 @@ class AndroidPushRegistrarTest {
         assertEquals(2, providerCalls)
         assertEquals("token-2", service.registered.last().second.fcmToken)
         assertEquals(PushRegistrationState.Registered("install-4", 4L), registrar.state.value)
+    }
+
+    @Test
+    fun authorizationErrorsReportFailureOnlyForTheActiveRegistrationSession() = runTest {
+        val active = testAuthenticationState("user-a", "sess-a", "org-a")
+        val auth = TestAuthentication(active)
+        val service = RecordingPushService()
+        val storeFile = temporary.newFolder().resolve("push-auth-errors.preferences_pb")
+        val store = AndroidPushStore.create(backgroundScope, { "install-auth" }) { storeFile }
+        val diagnostics = PushDiagnostics(auth, backgroundScope)
+        val registrar =
+            AndroidPushRegistrar(
+                authentication = auth,
+                store = store,
+                service = service,
+                tokenProvider = { PushTokenResult.Available("token") },
+                apiOrigin = "https://api.okou.ai",
+                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                notificationsEnabled = { true },
+                ensureChannel = {},
+                scope = backgroundScope,
+                diagnostics = diagnostics,
+            )
+        for (code in listOf(401, 403)) {
+            auth.state.value = active
+            val failure = ApiFailure.Http(code, null, null, null)
+            service.registerAction = { _, _ -> throw failure }
+            registrar.syncNow()
+            assertEquals(PushRegistrationState.TransientFailure, registrar.state.value)
+            assertEquals(
+                PushRegistrationOutcome.Failed,
+                diagnostics.snapshots.first().registration?.outcome,
+            )
+
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            service.registerAction = { _, _ ->
+                started.complete(Unit)
+                release.await()
+                throw failure
+            }
+            val registration = launch { registrar.syncNow() }
+            started.await()
+            auth.state.value = AuthenticationState(initialized = true)
+            release.complete(Unit)
+            registration.join()
+            assertEquals(PushRegistrationState.Idle, registrar.state.value)
+            assertNull(diagnostics.snapshots.first().registration)
+        }
+        assertNull(store.read().confirmed)
     }
 
     @Test

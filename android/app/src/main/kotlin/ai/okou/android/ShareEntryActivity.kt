@@ -21,8 +21,14 @@ class ShareEntryActivity : Activity() {
             if (savedInstanceState == null) {
                 val share = extractIncomingShare(this, intent)
                 if (share != null) {
-                    forwardToMainActivity(share)
-                    (application as OkouApplication).incomingShares.submit(share)
+                    val inbox = (application as OkouApplication).incomingShares
+                    inbox.submit(share)
+                    try {
+                        forwardToMainActivity(share)
+                    } catch (failure: RuntimeException) {
+                        inbox.consume(share.id)
+                        throw failure
+                    }
                 }
             }
         } finally {
@@ -31,24 +37,26 @@ class ShareEntryActivity : Activity() {
     }
 
     private fun forwardToMainActivity(share: IncomingShare) {
-        try {
-            startActivity(buildMainShareForwardIntent(this, share))
-            return
-        } catch (_: SecurityException) {
-            // A caller may supply content:// URIs without granting read permission to this entry.
-        }
+        // Keep unreadable sources in the inbox for inline attachment feedback. Only delegate
+        // the URI read permissions held by this activity.
         val grantable =
             share.uris.filter { uri ->
-                checkUriPermission(
-                    uri,
-                    Process.myPid(),
-                    Process.myUid(),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                ) == PackageManager.PERMISSION_GRANTED
+                try {
+                    checkUriPermission(
+                        uri,
+                        Process.myPid(),
+                        Process.myUid(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                } catch (_: SecurityException) {
+                    false
+                }
             }
         try {
             startActivity(buildMainShareForwardIntent(this, share.copy(uris = grantable)))
-        } catch (_: SecurityException) {
+        } catch (failure: SecurityException) {
+            if (grantable.isEmpty()) throw failure
+            // A sender can revoke the grant between the check and Activity launch.
             startActivity(buildMainShareForwardIntent(this, share.copy(uris = emptyList())))
         }
     }

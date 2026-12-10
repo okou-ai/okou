@@ -777,7 +777,10 @@ internal class ChatComposerOwner(
         val contentUris = uris.filter { it.scheme.equals("content", ignoreCase = true) }
         if (sharedText.isEmpty() && contentUris.isEmpty()) return
         val draftKey = ServerDraftTarget().key
-        if (mutable.value.journal != null) beginNew(connection, null)
+        if (mutable.value.journal != null) {
+            if (!mutable.value.canReceiveShare) return
+            beginNew(connection, null)
+        }
         val selection =
             if (contentUris.isEmpty()) null else PendingAttachmentSelection(draftKey, draftKey)
         if (selection != null) {
@@ -804,9 +807,9 @@ internal class ChatComposerOwner(
                             } === selection
                         }
                     }
-                    val initialJournal = mutable.value.journal ?: return@launch
-                    val journal = initialJournal.beginNew(draftKey)
-                    if (journal.entries[draftKey]?.pending != null) return@launch
+                    val state = mutable.value
+                    if (!state.canReceiveShare) return@launch
+                    val journal = checkNotNull(state.journal).beginNew(draftKey)
                     val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
                     val mergedText =
                         when {

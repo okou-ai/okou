@@ -315,6 +315,12 @@ internal constructor(
     internal val firstInputPending: Boolean
         get() = journal?.entries?.values?.any { it.pending?.firstInput != null } == true
 
+    internal val canReceiveShare: Boolean
+        get() {
+            val restored = journal ?: return false
+            return restored.entries[ComposerTarget().key]?.pending == null && !firstInputPending
+        }
+
     internal fun messagesFor(threadId: String): List<ComposerMessagePreview> = buildList {
         receiptMessages.values
             .filter { it.threadId == threadId }

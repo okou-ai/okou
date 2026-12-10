@@ -49,6 +49,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -668,6 +669,44 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.onNodeWithContentDescription("Back").performClick()
         app.sendGate.countDown()
         return fixture.created.single().getValue("clientThreadId").jsonPrimitive.content
+    }
+
+    @Test
+    fun aSystemShareWaitsForTheProjectFirstInputBeforeOpeningAFreshDraft() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        app.fixture.beforeInputStatusReturn = { app.sendGate.await() }
+        app.fixture.beforeHistoryReturn = { threadId ->
+            if (
+                app.fixture.created.any {
+                    it.getValue("clientThreadId").jsonPrimitive.content == threadId
+                }
+            ) {
+                app.sendGate.await()
+            }
+        }
+        app.contextGate.countDown()
+        openProjectDraft("Research")
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        input.performTextInput("First message for the Project")
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        awaitConversation {
+            app.fixture.inputs.size == 1 &&
+                editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending !=
+                    null
+        }
+
+        val share = IncomingShare(text = "Shared question for a separate chat")
+        compose.runOnIdle { app.incomingShares.submit(share) }
+        compose.runOnIdle { assertEquals(share.id, app.incomingShares.pending.value?.id) }
+
+        app.sendGate.countDown()
+        compose.waitUntilExactlyOneExists(hasSetTextAction() and hasText(share.text), 10_000)
+        assertNull(app.incomingShares.pending.value)
+        assertEquals(
+            CHAT_PROJECT,
+            app.fixture.created.single().getValue("projectId").jsonPrimitive.content,
+        )
     }
 
     @Test

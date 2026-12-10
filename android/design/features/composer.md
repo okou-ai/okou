@@ -124,9 +124,9 @@ or tap Send directly.
   unsent text or attachments, preserve that draft by appending the shared text
   after a blank line and appending the shared attachments, placing the cursor
   at the end without confirmation dialogs.
-- If an outside-Project new-chat first send is already in flight, do not attach
-  the incoming share to that creating chat. Wait until the first send settles,
-  then open a fresh New Chat draft with the shared content.
+- If a new-chat first send is already in flight, inside or outside a Project,
+  hold the share until the first send settles. Open a fresh New Chat draft with
+  the shared content after settlement.
 - Dismiss open routes, sheets, or composer overlays when a warm share arrives
   so the updated New Chat composer is immediately visible.
 
@@ -616,5 +616,5 @@ position throughout.
   and a non-empty workspace new-chat draft, on cold start and warm start.
   Verify display during workspace preparation with locally staged attachments
   that upload once workspace verification completes, deferred application when
-  an outside-Project first send is in flight, inline failure for oversized or
-  unreadable external files, and safe no-op for empty or rejected shares.
+  a first send inside or outside a Project is in flight, inline failure for
+  oversized or unreadable external files, and safe no-op for empty or rejected shares.

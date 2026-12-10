@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.chat.conversationShareUrl
+import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -152,6 +153,49 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @Test
+    fun filteringAFailedRunFromShareSelectionKeepsItsNotificationAnchorAvailable() {
+        ConversationShareApiFixture(app.fixture)
+        val failedRun = "43185000-0000-4000-8000-000000000001"
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                historyEventWire(
+                    SHARE_ANSWER_ID,
+                    2,
+                    payload = """{"content":"$SHARE_ANSWER"}""",
+                ),
+                historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
+                RecoveryApiFixture.failure("provider_request_timeout", seq = 4, run = failedRun),
+            ),
+        )
+        app.responseGate.countDown()
+        compose.runOnIdle {
+            app.notificationTaps.submit(
+                NotificationDestination(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = CHAT_PERSONAL,
+                    runId = failedRun,
+                    notificationId = "$failedRun:failed",
+                ),
+            )
+        }
+        val failure = "The model response timed out"
+        val missingRun = app.getString(R.string.chat_search_message_unavailable)
+        awaitText(failure)
+        compose.onNodeWithText(missingRun).assertDoesNotExist()
+
+        startShareSelection()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("conversation_share_choice_$SHARE_ANSWER_ID"),
+            5_000,
+        )
+        compose.onNodeWithText(failure).assertDoesNotExist()
+        compose.onNodeWithText(missingRun).assertDoesNotExist()
     }
 
     @Test
