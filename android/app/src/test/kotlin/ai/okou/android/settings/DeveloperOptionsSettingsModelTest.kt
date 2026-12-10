@@ -1,12 +1,12 @@
 package ai.okou.android.settings
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.parseBuildCommitSha
 import ai.okou.android.state.SettingsDestination
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,15 +44,21 @@ class DeveloperOptionsSettingsModelTest {
     private val presentationJobs = mutableListOf<Job>()
 
     @Test
-    fun buildConfigGitCommitShaIsFortyLowercaseHexAndBuildsGithubCommitUrl() {
-        assertTrue(
-            "Expected 40-char lowercase hex commit SHA, got '${BuildConfig.GIT_COMMIT_SHA}'",
-            Regex("[0-9a-f]{40}").matches(BuildConfig.GIT_COMMIT_SHA),
-        )
+    fun packagedCommitShaBuildsTheExactGithubCommitUrl() {
+        val sha = "0123456789abcdef0123456789abcdef01234567"
+        val packaged = parseBuildCommitSha("$sha\n")
+        assertEquals(sha, packaged)
         assertEquals(
-            "https://github.com/okou-ai/okou/commit/${BuildConfig.GIT_COMMIT_SHA}",
-            githubCommitUrl(BuildConfig.GIT_COMMIT_SHA).toString(),
+            "https://github.com/okou-ai/okou/commit/$sha",
+            githubCommitUrl(packaged).toString(),
         )
+    }
+
+    @Test
+    fun malformedPackagedCommitShaIsRejected() {
+        for (invalid in listOf("", "A".repeat(40), "x".repeat(40), "a".repeat(39))) {
+            assertThrows(IllegalArgumentException::class.java) { parseBuildCommitSha(invalid) }
+        }
     }
 
     @Test

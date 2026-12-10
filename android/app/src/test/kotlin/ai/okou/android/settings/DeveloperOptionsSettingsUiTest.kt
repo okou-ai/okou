@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.OkouTheme
@@ -128,6 +127,8 @@ class DeveloperOptionsSettingsUiTest {
     @Test
     fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
         val app = compose.activity.application as DeveloperOptionsApplication
+        val commitSha =
+            app.assets.open("build_commit_sha.txt").bufferedReader().use { it.readLine() }
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -159,7 +160,7 @@ class DeveloperOptionsSettingsUiTest {
                 hasText(app.getString(R.string.settings_developer_build_commit)),
                 10_000,
             )
-            compose.onNodeWithText(BuildConfig.GIT_COMMIT_SHA).assertIsDisplayed()
+            compose.onNodeWithText(commitSha).assertIsDisplayed()
             compose.onNodeWithText("Push diagnostics").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Registration result").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Push handling").performScrollTo().assertIsDisplayed()
@@ -168,7 +169,7 @@ class DeveloperOptionsSettingsUiTest {
             compose.waitUntilExactlyOneExists(developerRow and isFocused(), 10_000)
 
             compose.onNode(developerRow).assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            compose.waitUntilExactlyOneExists(hasText(BuildConfig.GIT_COMMIT_SHA), 10_000)
+            compose.waitUntilExactlyOneExists(hasText(commitSha), 10_000)
 
             app.settings.enabledFeatureSwitches = emptyList()
             compose.runOnIdle {
@@ -185,7 +186,7 @@ class DeveloperOptionsSettingsUiTest {
                 10_000,
             )
             compose.onNode(developerRow).assertDoesNotExist()
-            compose.onNodeWithText(BuildConfig.GIT_COMMIT_SHA).assertDoesNotExist()
+            compose.onNodeWithText(commitSha).assertDoesNotExist()
         } finally {
             instrumentation.resetInTouchMode()
         }
