@@ -249,7 +249,7 @@ internal fun ConnectorDetailHost(
             if (showPermissions && model != null && matchingState != null) {
                 DisposableEffect(model, selected) {
                     model.showPermissions()
-                    onDispose { model.hidePermissions(selected) }
+                    onDispose { model.hidePermissions(selected, discardDraft = false) }
                 }
             }
             val showsEntry = matchingState?.detail?.data?.hasPermissions == true
@@ -264,6 +264,7 @@ internal fun ConnectorDetailHost(
                 target = showPermissions,
                 viewport = currentWindowSizeDp(),
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                enabled = !initialPermissions,
                 direction = { _, opening ->
                     if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
                 },
@@ -275,6 +276,7 @@ internal fun ConnectorDetailHost(
                         current,
                         actionsEnabled,
                         onClose = {
+                            model?.hidePermissions(selected)
                             if (initialPermissions) onBack()
                             else {
                                 permissionsOpen = false

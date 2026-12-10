@@ -20,6 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -36,6 +37,60 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
+    @Test
+    fun visiblePermissionCardRefreshesAfterTheEditorSaves() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+                val id = "30000000-0000-4000-8000-000000000004"
+                val permission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                val request =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(permission),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = false,
+                        ),
+                    )
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = ViewModelStore()
+                try {
+                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    store.put("authorization", authorization)
+                    val model =
+                        ConnectorConversationModel(
+                            fixture.service,
+                            TestChatComposerService(),
+                            authorization,
+                            {},
+                            { throw it },
+                            permissionInvalidations = changes,
+                        )
+                    store.put("conversation", model)
+                    model.activate(id, request)
+                    val first = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                    assertTrue(first.entries.getValue(id).needsPolicyChange)
+
+                    fixture.setFirewallGrant(CONNECTOR_CALENDAR, permission.name, "allow")
+                    changes.emit(ConnectorPermissionInvalidation.EditorSaved)
+                    val updated =
+                        model.state.first {
+                            it.entries[id]?.let { entry ->
+                                entry.phase == Phase.Ready && !entry.needsPolicyChange
+                            } == true
+                        }
+                    assertEquals(true, updated.entries.getValue(id).permissions.single().allowed)
+                } finally {
+                    store.clear()
+                    runCurrent()
+                    Dispatchers.resetMain()
+                }
+            }
+        }
+
     @Test
     fun visibleTimedGrantFallsBackToTheDefaultAtExpiryWithoutSendingOrPolling() =
         runTest(timeout = 5.seconds) {

@@ -337,7 +337,7 @@ internal constructor(
             }
             refreshVisible()
         } else {
-            hidePermissions()
+            hidePermissions(discardDraft = false)
             clearImpact()
             pauseReads()
             chatOptions.dismissPolicyFailures { it.origin is ConnectorPolicyOrigin.Directory }
@@ -702,13 +702,17 @@ internal constructor(
         refreshPermissions()
     }
 
-    internal fun hidePermissions(slug: String? = mutableState.value.slug) {
+    internal fun hidePermissions(
+        slug: String? = mutableState.value.slug,
+        discardDraft: Boolean = true,
+    ) {
         if (mutableState.value.slug != slug) return
         permissionsRequested = false
         permissionJob?.cancel()
         permissionJob = null
         permissionGrantJob?.cancel()
         permissionGrantJob = null
+        if (!discardDraft) return
         permissionGrantsInvalidated = false
         mutableState.update {
             it.copy(
@@ -789,7 +793,7 @@ internal constructor(
             do {
                 permissionGrantsInvalidated = false
                 var missingAccount = false
-                val callerJob = coroutineContext.job
+                val callerJob = currentCoroutineContext().job
                 load({
                     try {
                         service.firewall.grants(slug)

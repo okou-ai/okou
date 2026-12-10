@@ -8,12 +8,14 @@ import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -92,6 +94,20 @@ class ConnectorPermissionsScreenTest {
     }
 
     @Test
+    fun recreatingTheViewPreservesTheUnappliedDraft() {
+        val restoration = StateRestorationTester(compose)
+        withEditor(restoration = restoration) { fixture, _ ->
+            awaitText("Calendar")
+            compose.onNodeWithContentDescription("Change policies for Calendar").performClick()
+            compose.onNodeWithText("Allow for 1h").performClick()
+            restoration.emulateSavedInstanceStateRestore()
+            awaitText("Apply")
+            compose.onNodeWithText("Apply").assertIsEnabled()
+            assertTrue(fixture.firewallWrites.isEmpty())
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1100dp-h900dp")
     fun directoryPermissionsPushesInsideTheWideDetailPane() =
         withEditor(wide = true) { _, _ ->
@@ -112,6 +128,7 @@ class ConnectorPermissionsScreenTest {
     private fun withEditor(
         dark: Boolean = false,
         wide: Boolean = false,
+        restoration: StateRestorationTester? = null,
         verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
         ConnectorApiFixture().use { fixture ->
@@ -135,7 +152,7 @@ class ConnectorPermissionsScreenTest {
             }
             val job = model.viewModelScope.coroutineContext.job
             try {
-                compose.setContent {
+                val content: @Composable () -> Unit = {
                     OkouTheme(dark) {
                         if (wide) {
                             WorkspaceHubStandalone(
@@ -153,6 +170,8 @@ class ConnectorPermissionsScreenTest {
                         }
                     }
                 }
+                if (restoration == null) compose.setContent(content)
+                else restoration.setContent(content)
                 verify(fixture, model)
             } finally {
                 compose.activityRule.scenario.close()

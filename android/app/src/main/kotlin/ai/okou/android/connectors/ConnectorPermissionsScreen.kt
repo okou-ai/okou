@@ -165,6 +165,7 @@ internal fun ConnectorPermissionsScreen(
                         change = { permissions, choice ->
                             model?.editPermissions(permissions, choice)
                         },
+                        readFeedback = { ConnectorReadFeedbackHost(notices, announcements) },
                         footer =
                             if (!editable) null
                             else
@@ -212,11 +213,6 @@ internal fun ConnectorPermissionsScreen(
                 }
             }
         }
-        ConnectorReadFeedbackHost(
-            notices,
-            announcements,
-            Modifier.align(Alignment.BottomCenter),
-        )
     }
     if ((confirmDiscard || pendingExit != null) && catalog != null) {
         OkouConfirmationDialog(
@@ -248,6 +244,7 @@ private fun ConnectorPermissionList(
     grantAccessLost: Boolean,
     editingEnabled: Boolean,
     change: (List<String>, ConnectorFirewallChoice) -> Unit,
+    readFeedback: @Composable () -> Unit,
     footer: (@Composable () -> Unit)?,
 ) {
     val search = remember { CommittedSearchInput() }
@@ -302,117 +299,143 @@ private fun ConnectorPermissionList(
             val viewport = maxHeight
             val inlineFooter = isShortWindowHeight() || viewport < 240.dp
             Column(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = list,
-                    modifier =
-                        Modifier.weight(1f).fillMaxWidth().testTag("connector-permissions-list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                ) {
-                    item("permission-scope") {
-                        Text(
-                            stringResource(
-                                when {
-                                    grantAccessLost -> R.string.connector_permissions_failed
-                                    readOnly -> R.string.connector_permissions_read_only
-                                    else -> R.string.connector_permissions_scope
-                                },
-                            ),
-                            Modifier.padding(bottom = 12.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    when {
-                        query.isNotEmpty() && filtered.isEmpty() && !showOther ->
-                            item("permission-empty") {
-                                ContentEmpty(
-                                    R.string.chat_search_no_results,
-                                    viewport,
-                                    Modifier.fillMaxWidth(),
-                                    illustrationLayout = ContentIllustrationLayout.Section,
-                                    action = {
-                                        TextButton(onClick = clearSearch) {
-                                            Text(stringResource(R.string.connector_clear))
-                                        }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.fillMaxSize().testTag("connector-permissions-list"),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                    ) {
+                        item("permission-scope") {
+                            Text(
+                                stringResource(
+                                    when {
+                                        grantAccessLost -> R.string.connector_permissions_failed
+                                        readOnly -> R.string.connector_permissions_read_only
+                                        else -> R.string.connector_permissions_scope
                                     },
-                                )
-                            }
-                        query.isNotEmpty() ->
-                            permissionRows(filtered, rules, now, readOnly, editingEnabled, change)
-                        groups != null -> {
-                            for (group in groups) {
-                                val category = group.category
-                                val isExpanded = expanded[category] ?: (groups.size == 1)
-                                item(
-                                    category?.let { "permission-group:$it" }
-                                        ?: "permission-group-other",
-                                ) {
-                                    val title =
-                                        category
-                                            ?: stringResource(R.string.connector_permissions_other)
-                                    val names = group.permissions.map { it.name }
-                                    PermissionGroupHeader(
-                                        title,
-                                        policySummary(names, rules),
-                                        isExpanded,
-                                        editingEnabled,
-                                        readOnly,
-                                        toggle = { expanded[category] = !isExpanded },
-                                        batch = { change(names, it) },
+                                ),
+                                Modifier.padding(bottom = 12.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        when {
+                            query.isNotEmpty() && filtered.isEmpty() && !showOther ->
+                                item("permission-empty") {
+                                    ContentEmpty(
+                                        R.string.chat_search_no_results,
+                                        viewport,
+                                        Modifier.fillMaxWidth(),
+                                        illustrationLayout = ContentIllustrationLayout.Section,
+                                        action = {
+                                            TextButton(onClick = clearSearch) {
+                                                Text(stringResource(R.string.connector_clear))
+                                            }
+                                        },
                                     )
                                 }
-                                if (isExpanded) {
-                                    permissionRows(
-                                        group.permissions,
-                                        rules,
+                            query.isNotEmpty() ->
+                                permissionRows(
+                                    filtered,
+                                    rules,
+                                    now,
+                                    readOnly,
+                                    editingEnabled,
+                                    change,
+                                )
+                            groups != null -> {
+                                for (group in groups) {
+                                    val category = group.category
+                                    val isExpanded = expanded[category] ?: (groups.size == 1)
+                                    item(
+                                        category?.let { "permission-group:$it" }
+                                            ?: "permission-group-other",
+                                    ) {
+                                        val title =
+                                            category
+                                                ?: stringResource(
+                                                    R.string.connector_permissions_other,
+                                                )
+                                        val names = group.permissions.map { it.name }
+                                        PermissionGroupHeader(
+                                            title,
+                                            policySummary(names, rules),
+                                            isExpanded,
+                                            editingEnabled,
+                                            readOnly,
+                                            toggle = { expanded[category] = !isExpanded },
+                                            batch = { change(names, it) },
+                                        )
+                                    }
+                                    if (isExpanded) {
+                                        permissionRows(
+                                            group.permissions,
+                                            rules,
+                                            now,
+                                            readOnly,
+                                            editingEnabled,
+                                            change,
+                                        )
+                                    }
+                                }
+                            }
+                            else -> {
+                                if (!readOnly && filtered.size > 1) {
+                                    item("permission-bulk") {
+                                        val names = filtered.map { it.name }
+                                        ConnectorPolicyMenuRow(
+                                            enabled = editingEnabled,
+                                            supportingContent = {
+                                                Text(stringResource(policySummary(names, rules)))
+                                            },
+                                            separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
+                                            items = { dismiss ->
+                                                permissionMenuItems(dismiss, null) {
+                                                    change(names, it)
+                                                }
+                                            },
+                                            segmented = SegmentedRowPosition(0, 1),
+                                        ) {
+                                            Text(stringResource(R.string.connector_permissions_all))
+                                        }
+                                    }
+                                }
+                                permissionRows(
+                                    filtered,
+                                    rules,
+                                    now,
+                                    readOnly,
+                                    editingEnabled,
+                                    change,
+                                )
+                            }
+                        }
+                        if (showOther) {
+                            item("permission-other") {
+                                Box(Modifier.padding(top = 12.dp).semantics { heading() }) {
+                                    PermissionRow(
+                                        otherLabel,
+                                        otherEndpoints,
+                                        rules.getValue(OTHER_CONNECTOR_ENDPOINTS),
                                         now,
                                         readOnly,
                                         editingEnabled,
+                                        SegmentedRowPosition(0, 1),
                                         change,
                                     )
                                 }
                             }
                         }
-                        else -> {
-                            if (!readOnly && filtered.size > 1) {
-                                item("permission-bulk") {
-                                    val names = filtered.map { it.name }
-                                    ConnectorPolicyMenuRow(
-                                        enabled = editingEnabled,
-                                        supportingContent = {
-                                            Text(stringResource(policySummary(names, rules)))
-                                        },
-                                        separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
-                                        items = { dismiss ->
-                                            permissionMenuItems(dismiss, null) { change(names, it) }
-                                        },
-                                        segmented = SegmentedRowPosition(0, 1),
-                                    ) {
-                                        Text(stringResource(R.string.connector_permissions_all))
-                                    }
-                                }
-                            }
-                            permissionRows(filtered, rules, now, readOnly, editingEnabled, change)
-                        }
+                        if (inlineFooter && footer != null) item("permission-actions") { footer() }
                     }
-                    if (showOther) {
-                        item("permission-other") {
-                            Box(Modifier.padding(top = 12.dp).semantics { heading() }) {
-                                PermissionRow(
-                                    otherLabel,
-                                    otherEndpoints,
-                                    rules.getValue(OTHER_CONNECTOR_ENDPOINTS),
-                                    now,
-                                    readOnly,
-                                    editingEnabled,
-                                    SegmentedRowPosition(0, 1),
-                                    change,
-                                )
-                            }
-                        }
+                    Box(
+                        Modifier.align(
+                            if (inlineFooter) Alignment.TopCenter else Alignment.BottomCenter,
+                        ),
+                    ) {
+                        readFeedback()
                     }
-                    if (inlineFooter && footer != null) item("permission-actions") { footer() }
                 }
                 if (!inlineFooter && footer != null) footer()
             }

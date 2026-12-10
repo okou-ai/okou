@@ -16,6 +16,8 @@ import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2A
 import ai.okou.android.api.generated.ConnectorPermissionPatchMode
 import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1
 import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1Kind
+import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault
+import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy
 import ai.okou.android.api.generated.connectorPermissionGrants
 import ai.okou.android.chat.PermissionDuration
 import kotlin.time.Instant
@@ -39,8 +41,24 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
             permissions = result.permissions.map { ConnectorPermission(it.name, it.description) },
             categories = result.categories?.categories,
             displayOrder = result.categories?.displayOrder.orEmpty(),
-            permissionDefault = firewallPolicy(policy.permissionDefault.name),
-            unknownPolicy = firewallPolicy(policy.unknownPolicy.name),
+            permissionDefault =
+                when (policy.permissionDefault) {
+                    ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault.ALLOW ->
+                        ConnectorFirewallPolicy.Allow
+                    ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault.DENY ->
+                        ConnectorFirewallPolicy.Deny
+                    ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault.ASK ->
+                        ConnectorFirewallPolicy.Ask
+                },
+            unknownPolicy =
+                when (policy.unknownPolicy) {
+                    ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy.ALLOW ->
+                        ConnectorFirewallPolicy.Allow
+                    ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy.DENY ->
+                        ConnectorFirewallPolicy.Deny
+                    ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy.ASK ->
+                        ConnectorFirewallPolicy.Ask
+                },
             overrides = overrides,
         )
     }
@@ -114,13 +132,6 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
         }
     }
 }
-
-private fun firewallPolicy(value: String): ConnectorFirewallPolicy =
-    when (value) {
-        "ALLOW" -> ConnectorFirewallPolicy.Allow
-        "DENY" -> ConnectorFirewallPolicy.Deny
-        else -> ConnectorFirewallPolicy.Ask
-    }
 
 private fun PermissionDuration.wireExpiry() =
     when (this) {
