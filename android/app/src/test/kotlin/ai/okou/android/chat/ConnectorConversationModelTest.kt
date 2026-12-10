@@ -99,6 +99,7 @@ class ConnectorConversationModelTest {
                 fixture.firewallWriteStatusForSlug = { if (it == "gmail") 503 else null }
                 val changes =
                     MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 4)
+                val realtime = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
                 val firstId = "30000000-0000-4000-8000-000000000005"
                 val siblingId = "30000000-0000-4000-8000-000000000006"
                 val calendarPermission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
@@ -137,9 +138,11 @@ class ConnectorConversationModelTest {
                             authorization,
                             {},
                             { if (it !is ApiFailure.Http || it.status != 503) throw it },
+                            invalidations = realtime,
                             permissionInvalidations = changes,
                             onPermissionsChanged = {
                                 changes.tryEmit(ConnectorPermissionInvalidation.CardApplied(it))
+                                realtime.tryEmit(ChatChanges(connectorPermissions = true))
                             },
                         )
                     store.put("conversation", model)
@@ -167,6 +170,17 @@ class ConnectorConversationModelTest {
                     assertEquals(
                         true,
                         settled.entries.getValue(siblingId).permissions.single().allowed,
+                    )
+                    fixture.setFirewallGrant("gmail", gmailPermission.name, "allow")
+                    realtime.emit(ChatChanges(connectorPermissions = true))
+                    val recovered =
+                        model.state.first {
+                            it.entries[firstId]?.let { entry ->
+                                entry.phase == Phase.Ready && !entry.needsPolicyChange
+                            } == true
+                        }
+                    assertTrue(
+                        recovered.entries.getValue(firstId).permissions.all { it.allowed == true },
                     )
                 } finally {
                     store.clear()

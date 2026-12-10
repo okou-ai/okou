@@ -5,9 +5,12 @@ import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.chat.ConnectorPermissionInvalidation
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -181,4 +184,66 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 refreshed.permissionGrants.data?.get(CALENDAR_READ)?.policy,
             )
         }
+
+    @Test
+    fun switchingServicesDuringSaveLoadsOtherGrantsAndDoesNotCachePreSaveGrants() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            fixture.setFirewallGrant("slack", CALENDAR_READ, "allow")
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            val gate = CountDownLatch(1)
+            fixture.firewallWriteGate = gate
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            model.savePermissions()
+            try {
+                withContext(Dispatchers.IO) {
+                    assertTrue(fixture.firewallWriteStarted.await(10, TimeUnit.SECONDS))
+                }
+                model.select("slack")
+                model.showPermissions()
+                val slack = model.await {
+                    it.slug == "slack" &&
+                        it.permissions.data != null &&
+                        it.permissionGrants.data != null
+                }
+                assertEquals(
+                    ConnectorFirewallPolicy.Allow,
+                    slack.permissionGrants.data?.get(CALENDAR_READ)?.policy,
+                )
+            } finally {
+                gate.countDown()
+            }
+            model.select(CONNECTOR_CALENDAR)
+            model.showPermissions()
+            val calendar = model.await {
+                it.slug == CONNECTOR_CALENDAR &&
+                    it.permissionGrants.data?.get(CALENDAR_WRITE)?.policy ==
+                        ConnectorFirewallPolicy.Deny
+            }
+            assertEquals(
+                ConnectorFirewallPolicy.Deny,
+                calendar.permissionGrants.data?.get(CALENDAR_WRITE)?.policy,
+            )
+        }
+
+    @Test
+    fun realtimeRefreshPrunesConvergedEditsWhileKeepingRemainingChanges() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withModel(CONNECTOR_CALENDAR, permissionInvalidations = changes) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.AllowAlways)
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_READ, "allow")
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val refreshed = model.await {
+                it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
+                    ConnectorFirewallPolicy.Allow
+            }
+            assertEquals(
+                mapOf(CALENDAR_WRITE to ConnectorFirewallChoice.Deny),
+                refreshed.permissionDraft.edits,
+            )
+        }
+    }
 }

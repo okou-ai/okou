@@ -266,6 +266,12 @@ internal class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-accounts/connections")
                         accountsReplyGate?.await()
+                    if (
+                        request.method == "PUT" && url.encodedPath == "/api/connector-permissions"
+                    ) {
+                        firewallWriteStarted.countDown()
+                        firewallWriteGate?.await()
+                    }
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
                         discoveryRequested.countDown()
@@ -467,8 +473,6 @@ internal class ConnectorApiFixture(
             return rejected(404)
         if (payload != null) {
             firewallWrites += payload
-            firewallWriteStarted.countDown()
-            firewallWriteGate?.await()
             (firewallWriteStatusForSlug?.invoke(targetSlug) ?: firewallWriteStatus)?.let {
                 return rejected(it)
             }

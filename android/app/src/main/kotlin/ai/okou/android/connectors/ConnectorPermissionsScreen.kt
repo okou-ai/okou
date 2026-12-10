@@ -101,8 +101,8 @@ internal fun ConnectorPermissionsScreen(
         editable && catalog != null && confirmed != null && draft.canReset(catalog, confirmed, now)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
-    LaunchedEffect(pendingExit, catalog) {
-        if (pendingExit != null && catalog == null) onDismissPendingExit()
+    LaunchedEffect(pendingExit, catalog, canApply) {
+        if (pendingExit != null && (catalog == null || !canApply)) onDismissPendingExit()
     }
     val announcements = remember(model) { PaneReadAnnouncements() }
     val notices =

@@ -168,6 +168,7 @@ internal constructor(
         }
         viewModelScope.launch {
             permissionInvalidations.collect { change ->
+                if (change == ConnectorPermissionInvalidation.Refresh) return@collect
                 val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
                 for (id in visible.keys) {
                     if (id == sourceCardId) continue
@@ -253,7 +254,8 @@ internal constructor(
             Phase.Initial,
             Phase.ReadFailed,
             Phase.Ready -> Unit
-            Phase.ApplyFailed -> if (request.action !is Permissions) return
+            Phase.ApplyFailed,
+            Phase.Unavailable -> if (request.action !is Permissions) return
             else -> return
         }
         put(id, entry.copy(phase = Phase.Reading))
@@ -286,13 +288,17 @@ internal constructor(
                                 }
                                 is MemberApproval,
                                 is Permissions ->
-                                    readPolicyReview(entry)
-                                        ?.copy(
+                                    readPolicyReview(entry)?.let { review ->
+                                        review.copy(
                                             phase =
-                                                if (entry.phase == Phase.ApplyFailed)
+                                                if (
+                                                    entry.phase == Phase.ApplyFailed &&
+                                                        review.needsPolicyChange
+                                                )
                                                     Phase.ApplyFailed
                                                 else Phase.Ready,
-                                        ) ?: entry.copy(phase = Phase.Unavailable)
+                                        )
+                                    } ?: entry.copy(phase = Phase.Unavailable)
                                 is ConnectorConversationAction.Browser ->
                                     entry.copy(phase = Phase.Unavailable)
                             }
@@ -516,7 +522,11 @@ internal constructor(
                 )
                 report(error)
             } finally {
-                drainRefresh(id, entry.request)
+                if (mutable.value.entries[id]?.phase == Phase.ApplyFailed) {
+                    refreshAgain.remove(id)
+                } else {
+                    drainRefresh(id, entry.request)
+                }
             }
         }
     }
