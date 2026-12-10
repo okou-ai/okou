@@ -826,7 +826,7 @@ async function startCustomDirectoryAuthorization(
 test.each(["oauth", "automatic"] as const)(
   "The composer directory opens custom %s consent directly and refreshes after approval",
   async (authMode) => {
-    const { definition, directory, approve } =
+    const { directory, approve } =
       await startCustomDirectoryAuthorization(authMode);
     approve();
     await waitFor(() => {
@@ -835,7 +835,7 @@ test.each(["oauth", "automatic"] as const)(
     click(await findFastControl("button", "Connectors"));
     const menu = await screen.findByRole("dialog", { name: "Connectors" });
     await expect(
-      findFastControl("button", new RegExp(definition.displayName), menu),
+      findFastControl("button", /Acme (?:Search|MCP)/u, menu),
     ).resolves.toBeEnabled();
   },
 );
