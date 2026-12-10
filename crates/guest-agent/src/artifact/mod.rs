@@ -487,11 +487,7 @@ async fn upload_archive_bundle(
     log_info!(LOG_TAG, "Uploading archive to S3...");
     let s3_start = std::time::Instant::now();
     if let Err(e) = http
-        .put_presigned_file(
-            &uploads.archive_url,
-            &archive.archive_path,
-            "application/gzip",
-        )
+        .put_presigned_archive(&uploads.archive_url, &archive.archive_path)
         .await
     {
         record_sandbox_op("artifact_s3_upload", s3_start.elapsed(), false, None);
