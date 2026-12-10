@@ -249,6 +249,41 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouPredictiveBackRootTest : ForYouRootFixture() {
+    @Test
+    fun sourceConversationReturnsToTheForYouCardBeforeTheList() {
+        openFeed()
+        compose
+            .onNodeWithText(label(R.string.for_you_source), substring = true)
+            .performScrollTo()
+            .performClick()
+        val conversation = compose.onNodeWithTag("conversation")
+        compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(conversation)
+        back.commit()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        conversation.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideForYouStaysStillUntilBackReleases() {
+        openFeed()
+        val title = compose.onNodeWithText(FIRST_SUGGESTION_TITLE)
+        val bounds = title.getUnclippedBoundsInRoot()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(bounds, title.getUnclippedBoundsInRoot())
+        back.commit()
+        compose.onNodeWithTag("chat_list").assertIsDisplayed()
+        title.assertDoesNotExist()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
 @Config(application = ForYouRootApplication::class, sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouRootTest : ForYouRootFixture() {

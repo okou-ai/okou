@@ -466,7 +466,9 @@ internal fun OkouApp(
         defaultModel?.showSettings(settings)
         memberPreferences?.showSettings(settings != null)
     }
-    val requestedTarget = artifactSource?.let { WorkspaceTarget.Chat(it) } ?: navigation.target
+    fun navigationTarget(route: WorkspaceNavigation) =
+        route.artifacts?.sourceId?.let { WorkspaceTarget.Chat(it) } ?: route.target
+    val requestedTarget = navigationTarget(navigation)
     val target =
         when (requestedTarget) {
             is WorkspaceTarget.Chat ->
@@ -498,12 +500,15 @@ internal fun OkouApp(
         (target as? WorkspaceTarget.Chat)?.let { chat ->
             list.threads.firstOrNull { it.id == chat.id && it.hidden != true }
         }
-    fun opensWorkflowDirectly(route: WorkflowsRoute): Boolean =
+    fun opensWorkflowDirectly(
+        route: WorkflowsRoute,
+        searchOpen: Boolean = navigation.search.isOpen,
+    ): Boolean =
         route.mode == WorkflowsMode.Directory &&
             route.id != null &&
             (route.triggerSource != null ||
                 route.sourceReturnRow != null ||
-                (!navigation.search.isOpen && !managingChatConnectors))
+                (!searchOpen && !managingChatConnectors))
 
     val showingDirectWorkflow = !showingDirectConnector && opensWorkflowDirectly(workflowRoute)
     val searchState = artifactVisit.search
@@ -1337,22 +1342,24 @@ internal fun OkouApp(
         if (chatFromWorkflows) closeWorkflows(restoreSource = false)
     }
 
+    fun workflowReturnRoute(): WorkflowsRoute {
+        val draftReturn = workflowRoute.draftReturn
+        val showDirectory = draftReturn?.action == WorkflowDraftAction.Create && listWidth == null
+        return workflowRoute.copy(
+            mode = WorkflowsMode.Directory,
+            id = workflowRoute.id.takeUnless { showDirectory },
+            tab = if (showDirectory) WorkflowTab.Instructions else workflowRoute.tab,
+            draftReturn = draftReturn?.takeIf { it.restoreFocus },
+        )
+    }
+
     fun returnToWorkflows() {
         clearConversationLinks()
         if (workflowOrigin.artifacts?.sourceId != null) {
             finishWorkflowArtifactSource(restore = true)
         }
         navigation = workflowOrigin
-        val draftReturn = workflowRoute.draftReturn
-        val showDirectory = draftReturn?.action == WorkflowDraftAction.Create && listWidth == null
-        changeWorkflowRoute(
-            workflowRoute.copy(
-                mode = WorkflowsMode.Directory,
-                id = workflowRoute.id.takeUnless { showDirectory },
-                tab = if (showDirectory) WorkflowTab.Instructions else workflowRoute.tab,
-                draftReturn = draftReturn?.takeIf { it.restoreFocus },
-            ),
-        )
+        changeWorkflowRoute(workflowReturnRoute())
     }
 
     fun openSearchArtifact(searchResultId: String, visit: ArtifactPreviewVisit? = null) {
@@ -2135,12 +2142,14 @@ internal fun OkouApp(
     }
     val newChat = target as? WorkspaceTarget.NewChat
     val wideWelcome = listWidth != null && target == WorkspaceTarget.List && composer != null
-    val newTarget =
-        when {
-            newChat != null -> ComposerTarget(projectId = newChat.projectId)
-            wideWelcome -> ComposerTarget()
+    fun draftTarget(destination: WorkspaceTarget): ComposerTarget? =
+        when (destination) {
+            is WorkspaceTarget.NewChat -> ComposerTarget(projectId = destination.projectId)
+            WorkspaceTarget.List ->
+                if (listWidth != null && composer != null) ComposerTarget() else null
             else -> null
         }
+    val newTarget = draftTarget(target)
     val activeComposerKey =
         (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" } ?: newTarget?.key
     LaunchedEffect(activeComposerKey) {
@@ -2476,6 +2485,8 @@ internal fun OkouApp(
             !chatFromWorkflows
     val phoneHubBack = if (phonePage) selectedHubDetail else null
     val hubWorkflowHandlesBack = selectedHubDetail == HubDetailKind.Workflow
+    val workflowGuardActive =
+        handoffPending || workflowInput?.value?.let { it.editing != null || it.writing } == true
     val settingsPredictiveBackEnabled =
         !directTool && settings != null && settings != SettingsDestination.Instructions
     val searchPredictiveBackEnabled =
@@ -2490,37 +2501,6 @@ internal fun OkouApp(
             inlineArtifactLink == null &&
             (listWidth == null || navigation.search == SearchRoute.Open) &&
             workflowInput?.value?.let { !it.writing && it.editing?.draft?.changed != true } != false
-    val primaryOwnsBack =
-        settingsPredictiveBackEnabled ||
-            phoneDetailReturnsToStart ||
-            searchPredictiveBackEnabled ||
-            phoneHubBack == HubDetailKind.Artifact ||
-            phoneHubBack == HubDetailKind.Connector
-    BackHandler(
-        !directTool &&
-            !primaryOwnsBack &&
-            !hubWorkflowHandlesBack &&
-            (codeVisit != null ||
-                settings != null ||
-                showWorkspaceBack ||
-                searchActive ||
-                findVisit != null),
-        onBack = {
-            if (codeVisit != null) closeCodeReader()
-            else if (selectedHubDetail == HubDetailKind.Artifact) closeHubArtifactDetail()
-            else if (selectedHubDetail == HubDetailKind.Connector) closeHubConnectorDetail()
-            else if (
-                settings == null &&
-                    searchActive &&
-                    (listWidth == null ||
-                        navigation.search == SearchRoute.Open ||
-                        managingChatConnectors)
-            )
-                closeSearch()
-            else back()
-        },
-    )
-    BackHandler(enabled = shareVisit != null, onBack = ::finishShare)
     DisposableEffect(defaultModel, visibleConversationId != null) {
         defaultModel?.showConversation(visibleConversationId != null)
         onDispose { defaultModel?.showConversation(false) }
@@ -2681,6 +2661,17 @@ internal fun OkouApp(
     }
 
     val workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt)
+    fun leaveDirectConnector() {
+        if (workflowConnectorVisit != null) {
+            workflowConnectionReturn = workflowConnectorVisit
+            workflowConnectorVisit = null
+        } else {
+            connectorPermissionsReturnKey =
+                chatConnectorVisit?.takeIf { it.openPermissions }?.composerKey
+            chatConnectorVisit = null
+        }
+    }
+
     fun directConnectorContent(page: WorkspaceScreen.DirectConnector): @Composable () -> Unit = {
         DirectConnectorDetailScreen(
             model = connectors,
@@ -2690,16 +2681,9 @@ internal fun OkouApp(
             initialAccountId = page.accountId,
             ownsVisibility = false,
             initialPermissions = page.openPermissions,
-        ) {
-            if (workflowConnectorVisit != null) {
-                workflowConnectionReturn = workflowConnectorVisit
-                workflowConnectorVisit = null
-            } else {
-                connectorPermissionsReturnKey =
-                    chatConnectorVisit?.composerKey.takeIf { page.openPermissions }
-                chatConnectorVisit = null
-            }
-        }
+            handleSystemBack = false,
+            close = ::leaveDirectConnector,
+        )
     }
 
     fun directWorkflowContent(route: WorkflowsRoute): @Composable () -> Unit = {
@@ -2773,6 +2757,8 @@ internal fun OkouApp(
                         } else null,
                     connectionReturn = workflowConnectionReturn,
                     onConnectionFocusRestored = { workflowConnectionReturn = null },
+                    handleRootBack = false,
+                    viewport = window,
                 )
             }
         }
@@ -3185,13 +3171,14 @@ internal fun OkouApp(
         }
     val inlineArtifactStateKey =
         remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
-    val mainDetailPage =
+    fun mainPage(destination: WorkspaceTarget, draft: ComposerTarget? = draftTarget(destination)) =
         WorkspaceDetailPage.Main(
-            target,
-            ((target as? WorkspaceTarget.Chat)?.id ?: newTarget?.key)?.let(
+            destination,
+            ((destination as? WorkspaceTarget.Chat)?.id ?: draft?.key)?.let(
                 conversations::composerKey,
             ),
         )
+    val mainDetailPage = mainPage(target, newTarget)
     val detailPage =
         when {
             searchActive && activeHubDetailKind != null ->
@@ -3200,7 +3187,7 @@ internal fun OkouApp(
             inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
                 WorkspaceDetailPage.InlineArtifact(
                     inlineArtifactStateKey,
-                    mainDetailPage.composerKey ?: mainDetailPage,
+                    mainDetailPage.key,
                 )
             resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
             showingFind -> WorkspaceDetailPage.Find(findVisit.threadId)
@@ -3218,15 +3205,183 @@ internal fun OkouApp(
                         WorkspaceDetailOrigin.ForYou
                     target is WorkspaceTarget.NewChat ->
                         recoveryNewChatOrigin?.let { origin ->
-                            WorkspaceDetailOrigin.Recovery(
-                                origin.artifacts?.sourceId?.let { WorkspaceTarget.Chat(it) }
-                                    ?: origin.target,
-                            )
+                            WorkspaceDetailOrigin.Recovery(navigationTarget(origin))
                         }
                     else -> null
                 },
         )
     val detailViewport = IntSize(window.width - (listWidth.takeIf { showList } ?: 0), window.height)
+    fun contextualBackKey(): Any? {
+        if (linkedFrom != null) {
+            val origin = linkedFrom.navigation
+            if (origin.chatResourcesId != null)
+                return WorkspaceDetailPage.Resources(origin.chatResourcesId)
+            if (origin.chatArtifactLink != null) {
+                if (
+                    (origin.chatArtifactLink == RetainedExternalImagePreview ||
+                        origin.chatArtifactLink == MermaidChatImageSource) &&
+                        linkedFrom.preview == null
+                )
+                    return null
+                return origin.inlineArtifactPageKey()
+            }
+            return mainPage(navigationTarget(origin)).key
+        }
+        val recoveryOrigin = recoveryNewChatOrigin
+        val page =
+            when {
+                recoveryOrigin != null && target is WorkspaceTarget.NewChat ->
+                    mainPage(navigationTarget(recoveryOrigin))
+                returnsToForYou -> mainPage(WorkspaceTarget.ForYou)
+                artifactSource != null -> WorkspaceDetailPage.Hub(HubDetailKind.Artifact)
+                else -> return null
+            }
+        return page.key
+    }
+    val detailPredictiveBack =
+        if (
+            settings != null ||
+                directTool ||
+                activeShare != null ||
+                findVisit?.target != null ||
+                managingChatConnectors
+        )
+            null
+        else
+            when (detailPage) {
+                is WorkspaceDetailPage.FullCode ->
+                    WorkspacePredictiveBackSpec(mainDetailPage.key, ::closeCodeReader)
+                is WorkspaceDetailPage.InlineArtifact ->
+                    WorkspacePredictiveBackSpec(
+                        detailPage.ownerKey,
+                        onBack = { closeResources(returnToCard = true) },
+                    )
+                is WorkspaceDetailPage.Resources ->
+                    WorkspacePredictiveBackSpec(
+                        mainDetailPage.key,
+                        onBack = { closeResources(returnToActions = true) },
+                    )
+                is WorkspaceDetailPage.Find ->
+                    WorkspacePredictiveBackSpec(
+                        mainDetailPage.key,
+                        onBack = ::back,
+                        fadeOnly = true,
+                    )
+                is WorkspaceDetailPage.Main ->
+                    if (
+                        !searchActive ||
+                            listWidth != null && navigation.search == SearchRoute.OpenBeforeLink
+                    ) {
+                        contextualBackKey()
+                            ?.takeUnless { it == detailRoute.key }
+                            ?.let {
+                                WorkspacePredictiveBackSpec(it, ::back)
+                            }
+                    } else null
+                is WorkspaceDetailPage.Hub -> null
+            }
+    val phonePredictiveBack =
+        when {
+            phoneHubBack == HubDetailKind.Artifact ->
+                WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::closeHubArtifactDetail)
+            phoneHubBack == HubDetailKind.Connector ->
+                WorkspacePredictiveBackSpec(
+                    if (managingChatConnectors) WorkspacePhonePane.ContextualHub
+                    else WorkspacePhonePane.Start,
+                    ::closeHubConnectorDetail,
+                )
+            phoneHubBack == HubDetailKind.Workflow &&
+                !managingChatConnectors &&
+                !workflowGuardActive ->
+                WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::closeHubWorkflowDetail)
+            phoneDetailReturnsToStart ->
+                WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::back)
+            else -> null
+        }
+    val outerPredictiveBack =
+        when (screen) {
+            is WorkspaceScreen.DirectConnector -> {
+                val parent =
+                    if (workflowConnectorVisit != null && opensWorkflowDirectly(workflowRoute))
+                        WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
+                    else WorkspaceScreen.Workspace(workspaceDepth)
+                WorkspacePredictiveBackSpec(
+                    parent.key,
+                    onBack = {
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        connectors?.select(null)
+                        leaveDirectConnector()
+                    },
+                )
+            }
+            is WorkspaceScreen.DirectWorkflow ->
+                if (!workflowGuardActive) {
+                    WorkspacePredictiveBackSpec(
+                        WorkspaceScreen.Workspace(workspaceDepth).key,
+                        onBack = { closeWorkflows() },
+                    )
+                } else null
+            is WorkspaceScreen.Settings ->
+                if (settingsPredictiveBackEnabled) {
+                    val parent =
+                        settingsParent?.let { WorkspaceScreen.Settings(it, workspaceDepth) }
+                            ?: WorkspaceScreen.Workspace(workspaceDepth)
+                    WorkspacePredictiveBackSpec(parent.key, ::back)
+                } else null
+            is WorkspaceScreen.Workspace ->
+                if (
+                    chatFromWorkflows &&
+                        !searchActive &&
+                        activeShare == null &&
+                        findVisit == null &&
+                        detailPage == mainDetailPage &&
+                        linkedFrom == null &&
+                        recoveryNewChatOrigin == null &&
+                        !returnsToForYou &&
+                        artifactSource == null
+                ) {
+                    val returnRoute = workflowReturnRoute()
+                    if (
+                        opensWorkflowDirectly(
+                            returnRoute,
+                            searchOpen = workflowOrigin.search.isOpen,
+                        )
+                    ) {
+                        val parent = WorkspaceScreen.DirectWorkflow(returnRoute, workflowDepth)
+                        WorkspacePredictiveBackSpec(parent.key, ::back)
+                    } else null
+                } else null
+        }
+    BackHandler(
+        !directTool &&
+            outerPredictiveBack == null &&
+            phonePredictiveBack == null &&
+            detailPredictiveBack == null &&
+            !searchPredictiveBackEnabled &&
+            !hubWorkflowHandlesBack &&
+            (codeVisit != null ||
+                settings != null ||
+                showWorkspaceBack ||
+                searchActive ||
+                findVisit != null),
+        onBack = {
+            if (codeVisit != null) closeCodeReader()
+            else if (selectedHubDetail == HubDetailKind.Artifact) closeHubArtifactDetail()
+            else if (selectedHubDetail == HubDetailKind.Connector) closeHubConnectorDetail()
+            else if (
+                settings == null &&
+                    findVisit?.target == null &&
+                    searchActive &&
+                    (listWidth == null ||
+                        navigation.search == SearchRoute.Open ||
+                        managingChatConnectors)
+            )
+                closeSearch()
+            else back()
+        },
+    )
+    BackHandler(enabled = shareVisit != null, onBack = ::finishShare)
     val searchMessageAnchor =
         navigation.searchMessageAnchor.takeIf {
             artifactSource == null && navigation.target == target
@@ -3254,23 +3409,7 @@ internal fun OkouApp(
                 contextualHub = managingChatConnectors,
                 hubDetail = phoneHubDetailVisible,
                 animateNavigation = animateNavigation,
-                predictiveBack =
-                    when {
-                        phoneHubBack == HubDetailKind.Artifact ->
-                            WorkspacePredictiveBackSpec(
-                                WorkspacePhonePane.Start,
-                                onBack = ::closeHubArtifactDetail,
-                            )
-                        phoneHubBack == HubDetailKind.Connector ->
-                            WorkspacePredictiveBackSpec(
-                                if (managingChatConnectors) WorkspacePhonePane.ContextualHub
-                                else WorkspacePhonePane.Start,
-                                onBack = ::closeHubConnectorDetail,
-                            )
-                        phoneDetailReturnsToStart ->
-                            WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, onBack = ::back)
-                        else -> null
-                    },
+                predictiveBack = phonePredictiveBack,
                 list = { listModifier ->
                     val retainHomeSnapshot = !managingChatConnectors
                     val transition =
@@ -3763,6 +3902,10 @@ internal fun OkouApp(
                             animateNavigation &&
                                 !conversationMissing &&
                                 !lostInMemoryArtifactPreview,
+                        captureBackPreview =
+                            detailPage is WorkspaceDetailPage.Main &&
+                                detailPage.target !is WorkspaceTarget.Chat,
+                        predictiveBack = detailPredictiveBack,
                     ) detailPane@{
                         if (searchActive && activeHubDetailKind != null) {
                             when (activeHubDetailKind) {
@@ -3851,6 +3994,9 @@ internal fun OkouApp(
                                                 pendingHubDiscard = null
                                             },
                                             handleSystemBack = hubWorkflowHandlesBack,
+                                            handleRootBack =
+                                                listWidth != null || managingChatConnectors,
+                                            viewport = detailViewport,
                                         )
                                     }
                                     if (workflowId != null) {
@@ -3992,6 +4138,7 @@ internal fun OkouApp(
                                         close,
                                         threads = list.threads,
                                         onSource = ::showArtifactSource,
+                                        handleSystemBack = detailPredictiveBack == null,
                                     )
                                 } else {
                                     ChatArtifactLinkPreview(
@@ -4002,6 +4149,7 @@ internal fun OkouApp(
                                         threadId = inlineArtifactThreadId,
                                         threads = list.threads,
                                         onSource = ::showArtifactSource,
+                                        handleSystemBack = detailPredictiveBack == null,
                                     )
                                 }
                             }
@@ -4071,6 +4219,8 @@ internal fun OkouApp(
                                                 )
                                             }
                                         } else null,
+                                    viewport = detailViewport,
+                                    handleRootBack = detailPredictiveBack == null,
                                 )
                             }
                             return@detailPane
@@ -4662,20 +4812,17 @@ internal fun OkouApp(
                 direction = ::workspaceScreenDirection,
                 contentKey = WorkspaceScreen::key,
                 enabled = animateNavigation,
-                retainBackPreviews = !directTool,
+                retainBackPreviews = true,
                 captureBackPreview =
                     screen is WorkspaceScreen.Settings ||
+                        (screen is WorkspaceScreen.DirectWorkflow &&
+                            displayedWorkflowState?.editing == null) ||
                         (screen is WorkspaceScreen.Workspace &&
                             (showChatList || searchPaneVisible) &&
                             visibleConversationId == null &&
+                            (listWidth == null || target !is WorkspaceTarget.Chat) &&
                             detailPage is WorkspaceDetailPage.Main),
-                predictiveBack =
-                    if (settingsPredictiveBackEnabled) {
-                        val parent =
-                            settingsParent?.let { WorkspaceScreen.Settings(it, workspaceDepth) }
-                                ?: WorkspaceScreen.Workspace(workspaceDepth)
-                        WorkspacePredictiveBackSpec(parent.key, onBack = ::back)
-                    } else null,
+                predictiveBack = outerPredictiveBack,
                 content = pageContent(),
             )
         }

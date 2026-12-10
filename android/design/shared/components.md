@@ -548,7 +548,11 @@ page and source inside the same viewport. On cancel, reverse to the original
 position. On completion, keep the destination stationary and fade the
 departing page from its current geometry over 120–250ms, proportional to the
 remaining distance. Workspace Search uses the existing fade-through and
-toolbar geometry along the gesture instead of the page transform.
+toolbar geometry along the gesture. In-conversation Find results stay at a
+fixed horizontal position at 100% scale with unclipped corners, fading from
+100% to 55% opacity with standard easing as the gesture progresses. Cancel
+restores 100% opacity. Release fades from the current opacity to transparent
+over 120–250ms, proportional to the remaining distance.
 
 ### Adaptive panel transitions
 

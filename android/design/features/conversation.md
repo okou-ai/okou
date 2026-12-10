@@ -1630,6 +1630,9 @@ ordering, and line breaks. Inline code stays with body text.
 Use the [250ms fade-through](../shared/components.md#motion) when opening
 Find, jumping to a match, returning to results and closing Find. Keep the
 query, result position and existing keyboard behavior across these changes.
+Predictive Back from Find results uses the fixed-position fade in
+[Motion](../shared/components.md#motion). Cancelling keeps the query, selection
+and result position. Back from an open match returns to Find results on release.
 
 Search the loaded snapshot at entry, covering current chat user and
 Okou text (including displayed feedback quotes, suggestion summaries, feedback

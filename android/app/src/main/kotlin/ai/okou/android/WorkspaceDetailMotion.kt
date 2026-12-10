@@ -40,19 +40,24 @@ internal data class WorkspaceDetailRoute(
     val origin: WorkspaceDetailOrigin? = null,
 ) {
     val key: Any
-        get() =
-            when (page) {
-                is WorkspaceDetailPage.Hub -> "hub:${page.kind.name}"
-                is WorkspaceDetailPage.Main -> page.mainKey()
-                is WorkspaceDetailPage.InlineArtifact -> page.stateKey
-                else -> page
-            }
+        get() = page.key
 }
+
+internal val WorkspaceDetailPage.key: Any
+    get() =
+        when (this) {
+            is WorkspaceDetailPage.Hub -> "hub:${kind.name}"
+            is WorkspaceDetailPage.Main -> composerKey ?: this
+            is WorkspaceDetailPage.InlineArtifact -> stateKey
+            else -> this
+        }
 
 internal fun workspaceDetailContent(
     route: WorkspaceDetailRoute,
     viewport: IntSize,
     animate: Boolean,
+    captureBackPreview: Boolean,
+    predictiveBack: WorkspacePredictiveBackSpec?,
     content: @Composable ColumnScope.() -> Unit,
 ): @Composable (Modifier) -> Unit = { modifier ->
     WorkspacePageHost(
@@ -62,6 +67,9 @@ internal fun workspaceDetailContent(
         transition = ::workspaceDetailTransition,
         contentKey = WorkspaceDetailRoute::key,
         enabled = animate,
+        retainBackPreviews = true,
+        captureBackPreview = captureBackPreview,
+        predictiveBack = predictiveBack,
     ) {
         Column(
             Modifier.fillMaxSize(),
@@ -109,8 +117,6 @@ private fun isFindPair(source: WorkspaceDetailPage, destination: WorkspaceDetail
             destination is WorkspaceDetailPage.Main &&
             destination.target == WorkspaceTarget.Chat(source.threadId))
 
-private fun WorkspaceDetailPage.Main.mainKey(): Any = composerKey ?: this
-
 private fun isConversationSubpage(
     source: WorkspaceDetailPage,
     destination: WorkspaceDetailPage,
@@ -120,7 +126,7 @@ private fun isConversationSubpage(
     return when (destination) {
         is WorkspaceDetailPage.Resources -> threadId == destination.threadId
         is WorkspaceDetailPage.FullCode -> threadId == destination.threadId
-        is WorkspaceDetailPage.InlineArtifact -> main.mainKey() == destination.ownerKey
+        is WorkspaceDetailPage.InlineArtifact -> main.key == destination.ownerKey
         else -> false
     }
 }

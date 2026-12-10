@@ -127,13 +127,28 @@ conversation update in place. With animations disabled, show the destination
 immediately and preserve the same focus, query, scroll and draft behavior.
 
 On a phone, swiping Back from a conversation opened from the list, New Chat,
-For You, or a selected search artifact or connector reveals the source pane.
-The same gesture previews the parent of a Settings page or the workspace
-behind Settings. The preview is a visual snapshot with no controls or focus.
+For You, or a selected search artifact, connector, or workflow reveals the
+source pane. The same gesture previews the parent of a Settings page or the
+workspace behind Settings.
+
+Within the detail pane, predictive Back returns from Chat resources,
+Full-screen code, an inline artifact, and Find results to the conversation.
+It also returns from a resource preview to the resource list, from a document
+image sequence to the document, and from a chat detour to its originating
+chat, For You, artifact, or recovery source. Direct workflow and connector
+pages preview their source. A clean workflow editor previews its detail page,
+and a chat started from a direct workflow can preview that workflow on return.
+In a wide layout, clip detail motion to the detail pane and keep the start
+pane stationary. Wide For You and search detail deselection keep their
+existing Back behavior on release.
+
+The preview is a visual snapshot with no controls or focus.
 Use the themed background when the source has yet to be drawn, including
 after reopening or following a deep link, or when window size, density,
-font scale, theme or language has changed. Use the same background when the
-source contains live native views and a visual preview is unavailable. Keep
+font scale, theme or language has changed. Use the same background for
+conversations, editors and previews whose live native views or redraw cost
+prevent recording. Use the themed background behind a document image visit
+in a mixed gallery because adjacent pages can contain native surfaces. Keep
 the current page interactive until the gesture completes. On release, finish
 from the current position.
 On cancellation, return to the original position with the same content,
@@ -142,9 +157,13 @@ focus and scroll state.
 When Workspace Search owns Back, contract the toolbar and reveal Home as the
 gesture progresses. Cancelling keeps the search field, selection, query and
 result position. Completing closes Search using the same return behavior as
-its toolbar Back button. The contextual connector hub, a foreground detail
-or a protected editor keeps its own Back behavior. The IME, menus, dialogs
-and sheets, including Personal Instructions, take precedence. IME insets
+its toolbar Back button. Returning from a selected Find match to results,
+same-chat anchor jumps, share selection, the contextual connector hub and
+the composer's workflow picker keep their Back behavior on release. A dirty
+workflow editor asks to discard changes on release. A workflow write or
+handoff keeps its existing Back guard. These actions show no page preview.
+The IME, menus, dialogs, full-screen image viewer and sheets, including
+Personal Instructions, take precedence. IME insets
 pause the page preview. Once Android delivers Back to the page, complete the
 navigation even if insets from the previous window are still present. At zero
 animation scale, apply the same Back action immediately on completion.

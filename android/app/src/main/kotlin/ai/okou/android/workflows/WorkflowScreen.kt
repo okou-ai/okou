@@ -17,6 +17,7 @@ import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
+import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
@@ -109,6 +110,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 private const val SECTION_EDITOR_FOCUS = "section"
@@ -175,6 +177,8 @@ internal fun WorkflowDetailHost(
     pendingDiscardAction: (() -> Unit)? = null,
     onClearPendingDiscard: () -> Unit = {},
     handleSystemBack: Boolean = true,
+    handleRootBack: Boolean = handleSystemBack,
+    viewport: IntSize = currentWindowSizeDp(),
 ) {
     val state = state ?: remember { WorkflowState() }
     val editing = state.editing
@@ -243,7 +247,7 @@ internal fun WorkflowDetailHost(
     val draftFocusAction = route.draftReturn?.action
     fun exitEditor() {
         val current = model?.state?.value ?: return
-        if (current.writing || current.editing !== editing) return
+        if (handoffPending || current.writing || current.editing !== editing) return
         if (editing?.draft?.changed == true) discard = true else model.edit(null)
     }
     fun back() {
@@ -253,12 +257,23 @@ internal fun WorkflowDetailHost(
             !handoffPending -> onBack()
         }
     }
-    if (handleSystemBack) {
-        BackHandler(
-            enabled = editing != null || !wide || route.id != null,
-            onBack = ::back,
-        )
-    }
+    val cleanEditorBack =
+        handleSystemBack &&
+            editing != null &&
+            !waitingForDetail &&
+            !editing.draft.changed &&
+            !state.writing &&
+            !handoffPending
+    BackHandler(
+        enabled =
+            handleSystemBack &&
+                !cleanEditorBack &&
+                (editing != null ||
+                    state.writing ||
+                    handoffPending ||
+                    (handleRootBack && (!wide || route.id != null))),
+        onBack = ::back,
+    )
     LaunchedEffect(pendingDiscardAction != null, editing != null, detail != null) {
         if (pendingDiscardAction != null && (editing == null || detail == null)) {
             onClearPendingDiscard()
@@ -294,8 +309,13 @@ internal fun WorkflowDetailHost(
 
     WorkspacePageHost(
         WorkflowPage(route.id, editing?.draft?.pageKey.takeIf { detail != null && model != null }),
-        currentWindowSizeDp(),
+        viewport,
         modifier.fillMaxSize(),
+        retainBackPreviews = true,
+        captureBackPreview = editing == null && !waitingForDetail,
+        predictiveBack =
+            if (cleanEditorBack) WorkspacePredictiveBackSpec("detail:${route.id}", ::exitEditor)
+            else null,
         direction = { from, to ->
             when {
                 from.workflowId != to.workflowId -> null

@@ -11,6 +11,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
+import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +73,7 @@ internal fun ChatArtifactLinkPreview(
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
+    handleSystemBack: Boolean = true,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
@@ -83,7 +86,7 @@ internal fun ChatArtifactLinkPreview(
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
-    BackHandler(onBack = onClose)
+    BackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
@@ -116,6 +119,8 @@ internal fun ChatArtifactResources(
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
+    viewport: IntSize = currentWindowSizeDp(),
+    handleRootBack: Boolean = true,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
@@ -193,18 +198,24 @@ internal fun ChatArtifactResources(
         }
     }
 
-    BackHandler(onBack = ::back)
     val destination =
         when {
             unavailable != null -> ResourcesPage.Unavailable(unavailable)
             selected != null -> ResourcesPage.Preview(selected)
             else -> ResourcesPage.List
         }
+    val showingPreview = destination is ResourcesPage.Preview
+    BackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
     val opening = page.catalogOpening
     WorkspacePageHost(
         destination,
-        currentWindowSizeDp(),
+        viewport,
         Modifier.fillMaxSize(),
+        retainBackPreviews = true,
+        captureBackPreview = destination == ResourcesPage.List,
+        predictiveBack =
+            if (showingPreview) WorkspacePredictiveBackSpec(ResourcesPage.List, onBack = ::back)
+            else null,
         direction = { from, to ->
             when {
                 from == ResourcesPage.List && to is ResourcesPage.Preview ->

@@ -1428,7 +1428,9 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Original title").assertDoesNotExist()
         compose.onNodeWithText("Handoff conversation").assertHeightIsAtLeast(56.dp).performClick()
         compose.onNodeWithTag("chat_artifact_resources").assertDoesNotExist()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithTag("conversation"))
+        back.commit()
         awaitText("Related chats")
         compose.onNodeWithText("Handoff conversation").assertIsDisplayed()
 

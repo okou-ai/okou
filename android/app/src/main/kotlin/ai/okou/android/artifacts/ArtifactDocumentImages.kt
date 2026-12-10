@@ -3,11 +3,11 @@ package ai.okou.android.artifacts
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
+import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -36,6 +36,7 @@ internal fun ArtifactDocumentLayers(
     wide: Boolean,
     expanded: Boolean,
     onOpenImage: () -> Unit,
+    captureDocumentPreview: Boolean = true,
     content: @Composable (ChatArtifactActions?) -> Unit,
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
@@ -49,11 +50,17 @@ internal fun ArtifactDocumentLayers(
     }
     val open = model.documentImages?.takeIf { it.artifactId == preview?.id }
     val visit = open?.visit?.takeIf { document != null }
+    val back = { if (open != null) model.closeDocumentImages(open) }
     val reading = rememberArtifactPageHolder()
     WorkspacePageHost(
         visit ?: DocumentPage,
         currentWindowSizeDp(),
         Modifier.fillMaxSize(),
+        retainBackPreviews = true,
+        captureBackPreview =
+            captureDocumentPreview && documentId != null && !expanded && visit == null,
+        predictiveBack =
+            if (visit != null) WorkspacePredictiveBackSpec(DocumentPage, back) else null,
         direction = { from, to ->
             when {
                 from == DocumentPage -> WorkspacePageDirection.Push
@@ -68,8 +75,6 @@ internal fun ArtifactDocumentLayers(
                 viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
                     model.documentImageModel(visit)
                 }
-            val back = { model.closeDocumentImages(open) }
-            BackHandler(onBack = back)
             LifecycleStartEffect(viewer) {
                 viewer.setActive(true, showCatalog = false)
                 onStopOrDispose { viewer.setActive(false) }
