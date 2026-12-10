@@ -1099,11 +1099,13 @@ internal fun OkouApp(
         if (!keepConnector) clearConnectorSelection()
     }
 
+    fun activeHubConnectorPermissions(): ConnectorUiState? =
+        connectors?.uiState?.value?.takeIf {
+            selectedHubDetail == HubDetailKind.Connector && it.permissionsOpen
+        }
+
     fun guardHubEdit(action: () -> Unit): Boolean {
-        val currentConnector =
-            connectors?.uiState?.value?.takeIf {
-                selectedHubDetail == HubDetailKind.Connector && it.permissionsOpen
-            }
+        val currentConnector = activeHubConnectorPermissions()
         if (currentConnector?.permissionSave == ConnectorPermissionSave.Saving) return false
         if (currentConnector?.permissionSavePlan(Clock.System.now()) != null) {
             pendingPermissionExit = action
@@ -3314,9 +3316,13 @@ internal fun OkouApp(
                                             activeHubSearch,
                                             searchInputFocus,
                                             enabled =
-                                                workflowInput?.value?.let {
-                                                    it.editing == null && !it.writing
-                                                } ?: true,
+                                                !(selectedHubDetail == HubDetailKind.Connector &&
+                                                    connectorState.permissionsOpen &&
+                                                    connectorState.permissionSave ==
+                                                        ConnectorPermissionSave.Saving) &&
+                                                    (workflowInput?.value?.let {
+                                                        it.editing == null && !it.writing
+                                                    } ?: true),
                                             focusOnEntry = focusSearch,
                                             onFocused = {
                                                 focusSearch = false
@@ -3390,11 +3396,10 @@ internal fun OkouApp(
                                 onSelectType = { next ->
                                     val defersUntilDiscard =
                                         workflowInput?.value?.editing?.draft?.changed == true ||
-                                            (selectedHubDetail == HubDetailKind.Connector &&
-                                                connectorState.permissionsOpen &&
-                                                connectorState.permissionSavePlan(
+                                            activeHubConnectorPermissions()
+                                                ?.permissionSavePlan(
                                                     Clock.System.now(),
-                                                ) != null)
+                                                ) != null
                                     guardHubEdit {
                                         when (next) {
                                             WorkspaceSearchType.Artifacts -> {

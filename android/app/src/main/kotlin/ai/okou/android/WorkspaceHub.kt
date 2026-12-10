@@ -151,7 +151,8 @@ internal fun WorkspaceHubPane(
     val workflowWriting = resolvedWorkflowState.writing
     val hubWriting =
         workflowWriting ||
-            (connectorState.permissionsOpen &&
+            (connectorSelectedSlug != null &&
+                connectorState.permissionsOpen &&
                 connectorState.permissionSave == ConnectorPermissionSave.Saving)
     val artifactQuery = ArtifactQuery(artifactPage.filter, searchState.keyword)
     val artifactFilterFocus = remember { FocusRequester() }
