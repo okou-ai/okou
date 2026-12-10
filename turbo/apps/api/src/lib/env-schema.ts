@@ -185,11 +185,6 @@ function billingAndMessagingEnvSchema() {
     OKOU_REWARD_CATALOG_PRODUCT_ID: string()
       .regex(/^prod_[A-Za-z0-9_]+$/)
       .optional(),
-    OKOU_TASK_INVOICE_OFFERS_ONLY: zEnum([
-      "true",
-      "false",
-      "capped-tasks",
-    ]).optional(),
     OKOU_PRICE_CREDIT_SINGLE: string().min(1).optional(),
     OKOU_PRICE_PLAN_GRANT_PRO: string().min(1).optional(),
     OKOU_PRICE_PLAN_GRANT_TEAM: string().min(1).optional(),
