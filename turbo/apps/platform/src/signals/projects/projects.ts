@@ -416,17 +416,8 @@ export const createProject$ = command(
       });
     }
     set(closeProjectDialog$, dialog);
-    const [settled] = await Promise.allSettled([confirmation]);
+    const result = await confirmation;
     signal.throwIfAborted();
-    if (settled.status === "rejected") {
-      set(owner.optimisticCreates$, (events) => {
-        return events.filter((event) => {
-          return event.eventId !== eventId;
-        });
-      });
-      throw settled.reason;
-    }
-    const result = settled.value;
     await set(syncProjects$, signal);
     await set(catchUpChatThreadEventSource$, signal);
     return result.body;
