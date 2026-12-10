@@ -76,12 +76,21 @@ export const selectDirectRunOwner$ = command(
           userId: agentRuns.userId,
           orgId: agentRuns.orgId,
           chatThreadId: agentRuns.chatThreadId,
+          startedAt: agentRuns.startedAt,
         }),
     );
     const slot = db.$with("direct_selected_owner").as(
       db
         .update(activeAgentRuns)
-        .set({ lastHeartbeatAt: at })
+        .set({
+          lastHeartbeatAt: at,
+          status: "running",
+          startedAt: sql`${changed.startedAt}`,
+          runnerId: args.target.runnerId,
+          runnerHeartbeatGeneration: args.target.heartbeatGeneration,
+          runnerHostname: args.target.hostname,
+          cancellationRecoveryCompleted: false,
+        })
         .from(changed)
         .where(
           and(

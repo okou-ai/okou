@@ -9,6 +9,7 @@ import { safeSqlStateCode } from "../../lib/pg-errors";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
 
 import type { AgentEvent, RunEventBatch } from "../../lib/run-events";
@@ -284,6 +285,27 @@ const materializeAdmittedRunOutputEvents$ = command(
         patch: { firstAssistantEventAcknowledgedAt: acknowledgedAt },
         where: firstAssistantClaimWhere,
       });
+      const claimedRun = db.$with("run_output_first_assistant_run").as(
+        db
+          .update(agentRuns)
+          .set({
+            firstAssistantEventAcknowledgedAt:
+              plan.patch.firstAssistantEventAcknowledgedAt,
+          })
+          .where(plan.where)
+          .returning(plan.returning),
+      );
+      const claimedActive = db.$with("run_output_first_assistant_active").as(
+        db
+          .update(activeAgentRuns)
+          .set({
+            firstAssistantEventAcknowledgedAt:
+              plan.patch.firstAssistantEventAcknowledgedAt,
+          })
+          .from(claimedRun)
+          .where(eq(activeAgentRuns.runId, claimedRun.id))
+          .returning({ runId: activeAgentRuns.runId }),
+      );
       const [firstAssistantClaim] =
         (await observeRunOutputAuxiliaryWrite(
           args,
@@ -293,13 +315,13 @@ const materializeAdmittedRunOutputEvents$ = command(
             startedAt: acknowledgementStartedAt,
           },
           db
-            .update(agentRuns)
-            .set({
-              firstAssistantEventAcknowledgedAt:
-                plan.patch.firstAssistantEventAcknowledgedAt,
+            .with(claimedRun, claimedActive)
+            .select({
+              id: claimedRun.id,
+              apiStartedAt: claimedRun.apiStartedAt,
             })
-            .where(plan.where)
-            .returning(plan.returning),
+            .from(claimedRun)
+            .leftJoin(claimedActive, eq(claimedActive.runId, claimedRun.id)),
           signal,
         )) ?? [];
       firstAssistantAcknowledgement = firstAssistantClaim?.apiStartedAt
