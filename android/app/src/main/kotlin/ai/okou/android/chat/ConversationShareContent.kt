@@ -106,13 +106,21 @@ internal fun ConversationShareChoice(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Checkbox(checked = selected, onCheckedChange = null)
-            ConversationShareMessage(message, Modifier.weight(1f))
+            ConversationShareMessage(message, Modifier.weight(1f), selected = selected)
         }
     }
 }
 
 @Composable
-private fun ConversationShareMessage(message: HistoryMessage, modifier: Modifier = Modifier) {
+internal fun ConversationShareMessage(
+    message: HistoryMessage,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
+    val mutedForeground = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val quoteBorderColor = if (selected) colors.onSecondaryContainer else colors.outlineVariant
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(
@@ -120,35 +128,70 @@ private fun ConversationShareMessage(message: HistoryMessage, modifier: Modifier
                 else R.string.app_name,
             ),
             style = MaterialTheme.typography.titleSmall,
+            color = foreground,
         )
-        message.blocks.forEach { block ->
-            when (block.kind) {
-                HistoryBlockKind.Text ->
-                    if (message.role == HistoryRole.Assistant) {
-                        HistoryMarkdown(
-                            block.text,
-                            MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = message.id,
-                            artifactTurnKey = message.id,
-                            compactReply = true,
+        if (message.role == HistoryRole.User) {
+            if (message.blocks.any { it.kind != HistoryBlockKind.Attachment }) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UserMessageBlocks(
+                        blocks = message.blocks,
+                        style = MaterialTheme.typography.bodyLarge,
+                        foreground = foreground,
+                        mutedForeground = mutedForeground,
+                        quoteBorderColor = quoteBorderColor,
+                        trigger = message.trigger,
+                    )
+                }
+            }
+            for (block in message.blocks) {
+                if (block.kind == HistoryBlockKind.Attachment) {
+                    block.title?.takeIf(String::isNotBlank)?.let { title ->
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedForeground,
                         )
-                    } else {
-                        Text(block.text, style = MaterialTheme.typography.bodyLarge)
                     }
-                HistoryBlockKind.Attachment ->
-                    Text(block.title.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                HistoryBlockKind.Reference ->
-                    Text(block.title.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                HistoryBlockKind.Feedback ->
-                    block.feedback?.let { feedback ->
-                        Text(feedback.displayQuote, style = MaterialTheme.typography.bodyLarge)
-                        feedback.note.forEach {
-                            Text(it.title ?: it.text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else {
+            for ((index, block) in message.blocks.withIndex()) {
+                when (block.kind) {
+                    HistoryBlockKind.Text ->
+                        if (message.role == HistoryRole.Assistant) {
+                            HistoryMarkdown(
+                                block.text,
+                                MaterialTheme.typography.bodyLarge.copy(color = foreground),
+                                artifacts = null,
+                                messageId = "${message.id}/$index",
+                                artifactTurnKey = message.id,
+                                compactReply = true,
+                                readOnlyLabels = true,
+                            )
+                        } else {
+                            Text(
+                                block.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = foreground,
+                            )
                         }
-                    }
-                HistoryBlockKind.Error,
-                HistoryBlockKind.Unsupported -> Unit
+                    HistoryBlockKind.Attachment ->
+                        block.title?.takeIf(String::isNotBlank)?.let { title ->
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mutedForeground,
+                            )
+                        }
+                    HistoryBlockKind.Reference,
+                    HistoryBlockKind.Feedback ->
+                        ConversationMeta(
+                            block.title ?: stringResource(R.string.history_reference),
+                            color = mutedForeground,
+                        )
+                    HistoryBlockKind.Error,
+                    HistoryBlockKind.Unsupported -> Unit
+                }
             }
         }
     }
