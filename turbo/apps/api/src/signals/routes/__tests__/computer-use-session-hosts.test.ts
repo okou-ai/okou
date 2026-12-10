@@ -5,7 +5,10 @@ import {
   computerUseSessionHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
-import { computerUseAccessRevokedEvent } from "@okouai/api-contracts/contracts/realtime";
+import {
+  computerUseAccessChangedEvent,
+  computerUseAccessRevokedEvent,
+} from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -1504,5 +1507,118 @@ describe("Native Computer Use session authentication", () => {
       }),
       [401],
     );
+  });
+
+  it("publishes accessChanged to online desktop hosts when remote device access changes", async () => {
+    const api = createBddApi(context);
+    const owner = api.user({
+      orgId: `org_${randomUUID()}`,
+      orgRole: "org:admin",
+    });
+    const sessionId = `sess_${randomUUID()}`;
+    setAuthToken(owner, sessionId);
+    setProviderAuthority(owner, sessionId);
+
+    const registered = await accept(
+      sessionHosts().register({
+        headers: sessionHeaders,
+        body: runtimeBody({
+          appVersion: shippedDesktopMinimumVersion ?? undefined,
+        }),
+      }),
+      [200],
+    );
+    const channel = registered.body.commandNotifications.channelName;
+
+    const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const directory = await accept(
+      remoteDevices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    const device = directory.body.devices.find((candidate) => {
+      return candidate.connections.some((connection) => {
+        return (
+          connection.kind === "desktop" &&
+          connection.id === registered.body.hostId
+        );
+      });
+    });
+    expect(device).toBeDefined();
+    if (!device) {
+      throw new Error("Expected desktop remote device in directory");
+    }
+
+    await accept(
+      remoteDevices.setAccess({
+        headers: sessionHeaders,
+        params: { deviceId: device.id },
+        body: { mode: "for", hours: 1 },
+      }),
+      [200],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(1);
+
+    await accept(
+      remoteDevices.setAccess({
+        headers: sessionHeaders,
+        params: { deviceId: device.id },
+        body: {
+          mode: "until",
+          expiresAt: new Date(
+            nowDate().getTime() + 2 * 3_600_000,
+          ).toISOString(),
+        },
+      }),
+      [200],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(2);
+
+    await accept(
+      remoteDevices.setAccess({
+        headers: sessionHeaders,
+        params: { deviceId: device.id },
+        body: { mode: "always" },
+      }),
+      [200],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(3);
+
+    await accept(
+      remoteDevices.setAccess({
+        headers: sessionHeaders,
+        params: { deviceId: device.id },
+        body: { mode: "denied" },
+      }),
+      [200],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(4);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBe(1);
   });
 });

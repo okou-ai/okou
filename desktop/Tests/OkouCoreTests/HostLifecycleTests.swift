@@ -41,6 +41,7 @@ private actor NotificationBoundary: CommandNotifications {
     return stream.stream
   }
   func refresh() { continuation?.yield(.refresh) }
+  func accessChanged() { continuation?.yield(.accessChanged) }
   func unavailable() { continuation?.yield(.unavailable("Notification connection unavailable", code: 80003)) }
   func reconnect() { continuation?.yield(.ready) }
   func renew() async throws -> JSONValue {
@@ -121,6 +122,7 @@ private func notificationTestSession() -> URLSession {
 
 private func notificationTestRuntime(
   session: URLSession, notifications: NotificationBoundary,
+  enableRemoteAccessSync: Bool = false,
   now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
   awakeNow: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
   tokenProvider: @escaping @Sendable (Bool) async throws -> String = { _ in "clerk-session" },
@@ -132,7 +134,8 @@ private func notificationTestRuntime(
       now: now, awakeNow: awakeNow),
     executor: CommandExecutor(),
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.0",
-    notifications: notifications, tokenProvider: tokenProvider, onChange: onChange)
+    notifications: notifications, enableRemoteAccessSync: enableRemoteAccessSync,
+    tokenProvider: tokenProvider, onChange: onChange)
 }
 
 private final class HTTPBoundary: @unchecked Sendable {
@@ -2041,6 +2044,96 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     pending.reply(response)
     await start.value
     await fulfillment(of: [synchronized], timeout: 3)
+    await runtime.stop()
+  }
+
+  func testRemoteAccessSyncsOnRegisterRealtimeChangeAndUpdate() async throws {
+    let streamStarted = expectation(description: "Notification stream started")
+    let initialLoaded = expectation(description: "Initial remote device access loaded")
+    let realtimeLoaded = expectation(description: "Realtime accessChanged refreshed access state")
+    let updatedLoaded = expectation(description: "updateAccess published updated access state")
+    let initialSeen = CompletionFlag()
+    let realtimeSeen = CompletionFlag()
+    let updatedSeen = CompletionFlag()
+    let directoryCalls = RequestCount()
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    let notifications = NotificationBoundary(attachedOnStart: false) {
+      streamStarted.fulfill()
+    }
+    let deviceId = "00000000-0000-0000-0000-0000000000aa"
+    let hostId = "00000000-0000-0000-0000-000000000001"
+    let timedExpiry = RemoteDeviceAccessState.formatISO8601(Date().addingTimeInterval(3600))
+    let extendedExpiry = RemoteDeviceAccessState.formatISO8601(Date().addingTimeInterval(2 * 3600))
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse(presence: true))
+      } else if path == "/api/remote-devices/directory" {
+        let call = directoryCalls.next()
+        let allowed = call >= 2
+        let expiresAt: JSONValue = call >= 2 ? .string(timedExpiry) : .null
+        connection.reply(.object([
+          "devices": .array([
+            .object([
+              "id": .string(deviceId),
+              "displayName": .string("lisa"),
+              "accessAllowed": .bool(allowed),
+              "accessExpiresAt": expiresAt,
+              "connections": .array([
+                .object([
+                  "id": .string(hostId),
+                  "kind": .string("desktop"),
+                  "displayName": .string("lisa"),
+                  "lastSeenAt": .null,
+                  "sshDependencyIds": .array([]),
+                ])
+              ]),
+            ])
+          ])
+        ]))
+      } else if path == "/api/remote-devices/\(deviceId)/access" {
+        XCTAssertEqual(connection.request.httpMethod, "PUT")
+        XCTAssertEqual(connection.body["mode"], .string("until"))
+        connection.reply(.object([
+          "id": .string(deviceId),
+          "displayName": .string("lisa"),
+          "accessAllowed": .bool(true),
+          "accessExpiresAt": .string(extendedExpiry),
+        ]))
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request: \(path)")
+      }
+    }
+    let runtime = notificationTestRuntime(
+      session: session, notifications: notifications, enableRemoteAccessSync: true,
+      onChange: { state in
+        guard let access = state.accessState else { return }
+        if !access.accessAllowed && !initialSeen.value {
+          initialSeen.finish()
+          initialLoaded.fulfill()
+        } else if access.accessAllowed && access.accessExpiresAt != nil && !realtimeSeen.value {
+          realtimeSeen.finish()
+          realtimeLoaded.fulfill()
+        } else if access.accessAllowed,
+          let expiresAt = access.accessExpiresAt,
+          let target = RemoteDeviceAccessState.parseISO8601(extendedExpiry),
+          abs(expiresAt.timeIntervalSince(target)) < 1,
+          !updatedSeen.value
+        {
+          updatedSeen.finish()
+          updatedLoaded.fulfill()
+        }
+      })
+    await runtime.start()
+    await fulfillment(of: [streamStarted, initialLoaded], timeout: 3)
+    await notifications.accessChanged()
+    await fulfillment(of: [realtimeLoaded], timeout: 3)
+    let updated = try await runtime.updateAccess(.hours2)
+    XCTAssertTrue(updated.accessAllowed)
+    await fulfillment(of: [updatedLoaded], timeout: 3)
     await runtime.stop()
   }
 
