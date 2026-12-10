@@ -4,7 +4,7 @@ import {
   connectorAccountTargetKey,
   type ConnectorAccountConnection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, inArray } from "drizzle-orm";
@@ -59,7 +59,7 @@ function builtinMcpConnectors(
         needsReconnect: connectors.needsReconnect,
         tokenExpiresAt: connectors.tokenExpiresAt,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .innerJoin(
         connectors,
@@ -71,9 +71,9 @@ function builtinMcpConnectors(
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
         ),
       );
     return rows.flatMap((row) => {
@@ -228,20 +228,20 @@ export function runMcpConnectorList(
     }
     return await get(db$)
       .select({ connector: customConnectorDefinitionSelection() })
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .innerJoin(
         orgCustomConnectors,
         and(
-          eq(orgCustomConnectors.orgId, agentRuns.orgId),
+          eq(orgCustomConnectors.orgId, activeAgentRuns.orgId),
           inArray(orgCustomConnectors.id, connectorIds),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
           eq(orgCustomConnectors.enabled, true),
           eq(orgCustomConnectors.mcpTransport, "streamable-http"),
         ),

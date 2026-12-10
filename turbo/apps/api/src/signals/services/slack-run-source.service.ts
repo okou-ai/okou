@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { and, eq, isNull, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatSlackContext } from "@okouai/db/schema/chat-slack-context";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
@@ -35,12 +35,12 @@ const sourceChannel$ = command(
         senderUserId: chatSlackContext.senderUserId,
         channelId: chatSlackContext.channelId,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatEvents,
         and(
-          eq(chatEvents.runId, agentRuns.id),
-          eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
+          eq(chatEvents.runId, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
           eq(chatEvents.eventType, "input.prompt"),
           eq(chatEvents.contextType, "slack"),
         ),
@@ -86,9 +86,9 @@ const sourceChannel$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
           args.channel
             ? eq(chatSlackContext.channelId, args.channel)
             : undefined,

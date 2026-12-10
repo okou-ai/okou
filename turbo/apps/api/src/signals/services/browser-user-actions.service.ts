@@ -24,7 +24,7 @@ import {
   type BrowserUserActionInputField,
   type BrowserUserActionPayload,
 } from "@okouai/db/jsonb-contracts/browser-user-action";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { browserUserActionRequests } from "@okouai/db/schema/browser-user-action-request";
@@ -917,15 +917,15 @@ const prepareBrowserUserAction$ = command(
     const db = get(db$);
     const [run] = await db
       .select({
-        chatThreadId: agentRuns.chatThreadId,
+        chatThreadId: activeAgentRuns.chatThreadId,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
-          inArray(agentRuns.status, ["pending", "running"]),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
         ),
       )
       .limit(1);
@@ -1059,15 +1059,15 @@ function browserUserActionCreationPlan(args: {
   const query = new QueryBuilder();
   const runQuery = query
     .select({ id: chatThreads.id })
-    .from(agentRuns)
-    .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+    .from(activeAgentRuns)
+    .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
     .where(
       and(
-        eq(agentRuns.id, args.runId),
-        eq(agentRuns.orgId, args.orgId),
-        eq(agentRuns.userId, args.userId),
-        eq(agentRuns.chatThreadId, args.chatThreadId),
-        inArray(agentRuns.status, ["pending", "running"]),
+        eq(activeAgentRuns.runId, args.runId),
+        eq(activeAgentRuns.orgId, args.orgId),
+        eq(activeAgentRuns.userId, args.userId),
+        eq(activeAgentRuns.chatThreadId, args.chatThreadId),
+        inArray(activeAgentRuns.status, ["pending", "running"]),
         eq(chatThreads.userId, args.userId),
         eq(chatThreads.orgId, args.orgId),
       ),

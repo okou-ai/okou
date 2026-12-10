@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import {
   chatEmailContext,
@@ -43,11 +43,11 @@ export const emailRunSource$ = command(
         messageId: emailChannelMessages.messageId,
         references: emailChannelMessages.references,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatEvents,
         and(
-          eq(chatEvents.runId, agentRuns.id),
+          eq(chatEvents.runId, activeAgentRuns.runId),
           eq(chatEvents.contextType, "email"),
         ),
       )
@@ -55,7 +55,7 @@ export const emailRunSource$ = command(
         chatEmailContext,
         and(
           eq(chatEmailContext.id, chatEvents.contextId),
-          eq(chatEmailContext.chatThreadId, agentRuns.chatThreadId),
+          eq(chatEmailContext.chatThreadId, activeAgentRuns.chatThreadId),
         ),
       )
       .innerJoin(
@@ -66,7 +66,7 @@ export const emailRunSource$ = command(
         emailChatThreadRoutes,
         and(
           eq(emailChatThreadRoutes.id, emailChannelMessages.routeId),
-          eq(emailChatThreadRoutes.chatThreadId, agentRuns.chatThreadId),
+          eq(emailChatThreadRoutes.chatThreadId, activeAgentRuns.chatThreadId),
         ),
       )
       .innerJoin(
@@ -78,9 +78,9 @@ export const emailRunSource$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
           eq(emailUserLinks.userId, args.userId),
           eq(emailUserLinks.orgId, args.orgId),
           isNull(emailUserLinks.disconnectedAt),

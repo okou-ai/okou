@@ -3,7 +3,7 @@ import {
   connectorRuntimeTargetKey,
   type ConnectorRuntimeTarget,
 } from "@okouai/api-contracts/contracts/runners";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
@@ -23,7 +23,10 @@ interface ConnectorRuntimeWakeupScope {
 }
 
 export function connectorRuntimeWakeupRunColumns() {
-  return { runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup };
+  return {
+    runId: activeAgentRuns.runId,
+    runnerGroup: activeAgentRuns.runnerGroup,
+  };
 }
 
 export function uniqueConnectorRuntimeTargets(
@@ -45,12 +48,12 @@ export function connectorRuntimeWakeupCondition(
   scope: ConnectorRuntimeWakeupScope,
 ) {
   const conditions: SQL[] = [
-    eq(agentRuns.orgId, scope.orgId),
-    eq(agentRuns.status, "running"),
-    isNotNull(agentRuns.runnerGroup),
+    eq(activeAgentRuns.orgId, scope.orgId),
+    eq(activeAgentRuns.status, "running"),
+    isNotNull(activeAgentRuns.runnerGroup),
   ];
   if (scope.userId !== undefined) {
-    conditions.push(eq(agentRuns.userId, scope.userId));
+    conditions.push(eq(activeAgentRuns.userId, scope.userId));
   }
   return and(...conditions);
 }
@@ -167,8 +170,11 @@ export const publishConnectorRuntimeSyncWakeups$ = command(
     // eslint-disable-next-line api/signal-check-await -- Finish the committed runtime wakeup before propagating cancellation.
     const read = await settle(
       db
-        .select({ runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup })
-        .from(agentRuns)
+        .select({
+          runId: activeAgentRuns.runId,
+          runnerGroup: activeAgentRuns.runnerGroup,
+        })
+        .from(activeAgentRuns)
 
         .where(connectorRuntimeWakeupCondition(args.scope)),
     );

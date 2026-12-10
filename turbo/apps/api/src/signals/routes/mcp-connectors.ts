@@ -10,7 +10,7 @@ import {
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq } from "drizzle-orm";
 
 import { conflict, notFound, resourceUnavailable } from "../../lib/error";
@@ -100,14 +100,14 @@ const mcpElicitationAccess$ = computed(async (get) => {
   }
   const { orgId, userId, runId } = get(runMcpAuth$);
   const [run] = await get(db$)
-    .select({ chatThreadId: agentRuns.chatThreadId })
-    .from(agentRuns)
+    .select({ chatThreadId: activeAgentRuns.chatThreadId })
+    .from(activeAgentRuns)
     .where(
       and(
-        eq(agentRuns.id, runId),
-        eq(agentRuns.orgId, orgId),
-        eq(agentRuns.userId, userId),
-        eq(agentRuns.status, "running"),
+        eq(activeAgentRuns.runId, runId),
+        eq(activeAgentRuns.orgId, orgId),
+        eq(activeAgentRuns.userId, userId),
+        eq(activeAgentRuns.status, "running"),
       ),
     )
     .limit(1);

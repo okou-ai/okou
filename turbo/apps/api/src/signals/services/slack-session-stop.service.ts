@@ -3,7 +3,7 @@ import {
   projectCommittedChatThreadSearch$,
   publishChatThreadMessageCreated$,
 } from "./chat-event-publication.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatSlackContext } from "@okouai/db/schema/chat-slack-context";
@@ -179,12 +179,12 @@ const cancelSlackSessionRuns$ = command(
     // committed Run is included here instead of escaping the Stop.
     const runs = await db
       .selectDistinct({
-        id: agentRuns.id,
-        status: agentRuns.status,
+        id: activeAgentRuns.runId,
+        status: activeAgentRuns.status,
         chatThreadId: chatEvents.chatThreadId,
       })
-      .from(agentRuns)
-      .innerJoin(chatEvents, eq(chatEvents.runId, agentRuns.id))
+      .from(activeAgentRuns)
+      .innerJoin(chatEvents, eq(chatEvents.runId, activeAgentRuns.runId))
       .innerJoin(
         chatSlackContext,
         eq(chatSlackContext.id, chatEvents.contextId),
@@ -193,10 +193,10 @@ const cancelSlackSessionRuns$ = command(
         and(
           stoppedSlackContextScope(scope),
           chatEventTypeIn(["input.prompt"]),
-          eq(agentRuns.userId, scope.userId),
-          eq(agentRuns.orgId, scope.orgId),
-          eq(agentRuns.triggerSource, "slack"),
-          inArray(agentRuns.status, ["pending", "running", "cancelled"]),
+          eq(activeAgentRuns.userId, scope.userId),
+          eq(activeAgentRuns.orgId, scope.orgId),
+          eq(activeAgentRuns.triggerSource, "slack"),
+          inArray(activeAgentRuns.status, ["pending", "running", "cancelled"]),
         ),
       );
     signal.throwIfAborted();

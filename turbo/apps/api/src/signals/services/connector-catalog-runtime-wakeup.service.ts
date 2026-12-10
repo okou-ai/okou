@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
@@ -78,7 +78,7 @@ const publishCatalogWakeup$ = command(
         const db = get(db$);
         const rows = await db
           .select(catalogWakeupRunColumns())
-          .from(agentRuns)
+          .from(activeAgentRuns)
           .where(connectorRuntimeWakeupCondition(wakeup.scope));
         await publishConnectorRuntimeWakeupRows({
           scope: wakeup.scope,

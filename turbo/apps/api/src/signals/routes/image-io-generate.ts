@@ -13,7 +13,7 @@ import {
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -304,14 +304,14 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
 
     const [run] = await db
-      .select({ selectedImageModel: agentRuns.selectedImageModel })
-      .from(agentRuns)
+      .select({ selectedImageModel: activeAgentRuns.selectedImageModel })
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, runId),
-          eq(agentRuns.orgId, orgId),
-          eq(agentRuns.userId, userId),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.runId, runId),
+          eq(activeAgentRuns.orgId, orgId),
+          eq(activeAgentRuns.userId, userId),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);

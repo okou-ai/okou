@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import type { ConnectorRuntimeSyncResult } from "@okouai/api-contracts/contracts/runners";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 
 import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
@@ -17,7 +17,7 @@ import { resolveCustomConnectorNetworkAdmission$ } from "./custom-connector-netw
 import { CustomConnectorNetworkError } from "./custom-connector-network-error";
 
 interface NetworkRunAuthority {
-  readonly status: string;
+  readonly status: string | null;
   readonly definitionUpdatedAt: Date;
 }
 
@@ -111,23 +111,23 @@ function networkAdmissionRunReadQuery(args: {
 }) {
   return new QueryBuilder()
     .select({
-      status: agentRuns.status,
+      status: activeAgentRuns.status,
       definitionUpdatedAt: orgCustomConnectors.updatedAt,
     })
-    .from(agentRuns)
+    .from(activeAgentRuns)
     .innerJoin(
       orgCustomConnectors,
       and(
         eq(orgCustomConnectors.id, args.matched.customConnectorId),
-        eq(orgCustomConnectors.orgId, agentRuns.orgId),
+        eq(orgCustomConnectors.orgId, activeAgentRuns.orgId),
         eq(orgCustomConnectors.enabled, true),
       ),
     )
     .where(
       and(
-        eq(agentRuns.id, args.auth.runId),
-        eq(agentRuns.orgId, args.auth.orgId),
-        eq(agentRuns.userId, args.auth.userId),
+        eq(activeAgentRuns.runId, args.auth.runId),
+        eq(activeAgentRuns.orgId, args.auth.orgId),
+        eq(activeAgentRuns.userId, args.auth.userId),
       ),
     )
     .limit(1);

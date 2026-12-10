@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-route";
 
 import { logger } from "../../lib/log";
@@ -435,14 +435,17 @@ const refreshDiscordRunTyping$ = command(
     }
     const run = await (async () => {
       const [run] = await db
-        .select({ orgId: agentRuns.orgId, userId: agentRuns.userId })
-        .from(agentRuns)
+        .select({
+          orgId: activeAgentRuns.orgId,
+          userId: activeAgentRuns.userId,
+        })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, args.runId),
-            eq(agentRuns.chatThreadId, args.chatThreadId),
-            eq(agentRuns.triggerSource, "discord"),
-            inArray(agentRuns.status, ACTIVE_RUN_STATUSES),
+            eq(activeAgentRuns.runId, args.runId),
+            eq(activeAgentRuns.chatThreadId, args.chatThreadId),
+            eq(activeAgentRuns.triggerSource, "discord"),
+            inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
           ),
         )
         .limit(1);
@@ -466,14 +469,17 @@ const refreshDiscordRunTyping$ = command(
     // Provider checks take time; a reply may have been delivered meanwhile.
     const stillActive = await (async () => {
       const [run] = await db
-        .select({ orgId: agentRuns.orgId, userId: agentRuns.userId })
-        .from(agentRuns)
+        .select({
+          orgId: activeAgentRuns.orgId,
+          userId: activeAgentRuns.userId,
+        })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, args.runId),
-            eq(agentRuns.chatThreadId, args.chatThreadId),
-            eq(agentRuns.triggerSource, "discord"),
-            inArray(agentRuns.status, ACTIVE_RUN_STATUSES),
+            eq(activeAgentRuns.runId, args.runId),
+            eq(activeAgentRuns.chatThreadId, args.chatThreadId),
+            eq(activeAgentRuns.triggerSource, "discord"),
+            inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
           ),
         )
         .limit(1);

@@ -1,5 +1,5 @@
 import type { RemoteAccessProtocol } from "@okouai/api-contracts/contracts/chat-remote-access";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -87,17 +87,20 @@ export const publishRemoteRunnerInvalidation$ = command(
     const db = get(db$);
     const discovery = await settle(
       db
-        .select({ runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup })
-        .from(agentRuns)
+        .select({
+          runId: activeAgentRuns.runId,
+          runnerGroup: activeAgentRuns.runnerGroup,
+        })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.orgId, scope.orgId),
-            eq(agentRuns.userId, scope.userId),
-            eq(agentRuns.status, "running"),
-            isNotNull(agentRuns.runnerGroup),
+            eq(activeAgentRuns.orgId, scope.orgId),
+            eq(activeAgentRuns.userId, scope.userId),
+            eq(activeAgentRuns.status, "running"),
+            isNotNull(activeAgentRuns.runnerGroup),
             scope.chatThreadId === undefined
               ? undefined
-              : eq(agentRuns.chatThreadId, scope.chatThreadId),
+              : eq(activeAgentRuns.chatThreadId, scope.chatThreadId),
           ),
         ),
     );
@@ -123,14 +126,17 @@ export const publishVncLifecycleInvalidation$ = command(
     const db = get(db$);
     const discovery = await settle(
       db
-        .select({ runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup })
-        .from(agentRuns)
+        .select({
+          runId: activeAgentRuns.runId,
+          runnerGroup: activeAgentRuns.runnerGroup,
+        })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.status, "running"),
-            isNotNull(agentRuns.runnerGroup),
-            eq(agentRuns.orgId, scope.orgId),
-            eq(agentRuns.userId, scope.userId),
+            eq(activeAgentRuns.status, "running"),
+            isNotNull(activeAgentRuns.runnerGroup),
+            eq(activeAgentRuns.orgId, scope.orgId),
+            eq(activeAgentRuns.userId, scope.userId),
           ),
         ),
     );
@@ -195,17 +201,20 @@ export const publishBrowserRunnerInvalidation$ = command(
     signal.throwIfAborted();
     const discovery = await settle(
       get(db$)
-        .select({ runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup })
-        .from(agentRuns)
+        .select({
+          runId: activeAgentRuns.runId,
+          runnerGroup: activeAgentRuns.runnerGroup,
+        })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.orgId, scope.orgId),
-            eq(agentRuns.userId, scope.userId),
-            eq(agentRuns.status, "running"),
-            isNotNull(agentRuns.runnerGroup),
+            eq(activeAgentRuns.orgId, scope.orgId),
+            eq(activeAgentRuns.userId, scope.userId),
+            eq(activeAgentRuns.status, "running"),
+            isNotNull(activeAgentRuns.runnerGroup),
             scope.chatThreadId === undefined
               ? undefined
-              : eq(agentRuns.chatThreadId, scope.chatThreadId),
+              : eq(activeAgentRuns.chatThreadId, scope.chatThreadId),
           ),
         ),
       signal,

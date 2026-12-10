@@ -3,7 +3,7 @@ import {
   GMAIL_LABEL_NOT_FOUND_ERROR_CODE,
   workflowAutomationsContract,
 } from "@okouai/api-contracts/contracts/workflows";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { workflows } from "@okouai/db/schema/workflow";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -202,14 +202,14 @@ const createAutomationInner$ = command(
     const db = get(db$);
     if (auth.tokenType === "agent") {
       const [sourceRun] = await db
-        .select({ autonomyBudget: agentRuns.autonomyBudget })
-        .from(agentRuns)
+        .select({ autonomyBudget: activeAgentRuns.autonomyBudget })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.userId, auth.userId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
         .limit(1);
@@ -358,14 +358,14 @@ const enableAutomationInner$ = command(
     const db = get(db$);
     if (auth.tokenType === "agent") {
       const [sourceRun] = await db
-        .select({ autonomyBudget: agentRuns.autonomyBudget })
-        .from(agentRuns)
+        .select({ autonomyBudget: activeAgentRuns.autonomyBudget })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.userId, auth.userId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
         .limit(1);

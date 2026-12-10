@@ -1,5 +1,5 @@
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/schema/chat-thread";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
@@ -33,12 +33,15 @@ const notify$ = command(async ({ get, set }, signal: AbortSignal) => {
     .select({ id: mailDrafts.id })
     .from(mailDrafts)
     .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
-    .innerJoin(agentRuns, eq(agentRuns.chatThreadId, chatThreads.id))
+    .innerJoin(
+      activeAgentRuns,
+      eq(activeAgentRuns.chatThreadId, chatThreads.id),
+    )
     .where(
       and(
-        eq(agentRuns.id, auth.runId),
-        eq(agentRuns.userId, auth.userId),
-        eq(agentRuns.orgId, auth.orgId),
+        eq(activeAgentRuns.runId, auth.runId),
+        eq(activeAgentRuns.userId, auth.userId),
+        eq(activeAgentRuns.orgId, auth.orgId),
         eq(chatThreads.userId, auth.userId),
         eq(chatThreads.orgId, auth.orgId),
         eq(mailDrafts.provider, "gmail"),

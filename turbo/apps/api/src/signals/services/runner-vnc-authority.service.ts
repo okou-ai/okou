@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import type { RunnerVncResolveRequest } from "@okouai/api-contracts/contracts/runner-vnc";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   sshConnectionNeedsRebind,
   sshConnections,
@@ -45,9 +45,9 @@ const kdcSshNeedsRebind =
 const currentVncSelection = Object.freeze({
   generation: vncConnections.generation,
   createdAt: vncCreationTimestamp,
-  orgId: agentRuns.orgId,
-  userId: agentRuns.userId,
-  remoteDeviceMode: remoteDeviceMode(agentRuns),
+  orgId: activeAgentRuns.orgId,
+  userId: activeAgentRuns.userId,
+  remoteDeviceMode: remoteDeviceMode(activeAgentRuns),
   host: vncConnections.host,
   port: vncConnections.port,
   transportType: vncConnections.transportType,
@@ -125,38 +125,38 @@ export const currentRunnerVncAuthority$ = command(
     const db = get(db$);
     const [row] = await db
       .select(currentVncSelection)
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .innerJoin(
         vncConnections,
         and(
           eq(vncConnections.id, input.connectionId),
-          eq(vncConnections.orgId, agentRuns.orgId),
-          eq(vncConnections.userId, agentRuns.userId),
+          eq(vncConnections.orgId, activeAgentRuns.orgId),
+          eq(vncConnections.userId, activeAgentRuns.userId),
         ),
       )
       .leftJoin(
         vncCredentials,
         and(
           eq(vncCredentials.id, vncConnections.credentialId),
-          eq(vncCredentials.orgId, agentRuns.orgId),
-          eq(vncCredentials.userId, agentRuns.userId),
+          eq(vncCredentials.orgId, activeAgentRuns.orgId),
+          eq(vncCredentials.userId, activeAgentRuns.userId),
         ),
       )
       .leftJoin(
         sshConnections,
         and(
           eq(sshConnections.id, vncConnections.sshConnectionId),
-          eq(sshConnections.orgId, agentRuns.orgId),
-          eq(sshConnections.userId, agentRuns.userId),
+          eq(sshConnections.orgId, activeAgentRuns.orgId),
+          eq(sshConnections.userId, activeAgentRuns.userId),
         ),
       )
       .leftJoin(
         kdcSsh,
         and(
           eq(kdcSsh.id, vncConnections.kdcSshConnectionId),
-          eq(kdcSsh.orgId, agentRuns.orgId),
-          eq(kdcSsh.userId, agentRuns.userId),
+          eq(kdcSsh.orgId, activeAgentRuns.orgId),
+          eq(kdcSsh.userId, activeAgentRuns.userId),
         ),
       )
       .leftJoin(
@@ -180,11 +180,11 @@ export const currentRunnerVncAuthority$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, input.runId),
-          eq(agentRuns.status, "running"),
-          eq(agentRuns.runnerId, input.runnerIdentity.runnerId),
+          eq(activeAgentRuns.runId, input.runId),
+          eq(activeAgentRuns.status, "running"),
+          eq(activeAgentRuns.runnerId, input.runnerIdentity.runnerId),
           eq(
-            agentRuns.runnerHeartbeatGeneration,
+            activeAgentRuns.runnerHeartbeatGeneration,
             input.runnerIdentity.heartbeatGeneration,
           ),
           runThreadVncAccess(input.supportsDevicePolicy === true),

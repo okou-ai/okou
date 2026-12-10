@@ -1,5 +1,5 @@
 import { computed } from "ccstate";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { eq } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -15,11 +15,11 @@ const attributionRun$ = computed(async (get) => {
   }
   const [row] = await get(db$)
     .select({
-      orgId: agentRuns.orgId,
-      userId: agentRuns.userId,
+      orgId: activeAgentRuns.orgId,
+      userId: activeAgentRuns.userId,
     })
-    .from(agentRuns)
-    .where(eq(agentRuns.id, auth.runId))
+    .from(activeAgentRuns)
+    .where(eq(activeAgentRuns.runId, auth.runId))
     .limit(1);
   return row;
 });

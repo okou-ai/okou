@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import {
   orgCustomConnectorOauthConfigs,
@@ -52,7 +52,10 @@ export function customCatalogWakeupReadPlan(
 }
 
 export function catalogWakeupRunColumns() {
-  return { runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup };
+  return {
+    runId: activeAgentRuns.runId,
+    runnerGroup: activeAgentRuns.runnerGroup,
+  };
 }
 
 export function customCatalogWakeup(

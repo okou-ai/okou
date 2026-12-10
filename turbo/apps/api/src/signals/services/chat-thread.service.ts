@@ -27,7 +27,6 @@ import {
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   chatEventTerminalPredicate,
   chatEvents,
@@ -546,12 +545,12 @@ function createdChatRelationCtes(args: CreateChatThreadArgs) {
     INSERT INTO ${chatRelations}
       (org_id, user_id, type, source_chat_thread_id, target_chat_thread_id, source_run_id, created_at)
     SELECT ${args.orgId}, ${args.userId}, 'created', ${chatThreads.id},
-      created_chat_thread.id, ${agentRuns.id}, ${sql.param(nowDate(), chatRelations.createdAt)}
+      created_chat_thread.id, ${activeAgentRuns.runId}, ${sql.param(nowDate(), chatRelations.createdAt)}
     FROM created_chat_thread
-    INNER JOIN ${agentRuns} ON ${eq(agentRuns.id, args.sourceRunId)}
-    INNER JOIN ${chatThreads} ON ${chatThreads.id} = ${agentRuns.chatThreadId}
-    WHERE ${agentRuns.userId} = ${args.userId}
-      AND ${agentRuns.orgId} = ${args.orgId}
+    INNER JOIN ${activeAgentRuns} ON ${eq(activeAgentRuns.runId, args.sourceRunId)}
+    INNER JOIN ${chatThreads} ON ${chatThreads.id} = ${activeAgentRuns.chatThreadId}
+    WHERE ${activeAgentRuns.userId} = ${args.userId}
+      AND ${activeAgentRuns.orgId} = ${args.orgId}
       AND ${chatThreads.userId} = ${args.userId}
       AND ${chatThreads.id} <> created_chat_thread.id
   )`,

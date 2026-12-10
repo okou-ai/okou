@@ -8,7 +8,7 @@ import {
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
@@ -40,24 +40,24 @@ const run$ = computed(async (get) => {
   }
   const [run] = await get(db$)
     .select({
-      runId: agentRuns.id,
+      runId: activeAgentRuns.runId,
       chatThreadId: chatThreads.id,
     })
-    .from(agentRuns)
+    .from(activeAgentRuns)
     .innerJoin(
       chatThreads,
       and(
-        eq(chatThreads.id, agentRuns.chatThreadId),
-        eq(chatThreads.orgId, agentRuns.orgId),
+        eq(chatThreads.id, activeAgentRuns.chatThreadId),
+        eq(chatThreads.orgId, activeAgentRuns.orgId),
         eq(chatThreads.userId, auth.userId),
       ),
     )
     .where(
       and(
-        eq(agentRuns.id, auth.runId),
-        eq(agentRuns.orgId, auth.orgId),
-        eq(agentRuns.userId, auth.userId),
-        eq(agentRuns.status, "running"),
+        eq(activeAgentRuns.runId, auth.runId),
+        eq(activeAgentRuns.orgId, auth.orgId),
+        eq(activeAgentRuns.userId, auth.userId),
+        eq(activeAgentRuns.status, "running"),
       ),
     )
     .limit(1);

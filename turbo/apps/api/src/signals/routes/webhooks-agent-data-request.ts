@@ -1,5 +1,5 @@
 import { runDataRouterRequestContract } from "@okouai/api-contracts/contracts/data-router";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { dataRouterRequests } from "@okouai/db/schema/data-router-request";
 import { and, eq } from "drizzle-orm";
 import { command } from "ccstate";
@@ -26,14 +26,14 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const db = set(writeDb$);
   const [run] = await db
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
+    .select({ id: activeAgentRuns.runId })
+    .from(activeAgentRuns)
     .where(
       and(
-        eq(agentRuns.id, auth.runId),
-        eq(agentRuns.userId, auth.userId),
-        eq(agentRuns.orgId, auth.orgId),
-        eq(agentRuns.status, "running"),
+        eq(activeAgentRuns.runId, auth.runId),
+        eq(activeAgentRuns.userId, auth.userId),
+        eq(activeAgentRuns.orgId, auth.orgId),
+        eq(activeAgentRuns.status, "running"),
       ),
     );
   signal.throwIfAborted();

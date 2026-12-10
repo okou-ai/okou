@@ -13,7 +13,7 @@ import {
   walletSpendSchema,
   walletSpendCredentialsSchema,
 } from "@okouai/api-contracts/contracts/wallet";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   linkWalletConnections,
   linkWalletOAuthAttempts,
@@ -120,17 +120,17 @@ export const walletRunOwner$ = computed(
     const db = get(db$);
     const [run] = await db
       .select({
-        triggerSource: agentRuns.triggerSource,
-        chatThreadId: agentRuns.chatThreadId,
-        status: agentRuns.status,
+        triggerSource: activeAgentRuns.triggerSource,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        status: activeAgentRuns.status,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .where(
         and(
-          eq(agentRuns.id, auth.runId),
-          eq(agentRuns.orgId, auth.orgId),
-          eq(agentRuns.userId, auth.userId),
+          eq(activeAgentRuns.runId, auth.runId),
+          eq(activeAgentRuns.orgId, auth.orgId),
+          eq(activeAgentRuns.userId, auth.userId),
         ),
       )
       .limit(1);

@@ -8,7 +8,7 @@ import type {
   ComputerUseHostListResponse,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseAuthorizationRequests } from "@okouai/db/schema/computer-use-host";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
@@ -117,15 +117,15 @@ const resolveRequestScope$ = command(
 
     const [run] = await get(db$)
       .select({
-        chatThreadId: agentRuns.chatThreadId,
+        chatThreadId: activeAgentRuns.chatThreadId,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);

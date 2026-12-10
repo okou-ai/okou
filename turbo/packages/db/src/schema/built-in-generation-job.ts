@@ -8,7 +8,6 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { agentRuns } from "./agent-run";
 import type {
   BuiltInGenerationError,
   BuiltInGenerationRequest,
@@ -46,12 +45,7 @@ export const builtInGenerationJobs = pgTable(
       .notNull(),
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
-    runId: uuid("run_id").references(
-      () => {
-        return agentRuns.id;
-      },
-      { onDelete: "set null" },
-    ),
+    runId: uuid("run_id"),
     // Preserve the original association across a late provider callback. This
     // metadata follows the job's normal deletion lifecycle, not billing retention.
     billingRunId: uuid("billing_run_id"),

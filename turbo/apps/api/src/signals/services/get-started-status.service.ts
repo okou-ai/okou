@@ -10,7 +10,7 @@ import {
 } from "@okouai/db/schema/get-started-task";
 import { billingTaskInvoiceOffers } from "@okouai/db/schema/billing-invoice-grant";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
-import { agentRuns } from "@okouai/db/schema/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { sql } from "drizzle-orm";
 import { array, number, object } from "zod";
@@ -111,7 +111,7 @@ export const readGetStartedStatus$ = command(
       SELECT 'workflow',e->>'sourceEventId' FROM facts WHERE e->>'type' IN ('workflow.input-queued','workflow.run-created')
         AND NOT EXISTS(SELECT 1 FROM facts AS stage WHERE stage.e->>'sourceEventId'=facts.e->>'sourceEventId' AND (
           stage.e->>'type'='workflow.run-completed' OR (stage.e->>'type'='workflow.run-created' AND
-          NOT EXISTS(SELECT 1 FROM ${agentRuns} WHERE id=(stage.e->>'runId')::uuid AND status IN ('pending','running')))))
+          NOT EXISTS(SELECT 1 FROM ${activeAgentRuns} WHERE run_id=(stage.e->>'runId')::uuid AND status IN ('pending','running')))))
     ), keys AS (SELECT quest_key FROM completions UNION SELECT quest_key FROM pending UNION SELECT quest_key FROM latest_offers UNION SELECT quest_key FROM paid),
     recent AS (SELECT * FROM paid WHERE org_id=${orgId} AND (quest_key<>'invite' OR (${admin} AND ${showInvites})) ORDER BY granted_at DESC,id DESC LIMIT 20)
     SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('key',quest_key,

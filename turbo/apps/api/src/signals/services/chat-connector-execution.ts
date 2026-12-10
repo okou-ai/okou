@@ -4,7 +4,7 @@ import {
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
@@ -43,14 +43,14 @@ export function chatConnectorExecutionReadPlan(
     .from(chatThreads)
 
     .leftJoin(
-      agentRuns,
+      activeAgentRuns,
       owner.kind === "run"
         ? and(
-            eq(agentRuns.id, owner.runId),
-            eq(agentRuns.chatThreadId, chatThreads.id),
-            eq(agentRuns.orgId, owner.orgId),
-            eq(agentRuns.userId, owner.userId),
-            eq(agentRuns.status, "running"),
+            eq(activeAgentRuns.runId, owner.runId),
+            eq(activeAgentRuns.chatThreadId, chatThreads.id),
+            eq(activeAgentRuns.orgId, owner.orgId),
+            eq(activeAgentRuns.userId, owner.userId),
+            eq(activeAgentRuns.status, "running"),
           )
         : sql`false`,
     )
@@ -85,7 +85,7 @@ export function chatConnectorExecutionReadPlan(
         eq(chatThreads.userId, owner.userId),
         eq(chatThreads.orgId, owner.orgId),
         owner.kind === "run"
-          ? eq(agentRuns.id, owner.runId)
+          ? eq(activeAgentRuns.runId, owner.runId)
           : eq(chatThreads.id, owner.chatThreadId),
       ),
     )

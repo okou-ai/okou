@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { agentRunConnectorDiagnosticRegistrationPayloadSchema } from "@okouai/api-contracts/contracts/runners";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
@@ -43,18 +43,21 @@ const readActiveEmailMailboxes$ = command(
       .select({
         payload: agentRunConnectorDiagnosticRegistrations.payload,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         agentRunConnectorDiagnosticRegistrations,
-        eq(agentRunConnectorDiagnosticRegistrations.runId, agentRuns.id),
+        eq(
+          agentRunConnectorDiagnosticRegistrations.runId,
+          activeAgentRuns.runId,
+        ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.chatThreadId, args.chatThreadId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.chatThreadId, args.chatThreadId),
+          eq(activeAgentRuns.status, "running"),
         ),
       )
       .limit(1);

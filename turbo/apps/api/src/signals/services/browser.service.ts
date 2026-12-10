@@ -17,6 +17,7 @@ import {
   BROWSER_SCREEN_WIDTH,
 } from "../../lib/browser-constants";
 import type { BrowserDisplaySize } from "@okouai/core/browser-display";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { browserOwnerProfiles as profiles } from "@okouai/db/schema/browser-owner";
@@ -524,19 +525,19 @@ function browserContext(input$: BrowserInputNode) {
           userId: chatThreads.userId,
           chatThreadId: chatThreads.id,
         })
-        .from(agentRuns)
+        .from(activeAgentRuns)
         .innerJoin(
           chatThreads,
           and(
-            eq(chatThreads.id, agentRuns.chatThreadId),
-            eq(chatThreads.orgId, agentRuns.orgId),
-            eq(chatThreads.userId, agentRuns.userId),
+            eq(chatThreads.id, activeAgentRuns.chatThreadId),
+            eq(chatThreads.orgId, activeAgentRuns.orgId),
+            eq(chatThreads.userId, activeAgentRuns.userId),
           ),
         )
         .where(
           and(
-            eq(agentRuns.id, input.runId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, input.runId),
+            isNotNull(activeAgentRuns.triggerSource),
             browserRunnerAssignment(input.runnerIdentity),
           ),
         )
