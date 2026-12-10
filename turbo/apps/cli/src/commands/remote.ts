@@ -134,6 +134,18 @@ function parseReason(value: string): string {
   return normalized;
 }
 
+async function readStdinCommand(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(
+      typeof chunk === "string"
+        ? Buffer.from(chunk, "utf8")
+        : Buffer.from(chunk),
+    );
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export const remoteCommand = new Command("remote").description(
   "Run commands, transfer files, forward ports, and manage access on Remote Devices",
 );
@@ -268,7 +280,11 @@ remoteCommand
     "Short description shown as the entry title in Desktop Logs (1–200 characters)",
     parseReason,
   )
-  .argument("<command>", "Command to run on the remote computer")
+  .argument(
+    "[command]",
+    "Command to run on the remote computer (omit when using --stdin)",
+  )
+  .option("--stdin", "Read the remote command script from stdin")
   .option("--cwd <path>", "Working directory on the remote computer")
   .option(
     "--wait <seconds>",
@@ -304,10 +320,11 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
   .action(
     withErrorHandler(
       async (
-        command: string,
+        command: string | undefined,
         options: {
           readonly connectionId: string;
           readonly reason: string;
+          readonly stdin?: boolean;
           readonly cwd?: string;
           readonly wait?: number;
           readonly maxOutput?: number;
@@ -315,13 +332,32 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           readonly out?: string;
         },
       ) => {
+        let resolvedCommand: string;
+        if (options.stdin) {
+          if (command !== undefined) {
+            throw new Error(
+              "Pass either a <command> argument or --stdin, not both.",
+            );
+          }
+          resolvedCommand = await readStdinCommand();
+          if (resolvedCommand.trim().length === 0) {
+            throw new Error("Stdin command is empty.");
+          }
+        } else {
+          if (command === undefined) {
+            throw new Error(
+              "Provide a <command> argument or pass --stdin to read the command from stdin.",
+            );
+          }
+          resolvedCommand = command;
+        }
         const resolved = await resolveConnection(options.connectionId);
         assertDeviceAccess(resolved);
         if (resolved.kind === "desktop") {
           assertCapability("computer-use:shell:write", "Desktop remote exec");
           const outcome = await runDesktopRemoteExec({
             connectionId: resolved.id,
-            command,
+            command: resolvedCommand,
             cwd: options.cwd,
             reason: options.reason,
             waitSeconds: options.wait,
@@ -336,7 +372,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           assertCapability("ssh:write", "SSH remote exec");
           const outcome = await runSshRemoteExec({
             connectionId: resolved.id,
-            command,
+            command: resolvedCommand,
             cwd: options.cwd,
             waitSeconds: options.wait,
             maxOutputBytes: options.maxOutput,
