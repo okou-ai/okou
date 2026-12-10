@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.17.0](https://github.com/okou-ai/okou/compare/api-v3.16.0...api-v3.17.0) (2026-12-10)
+
+
+### Features
+
+* **api:** disable proactive data router access and cap limited-free-1 run spend ([#55463](https://github.com/okou-ai/okou/issues/55463)) ([d1e9ec4](https://github.com/okou-ai/okou/commit/d1e9ec47bd8bc0c2733e729e21287f0305b49825))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.2
+    * @okouai/connectors bumped to 3.32.1
+    * @okouai/core bumped to 8.936.1
+    * @okouai/db bumped to 3.7.3
+    * @okouai/pi-agent-runtime bumped to 1.54.16
+
 ## [3.16.0](https://github.com/okou-ai/okou/compare/api-v3.15.0...api-v3.16.0) (2026-12-10)
 
 

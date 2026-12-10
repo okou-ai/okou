@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.122.1](https://github.com/okou-ai/okou/compare/android-v0.122.0...android-v0.122.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **android:** restore browser input jvm and lint checks ([#55461](https://github.com/okou-ai/okou/issues/55461)) ([61537c7](https://github.com/okou-ai/okou/commit/61537c76f3f6c5eb55c674650ee7b9a500575ab0))
+
 ## [0.122.0](https://github.com/okou-ai/okou/compare/android-v0.121.0...android-v0.122.0) (2026-12-10)
 
 
