@@ -71,6 +71,7 @@ internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildA
         .accept(
             object : AbstractVisitor() {
                 private var strikethroughDepth = 0
+                private var linkDepth = 0
 
                 override fun visit(node: Heading) {
                     val typography =
@@ -97,15 +98,21 @@ internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildA
 
                 override fun visit(node: IndentedCodeBlock) = style(node, code)
 
-                override fun visit(node: Link) =
-                    style(node, if (strikethroughDepth > 0) struckLinkStyle else linkStyle)
+                override fun visit(node: Link) {
+                    linkDepth++
+                    try {
+                        style(node, if (strikethroughDepth > 0) struckLinkStyle else linkStyle)
+                    } finally {
+                        linkDepth--
+                    }
+                }
 
                 override fun visit(node: CustomNode) {
                     when (node) {
                         is Strikethrough -> {
                             strikethroughDepth++
                             try {
-                                style(node, strikethrough)
+                                style(node, if (linkDepth > 0) struckLinkStyle else strikethrough)
                             } finally {
                                 strikethroughDepth--
                             }

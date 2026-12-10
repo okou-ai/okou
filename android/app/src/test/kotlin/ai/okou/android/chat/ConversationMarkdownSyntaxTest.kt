@@ -475,7 +475,8 @@ class ConversationMarkdownSyntaxTest {
         val source =
             "> First quoted paragraph.\n>\n" +
                 "> Second target paragraph.\n>\n" +
-                "> | Key | Value |\n> | --- | --- |\n> | Row | CellHit |"
+                "> | Key | Value |\n> | --- | --- |\n> | Row | CellHit |\n>\n" +
+                "> ![Release chart](https://example.com/chart.png)"
         val message = syntaxReply(source)
         val secondStart = source.indexOf("target")
         assertEquals(
@@ -489,6 +490,14 @@ class ConversationMarkdownSyntaxTest {
             "0/2/1/1",
             message.workspaceSearchTarget(cellStart until cellStart + 7, false).markdownBlockPath,
         )
+        val chartStart = source.indexOf("Release")
+        val chartTarget =
+            message.workspaceSearchTarget(chartStart until chartStart + 7, inlineImages = true)
+        assertEquals("0/3", chartTarget.markdownBlockPath)
+        assertEquals("0/3/0", chartTarget.markdownImage)
+        val quoteFallback = message.workspaceSearchTarget(0..source.lastIndex, inlineImages = true)
+        assertEquals("0", quoteFallback.markdownBlockPath)
+        assertEquals(null, quoteFallback.markdownImage)
 
         compose.setContent {
             OkouTheme(dark = true) {
@@ -565,7 +574,7 @@ class ConversationMarkdownSyntaxTest {
     @Test
     fun instructionsMarkdownStylesStrikethroughTaskMarkersAndCjkWithExactOffsets() {
         val source =
-            "- [x] ~~Old rule~~ and ~~[link](https://example.com)~~\n" +
+            "- [x] ~~Old rule~~ and ~~[link](https://example.com)~~ and [keep ~~old~~ text](https://example.com/part)\n" +
                 "- [ ] Keep ~100 to ~200 literal\n" +
                 "不要**「跳过」**检查"
         val styled = styleInstructionsMarkdown(source)
@@ -592,6 +601,15 @@ class ConversationMarkdownSyntaxTest {
             styled.spanStyles.any {
                 it.start == linkStart &&
                     it.end == linkStart + "[link](https://example.com)".length &&
+                    it.item.textDecoration?.contains(TextDecoration.Underline) == true &&
+                    it.item.textDecoration?.contains(TextDecoration.LineThrough) == true
+            },
+        )
+        val innerStrikeStart = source.indexOf("~~old~~")
+        assertTrue(
+            styled.spanStyles.any {
+                it.start == innerStrikeStart &&
+                    it.end == innerStrikeStart + "~~old~~".length &&
                     it.item.textDecoration?.contains(TextDecoration.Underline) == true &&
                     it.item.textDecoration?.contains(TextDecoration.LineThrough) == true
             },

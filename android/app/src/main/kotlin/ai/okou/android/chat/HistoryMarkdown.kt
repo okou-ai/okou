@@ -1119,22 +1119,22 @@ private data class HistoryMarkdownListItem(
 private fun HistoryMarkdownBlock.startsWithImage(): Boolean =
     when (this) {
         is HistoryMarkdownBlock.Paragraph -> content.startsWithImage()
+        is HistoryMarkdownBlock.Quote -> blocks.firstOrNull()?.startsWithImage() == true
         is HistoryMarkdownBlock.ListItems ->
             items.firstOrNull()?.blocks?.firstOrNull()?.startsWithImage() == true
         is HistoryMarkdownBlock.Code,
         is HistoryMarkdownBlock.Divider,
-        is HistoryMarkdownBlock.Quote,
         is HistoryMarkdownBlock.Table -> false
     }
 
 private fun HistoryMarkdownBlock.endsWithImage(): Boolean =
     when (this) {
         is HistoryMarkdownBlock.Paragraph -> content.endsWithImage()
+        is HistoryMarkdownBlock.Quote -> blocks.lastOrNull()?.endsWithImage() == true
         is HistoryMarkdownBlock.ListItems ->
             items.lastOrNull()?.blocks?.lastOrNull()?.endsWithImage() == true
         is HistoryMarkdownBlock.Code,
         is HistoryMarkdownBlock.Divider,
-        is HistoryMarkdownBlock.Quote,
         is HistoryMarkdownBlock.Table -> false
     }
 
@@ -1421,7 +1421,13 @@ internal fun HistoryMessage.workspaceSearchTarget(
         document.workspaceSearchReadingBlock(sourceMatch) ?: return ConversationFindTarget(id, null)
     if (block is LinkReferenceDefinition) return ConversationFindTarget(id, null)
     val imagePath =
-        if (inlineImages && "![" in source && block !is ListBlock && block !is TableBlock) {
+        if (
+            inlineImages &&
+                "![" in source &&
+                block !is BlockQuote &&
+                block !is ListBlock &&
+                block !is TableBlock
+        ) {
             block
                 .markdownImages()
                 .containingMatch(sourceMatch, block.tablePipeEscapes(source))
