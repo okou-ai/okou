@@ -6826,6 +6826,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} ingresso",
+      "cacheHitRateTitle": "Tasso di hit cache",
       "emptyBillingPeriod": "Nessun periodo di fatturazione attivo per il consumo di token dell’abbonamento.",
       "emptyRange": "Nessun consumo di token dell’abbonamento in questo intervallo.",
       "loadError": "Impossibile caricare il consumo di token dell’abbonamento.",

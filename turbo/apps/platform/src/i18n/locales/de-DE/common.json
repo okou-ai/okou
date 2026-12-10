@@ -6744,6 +6744,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Ein {{input}} · Aus {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} Eingabe",
+      "cacheHitRateTitle": "Cache-Trefferquote",
       "emptyBillingPeriod": "Kein aktiver Abrechnungszeitraum für den Abo-Token-Verbrauch.",
       "emptyRange": "Kein Abo-Token-Verbrauch in diesem Zeitraum.",
       "loadError": "Abo-Token-Verbrauch konnte nicht geladen werden.",

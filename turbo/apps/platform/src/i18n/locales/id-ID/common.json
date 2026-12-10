@@ -6711,6 +6711,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Masuk {{input}} · Keluar {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} input",
+      "cacheHitRateTitle": "Rasio hit cache",
       "emptyBillingPeriod": "Tidak ada periode penagihan aktif untuk penggunaan token langganan.",
       "emptyRange": "Tidak ada penggunaan token langganan dalam rentang waktu ini.",
       "loadError": "Tidak dapat memuat penggunaan token langganan.",

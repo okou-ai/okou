@@ -6826,6 +6826,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Entrada {{input}} · Saída {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} entrada",
+      "cacheHitRateTitle": "Taxa de acerto de cache",
       "emptyBillingPeriod": "Nenhum período de cobrança ativo para o uso de tokens de assinatura.",
       "emptyRange": "Nenhum uso de tokens de assinatura neste período.",
       "loadError": "Não foi possível carregar o uso de tokens de assinatura.",

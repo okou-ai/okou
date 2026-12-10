@@ -6711,6 +6711,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "入力 {{input}} · 出力 {{output}} · キャッシュ {{cache}}",
+      "cacheHitRateShort": "キャッシュ {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} 入力",
+      "cacheHitRateTitle": "キャッシュヒット率",
       "emptyBillingPeriod": "サブスクリプションのトークン使用量に対応する請求期間がありません。",
       "emptyRange": "この期間にサブスクリプションのトークン使用量はありません。",
       "loadError": "サブスクリプションのトークン使用量を読み込めませんでした。",

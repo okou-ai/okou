@@ -6826,6 +6826,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Entrée {{input}} · Sortie {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} entrée",
+      "cacheHitRateTitle": "Taux de succès du cache",
       "emptyBillingPeriod": "Aucune période de facturation active pour la consommation de jetons d’abonnement.",
       "emptyRange": "Aucune consommation de jetons d’abonnement sur cette période.",
       "loadError": "Impossible de charger la consommation de jetons d’abonnement.",
