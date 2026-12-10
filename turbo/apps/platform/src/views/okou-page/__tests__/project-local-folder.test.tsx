@@ -192,7 +192,9 @@ test("renders a read-only local folder pill in an existing thread belonging to a
   await user.hover(folderPill);
   await waitFor(() => {
     expect(
-      screen.getByText("Ethan's MacBook Pro · /Users/ethan/workspace/skill-test"),
+      screen.getByText(
+        "Ethan's MacBook Pro · /Users/ethan/workspace/skill-test",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("Needs access")).toBeInTheDocument();
   });
