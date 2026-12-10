@@ -37,7 +37,9 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import androidx.core.app.LocaleManagerCompat
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.media3.common.Player
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -104,15 +106,17 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     }
 
     open val updates by lazy {
-        val directory = File(filesDir, "updates")
         AppUpdates(
             AndroidUpdateClient(
                 this,
                 BuildConfig.API_ORIGIN.toHttpUrl(),
                 BuildConfig.VERSION_NAME,
-                directory,
+                File(cacheDir, "updates"),
             ),
-            FileUpdateStore(directory),
+            FileUpdateStore(
+                File(noBackupFilesDir, "updates"),
+                legacyDirectory = File(filesDir, "updates"),
+            ),
             BuildConfig.VERSION_NAME,
             Build.VERSION.SDK_INT,
             clock = MemorySnapshotClock,
@@ -120,35 +124,20 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     }
     val chatCache by lazy { ChatCacheStore(this) }
     internal val projectExpansionStore by lazy {
-        ProjectExpansionStore(
-            PreferenceDataStoreFactory.create {
-                noBackupFilesDir.resolve("project-expansion.preferences_pb")
-            },
-        )
+        ProjectExpansionStore(localPreferences("project-expansion"))
     }
     internal val searchRecents by lazy {
-        SearchRecentChatsStore(
-            PreferenceDataStoreFactory.create {
-                noBackupFilesDir.resolve("workspace-search-recents.preferences_pb")
-            },
-        )
+        SearchRecentChatsStore(localPreferences("workspace-search-recents"))
     }
     val memberPreferencesCache by lazy {
         MemberPreferencesCache({ noBackupFilesDir.resolve("member-appearance") })
     }
     internal val defaultModelStore by lazy {
-        val storageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        DefaultModelStore(
-            PreferenceDataStoreFactory.create(scope = storageScope) {
-                noBackupFilesDir.resolve("default-model.preferences_pb")
-            },
-            storageScope,
-        )
+        DefaultModelStore(localPreferences("default-model"), applicationScope)
     }
     open val instructionsDrafts by lazy { PersonalInstructionsDraftStore(this) }
     internal val workspaceSettingsCache by lazy {
-        val storageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        WorkspaceSettingsCache.create(storageScope) {
+        WorkspaceSettingsCache.create(applicationScope) {
             noBackupFilesDir.resolve("workspace-settings.preferences_pb")
         }
     }
@@ -173,6 +162,14 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     open val notificationReconciler: AndroidNotificationReconciler by lazy {
         createNotificationReconciler()
     }
+
+    private fun localPreferences(name: String) =
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            scope = applicationScope,
+        ) {
+            noBackupFilesDir.resolve("$name.preferences_pb")
+        }
 
     open fun createAuthentication(): Authentication = ClerkAuthentication(this)
 

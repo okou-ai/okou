@@ -669,7 +669,8 @@ class UpdateRootTest {
         app.updates.requireUpdate(RequiredUpdate("99.0.0"))
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
         compose.onNodeWithText("Download update").assertIsDisplayed().performClick()
-        finishDownload()
+        val apkName = "${checkNotNull(app.updates.state.value.candidate).sha256}.apk"
+        finishDownload(apkName)
         compose.onNodeWithText("Allow update installation").assertIsDisplayed()
         compose.onNodeWithText("Open Settings").performClick()
         val denied = nextLaunch()
@@ -691,6 +692,7 @@ class UpdateRootTest {
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals("${app.packageName}.updates", intent.data!!.authority)
         assertEquals("content", intent.data!!.scheme)
+        assertEquals(apkName, intent.data!!.lastPathSegment)
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
         assertTrue(intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false))
         returnFrom(install.requestCode, Activity.RESULT_FIRST_USER)
@@ -921,7 +923,7 @@ class UpdateRootTest {
     }
 
     private fun finishDownload(name: String = "install.apk") {
-        // The sandbox uses a new private files directory for each test in the same classloader.
+        // The sandbox uses a new cache directory for each test in the same classloader.
         val provider =
             checkNotNull(
                 app.packageManager.resolveContentProvider(
@@ -930,7 +932,7 @@ class UpdateRootTest {
                 ),
             )
         FileProvider().attachInfo(app, provider)
-        val file = File(app.filesDir, "updates/$name")
+        val file = File(app.cacheDir, "updates/$name")
         file.parentFile!!.mkdirs()
         file.writeText("verified external-service fixture")
         app.fixture.transfer.complete(file)

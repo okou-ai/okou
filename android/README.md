@@ -731,7 +731,10 @@ update screen can advance a scheduled attempt without starting a second job.
 Startup retains and revalidates an eligible pending APK for the current
 installed version. It removes other updater-owned APKs, including the package
 left behind after an upgrade. The last successful discovery and its timestamp
-are restored together.
+are restored together from the version-scoped record under `noBackupFilesDir/updates`.
+The updater migrates the legacy record before cleaning up the old update
+directory. APKs and partial downloads live under `cacheDir/updates`.
+If Android evicts the APK, the updater can download it again.
 Each transfer and installer action stays bound to its presented package; a click
 during preparation is not queued against a later version or recovery result.
 
