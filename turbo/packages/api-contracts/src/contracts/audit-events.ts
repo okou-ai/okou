@@ -3,6 +3,7 @@ import {
   boolean,
   coerce,
   enum as zenum,
+  iso,
   number,
   object,
   string,
@@ -47,6 +48,7 @@ export const auditActionSchema = zenum([
   "credential.deleted",
 ]);
 export const auditOutcomeSchema = zenum(["success", "failure", "denied"]);
+export const auditActorTypeSchema = zenum(["user", "agent", "system"]);
 
 // Deliberately contains no credentials, command arguments, response bodies or raw URLs.
 export const auditDetailsSchema = object({
@@ -78,21 +80,26 @@ export const auditDetailsSchema = object({
 export type AuditDetails = zInfer<typeof auditDetailsSchema>;
 export type AuditAction = zInfer<typeof auditActionSchema>;
 export type AuditType = zInfer<typeof auditTypeSchema>;
+export type AuditOutcome = zInfer<typeof auditOutcomeSchema>;
+export type AuditActorType = zInfer<typeof auditActorTypeSchema>;
 
 export const auditEventSchema = object({
   id: uuid(),
   type: auditTypeSchema,
   action: auditActionSchema,
   outcome: auditOutcomeSchema,
-  actorType: zenum(["user", "agent", "system"]),
+  actorType: auditActorTypeSchema,
   actorUserId: string().nullable(),
   connectorSlug: string().nullable(),
   customConnectorId: uuid().nullable(),
+  customConnectorName: string().nullable(),
   accountId: uuid().nullable(),
   deviceId: uuid().nullable(),
+  deviceName: string().nullable(),
   connectionId: uuid().nullable(),
   connectionKind: zenum(["ssh", "vnc", "desktop", "ios"]).nullable(),
   threadId: uuid().nullable(),
+  threadTitle: string().nullable(),
   runId: uuid().nullable(),
   sessionId: string().nullable(),
   requestId: uuid().nullable(),
@@ -100,6 +107,8 @@ export const auditEventSchema = object({
   details: auditDetailsSchema,
   occurredAt: string(),
 });
+
+export type AuditEvent = zInfer<typeof auditEventSchema>;
 
 const c = initContract();
 export const auditEventsContract = c.router({
@@ -111,12 +120,17 @@ export const auditEventsContract = c.router({
       type: auditTypeSchema.optional(),
       action: auditActionSchema.optional(),
       outcome: auditOutcomeSchema.optional(),
+      actorType: auditActorTypeSchema.optional(),
       accountId: uuid().optional(),
       deviceId: uuid().optional(),
       connectionId: uuid().optional(),
       connectorSlug: string().min(1).max(64).optional(),
+      customConnectorId: uuid().optional(),
       threadId: uuid().optional(),
       runId: uuid().optional(),
+      since: iso.datetime().optional(),
+      until: iso.datetime().optional(),
+      q: string().trim().min(1).max(200).optional(),
       before: uuid().optional(),
       limit: coerce.number().int().min(1).max(100).default(50),
     }),

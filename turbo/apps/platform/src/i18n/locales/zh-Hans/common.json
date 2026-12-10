@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "成果",
+        "audit": "审计",
         "connectors": "连接器",
         "settings": "设置",
         "workflows": "工作流",
@@ -811,6 +812,186 @@
       "continuePrompt": "帮我处理这个成果：{{url}}",
       "continueWithBrand": "用 {{brandName}} 继续"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "已更新账号访问权限",
+      "accountConnected": "已连接账号",
+      "accountCredentialsRefreshed": "已刷新凭证",
+      "accountDefaultChanged": "已更改默认账号",
+      "accountDisconnected": "已断开账号",
+      "accountReconnected": "已重新连接账号",
+      "accountReconnectRequired": "需要重新连接",
+      "accountRenamed": "已重命名账号",
+      "accountSelected": "已切换对话账号",
+      "connectionAccessChanged": "已更新连接访问权限",
+      "connectionAccessed": "已解析连接访问",
+      "connectionCreated": "已添加连接",
+      "connectionDeleted": "已删除连接",
+      "connectionHostKeyReset": "已重置主机密钥",
+      "connectionMoved": "已移动连接",
+      "connectionUpdated": "已更新连接",
+      "connectorCreated": "已创建自定义连接器",
+      "connectorDeleted": "已删除自定义连接器",
+      "connectorUpdated": "已更新自定义连接器",
+      "credentialCreated": "已添加凭证",
+      "credentialDeleted": "已删除凭证",
+      "credentialUpdated": "已更新凭证",
+      "deviceAccessChanged": "已更新设备访问权限",
+      "deviceCreated": "已添加设备",
+      "deviceDeleted": "已删除设备",
+      "deviceRenamed": "已重命名设备",
+      "operationCompleted": "远程操作已完成",
+      "permissionChanged": "已更新操作权限",
+      "requestCompleted": "连接器请求已完成",
+      "sessionEnded": "已结束远程会话",
+      "sessionStarted": "已开始远程会话"
+    },
+    "actors": {
+      "system": "系统",
+      "user": "你"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "今天，{{date}}",
+      "yesterday": "昨天，{{date}}"
+    },
+    "deletedMarker": "已删除",
+    "description": "查看你的连接器和远程设备活动。",
+    "detail": {
+      "access": "访问状态",
+      "accessAllowed": "已允许",
+      "accessBlocked": "已关闭",
+      "actor": "操作者",
+      "ariaLabel": "审计事件详情",
+      "authMethod": "认证方式",
+      "changedFields": "变更字段",
+      "close": "关闭事件详情",
+      "connectionSubtitle": "{{kind}} 连接",
+      "conversation": "对话",
+      "copyEventId": "复制事件 ID",
+      "copyRunId": "复制 Run ID",
+      "copySessionId": "复制会话 ID",
+      "eventId": "事件 ID",
+      "exitCode": "退出码",
+      "expiresAt": "有效期至 {{date}}",
+      "filterByRun": "按此 Run 筛选活动",
+      "occurredAt": "发生时间",
+      "operation": "操作",
+      "permission": "权限",
+      "permissionGrantItem": "{{permission}}（{{action}}）",
+      "permissions": "权限变更",
+      "reason": "原因",
+      "request": "请求",
+      "resource": "资源",
+      "run": "Run",
+      "scopeNotice": "仅显示你在当前工作区中的活动。",
+      "sessionId": "会话 ID",
+      "status": "状态码"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "已允许账号访问",
+      "accountAccessRevoked": "已禁止账号访问",
+      "connectionAccessAllowed": "已允许连接访问",
+      "connectionAccessRevoked": "已禁止连接访问",
+      "deviceAccessApproved": "已批准设备访问",
+      "deviceAccessRevoked": "已撤销设备访问",
+      "operationBlocked": "远程操作被拒绝",
+      "operationFailed": "远程操作失败",
+      "requestBlocked": "连接器请求被拒绝",
+      "requestFailed": "连接器请求失败"
+    },
+    "fallbacks": {
+      "connector": "连接器",
+      "conversation": "对话 {{id}}",
+      "remoteDevice": "远程设备"
+    },
+    "filters": {
+      "allActors": "全部操作者",
+      "allEvents": "全部事件",
+      "allResources": "全部资源",
+      "allResults": "全部结果",
+      "anyTime": "全部时间",
+      "clearRunFilter": "清除 Run 筛选",
+      "clearSearch": "清除搜索",
+      "clearThreadFilter": "清除对话筛选",
+      "deletedResourceOption": "{{name}}（已删除）",
+      "refresh": "刷新记录",
+      "runChip": "Run {{id}}",
+      "searchAriaLabel": "搜索审计记录",
+      "searchPlaceholder": "搜索资源、事件或 ID",
+      "threadChip": "对话 {{id}}",
+      "typeAriaLabel": "审计类型"
+    },
+    "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
+    "journey": {
+      "backgroundRun": "Run {{id}}",
+      "changesYouMade": "你的手动变更",
+      "multipleRunsMeta_other": "{{count}} 次运行",
+      "singleRunMeta": "Run {{id}}",
+      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
+      "systemActivity": "系统活动"
+    },
+    "outcomes": {
+      "denied": "已拒绝",
+      "failure": "失败",
+      "success": "成功"
+    },
+    "pagination": {
+      "loading": "正在加载匹配的活动",
+      "next": "下一页",
+      "previous": "上一页",
+      "rows": "每页",
+      "rowsPerPage": "每页条数",
+      "showing": "第 {{start}}–{{end}} 条"
+    },
+    "permissionActions": {
+      "allow": "允许",
+      "default": "默认",
+      "deny": "拒绝"
+    },
+    "scope": {
+      "currentWorkspace": "你在当前工作区的活动",
+      "inWorkspace": "你在 {{workspace}} 的活动"
+    },
+    "scopeBadges": {
+      "connector": "连接器",
+      "mixed": "连接器 + 远程设备",
+      "remoteDevice": "远程设备"
+    },
+    "states": {
+      "clearFilters": "清除筛选",
+      "emptyDescription": "你的连接器和远程设备活动将显示在这里。",
+      "emptyFooter": "无结果",
+      "emptyTitle": "暂无活动记录",
+      "errorDescription": "请重试加载活动，当前筛选条件会保留。",
+      "errorFooter": "活动暂不可用",
+      "errorTitle": "无法加载活动",
+      "loadingFooter": "正在加载活动…",
+      "loadingHeader": "你的活动",
+      "noResultsDescription": "尝试调整搜索词或清除筛选条件。",
+      "noResultsTitle": "没有匹配的活动",
+      "tryAgain": "重试",
+      "viewConnectors": "查看连接器"
+    },
+    "tabs": {
+      "all": "全部活动",
+      "connectors": "连接器",
+      "remoteDevices": "远程设备"
+    },
+    "timeRanges": {
+      "any": "全部时间",
+      "last24Hours": "过去 24 小时",
+      "last30Days": "过去 30 天",
+      "last7Days": "过去 7 天"
+    },
+    "title": "审计记录"
   },
   "auth": {
     "documentTitles": {

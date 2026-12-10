@@ -49,6 +49,7 @@ import {
 import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback-page.ts";
 import { setupActivityInspectPage$ } from "./activity-page/activity-inspect-page-setup.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
+import { setupAuditPage$ } from "./audit-page/audit-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
@@ -407,6 +408,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.artifacts,
     setup: setupAuthSidebarPageWrapper(setupArtifactsPage$),
+  },
+  {
+    path: ROUTES.audit,
+    setup: setupAuthSidebarPageWrapper(setupAuditPage$),
   },
   {
     path: ROUTES.settingsSlack,
