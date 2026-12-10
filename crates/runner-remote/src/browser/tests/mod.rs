@@ -393,24 +393,47 @@ fn credentials_and_provider_error_detail_stay_out_of_runner_diagnostics() {
                     .await;
                 assert_no_secrets(&h.use_browser().await);
                 open.assert_async().await;
+                open.delete_async().await;
                 let failure = h
                     .open_response(
                         "create",
                         502,
-                        json!({"error":{"code":"BROWSER_USE_ERROR","message":UPSTREAM_URL}}),
+                        json!({"error":{"code":"BROWSER_USE_ERROR","message":format!("Managed browser provider failed: {} {UPSTREAM_URL}", "x".repeat(2100))}}),
                         json!({"runnerIdentity":h.identity()}),
                     )
                     .await;
                 let result = h.call("browser.create", json!({})).await;
+                assert_eq!(result["data"]["error"]["status"], 502);
                 assert_eq!(result["data"]["error"]["code"], "BROWSER_USE_ERROR");
+                assert_eq!(
+                    result["data"]["error"]["message"],
+                    "Managed browser provider request failed"
+                );
                 assert_no_secrets(&result);
                 failure.assert_async().await;
+                let unexpected = h
+                    .open_response(
+                        "use",
+                        500,
+                        json!(UPSTREAM_URL),
+                        json!({"runnerIdentity":h.identity()}),
+                    )
+                    .await;
+                let result = h.use_browser().await;
+                assert_eq!(
+                    result["data"]["error"]["code"],
+                    "BROWSER_AUTHORITY_UNAVAILABLE"
+                );
+                assert_no_secrets(&result);
+                unexpected.assert_async().await;
                 h.finish().await;
                 tracing::info!("Browser diagnostic fixture complete");
             });
     });
     let logs = format!("{:?}", captured.entries());
     assert!(logs.contains("Browser diagnostic fixture complete"));
+    assert!(logs.contains("Browser authority request failed"));
+    assert!(logs.contains("unexpected_status"));
     assert_redacted(&logs);
 }
 
@@ -525,7 +548,26 @@ async fn use_and_create_reuse_one_proxy_and_restart_closes_its_peers_before_api_
     assert_eq!(exit["reason"], "closed");
     assert!(chrono::DateTime::parse_from_rfc3339(exit["closedAt"].as_str().unwrap()).is_ok());
     assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 1);
+
+    // Reopening after restart re-arms the lazy listener and serves a fresh proxy.
+    use_api.delete_async().await;
+    let reopen = h
+        .open_response(
+            "use",
+            200,
+            browser(),
+            json!({"runnerIdentity":h.identity()}),
+        )
+        .await;
+    assert_eq!(h.use_browser().await, sanitized());
+    reopen.assert_async().await;
+    let reopened_provider = h.connection().await;
+    assert_eq!(h.endpoint.arms.load(Ordering::SeqCst), 2);
+    assert_eq!(h.provider.attempts.load(Ordering::SeqCst), 2);
+    let mut reopened_peer = h.dial().await;
+    send_version(&mut reopened_peer, 22).await;
     h.finish().await;
+    within(reopened_provider.closed).await.unwrap();
 }
 
 #[tokio::test]

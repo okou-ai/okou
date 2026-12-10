@@ -79,14 +79,15 @@ impl BrowserRuntime {
             state: Mutex::default(),
             watchers: TaskTracker::new(),
         });
-        let mut runs = self.runs.lock().unwrap_or_else(|p| p.into_inner());
-        let previous = runs
+        let previous = self
+            .runs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
             .insert(id, Arc::downgrade(&owner))
             .and_then(|entry| entry.upgrade());
-        if let Some(previous) = &previous {
+        if let Some(previous) = previous {
             previous.close();
         }
-        drop(runs);
         owner
     }
 }
@@ -272,8 +273,14 @@ impl Run {
             tokio::pin!(start);
             match admission.wait(budget, &mut start).await {
                 Ok(Ok(proxy)) => Arc::new(proxy),
-                Ok(Err(_)) => {
+                Ok(Err(error)) => {
                     admission.check(budget)?;
+                    tracing::warn!(
+                        run_id = %self.id,
+                        instance_id = %binding.instance_id,
+                        reason = ?error,
+                        "Browser proxy startup failed",
+                    );
                     return Err(unavailable());
                 }
                 Err(error) => {
@@ -291,6 +298,11 @@ impl Run {
             let mut state = self.state();
             admission.check(budget).and_then(|()| {
                 if proxy.is_closed() {
+                    tracing::warn!(
+                        run_id = %self.id,
+                        instance_id = %binding.instance_id,
+                        "Browser proxy closed before admission",
+                    );
                     return Err(unavailable());
                 }
                 self.ensure_accepting(&mut state)?;
@@ -321,7 +333,10 @@ impl Run {
         {
             return Ok(());
         }
-        let acceptor = self.endpoint.arm().map_err(|_| unavailable())?;
+        let acceptor = self.endpoint.arm().map_err(|_| {
+            tracing::warn!(run_id = %self.id, "Browser CDP listener arm failed");
+            unavailable()
+        })?;
         let cancel = CancellationToken::new();
         let task = tokio::spawn(Self::accept(Arc::downgrade(self), acceptor, cancel.clone()));
         state.listener = Some(Listener { cancel, task });

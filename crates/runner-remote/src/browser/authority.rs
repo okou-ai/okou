@@ -93,8 +93,9 @@ struct ApiErrorFields {
     message: String,
 }
 
-fn decode_error(status: u16, body: &[u8]) -> Failure {
+fn decode_error(run: RunId, status: u16, body: &[u8]) -> Failure {
     let Ok(ApiError { error }) = serde_json::from_slice(body) else {
+        tracing::warn!(run_id = %run, status, stage = "error_payload", "Browser authority request failed");
         return unavailable();
     };
     let message = Zeroizing::new(error.message);
@@ -105,15 +106,18 @@ fn decode_error(status: u16, body: &[u8]) -> Failure {
             .bytes()
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
         || message.trim().is_empty()
-        || message.len() > 2048
-        || message.chars().any(char::is_control)
     {
+        tracing::warn!(run_id = %run, status, stage = "error_fields", "Browser authority request failed");
         return unavailable();
     }
-    // The API includes a provider-supplied detail for this code. The Guest only
-    // needs the public error code and a stable description of the failure.
+    // The API includes a provider-supplied detail for this code. Replace it
+    // before applying guest message bounds so long provider details do not
+    // discard the public error code.
     let message = if error.code == "BROWSER_USE_ERROR" {
         "Managed browser provider request failed".to_owned()
+    } else if message.len() > 2048 || message.chars().any(char::is_control) {
+        tracing::warn!(run_id = %run, status, stage = "error_message", "Browser authority request failed");
+        return unavailable();
     } else {
         message.to_string()
     };
@@ -124,25 +128,23 @@ fn decode_error(status: u16, body: &[u8]) -> Failure {
     })
 }
 
-impl TryFrom<dto::ConnectionResponse> for Connection {
-    type Error = Failure;
-
-    fn try_from(value: dto::ConnectionResponse) -> Result<Self, Failure> {
+impl Connection {
+    fn from_dto(value: dto::ConnectionResponse) -> Result<Self, &'static str> {
         let browser = value.browser;
         let runtime_id = Zeroizing::new(value.extension.runtime_id);
-        if browser.status != "active"
-            || runtime_id.len() != 32
-            || !runtime_id.bytes().all(|byte| (b'a'..=b'p').contains(&byte))
-        {
-            return Err(unavailable());
+        if browser.status != "active" {
+            return Err("inactive_status");
+        }
+        if runtime_id.len() != 32 || !runtime_id.bytes().all(|byte| (b'a'..=b'p').contains(&byte)) {
+            return Err("invalid_runtime_id");
         }
         let instance_id = browser
             .window
             .instance_id
             .parse()
-            .map_err(|_| unavailable())?;
-        let primary_window_id =
-            i64::try_from(browser.window.primary_window_id).map_err(|_| unavailable())?;
+            .map_err(|_| "invalid_instance_id")?;
+        let primary_window_id = i64::try_from(browser.window.primary_window_id)
+            .map_err(|_| "invalid_primary_window_id")?;
         Ok(Self {
             binding: Binding {
                 instance_id,
@@ -204,6 +206,7 @@ impl Authority {
         let response: dto::ConnectionResponse = match operation {
             Open::Use => {
                 self.call(
+                    run,
                     routes::use_browser::route(routes::use_browser::Params { run_id }),
                     dto::UseRequest {
                         runner_identity: dto::UseRequestRunnerIdentity {
@@ -218,6 +221,7 @@ impl Authority {
             }
             Open::Create { name } => {
                 self.call(
+                    run,
                     routes::create::route(routes::create::Params { run_id }),
                     dto::CreateRequest {
                         runner_identity: dto::CreateRequestRunnerIdentity {
@@ -232,7 +236,10 @@ impl Authority {
                 .await?
             }
         };
-        response.try_into()
+        Connection::from_dto(response).map_err(|stage| {
+            tracing::warn!(run_id = %run, stage, "Browser authority response rejected");
+            unavailable()
+        })
     }
 
     pub(super) async fn restart(
@@ -243,6 +250,7 @@ impl Authority {
     ) -> Result<(), Failure> {
         let response: dto::RestartResponse = self
             .call(
+                run,
                 routes::restart::route(routes::restart::Params {
                     run_id: &run.to_string(),
                 }),
@@ -257,21 +265,31 @@ impl Authority {
                 deadline,
             )
             .await?;
-        response.ok.then_some(()).ok_or_else(unavailable)
+        response.ok.then_some(()).ok_or_else(|| {
+            tracing::warn!(run_id = %run, stage = "restart_rejected", "Browser authority response rejected");
+            unavailable()
+        })
     }
 
     async fn call<T: DeserializeOwned>(
         &self,
+        run: RunId,
         route: ResolvedRoute,
         body: impl Serialize,
         success: u16,
         deadline: Instant,
     ) -> Result<T, Failure> {
-        let body = serde_json::to_value(body).map_err(|_| unavailable())?;
+        let body = serde_json::to_value(body).map_err(|_| {
+            tracing::warn!(run_id = %run, stage = "encode_request", "Browser authority request failed");
+            unavailable()
+        })?;
         let mut request = self
             .http
             .json_request(route, &self.token, &body)
-            .map_err(|_| unavailable())?;
+            .map_err(|_| {
+                tracing::warn!(run_id = %run, stage = "build_request", "Browser authority request failed");
+                unavailable()
+            })?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(Failure::TimedOut);
@@ -281,6 +299,7 @@ impl Authority {
             if error.is_timeout() {
                 Failure::TimedOut
             } else {
+                tracing::warn!(run_id = %run, stage = "transport", "Browser authority request failed");
                 unavailable()
             }
         })?;
@@ -288,15 +307,25 @@ impl Authority {
         if status == success {
             let body = authority_response::read_body(response, 512 * 1024)
                 .await
-                .map_err(|_| unavailable())?;
-            return serde_json::from_slice(&body).map_err(|_| unavailable());
+                .map_err(|()| {
+                    tracing::warn!(run_id = %run, status, stage = "read_body", "Browser authority request failed");
+                    unavailable()
+                })?;
+            return serde_json::from_slice(&body).map_err(|_| {
+                tracing::warn!(run_id = %run, status, stage = "decode_body", "Browser authority request failed");
+                unavailable()
+            });
         }
         if matches!(status, 400 | 401 | 403 | 404 | 409 | 502 | 503) {
             let body = authority_response::read_body(response, 8 * 1024)
                 .await
-                .map_err(|_| unavailable())?;
-            return Err(decode_error(status, &body));
+                .map_err(|()| {
+                    tracing::warn!(run_id = %run, status, stage = "read_error_body", "Browser authority request failed");
+                    unavailable()
+                })?;
+            return Err(decode_error(run, status, &body));
         }
+        tracing::warn!(run_id = %run, status, stage = "unexpected_status", "Browser authority request failed");
         Err(unavailable())
     }
 }

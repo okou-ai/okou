@@ -91,34 +91,57 @@ impl UpstreamConnector for ProductionUpstream {
             biased;
             () = cancel.cancelled() => Err(ProxyStartupError::Cancelled),
             result = tokio::time::timeout(Duration::from_secs(15), self.connect_inner(cdp_url)) => {
-                result.ok().and_then(Result::ok).ok_or(ProxyStartupError::UpstreamUnavailable)
+                match result {
+                    Ok(Ok(websocket)) => Ok(websocket),
+                    Ok(Err(stage)) => {
+                        tracing::warn!(stage, "Browser upstream connection failed");
+                        Err(ProxyStartupError::UpstreamUnavailable)
+                    }
+                    Err(_) => {
+                        tracing::warn!(stage = "timeout", "Browser upstream connection failed");
+                        Err(ProxyStartupError::UpstreamUnavailable)
+                    }
+                }
             }
         }
     }
 }
 
 impl ProductionUpstream {
-    async fn dial(&self, endpoint: &ProviderUrl) -> Result<TlsStream<TcpStream>, ()> {
+    async fn dial(&self, endpoint: &ProviderUrl) -> Result<TlsStream<TcpStream>, &'static str> {
+        // Append a trailing dot so resolution stays absolute and skips search domains.
         let addresses = self
             .network
-            .resolve(&endpoint.host, endpoint.port)
+            .resolve(&format!("{}.", endpoint.host), endpoint.port)
             .await
-            .map_err(|_| ())?;
-        let address = destination::select_public_address(&addresses, endpoint.port).ok_or(())?;
-        let socket = self.network.connect(address).await.map_err(|_| ())?;
-        let name = ServerName::try_from(endpoint.host.clone()).map_err(|_| ())?;
+            .map_err(|_| "dns_resolve")?;
+        let address = destination::select_public_address(&addresses, endpoint.port)
+            .ok_or("unsafe_address")?;
+        let socket = self
+            .network
+            .connect(address)
+            .await
+            .map_err(|_| "tcp_connect")?;
+        let name =
+            ServerName::try_from(endpoint.host.clone()).map_err(|_| "invalid_server_name")?;
         TlsConnector::from(Arc::clone(&self.tls))
             .connect(name, socket)
             .await
-            .map_err(|_| ())
+            .map_err(|_| "tls_handshake")
     }
 
-    async fn connect_inner(&self, raw: &str) -> Result<WebSocketStream<Box<dyn UpstreamIo>>, ()> {
-        let mut endpoint = ProviderUrl::parse(raw, true)?;
+    async fn connect_inner(
+        &self,
+        raw: &str,
+    ) -> Result<WebSocketStream<Box<dyn UpstreamIo>>, &'static str> {
+        let mut endpoint = ProviderUrl::parse(raw, true).map_err(|()| "invalid_url")?;
         if endpoint.url.scheme() == "https" {
             let socket = self.dial(&endpoint).await?;
-            let discovered = discovery::websocket_url(socket, &endpoint).await?;
-            endpoint = ProviderUrl::parse(&discovered, false)?;
+            let discovered = discovery::websocket_url(socket, &endpoint)
+                .await
+                .map_err(|()| "discovery")?;
+            endpoint =
+                ProviderUrl::parse(&discovered, false).map_err(|()| "invalid_discovery_url")?;
         }
         let socket = self.dial(&endpoint).await?;
         let upgraded = Arc::new(AtomicBool::new(false));
@@ -138,9 +161,9 @@ impl ProductionUpstream {
         let (websocket, response) =
             client_async_with_config(endpoint.url.as_str(), stream, Some(config))
                 .await
-                .map_err(|_| ())?;
+                .map_err(|_| "ws_upgrade")?;
         if response.headers().contains_key("sec-websocket-extensions") {
-            return Err(());
+            return Err("ws_unsolicited_extensions");
         }
         upgraded.store(true, Ordering::Release);
         Ok(websocket)

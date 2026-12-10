@@ -129,7 +129,10 @@ async fn validates_provider_origin_before_dns_and_checks_every_dns_answer_before
     }
     assert!(network.resolved.lock().unwrap().is_empty());
     denied(&upstream, "wss://SESSION.BROWSER-USE.COM:443/cdp").await;
-    assert_eq!(*network.resolved.lock().unwrap(), [(HOST.to_owned(), 443)]);
+    assert_eq!(
+        *network.resolved.lock().unwrap(),
+        [(format!("{HOST}."), 443)]
+    );
     assert!(network.dials.lock().unwrap().is_empty());
 }
 
@@ -224,7 +227,10 @@ async fn discovery_rejects_redirects_ambiguous_framing_and_out_of_scope_websocke
             let _ = stream.shutdown().await;
         });
         denied(&upstream, &format!("https://{HOST}/api/session")).await;
-        assert_eq!(*network.resolved.lock().unwrap(), [(HOST.to_owned(), 443)]);
+        assert_eq!(
+        *network.resolved.lock().unwrap(),
+        [(format!("{HOST}."), 443)]
+    );
         within(task).await.unwrap();
     }
 }
@@ -257,4 +263,59 @@ async fn rejects_untrusted_tls_and_provider_offered_websocket_extensions() {
     });
     denied(&upstream, &format!("wss://{HOST}/devtools/browser")).await;
     within(task).await.unwrap();
+}
+
+#[test]
+fn upstream_diagnostics_report_stage_without_exposing_provider_credentials() {
+    use tracing_subscriber::prelude::*;
+
+    const SECRET: &str = "upstream-ws-query-secret-canary";
+    let captured = tracing_test_support::CapturedEvents::default();
+    let subscriber = tracing_subscriber::registry()
+        .with(tracing_subscriber::filter::filter_fn(
+            crate::ssh::safe_log_metadata,
+        ))
+        .with(captured.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (upstream, _network, listener, tls) = fixture(vec![PUBLIC], true).await;
+                let task = tokio::spawn(async move {
+                    let (socket, _) = listener.accept().await.unwrap();
+                    accept_hdr_async(
+                        tls.accept(socket).await.unwrap(),
+                        |_: &Request, response: Response| Ok(response),
+                    )
+                    .await
+                    .unwrap()
+                });
+                let websocket = within(upstream.connect(
+                    &format!("wss://{HOST}/devtools/browser?token={SECRET}"),
+                    CancellationToken::new(),
+                ))
+                .await
+                .unwrap();
+                drop(websocket);
+                within(task).await.unwrap();
+
+                let (upstream, _network, listener, tls) = fixture(vec![PUBLIC], false).await;
+                let task = tokio::spawn(async move {
+                    let (socket, _) = listener.accept().await.unwrap();
+                    assert!(tls.accept(socket).await.is_err());
+                });
+                denied(
+                    &upstream,
+                    &format!("wss://{HOST}/devtools/browser?token={SECRET}"),
+                )
+                .await;
+                within(task).await.unwrap();
+            });
+    });
+    let logs = format!("{:?}", captured.entries());
+    assert!(logs.contains("Browser upstream connection failed"));
+    assert!(logs.contains("tls_handshake"));
+    assert!(!logs.contains(SECRET));
 }
