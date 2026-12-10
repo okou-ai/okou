@@ -58,7 +58,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("checklist")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         checkPositionInMotion(conversation, paneStart, imeHeight = 0.dp) {
             compose
                 .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
