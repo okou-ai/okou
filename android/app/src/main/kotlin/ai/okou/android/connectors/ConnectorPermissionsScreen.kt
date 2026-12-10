@@ -17,6 +17,7 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.searchClearAction
+import ai.okou.android.workspaceSegmentedListItemColors
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -36,9 +37,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -184,24 +185,19 @@ internal fun ConnectorPermissionsScreen(
                         !accountsKnown -> state.accounts
                         else -> state.permissionGrants
                     }
-                Column(
-                    Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    val failure = read.failure
-                    if (failure != null) {
-                        ConnectorReadFailureContent(
-                            failure,
-                            R.string.connector_permissions_failed,
-                            Modifier.fillMaxWidth(),
-                            failureLayout = ContentIllustrationLayout.Section,
-                        )
-                        if (failure != ConnectorReadFailure.Unavailable && model != null) {
-                            TextButton(onClick = model::retryPermissions) {
-                                Text(stringResource(R.string.retry))
-                            }
-                        }
-                    } else {
+                val failure = read.failure
+                if (failure != null) {
+                    val unavailable = failure == ConnectorReadFailure.Unavailable
+                    ConnectorReadFailureContent(
+                        failure,
+                        R.string.connector_permissions_failed,
+                        Modifier.widthIn(max = 720.dp)
+                            .fillMaxWidth()
+                            .let { if (unavailable) it else it.fillMaxSize() }
+                            .padding(horizontal = 16.dp),
+                    )
+                } else {
+                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp)) {
                         ConnectorSkeleton(
                             stringResource(R.string.connector_loading_permissions),
                             rows = 3,
@@ -411,7 +407,7 @@ private fun ConnectorPermissionList(
                         }
                         if (showOther) {
                             item("permission-other") {
-                                Box(Modifier.padding(top = 12.dp).semantics { heading() }) {
+                                Box(Modifier.padding(top = 12.dp)) {
                                     PermissionRow(
                                         otherLabel,
                                         otherEndpoints,
@@ -565,13 +561,12 @@ private fun PermissionRow(
         }
     }
     if (readOnly) {
-        ListItem(
-            headlineContent = { PermissionTitle(title) },
+        SegmentedListItem(
+            shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
+            modifier = Modifier.fillMaxWidth(),
+            colors = workspaceSegmentedListItemColors(),
             supportingContent = supporting,
-            colors =
-                ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
+            content = { PermissionTitle(title) },
         )
     } else {
         ConnectorPolicyMenuRow(

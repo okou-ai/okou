@@ -134,6 +134,7 @@ internal data class ConnectorUiState(
     val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>> = ConnectorRead(),
     val permissionDraft: ConnectorFirewallDraft = ConnectorFirewallDraft(),
     val permissionSave: ConnectorPermissionSave = ConnectorPermissionSave.Idle,
+    val permissionsOpen: Boolean = false,
     val impact: ConnectorImpact? = null,
     val action: ConnectorAction? = null,
 ) {
@@ -695,6 +696,7 @@ internal constructor(
                 it.copy(
                     permissions = it.permissions.forEntry(),
                     permissionGrants = it.permissionGrants.forEntry(),
+                    permissionsOpen = true,
                 )
             }
         }
@@ -712,12 +714,18 @@ internal constructor(
         permissionJob = null
         permissionGrantJob?.cancel()
         permissionGrantJob = null
-        if (!discardDraft) return
+        if (!discardDraft) {
+            mutableState.update {
+                if (it.permissionsOpen) it.copy(permissionsOpen = false) else it
+            }
+            return
+        }
         permissionGrantsInvalidated = false
         mutableState.update {
             it.copy(
                 permissionDraft = ConnectorFirewallDraft(),
                 permissionSave = ConnectorPermissionSave.Idle,
+                permissionsOpen = false,
             )
         }
     }
@@ -725,49 +733,55 @@ internal constructor(
     private fun refreshPermissions() {
         if (!permissionsRequested || !canLoad()) return
         val slug = mutableState.value.slug ?: return
-        val state = mutableState.value
-        if (
-            state.detail.failure != ConnectorReadFailure.Unavailable &&
-                state.detail.data?.hasPermissions != false &&
-                permissionJob?.isActive != true &&
-                !state.permissions.confirmedAt.isFreshMemorySnapshot()
-        ) {
-            clearColdReadFailure(state.permissions) {
-                it.copy(permissions = it.permissions.confirmed())
-            }
-            launchTimedRead(
-                { permissionJob = it },
-                { it.permissions },
-                { current, read -> current.copy(permissions = read) },
-            ) {
-                load({ service.firewall.catalog(slug) }) { read ->
-                    if (read.failure == ConnectorReadFailure.Unavailable) {
-                        forgetPermissionGrants(slug)
-                        recentServices.getFresh(slug)?.let { cached ->
-                            putRecentService(slug, cached.copy(permissions = read))
-                        }
-                    }
-                    mutableState.update { current ->
-                        current.copy(
-                            permissions = read.retaining(current.permissions),
-                            permissionDraft =
-                                read.data?.let { catalog ->
-                                    current.permissionDraft.copy(
-                                        edits =
-                                            current.permissionDraft.edits.filterKeys(
-                                                catalog::supports,
-                                            ),
-                                    )
-                                } ?: current.permissionDraft,
-                        )
-                    }
-                }
-            }
-        }
+        refreshPermissionCatalog(slug)
         refreshPermissionGrants(slug)
     }
 
-    private fun refreshPermissionGrants(slug: String) {
+    private fun refreshPermissionCatalog(slug: String) {
+        val state = mutableState.value
+        if (
+            !permissionsRequested ||
+                !canLoad() ||
+                state.slug != slug ||
+                state.detail.failure == ConnectorReadFailure.Unavailable ||
+                state.detail.data?.hasPermissions == false ||
+                permissionJob?.isActive == true
+        )
+            return
+        clearColdReadFailure(state.permissions) {
+            it.copy(permissions = it.permissions.confirmed())
+        }
+        launchTimedRead(
+            { permissionJob = it },
+            { it.permissions },
+            { current, read -> current.copy(permissions = read) },
+        ) {
+            load({ service.firewall.catalog(slug) }) { read ->
+                if (read.failure == ConnectorReadFailure.Unavailable) {
+                    forgetPermissionGrants(slug)
+                    recentServices.getFresh(slug)?.let { cached ->
+                        putRecentService(slug, cached.copy(permissions = read))
+                    }
+                }
+                mutableState.update { current ->
+                    current.copy(
+                        permissions = read.retaining(current.permissions),
+                        permissionDraft =
+                            read.data?.let { catalog ->
+                                current.permissionDraft.copy(
+                                    edits =
+                                        current.permissionDraft.edits.filterKeys(
+                                            catalog::supports,
+                                        ),
+                                )
+                            } ?: current.permissionDraft,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun refreshPermissionGrants(slug: String, onlyWhenStale: Boolean = false) {
         val state = mutableState.value
         if (
             !permissionsRequested ||
@@ -779,7 +793,7 @@ internal constructor(
                 state.permissions.failure == ConnectorReadFailure.Unavailable ||
                 permissionGrantJob?.isActive == true ||
                 permissionWriteJob?.isActive == true ||
-                state.permissionGrants.confirmedAt.isFreshMemorySnapshot()
+                (onlyWhenStale && state.permissionGrants.confirmedAt.isFreshMemorySnapshot())
         )
             return
         clearColdReadFailure(state.permissionGrants) {
@@ -872,19 +886,8 @@ internal constructor(
             )
                 forgetPermissionGrants(slug)
         } else {
-            refreshPermissionGrants(slug)
+            refreshPermissionGrants(slug, onlyWhenStale = true)
         }
-    }
-
-    internal fun retryPermissions() {
-        mutableState.update {
-            it.copy(
-                permissions = it.permissions.copy(confirmedAt = null),
-                permissionGrants = it.permissionGrants.copy(confirmedAt = null),
-            )
-        }
-        if (mutableState.value.selectedAccountContent == null) refreshDetail()
-        refreshPermissions()
     }
 
     internal fun editPermissions(permissions: List<String>, choice: ConnectorFirewallChoice) =
@@ -923,8 +926,10 @@ internal constructor(
         val plan = state.permissionSavePlan(Clock.System.now()) ?: return
         permissionGrantJob?.cancel()
         permissionGrantJob = null
+        permissionGrantsInvalidated = false
         mutableState.value = state.copy(permissionSave = ConnectorPermissionSave.Saving)
         launchTracked({ permissionWriteJob = it }) {
+            var refreshCatalog = false
             try {
                 val grants =
                     retryUnexecutedWrite(
@@ -967,6 +972,7 @@ internal constructor(
                 if (!authorized() || mutableState.value.slug != slug) return@launchTracked
                 val status = (error as? ApiFailure.Http)?.status
                 when (status) {
+                    400 -> refreshCatalog = true
                     404 -> {
                         evictServiceAccounts(slug)
                         chatOptions.discardServiceAccounts(slug)
@@ -1006,7 +1012,8 @@ internal constructor(
                         current
                     else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                 }
-                refreshPermissions()
+                if (refreshCatalog) refreshPermissionCatalog(slug)
+                if (permissionGrantsInvalidated) refreshPermissionGrants(slug)
             }
         }
     }
@@ -2002,6 +2009,8 @@ internal constructor(
 
     private fun evictConnectorSnapshots(callerJob: Job? = null, evictChatOptions: Boolean = true) {
         renameEditor = null
+        permissionsRequested = false
+        permissionGrantsInvalidated = false
         cancelReadsExcept(callerJob)
         val keepCallerAction = callerJob != null && actionJob === callerJob
         if (!keepCallerAction) {
@@ -2033,6 +2042,7 @@ internal constructor(
                 permissionGrants = state.permissionGrants.evicted(permissionGrantJob),
                 permissionDraft = ConnectorFirewallDraft(),
                 permissionSave = ConnectorPermissionSave.Idle,
+                permissionsOpen = false,
                 impact =
                     state.impact?.let {
                         it.copy(read = it.read.evicted(impactJob))

@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Modifica le regole per %1$s</string>
     <string name="connector_permissions_reset">Ripristina impostazioni predefinite</string>
     <string name="connector_permissions_apply">Applica</string>
-    <string name="connector_permissions_save_failed">Impossibile salvare le autorizzazioni. Le modifiche sono ancora disponibili.</string>
+    <string name="connector_permissions_save_failed">Impossibile salvare le autorizzazioni. Le modifiche sono state mantenute.</string>
     <string name="connector_permissions_catalog_changed">Le autorizzazioni disponibili sono cambiate. Controlla le modifiche e riprova.</string>
     <string name="connector_account_connected">Connesso</string>
     <string name="connector_account_unknown">Account salvato</string>

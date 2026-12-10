@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Change policies for %1$s</string>
     <string name="connector_permissions_reset">Reset to defaults</string>
     <string name="connector_permissions_apply">Apply</string>
-    <string name="connector_permissions_save_failed">Couldn’t save permissions. Your changes are still here.</string>
+    <string name="connector_permissions_save_failed">Couldn’t save permissions. Your changes are kept.</string>
     <string name="connector_permissions_catalog_changed">The available permissions changed. Review your changes and try again.</string>
     <string name="connector_account_connected">Connected</string>
     <string name="connector_account_unknown">Saved account</string>

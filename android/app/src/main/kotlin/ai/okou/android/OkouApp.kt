@@ -1099,7 +1099,10 @@ internal fun OkouApp(
     }
 
     fun guardHubEdit(action: () -> Unit): Boolean {
-        val currentConnector = connectors?.uiState?.value
+        val currentConnector =
+            connectors?.uiState?.value?.takeIf {
+                selectedHubDetail == HubDetailKind.Connector && it.permissionsOpen
+            }
         if (currentConnector?.permissionSave == ConnectorPermissionSave.Saving) return false
         if (currentConnector?.permissionSavePlan(Clock.System.now()) != null) {
             pendingPermissionExit = action
@@ -3384,8 +3387,11 @@ internal fun OkouApp(
                                 onSelectType = { next ->
                                     val defersUntilDiscard =
                                         workflowInput?.value?.editing?.draft?.changed == true ||
-                                            connectorState.permissionSavePlan(Clock.System.now()) !=
-                                                null
+                                            (selectedHubDetail == HubDetailKind.Connector &&
+                                                connectorState.permissionsOpen &&
+                                                connectorState.permissionSavePlan(
+                                                    Clock.System.now(),
+                                                ) != null)
                                     guardHubEdit {
                                         when (next) {
                                             WorkspaceSearchType.Artifacts -> {

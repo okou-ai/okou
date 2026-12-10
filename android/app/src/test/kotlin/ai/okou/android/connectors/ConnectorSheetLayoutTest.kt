@@ -783,7 +783,10 @@ class ConnectorSheetLayoutTest {
                 val permissionBounds = permission.getUnclippedBoundsInRoot()
 
                 fixture.failPermissionReads = true
-                compose.runOnIdle { model.retryPermissions() }
+                compose.runOnIdle {
+                    model.pause()
+                    model.resume()
+                }
                 val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
                 compose.waitUntilAtLeastOneExists(feedback, 10_000)
                 assertEquals(applyBounds, apply.getUnclippedBoundsInRoot())

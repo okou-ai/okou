@@ -212,7 +212,6 @@ internal fun ConnectorDetailHost(
             listOfNotNull(
                 state.detail.failureRound,
                 state.accounts.failureRound,
-                state.permissions.failureRound,
             ),
         )
     }
@@ -252,11 +251,24 @@ internal fun ConnectorDetailHost(
                     onDispose { model.hidePermissions(selected, discardDraft = false) }
                 }
             }
+            val detailResolved =
+                matchingState?.detail?.data != null || matchingState?.detail?.failure != null
             val showsEntry = matchingState?.detail?.data?.hasPermissions == true
-            LaunchedEffect(showPermissions, showsEntry, restorePermissionsFocus) {
-                if (!showPermissions && restorePermissionsFocus && showsEntry) {
-                    withFrameNanos {}
-                    permissionsFocus.requestFocus()
+            LaunchedEffect(model, selected, showPermissions, matchingState?.permissionSave) {
+                if (
+                    !showPermissions &&
+                        matchingState != null &&
+                        matchingState.permissionSave != ConnectorPermissionSave.Saving
+                ) {
+                    model?.hidePermissions(selected)
+                }
+            }
+            LaunchedEffect(showPermissions, showsEntry, detailResolved, restorePermissionsFocus) {
+                if (!showPermissions && restorePermissionsFocus && detailResolved) {
+                    if (showsEntry) {
+                        withFrameNanos {}
+                        permissionsFocus.requestFocus()
+                    }
                     restorePermissionsFocus = false
                 }
             }

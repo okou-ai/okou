@@ -87,8 +87,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -143,6 +145,7 @@ internal fun ChatConnectorOptionsButton(
     val permissionsFocus = remember { FocusRequester() }
     val manageFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     var restoreTrigger by remember { mutableStateOf(false) }
@@ -415,6 +418,14 @@ internal fun ChatConnectorOptionsButton(
     }
     LaunchedEffect(showingAccounts, overviewData, slug) {
         if (showingAccounts && overviewData != null && summary == null) returnToConnectorOverview()
+    }
+    LaunchedEffect(showingAccounts, rows, showPermissions, restoreConnectorPermissionFocus) {
+        if (
+            restoreConnectorPermissionFocus != null &&
+                (!showingAccounts || (rows != null && !showPermissions))
+        ) {
+            restoreConnectorPermissionFocus()
+        }
     }
     LaunchedEffect(showingOverview, overviewData, restoreEntry, returnAccount) {
         val returning =
@@ -774,8 +785,14 @@ internal fun ChatConnectorOptionsButton(
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 val returnFocus =
                     if (restoreConnectorPermissionFocus != null) {
-                        Modifier.onGloballyPositioned {
-                            if (permissionsFocus.requestFocus()) restoreConnectorPermissionFocus()
+                        Modifier.onGloballyPositioned { coordinates ->
+                            if (
+                                coordinates.isAttached &&
+                                    (inputMode.inputMode != InputMode.Keyboard ||
+                                        permissionsFocus.requestFocus())
+                            ) {
+                                restoreConnectorPermissionFocus()
+                            }
                         }
                     } else Modifier
                 ConnectorNavigationRow(
