@@ -93,12 +93,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.IosConnectorAppAuthorization]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Authorize TikTok, Dropbox and Spotify through their iOS apps with browser recovery.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ComposerVoiceMessages]: {
     maintainer: "ethan@okou.ai",
     description:

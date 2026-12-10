@@ -40,13 +40,12 @@ beforeEach(() => {
   }
 });
 
-async function actor(enabled: boolean) {
+async function actor() {
   const identity = {
     userId: `user_${randomUUID()}`,
-    orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+    orgId: `org_${randomUUID()}`,
   };
   await updateFeatureSwitchesForUser(context, identity, {
-    [FeatureSwitchKey.IosConnectorAppAuthorization]: enabled,
     [FeatureSwitchKey.SpotifyConnector]: true,
   });
   mocks.clerk.session(identity.userId, identity.orgId);
@@ -214,7 +213,7 @@ async function exchangeNativeCode(
 test.each(providers)(
   "exchanges %s native codes on the server and confirms adding the account",
   async (slug) => {
-    await actor(true);
+    await actor();
     const connectionId = await exchangeNativeCode(slug, {
       checkUnfinished: true,
     });
@@ -236,7 +235,7 @@ test.each(providers)(
 );
 
 test("exchanges tiktok native codes on the server and confirms reconnecting the exact account", async () => {
-  await actor(true);
+  await actor();
   const connectionId = await exchangeNativeCode("tiktok", {});
   const reconnected = await exchangeNativeCode("tiktok", { connectionId });
   expect(reconnected).toBe(connectionId);
@@ -251,20 +250,17 @@ test("exchanges tiktok native codes on the server and confirms reconnecting the 
   expect(account.body.connectionStatus).toBe("connected");
 });
 
-test("keeps tiktok web OAuth when disabled or the caller lacks native capability", async () => {
-  await actor(false);
-  const disabled = await start("tiktok");
-  expect(disabled.nativeAppAuthorization).toBeUndefined();
-  expect(disabled.authorizationUrl).not.toContain("app-tiktok");
+test("keeps tiktok web OAuth when the caller lacks native capability", async () => {
+  await actor();
+  const browser = await start("tiktok", false);
+  expect(browser.nativeAppAuthorization).toBeUndefined();
   expect(
-    new URL(disabled.authorizationUrl).searchParams.get("redirect_uri"),
+    new URL(browser.authorizationUrl).searchParams.get("redirect_uri"),
   ).toBe("https://app.okou.ai/connectors/tiktok/callback");
-  await actor(true);
-  expect((await start("tiktok", false)).nativeAppAuthorization).toBeUndefined();
 });
 
 test("consumes spotify denial without issuing an account completion", async () => {
-  await actor(true);
+  await actor();
   const started = await start("spotify");
   const state = new URL(started.authorizationUrl).searchParams.get("state")!;
   const denied = await accept(

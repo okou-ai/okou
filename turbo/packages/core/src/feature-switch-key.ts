@@ -5,7 +5,6 @@
  */
 export enum FeatureSwitchKey {
   ChannelAppDownloads = "channelAppDownloads",
-  IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerPlaceholder = "composerPlaceholder",
