@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.RunOutputSignal
+import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -48,13 +49,56 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowClipboardManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h840dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
+    fun plainReplyCopyUsesWorkspaceFeedbackOnSuccessAndRejection() {
+        shadowOf(app)
+            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val reply = "A plain-text reply from the workspace."
+        startChat(settled(reply))
+        val copy = compose.onNodeWithContentDescription("Copy reply")
+        compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 5_000)
+        copy.performClick()
+        awaitText("Reply copied")
+        assertClipboard(reply)
+
+        rejectClipboardWrites()
+        copy.performClick()
+        awaitText("Couldn’t copy reply.")
+        assertClipboard(reply)
+    }
+
+    @Test
+    @Config(shadows = [ConversationClipboardShadow::class])
+    fun codeCopyRejectionIsVisibleFromTheCardAndTheFullPage() {
+        val source = (1..16).joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
+        startChat(settled("```kt\n$source```"))
+        awaitText("Showing 12 / 16 lines")
+        rejectClipboardWrites()
+
+        val copy = compose.onNodeWithContentDescription("Copy code")
+        copy.performClick()
+        awaitText("Couldn’t copy code.")
+        compose.onNodeWithText("View full code").performClick()
+        awaitText("Full code")
+        compose.onNodeWithText("Couldn’t copy code.").assertDoesNotExist()
+
+        copy.performClick()
+        awaitText("Couldn’t copy code.")
+    }
+
     @Test
     @Config(sdk = [32])
     fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
@@ -411,7 +455,25 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(expected, actual)
     }
 
+    private fun rejectClipboardWrites() {
+        compose.runOnIdle {
+            val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+            Shadow.extract<ConversationClipboardShadow>(clipboard).rejectWrites = true
+        }
+    }
+
     private companion object {
         const val ReplyId = "51385000-0000-4000-8000-000000000002"
+    }
+}
+
+@Implements(ClipboardManager::class)
+class ConversationClipboardShadow : ShadowClipboardManager() {
+    var rejectWrites = false
+
+    @Implementation
+    public override fun setPrimaryClip(clip: ClipData) {
+        if (rejectWrites) throw SecurityException("Clipboard blocked by fixture")
+        super.setPrimaryClip(clip)
     }
 }

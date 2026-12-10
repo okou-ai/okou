@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
@@ -148,6 +149,7 @@ internal fun ConversationRoute(
     linkPosition: ConversationLinkPosition? = null,
     onLink: ((ConversationLink, ConversationLinkSource) -> Unit)? = null,
     onBrowserUnavailable: ((String) -> Unit)? = null,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     canOpenTriggerLink: (ConversationLink) -> Boolean = { true },
     onLinkFocusRestored: () -> Unit = {},
     linkFocusKey: String? = null,
@@ -937,7 +939,7 @@ internal fun ConversationRoute(
                 },
                 returning = returningCode.takeIf { readingReady },
                 restored = reading::restored,
-                feedback = { reading.reportFeedback(threadId, it) },
+                feedback = { onCopyFeedback?.invoke(it) },
                 mermaid = reading.mermaid,
             )
         }
@@ -1242,7 +1244,7 @@ internal fun ConversationRoute(
                                                 ConversationReplyActions(
                                                     reply?.message,
                                                     visibleArtifacts,
-                                                    onCopyFeedback = { code?.feedback?.invoke(it) },
+                                                    onCopyFeedback = { onCopyFeedback?.invoke(it) },
                                                     onShare = shareAction,
                                                     shareOpened =
                                                         shareReplyId != null &&

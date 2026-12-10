@@ -39,6 +39,7 @@
     <string name="conversation_usage_unspecified">Uso</string>
     <string name="conversation_copy_reply">Copiar respuesta</string>
     <string name="conversation_reply_copied">Respuesta copiada</string>
+    <string name="conversation_reply_copy_failed">No se pudo copiar la respuesta.</string>
     <string name="conversation_queue">Cola</string>
     <string name="conversation_queue_automation">Automatización de flujo de trabajo</string>
     <string name="conversation_skip_automation">Omitir esta automatización</string>

@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.R
-import ai.okou.android.copyPlainText
-import ai.okou.android.hasSystemClipboardFeedback
+import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.rememberPreparationSkeleton
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,7 +99,7 @@ internal fun hasVisibleReplyActions(
 internal fun ConversationReplyActions(
     reply: HistoryMessage?,
     artifacts: ChatArtifactActions?,
-    onCopyFeedback: (Int) -> Unit,
+    onCopyFeedback: (CopyFeedbackNotice) -> Unit,
     onShare: (() -> Boolean)?,
     shareOpened: Boolean,
     usageHint: String?,
@@ -154,12 +155,17 @@ internal fun ConversationReplyActions(
                 val scope = rememberCoroutineScope()
                 val clipboard = LocalClipboard.current
                 val imageLabel = stringResource(R.string.artifact_image)
+                val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
                 ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
                     scope.launch {
-                        clipboard.copyPlainText(copy.copyText(imageLabel, artifacts))
-                        if (!hasSystemClipboardFeedback) {
-                            onCopyFeedback(R.string.conversation_reply_copied)
-                        }
+                        val text = copy.copyText(imageLabel, artifacts)
+                        clipboard
+                            .copyPlainTextWithFeedback(
+                                text,
+                                R.string.conversation_reply_copied,
+                                R.string.conversation_reply_copy_failed,
+                            )
+                            ?.let(currentOnCopyFeedback)
                     }
                 }
             }
