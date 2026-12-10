@@ -2273,25 +2273,30 @@ function VoiceDraftActionButtons({
   onText: () => void;
 }) {
   const { t } = useTranslation();
+  const voiceLabel = t(($) => {
+    return $.chat.voice.voiceOption;
+  });
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
         <Tooltip>
           <TooltipTrigger
             render={
+              // A compact composer cannot hold both labelled actions beside the
+              // clock, so Attach audio keeps its glyph and the label returns
+              // once the composer is wide.
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="shrink-0 gap-1.5 bg-background"
+                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
+                aria-label={voiceLabel}
                 disabled={voiceDisabled}
                 onClick={onVoice}
               >
                 <AudioLines size={14} aria-hidden="true" />
-                <span>
-                  {t(($) => {
-                    return $.chat.voice.voiceOption;
-                  })}
+                <span className="hidden composer-wide:inline">
+                  {voiceLabel}
                 </span>
               </Button>
             }
@@ -2559,8 +2564,10 @@ function VoiceDraftLiveTray({
         frozen={handling}
       />
       {/* The controls and the handling status share one cell, so the strip
-          keeps its width when one replaces the other. */}
-      <div className="ml-auto grid shrink-0 grid-cols-1 grid-rows-1 items-center justify-items-end *:col-start-1 *:row-start-1">
+          keeps its width when one replaces the other. The cell gives way
+          after the waveform, and the status truncates inside it, so a narrow
+          composer keeps the tray's trailing inset. */}
+      <div className="ml-auto grid min-w-0 grid-cols-1 grid-rows-1 items-center justify-items-end *:col-start-1 *:row-start-1">
         <div
           className={cn(
             "transition-opacity duration-200",
@@ -2597,7 +2604,10 @@ function VoiceDraftLiveTray({
         </div>
         <div
           role="status"
-          className={cn("pe-1 text-sm font-medium", !handling && "sr-only")}
+          className={cn(
+            "max-w-full pe-1 text-sm font-medium",
+            !handling && "sr-only",
+          )}
         >
           {handling ? (
             <ShimmerText>{voiceDraftLiveStatus(phase)}</ShimmerText>
