@@ -62,9 +62,15 @@ final class MailDraftBatchHTTPFixture: Sendable {
   let state: ServerState
   let http: ChatHTTPFixture
 
-  init(
-    onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) },
+  convenience init(
     beforeResponse: @escaping @Sendable (URLRequest, ChatHTTPResponse) async -> Void = { _, _ in }
+  ) {
+    self.init(onUnhandledRequest: { XCTFail($0) }, beforeResponse: beforeResponse)
+  }
+
+  init(
+    onUnhandledRequest: @escaping @Sendable (String) -> Void,
+    beforeResponse: @escaping @Sendable (URLRequest, ChatHTTPResponse) async -> Void
   ) {
     let state = ServerState()
     self.state = state
