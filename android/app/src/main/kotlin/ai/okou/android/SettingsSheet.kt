@@ -280,7 +280,7 @@ internal fun SettingsSheet(
                 }
             }
         val sizeAnimation =
-            if (animateSize && !fullScreen) {
+            if (animateSize && !fullScreen && !rememberReducedMotion()) {
                 Modifier.animateContentSize(
                     OkouMotion.ContentSize,
                     alignment = if (centered) Alignment.Center else Alignment.BottomCenter,

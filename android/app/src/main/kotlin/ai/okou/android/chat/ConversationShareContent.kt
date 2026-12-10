@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -19,6 +20,7 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -239,11 +241,13 @@ internal fun ConversationShareSheet(
     val close =
         if (
             panel == ConversationSharePanel.Link ||
+                panel == ConversationSharePanel.Access ||
                 state.outcomeUnconfirmed ||
                 panel == ConversationSharePanel.Review && visit.replyId != null
         )
             onDone
         else visit::backFromPanel
+    val back = if (panel == ConversationSharePanel.Access) visit::backFromPanel else null
     var linkNotice by remember(panel, state.link?.id) { mutableStateOf<ShareLinkNotice?>(null) }
     val actionLabels =
         when (panel) {
@@ -294,55 +298,8 @@ internal fun ConversationShareSheet(
                 state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
             else -> actionLabels.first()
         }
-    SettingsSheet(
-        title =
-            stringResource(
-                when (panel) {
-                    ConversationSharePanel.Review -> R.string.conversation_share_preview
-                    ConversationSharePanel.Link ->
-                        if (state.link != null) R.string.conversation_share_link_ready
-                        else R.string.conversation_share_title
-                    ConversationSharePanel.Access -> R.string.artifact_manage_access
-                },
-            ),
-        onDismiss = close,
-        showBack = true,
-        dismissible = !busy,
-        fullScreenInShortWindow = true,
-        contentKey = panel,
-        scroll =
-            if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
-            else SettingsSheetScroll.Body,
-        pinActions = true,
-        backFocus = panelFocus,
-        modifier = Modifier.testTag("conversation_share_panel"),
-        actions = {
-            ShareLinkPanelActions(
-                action = label,
-                actionLabels = actionLabels,
-                status = state.problem?.label() ?: linkNotice?.message,
-                statusLabels = statusLabels,
-                statusIsError =
-                    if (state.problem != null) !state.outcomeUnconfirmed
-                    else linkNotice?.isError == true,
-                pending = busy,
-                onClick =
-                    when (panel) {
-                        ConversationSharePanel.Review -> visit::create
-                        ConversationSharePanel.Link -> onDone
-                        ConversationSharePanel.Access -> visit::saveAccess
-                    },
-                enabled =
-                    !busy &&
-                        when (panel) {
-                            ConversationSharePanel.Review -> state.canCreate
-                            ConversationSharePanel.Link -> true
-                            ConversationSharePanel.Access ->
-                                state.link != null && state.audience != state.link.audience
-                        },
-            )
-        },
-    ) {
+    // Create a body for this page's values so its last composition can finish drawing on exit.
+    fun pageContent(): @Composable ColumnScope.() -> Unit = {
         when (panel) {
             ConversationSharePanel.Review -> {
                 val selected =
@@ -380,9 +337,11 @@ internal fun ConversationShareSheet(
                 }
             }
             ConversationSharePanel.Link -> {
-                LaunchedEffect(busy) {
-                    if (!busy && inputMode.inputMode == InputMode.Keyboard)
-                        panelFocus.requestFocus()
+                if (LocalWorkspacePaneInteractive.current) {
+                    LaunchedEffect(busy) {
+                        if (!busy && inputMode.inputMode == InputMode.Keyboard)
+                            panelFocus.requestFocus()
+                    }
                 }
                 state.link?.let { link ->
                     key(link.id) {
@@ -408,6 +367,59 @@ internal fun ConversationShareSheet(
             }
         }
     }
+    SettingsSheet(
+        title =
+            stringResource(
+                when (panel) {
+                    ConversationSharePanel.Review -> R.string.conversation_share_preview
+                    ConversationSharePanel.Link ->
+                        if (state.link != null) R.string.conversation_share_link_ready
+                        else R.string.conversation_share_title
+                    ConversationSharePanel.Access -> R.string.artifact_manage_access
+                },
+            ),
+        onDismiss = close,
+        showBack = true,
+        onBack = back,
+        dismissible = !busy,
+        fullScreenInShortWindow = true,
+        contentKey = panel,
+        animateSize = true,
+        navigationDepth = if (panel == ConversationSharePanel.Access) 1 else 0,
+        scroll =
+            if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
+            else SettingsSheetScroll.Body,
+        pinActions = true,
+        backFocus = panelFocus,
+        modifier = Modifier.testTag("conversation_share_panel"),
+        actions = {
+            ShareLinkPanelActions(
+                action = label,
+                actionLabels = actionLabels,
+                status = state.problem?.label() ?: linkNotice?.message,
+                statusLabels = statusLabels,
+                statusIsError =
+                    if (state.problem != null) !state.outcomeUnconfirmed
+                    else linkNotice?.isError == true,
+                pending = busy,
+                onClick =
+                    when (panel) {
+                        ConversationSharePanel.Review -> visit::create
+                        ConversationSharePanel.Link -> onDone
+                        ConversationSharePanel.Access -> visit::saveAccess
+                    },
+                enabled =
+                    !busy &&
+                        when (panel) {
+                            ConversationSharePanel.Review -> state.canCreate
+                            ConversationSharePanel.Link -> true
+                            ConversationSharePanel.Access ->
+                                state.link != null && state.audience != state.link.audience
+                        },
+            )
+        },
+        content = pageContent(),
+    )
 }
 
 @Composable
