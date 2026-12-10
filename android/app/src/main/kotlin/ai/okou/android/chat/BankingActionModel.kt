@@ -109,6 +109,7 @@ internal data class BankingState(
     val busy: Boolean = false,
     val unconfirmed: BankingWrite? = null,
     val writeFailed: Boolean = false,
+    val saveRevision: Int = 0,
     val continuations: Map<String, BankingContinuation> = emptyMap(),
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
@@ -242,6 +243,7 @@ internal constructor(
                                 result,
                                 finishRead = false,
                                 clearWriteFailed = !keepWriteFailed,
+                                settleConnect = settle,
                             )
                             var receiptSessionFailed = false
                             var receiptFailed = false
@@ -303,6 +305,8 @@ internal constructor(
         status: BankingWorkspaceStatus,
         finishRead: Boolean = true,
         clearWriteFailed: Boolean = true,
+        saveConfirmed: Boolean = false,
+        settleConnect: Boolean = false,
     ) {
         val operation = pending
         val confirmed =
@@ -316,10 +320,12 @@ internal constructor(
                 BankingWrite.Revoke ->
                     status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
                 BankingWrite.Connect ->
-                    status.session != null &&
-                        bankingCommitment(status.session.id) != operation.before
+                    settleConnect ||
+                        status.session != null &&
+                            bankingCommitment(status.session.id) != operation.before
                 null -> false
             }
+        val didSave = saveConfirmed || confirmed && operation?.kind == BankingWrite.Save
         if (confirmed) {
             pending = null
             writeCard = null
@@ -332,6 +338,7 @@ internal constructor(
                 writeFailed = if (clearWriteFailed) false else it.writeFailed,
                 disabled = false,
                 unconfirmed = if (confirmed) null else it.unconfirmed,
+                saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
             )
         }
     }
@@ -441,7 +448,7 @@ internal constructor(
                 ensureActive()
                 pending = null
                 writeCard = null
-                publish(result)
+                publish(result, saveConfirmed = true)
             } catch (error: ApiFailure) {
                 writeFailure(error)
             } finally {

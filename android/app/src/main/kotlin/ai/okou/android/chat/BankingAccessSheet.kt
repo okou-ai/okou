@@ -42,7 +42,7 @@ internal fun BankingAccessSheet(
     var duration by
         remember(model, key) { mutableStateOf(SaveBankingGrantRequestDuration.VALUE_7D) }
     var editing by remember(model, key) { mutableStateOf(false) }
-    var submitting by remember(model, key) { mutableStateOf(false) }
+    var seenSaveRevision by remember(model, key) { mutableStateOf(state.saveRevision) }
     var confirmingRevoke by remember(model, key) { mutableStateOf(false) }
     val showEditor = editing || !state.matches(request)
     val healthy = state.healthyAccounts
@@ -60,13 +60,13 @@ internal fun BankingAccessSheet(
             editing = false
         }
     }
-    LaunchedEffect(state.busy, state.unconfirmed, state.writeFailed, submitting) {
-        if (submitting && !state.busy && state.unconfirmed != BankingWrite.Save) {
-            if (state.unconfirmed == null && !state.writeFailed && state.matches(request)) {
+    LaunchedEffect(state.saveRevision) {
+        if (state.saveRevision != seenSaveRevision) {
+            seenSaveRevision = state.saveRevision
+            if (state.matches(request)) {
                 editing = false
                 selected = null
             }
-            submitting = false
         }
     }
     SettingsSheet(
@@ -93,10 +93,7 @@ internal fun BankingAccessSheet(
                 confirm = {
                     when {
                         needsCheck -> model.refresh()
-                        showEditor -> {
-                            submitting = true
-                            model.saveGrant(key, request, ids, duration)
-                        }
+                        showEditor -> model.saveGrant(key, request, ids, duration)
                         else -> model.continueRequest(key, request)
                     }
                 },

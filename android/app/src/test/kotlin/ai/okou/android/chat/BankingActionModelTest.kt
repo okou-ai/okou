@@ -887,4 +887,66 @@ class BankingActionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun ambiguousConnectStaysUnconfirmedUntilExplicitCheckEstablishesMissingSession() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(connected = false)
+                api.mutationStatus = 503
+                val changes = MutableSharedFlow<Unit>()
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        changes,
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                model.startConnect(key)
+                model.state.first { !it.busy }
+                assertEquals(BankingWrite.Connect, model.state.value.unconfirmed)
+                model.startConnect(key)
+                assertEquals(1, api.requests.count { it.method == "POST" })
+
+                val passiveRead = kotlinx.coroutines.CompletableDeferred<Unit>()
+                api.beforeRead = { passiveRead.complete(Unit) }
+                changes.emit(Unit)
+                passiveRead.await()
+                api.beforeRead = {}
+                model.state.first { !it.reading }
+                assertEquals(BankingWrite.Connect, model.state.value.unconfirmed)
+
+                api.readStatus = 400
+                model.refresh()
+                model.state.first { it.failed && !it.reading }
+                assertEquals(BankingWrite.Connect, model.state.value.unconfirmed)
+
+                api.readStatus = 200
+                model.refresh()
+                model.state.first { it.unconfirmed == null && !it.reading }
+                assertTrue(model.recoverEntries().isEmpty())
+
+                api.mutationStatus = 200
+                model.startConnect(key)
+                val launch = model.state.first { it.connectLaunch != null }.connectLaunch!!
+                assertEquals(
+                    "https://connect.finicity.com/fixture",
+                    model.consumeConnectLaunch(launch.sessionId)?.url.toString(),
+                )
+                model.state.first { !it.busy }
+                assertEquals(2, api.requests.count { it.method == "POST" })
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

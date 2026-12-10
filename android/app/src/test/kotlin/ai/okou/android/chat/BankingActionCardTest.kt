@@ -667,4 +667,51 @@ class BankingActionCardTest {
             }
         }
     }
+
+    @Test
+    fun failedChangePreservesSelectionDraftUntilConfirmedSave() {
+        BankingApiFixture().use { api ->
+            val base = bankingStatusFixture(granted = true)
+            api.status =
+                base.copy(
+                    connection =
+                        base.connection!!.copy(
+                            accounts =
+                                base.connection.accounts +
+                                    base.connection.accounts
+                                        .first()
+                                        .copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking"),
+                        ),
+                )
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Change").performClick()
+                compose.onNodeWithText("Second checking").assertIsOff().performClick()
+                compose.onNodeWithText("Second checking").assertIsOn()
+                api.mutationStatus = 400
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t update access. Your selection is kept."),
+                    5_000,
+                )
+                compose.onNodeWithText("Allow access").assertIsDisplayed().assertIsEnabled()
+                compose.onNodeWithText("Second checking").assertIsOn()
+                api.mutationStatus = 200
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithText("Accounts with access: 2")
+                        .fetchSemanticsNodes()
+                        .size == 2
+                }
+                compose.onNodeWithText("Allow access").assertDoesNotExist()
+                compose.onNodeWithText("Change").assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
 }
