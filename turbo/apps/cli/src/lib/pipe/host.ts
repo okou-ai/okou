@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { connect, type Socket } from "node:net";
+import { appendPipeActivityRecord } from "./activity-log";
 import { isAllowedPipeRelayUrl } from "./client";
 import {
   PipeConnection,
@@ -99,6 +101,7 @@ export function serveOpenRequest(
   log: Log,
   allowedPort?: number,
   mode: PipeHostMode = "forward",
+  activityLogPath?: string,
 ): void {
   if (!request || request.v !== PIPE_PROTOCOL_VERSION) {
     stream.reset("Unsupported okou pipe request");
@@ -106,11 +109,11 @@ export function serveOpenRequest(
   }
   if (mode === "remote") {
     if (request.service === "exec") {
-      serveExecStream(connection, stream, log);
+      serveExecStream(connection, stream, log, activityLogPath);
       return;
     }
     if (request.service === "rsync") {
-      serveRsyncStream(connection, stream, request.args, log);
+      serveRsyncStream(connection, stream, request.args, log, activityLogPath);
       return;
     }
     stream.reset("Unsupported remote service request");
@@ -129,6 +132,7 @@ export function serveOpenRequest(
 
 export interface RunPipeHostOptions extends PipeConnectionOptions {
   readonly mode?: PipeHostMode;
+  readonly activityLogPath?: string;
 }
 
 /** Serves one pipe as the host until either side closes it. */
@@ -149,9 +153,50 @@ export async function runPipeHost(
     log,
   });
   connection.onOpenRequest = (stream, request) => {
-    serveOpenRequest(connection, stream, request, log, allowedPort, mode);
+    serveOpenRequest(
+      connection,
+      stream,
+      request,
+      log,
+      allowedPort,
+      mode,
+      options.activityLogPath,
+    );
   };
   await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
   log("paired");
-  return connection.waitForClose();
+
+  if (mode !== "forward") {
+    return connection.waitForClose();
+  }
+
+  const activityId = randomUUID();
+  const startedAt = new Date().toISOString();
+  appendPipeActivityRecord(
+    {
+      id: activityId,
+      kind: "pipe",
+      status: "running",
+      host: "localhost",
+      port: allowedPort,
+      startedAt,
+    },
+    options.activityLogPath,
+  );
+  try {
+    return await connection.waitForClose();
+  } finally {
+    appendPipeActivityRecord(
+      {
+        id: activityId,
+        kind: "pipe",
+        status: "succeeded",
+        host: "localhost",
+        port: allowedPort,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+      },
+      options.activityLogPath,
+    );
+  }
 }

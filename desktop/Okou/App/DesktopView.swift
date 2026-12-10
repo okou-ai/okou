@@ -13,6 +13,8 @@ struct DesktopView: View {
   @State private var selectedLogId: String?
   @State private var hoveredLogId: String?
   @State private var copiedLogId: String?
+  @State private var expandedCommandLogId: String?
+  @State private var copiedCommandLogId: String?
   var body: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
@@ -310,10 +312,14 @@ struct DesktopView: View {
     Button {
       selectedLogId = entry.id
       copiedLogId = nil
+      copiedCommandLogId = nil
+      if expandedCommandLogId != entry.id {
+        expandedCommandLogId = nil
+      }
     } label: {
       HStack(spacing: 9) {
         logStatusIndicator(entry.status)
-        Text(entry.title)
+        Text(entry.compactTitle)
           .font(
             .system(
               size: entry.isMonospaceTitle ? 12 : 13, weight: .medium,
@@ -357,14 +363,15 @@ struct DesktopView: View {
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 14) {
         VStack(alignment: .leading, spacing: 6) {
-          Text(entry.title)
+          Text(entry.compactTitle)
             .font(
               .system(
                 size: entry.isMonospaceTitle ? 13 : 14, weight: .semibold,
                 design: entry.isMonospaceTitle ? .monospaced : .default)
             )
             .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(2)
+            .truncationMode(.tail)
           HStack(spacing: 6) {
             Text(statusText(for: entry.status))
               .fontWeight(.medium)
@@ -408,6 +415,9 @@ struct DesktopView: View {
 
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
+          if entry.hasExpandableCommand {
+            commandDisclosureCard(entry)
+          }
           switch entry.content {
           case .output(let text, let errorText, let truncatedPath):
             logOutputBlock(text: text, errorText: errorText, running: entry.status == .running)
@@ -470,6 +480,82 @@ struct DesktopView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+  private func commandDisclosureCard(_ entry: CommandLogEntry) -> some View {
+    let isExpanded = expandedCommandLogId == entry.id
+    let lineCount = entry.commandLineCount
+    let label = lineCount > 1 ? "Command · \(lineCount) lines" : "Full command"
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 10) {
+        Button {
+          expandedCommandLogId = isExpanded ? nil : entry.id
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+              .font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(muted)
+              .frame(width: 10)
+            Text(label)
+              .font(.system(size: 12, weight: .medium))
+              .foregroundStyle(muted)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        Spacer()
+        Button(copiedCommandLogId == entry.id ? "Copied" : "Copy command") {
+          copyCommandText(entry)
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(muted)
+        Button(isExpanded ? "Hide" : "Show") {
+          expandedCommandLogId = isExpanded ? nil : entry.id
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 9)
+
+      if isExpanded {
+        let previewHeight = min(220, max(56, CGFloat(max(lineCount, 2)) * 18 + 24))
+        Rectangle()
+          .fill(foreground.opacity(0.085))
+          .frame(height: 1 / displayScale)
+        ScrollView {
+          Text(entry.title)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(foreground)
+            .lineSpacing(3)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+        .frame(height: previewHeight)
+        .background(.white)
+      }
+    }
+    .background(
+      Color(red: 0.980, green: 0.976, blue: 0.969),
+      in: RoundedRectangle(cornerRadius: 8)
+    )
+    .clipShape(RoundedRectangle(cornerRadius: 8))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8)
+        .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
+    }
+  }
+  private func copyCommandText(_ entry: CommandLogEntry) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(entry.title, forType: .string)
+    copiedCommandLogId = entry.id
+    let entryId = entry.id
+    Task { @MainActor in
+      try? await Task.sleep(for: .seconds(1.2))
+      if copiedCommandLogId == entryId { copiedCommandLogId = nil }
+    }
   }
   private func logOutputBlock(text: String, errorText: String?, running: Bool) -> some View {
     let hasStdout = !text.isEmpty

@@ -5,14 +5,19 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::{Notify, mpsc};
+use uuid::Uuid;
 
+use crate::activity_log::{
+    MAX_INLINE_PREVIEW_BYTES, PipeActivityRecord, append_activity_record, now_iso8601,
+    parse_rsync_activity_meta, read_bounded_preview,
+};
 use crate::config::{ensure_private_dir, home_dir};
 use crate::pipe_host::{
     CONNECTION_WINDOW_BYTES, MAX_FRAME_PAYLOAD_BYTES, OutboundEvent, StreamCommand,
@@ -450,16 +455,24 @@ pub(crate) async fn serve_exec_stream(
         });
     }
 
+    let started_at = now_iso8601();
     let mut child = match Command::from(std_cmd).spawn() {
         Ok(child) => child,
         Err(err) => {
             let _ = fs::remove_dir_all(&job_dir);
-            let frame = encode_exec_json(
-                EXEC_MSG_ERROR,
-                &RemoteExecError {
-                    message: format!("Could not spawn command: {err}"),
-                },
-            );
+            let msg = format!("Could not spawn command: {err}");
+            append_activity_record(&PipeActivityRecord {
+                id: req.job_id.clone(),
+                kind: "exec",
+                status: "failed",
+                command: Some(req.command.clone()),
+                cwd: Some(cwd.display().to_string()),
+                started_at,
+                finished_at: Some(now_iso8601()),
+                error: Some(msg.clone()),
+                ..Default::default()
+            });
+            let frame = encode_exec_json(EXEC_MSG_ERROR, &RemoteExecError { message: msg });
             let _ = write_stream_bytes(
                 stream_id,
                 &frame,
@@ -476,6 +489,19 @@ pub(crate) async fn serve_exec_stream(
             return;
         }
     };
+
+    append_activity_record(&PipeActivityRecord {
+        id: req.job_id.clone(),
+        kind: "exec",
+        status: "running",
+        command: Some(req.command.clone()),
+        cwd: Some(cwd.display().to_string()),
+        pid: child.id(),
+        started_at: started_at.clone(),
+        remote_stdout_path: Some(stdout_path.display().to_string()),
+        remote_stderr_path: Some(stderr_path.display().to_string()),
+        ..Default::default()
+    });
 
     if let Some(pid) = child.id() {
         let frame = encode_exec_json(
@@ -616,6 +642,33 @@ pub(crate) async fn serve_exec_stream(
         .and_then(|s| s.signal())
         .map(|sig| format!("SIG{sig}"));
 
+    let stdout_preview = (!stdout_tail.truncated)
+        .then(|| read_bounded_preview(&stdout_path, MAX_INLINE_PREVIEW_BYTES))
+        .flatten();
+    let stderr_preview = (!stderr_tail.truncated)
+        .then(|| read_bounded_preview(&stderr_path, MAX_INLINE_PREVIEW_BYTES))
+        .flatten();
+    append_activity_record(&PipeActivityRecord {
+        id: req.job_id.clone(),
+        kind: "exec",
+        status: "exited",
+        exit_code,
+        signal: signal.clone(),
+        started_at,
+        finished_at: Some(now_iso8601()),
+        stdout: stdout_preview,
+        stderr: stderr_preview,
+        remote_stdout_path: stdout_tail
+            .truncated
+            .then(|| stdout_path.display().to_string()),
+        remote_stderr_path: stderr_tail
+            .truncated
+            .then(|| stderr_path.display().to_string()),
+        stdout_truncated: Some(stdout_tail.truncated),
+        stderr_truncated: Some(stderr_tail.truncated),
+        ..Default::default()
+    });
+
     let summary = encode_exec_json(
         EXEC_MSG_EXITED,
         &RemoteExecExited {
@@ -674,6 +727,22 @@ pub(crate) async fn serve_rsync_stream(
         return;
     }
 
+    let activity_id = Uuid::new_v4().to_string();
+    let started_at = now_iso8601();
+    let (kind, target_path) = parse_rsync_activity_meta(&args);
+    let source = (kind == "download").then(|| target_path.clone()).flatten();
+    let destination = (kind == "upload").then(|| target_path.clone()).flatten();
+
+    append_activity_record(&PipeActivityRecord {
+        id: activity_id.clone(),
+        kind,
+        status: "running",
+        source: source.clone(),
+        destination: destination.clone(),
+        started_at: started_at.clone(),
+        ..Default::default()
+    });
+
     let mut child = match Command::new("rsync")
         .args(&args)
         .stdin(Stdio::piped())
@@ -684,9 +753,21 @@ pub(crate) async fn serve_rsync_stream(
     {
         Ok(child) => child,
         Err(err) => {
+            let msg = format!("Could not start rsync: {err}");
+            append_activity_record(&PipeActivityRecord {
+                id: activity_id,
+                kind,
+                status: "failed",
+                source,
+                destination,
+                started_at,
+                finished_at: Some(now_iso8601()),
+                error: Some(msg.clone()),
+                ..Default::default()
+            });
             let _ = outbound_tx.send(OutboundEvent::Reset {
                 stream_id,
-                message: format!("Could not start rsync: {err}"),
+                message: msg,
             });
             return;
         }
@@ -695,6 +776,17 @@ pub(crate) async fn serve_rsync_stream(
     let (Some(mut child_stdin), Some(mut child_stdout)) = (child.stdin.take(), child.stdout.take())
     else {
         let _ = child.kill().await;
+        append_activity_record(&PipeActivityRecord {
+            id: activity_id,
+            kind,
+            status: "failed",
+            source,
+            destination,
+            started_at,
+            finished_at: Some(now_iso8601()),
+            error: Some("rsync stdio unavailable".to_string()),
+            ..Default::default()
+        });
         let _ = outbound_tx.send(OutboundEvent::Reset {
             stream_id,
             message: "rsync stdio unavailable".to_string(),
@@ -704,6 +796,9 @@ pub(crate) async fn serve_rsync_stream(
 
     let _ = outbound_tx.send(OutboundEvent::Accept { stream_id });
 
+    let bytes_counter = Arc::new(AtomicU64::new(0));
+    let bytes_counter_write = bytes_counter.clone();
+    let count_upload = kind == "upload";
     let outbound_tx_write = outbound_tx.clone();
     let stream_closed_write = stream_closed.clone();
     let write_task = tokio::spawn(async move {
@@ -712,6 +807,9 @@ pub(crate) async fn serve_rsync_stream(
             match cmd {
                 StreamCommand::Data(chunk) => {
                     let len = chunk.len();
+                    if count_upload {
+                        bytes_counter_write.fetch_add(len as u64, Ordering::Relaxed);
+                    }
                     let write_res = child_stdin.write_all(&chunk).await;
                     inbound_buffered.fetch_sub(len, Ordering::AcqRel);
                     if write_res.is_err() {
@@ -739,6 +837,7 @@ pub(crate) async fn serve_rsync_stream(
         }
     });
 
+    let mut read_error: Option<String> = None;
     let mut buf = vec![0u8; MAX_FRAME_PAYLOAD_BYTES];
     loop {
         match child_stdout.read(&mut buf).await {
@@ -747,6 +846,9 @@ pub(crate) async fn serve_rsync_stream(
                 break;
             }
             Ok(n) => {
+                if !count_upload {
+                    bytes_counter.fetch_add(n as u64, Ordering::Relaxed);
+                }
                 if !write_stream_bytes(
                     stream_id,
                     buf.get(..n).unwrap_or(&[]),
@@ -761,20 +863,45 @@ pub(crate) async fn serve_rsync_stream(
                 .await
                 {
                     let _ = child.kill().await;
+                    read_error = Some("Stream closed".to_string());
                     break;
                 }
             }
             Err(err) => {
+                let msg = format!("rsync stdout closed: {err}");
                 let _ = outbound_tx.send(OutboundEvent::Reset {
                     stream_id,
-                    message: format!("rsync stdout closed: {err}"),
+                    message: msg.clone(),
                 });
                 let _ = child.kill().await;
+                read_error = Some(msg);
                 break;
             }
         }
     }
 
     let _ = write_task.await;
-    let _ = child.wait().await;
+    let status = child.wait().await.ok();
+    let ok = read_error.is_none() && status.is_some_and(|s| s.success());
+    let final_error = if ok {
+        None
+    } else {
+        read_error.or_else(|| {
+            status
+                .and_then(|s| s.code())
+                .map(|c| format!("rsync exited with code {c}"))
+        })
+    };
+    append_activity_record(&PipeActivityRecord {
+        id: activity_id,
+        kind,
+        status: if ok { "succeeded" } else { "failed" },
+        source,
+        destination,
+        bytes_transferred: Some(bytes_counter.load(Ordering::Relaxed)),
+        started_at,
+        finished_at: Some(now_iso8601()),
+        error: final_error,
+        ..Default::default()
+    });
 }

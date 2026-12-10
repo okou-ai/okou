@@ -8,7 +8,10 @@ import type { PipeStream } from "./connection";
 export async function pumpToStream(
   readable: Readable,
   stream: PipeStream,
-  options: { readonly end: boolean } = { end: true },
+  options: {
+    readonly end: boolean;
+    readonly onBytes?: (bytes: number) => void;
+  } = { end: true },
 ): Promise<void> {
   // Keep the readable alive when it ends: for a socket, destroying it would
   // also cut the direction that is still sending (TCP half-close).
@@ -18,6 +21,7 @@ export async function pumpToStream(
       chunk instanceof Uint8Array
         ? chunk
         : new TextEncoder().encode(String(chunk));
+    options.onBytes?.(bytes.byteLength);
     await stream.write(bytes);
   }
   if (options.end) stream.end();

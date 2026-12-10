@@ -14,6 +14,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
+use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::config::{
     ensure_private_dir, pipe_pids_dir, validate_wss_or_loopback, write_private_file_new,
 };
@@ -386,6 +387,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     let mut streams: HashMap<u32, StreamSlot> = HashMap::new();
 
     let mut paired = false;
+    let mut forward_activity: Option<(String, String)> = None;
     let mut live = false;
     let pair_deadline = Instant::now() + PIPE_PAIR_TIMEOUT;
     let mut last_peer_heard = Instant::now();
@@ -512,6 +514,20 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                     if !paired {
                                         paired = true;
                                         last_peer_heard = Instant::now();
+                                        if mode == PipeHostMode::Forward {
+                                            let id = uuid::Uuid::new_v4().to_string();
+                                            let started_at = now_iso8601();
+                                            append_activity_record(&PipeActivityRecord {
+                                                id: id.clone(),
+                                                kind: "pipe",
+                                                status: "running",
+                                                host: Some("localhost".to_string()),
+                                                port: Some(allowed_port),
+                                                started_at: started_at.clone(),
+                                                ..Default::default()
+                                            });
+                                            forward_activity = Some((id, started_at));
+                                        }
                                     }
                                 }
                                 "closed" => {
@@ -819,6 +835,18 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     conn_window_notify.notify_waiters();
     for (_, slot) in streams {
         slot.close_with_reset();
+    }
+    if let Some((id, started_at)) = forward_activity {
+        append_activity_record(&PipeActivityRecord {
+            id,
+            kind: "pipe",
+            status: "succeeded",
+            host: Some("localhost".to_string()),
+            port: Some(allowed_port),
+            started_at,
+            finished_at: Some(now_iso8601()),
+            ..Default::default()
+        });
     }
     Ok(close_reason)
 }

@@ -57,6 +57,22 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
     self.stoppablePID = stoppablePID
   }
 
+  public var compactTitle: String {
+    title
+      .split(whereSeparator: \.isWhitespace)
+      .joined(separator: " ")
+  }
+
+  public var commandLineCount: Int {
+    let trimmed = title.trimmingCharacters(in: .newlines)
+    guard !trimmed.isEmpty else { return 0 }
+    return trimmed.components(separatedBy: .newlines).count
+  }
+
+  public var hasExpandableCommand: Bool {
+    isMonospaceTitle && (commandLineCount > 1 || title.count > 120)
+  }
+
   public var copyableText: String {
     switch content {
     case .output(let text, let errorText, _):
@@ -543,7 +559,7 @@ public enum RemoteActivityReader {
     from url: URL = defaultLogURL,
     homePath: String = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path,
     maxEntries: Int = 100,
-    maxOutputBytes: Int = 256 * 1024
+    maxOutputBytes: Int = 64 * 1024
   ) -> [CommandLogEntry] {
     guard let data = try? Data(contentsOf: url),
       let text = String(data: data, encoding: .utf8),

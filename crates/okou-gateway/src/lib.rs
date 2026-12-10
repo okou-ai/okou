@@ -1,3 +1,4 @@
+pub(crate) mod activity_log;
 pub mod api;
 pub mod config;
 pub mod directories;

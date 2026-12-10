@@ -273,4 +273,46 @@ final class CommandLogEntryTests: XCTestCase {
 
     XCTAssertEqual(entries.map(\.id), ["remote-new"])
   }
+
+  func testCompactTitleAndExpandableCommandHelpers() {
+    let now = Date(timeIntervalSince1970: 1_765_351_000)
+    let multiline = CommandLogEntry(
+      id: "multi",
+      title: "set -e\n  mkdir -p /tmp/test\n  echo done\n",
+      isMonospaceTitle: true,
+      status: .succeeded,
+      startedAt: now,
+      content: .output(text: "done\n", errorText: nil, truncatedPath: nil))
+    XCTAssertEqual(multiline.compactTitle, "set -e mkdir -p /tmp/test echo done")
+    XCTAssertEqual(multiline.commandLineCount, 3)
+    XCTAssertTrue(multiline.hasExpandableCommand)
+
+    let longSingle = CommandLogEntry(
+      id: "long",
+      title: String(repeating: "a", count: 140),
+      isMonospaceTitle: true,
+      status: .succeeded,
+      startedAt: now,
+      content: .output(text: "", errorText: nil, truncatedPath: nil))
+    XCTAssertEqual(longSingle.commandLineCount, 1)
+    XCTAssertTrue(longSingle.hasExpandableCommand)
+
+    let shortOneLiner = CommandLogEntry(
+      id: "short",
+      title: "git status",
+      isMonospaceTitle: true,
+      status: .succeeded,
+      startedAt: now,
+      content: .output(text: "", errorText: nil, truncatedPath: nil))
+    XCTAssertFalse(shortOneLiner.hasExpandableCommand)
+
+    let uploadEntry = CommandLogEntry(
+      id: "upload",
+      title: "Upload " + String(repeating: "x", count: 140),
+      isMonospaceTitle: false,
+      status: .succeeded,
+      startedAt: now,
+      content: .details([]))
+    XCTAssertFalse(uploadEntry.hasExpandableCommand)
+  }
 }

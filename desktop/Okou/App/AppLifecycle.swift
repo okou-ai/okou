@@ -89,7 +89,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       window.isMovableByWindowBackground = true
       window.collectionBehavior = [.fullScreenNone]
       window.delegate = self
-      window.contentView = NSHostingView(rootView: DesktopView(model: model))
+      let hostingView = NSHostingView(rootView: DesktopView(model: model))
+      // Prevent SwiftUI intrinsic content size from expanding NSWindow beyond screen/Metal limits.
+      hostingView.sizingOptions = []
+      window.contentView = hostingView
       window.titlebarSeparatorStyle = .none
       window.center()
       let backgroundUpdateVersion = UserDefaults.standard.string(

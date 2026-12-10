@@ -208,7 +208,7 @@ describe("unified remote transport over okou pipe", () => {
       () => {
         // Silent in tests.
       },
-      { mode },
+      { mode, activityLogPath: join(workDir, "activity.jsonl") },
     );
     connection = await connectPipe(clientUrl, async () => {
       // Host already started in-process.
@@ -513,6 +513,42 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
       rshProgram: rshScript,
     });
     expect(await readFileAsync(downloadedFile, "utf8")).toBe(content);
+
+    const activityPath = join(workDir, "activity.jsonl");
+    await vi.waitFor(
+      async () => {
+        const lines = (await readFileAsync(activityPath, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => {
+            return JSON.parse(line) as {
+              readonly kind: string;
+              readonly status: string;
+              readonly destination?: string;
+              readonly source?: string;
+            };
+          });
+        expect(
+          lines.some((r) => {
+            return (
+              r.kind === "upload" &&
+              r.status === "succeeded" &&
+              r.destination === remoteFile
+            );
+          }),
+        ).toBe(true);
+        expect(
+          lines.some((r) => {
+            return (
+              r.kind === "download" &&
+              r.status === "succeeded" &&
+              r.source === remoteFile
+            );
+          }),
+        ).toBe(true);
+      },
+      { timeout: 3_000, interval: 25 },
+    );
   });
 
   it("rejects remote service streams on a forward-mode pipe host", async () => {

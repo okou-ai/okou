@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -11,6 +12,11 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  appendPipeActivityRecord,
+  parseRsyncActivityMeta,
+  readBoundedTextPreview,
+} from "./activity-log";
 import type { PipeConnection, PipeStream } from "./connection";
 import {
   EXEC_MSG,
@@ -185,7 +191,48 @@ async function checkOverflowTruncation(
   }
 }
 
+function recordExecFinishedActivity(args: {
+  readonly jobId: string;
+  readonly startedAt: string;
+  readonly stdoutPath: string;
+  readonly stderrPath: string;
+  readonly stdoutTruncated: boolean;
+  readonly stderrTruncated: boolean;
+  readonly exitCode: number | null;
+  readonly terminatedBy: string | null;
+  readonly error?: string;
+  readonly activityLogPath?: string;
+}): void {
+  const stdout = args.stdoutTruncated
+    ? undefined
+    : readBoundedTextPreview(args.stdoutPath);
+  const stderr = args.stderrTruncated
+    ? undefined
+    : readBoundedTextPreview(args.stderrPath);
+  appendPipeActivityRecord(
+    {
+      id: args.jobId,
+      kind: "exec",
+      status: args.error ? "failed" : "exited",
+      exitCode: args.exitCode,
+      terminatedBy: args.terminatedBy,
+      startedAt: args.startedAt,
+      finishedAt: new Date().toISOString(),
+      ...(stdout ? { stdout } : {}),
+      ...(stderr ? { stderr } : {}),
+      remoteStdoutPath: args.stdoutTruncated ? args.stdoutPath : null,
+      remoteStderrPath: args.stderrTruncated ? args.stderrPath : null,
+      stdoutTruncated: args.stdoutTruncated,
+      stderrTruncated: args.stderrTruncated,
+      ...(args.error ? { error: args.error } : {}),
+    },
+    args.activityLogPath,
+  );
+}
+
 async function finishExecStream(args: {
+  readonly jobId: string;
+  readonly startedAt: string;
   readonly stream: PipeStream;
   readonly stdoutTail: StreamTailState;
   readonly stderrTail: StreamTailState;
@@ -194,12 +241,27 @@ async function finishExecStream(args: {
   readonly exitCode: number | null;
   readonly terminatedBy: string | null;
   readonly jobDir: string;
+  readonly activityLogPath?: string;
+  readonly onActivityFinished: () => void;
 }): Promise<void> {
   const { stream, stdoutTail, stderrTail, maxTransferBytes, jobDir } = args;
   await pumpFileTail(stdoutTail, stream, maxTransferBytes);
   await pumpFileTail(stderrTail, stream, maxTransferBytes);
 
   if (args.spawnError !== null) {
+    args.onActivityFinished();
+    recordExecFinishedActivity({
+      jobId: args.jobId,
+      startedAt: args.startedAt,
+      stdoutPath: stdoutTail.path,
+      stderrPath: stderrTail.path,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      exitCode: null,
+      terminatedBy: null,
+      error: args.spawnError,
+      activityLogPath: args.activityLogPath,
+    });
     await stream.write(
       encodeExecJson(EXEC_MSG.ERROR, {
         message: args.spawnError,
@@ -225,6 +287,19 @@ async function finishExecStream(args: {
     stream,
   );
 
+  args.onActivityFinished();
+  recordExecFinishedActivity({
+    jobId: args.jobId,
+    startedAt: args.startedAt,
+    stdoutPath: stdoutTail.path,
+    stderrPath: stderrTail.path,
+    stdoutTruncated: stdoutTail.truncated,
+    stderrTruncated: stderrTail.truncated,
+    exitCode: args.exitCode,
+    terminatedBy: args.terminatedBy,
+    activityLogPath: args.activityLogPath,
+  });
+
   const keepRemoteFiles = stdoutTail.truncated || stderrTail.truncated;
   const summary: RemoteExecExited = {
     exitCode: args.exitCode,
@@ -248,9 +323,11 @@ async function runExecRequest(
   stream: PipeStream,
   request: RemoteExecRequest,
   log: Log,
+  activityLogPath?: string,
 ): Promise<void> {
   cleanupExpiredJobDirs();
 
+  const startedAt = new Date().toISOString();
   const root = remoteJobsRoot();
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const jobDir = join(root, request.jobId);
@@ -286,6 +363,19 @@ async function runExecRequest(
     closeSync(stderrReadFd);
     rmSync(jobDir, { recursive: true, force: true });
     const message = error instanceof Error ? error.message : String(error);
+    appendPipeActivityRecord(
+      {
+        id: request.jobId,
+        kind: "exec",
+        status: "failed",
+        command: request.command,
+        cwd,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        error: message,
+      },
+      activityLogPath,
+    );
     if (!stream.closed) {
       await stream
         .write(
@@ -302,6 +392,21 @@ async function runExecRequest(
   closeSync(stdoutWriteFd);
   closeSync(stderrWriteFd);
   child.unref();
+
+  appendPipeActivityRecord(
+    {
+      id: request.jobId,
+      kind: "exec",
+      status: "running",
+      command: request.command,
+      cwd,
+      pid: child.pid,
+      startedAt,
+      remoteStdoutPath: stdoutPath,
+      remoteStderrPath: stderrPath,
+    },
+    activityLogPath,
+  );
 
   const stdoutTail: StreamTailState = {
     kind: "stdout",
@@ -325,6 +430,8 @@ async function runExecRequest(
   let exitSignal: string | null = null;
   let spawnError: string | null = null;
   let wakeWaiter: (() => void) | null = null;
+  let activityFinished = false;
+  let detached = false;
 
   const wake = () => {
     const fn = wakeWaiter;
@@ -335,6 +442,21 @@ async function runExecRequest(
   child.once("error", (err) => {
     spawnError = err.message;
     exited = true;
+    if (detached && !activityFinished) {
+      activityFinished = true;
+      recordExecFinishedActivity({
+        jobId: request.jobId,
+        startedAt,
+        stdoutPath,
+        stderrPath,
+        stdoutTruncated: stdoutTail.truncated,
+        stderrTruncated: stderrTail.truncated,
+        exitCode: null,
+        terminatedBy: null,
+        error: err.message,
+        activityLogPath,
+      });
+    }
     wake();
   });
 
@@ -342,6 +464,20 @@ async function runExecRequest(
     exitCode = code;
     exitSignal = signal;
     exited = true;
+    if (detached && !activityFinished) {
+      activityFinished = true;
+      recordExecFinishedActivity({
+        jobId: request.jobId,
+        startedAt,
+        stdoutPath,
+        stderrPath,
+        stdoutTruncated: stdoutTail.truncated,
+        stderrTruncated: stderrTail.truncated,
+        exitCode: code,
+        terminatedBy: signal,
+        activityLogPath,
+      });
+    }
     wake();
   });
 
@@ -391,6 +527,7 @@ async function runExecRequest(
     if (stream.closed) {
       // Sandbox disconnected: stop streaming immediately and keep the detached
       // remote process alive.
+      detached = true;
       log(
         `stream ${stream.id}: peer closed, detaching from job=${request.jobId}`,
       );
@@ -398,6 +535,8 @@ async function runExecRequest(
     }
 
     await finishExecStream({
+      jobId: request.jobId,
+      startedAt,
       stream,
       stdoutTail,
       stderrTail,
@@ -406,6 +545,10 @@ async function runExecRequest(
       exitCode,
       terminatedBy: exitSignal,
       jobDir,
+      activityLogPath,
+      onActivityFinished: () => {
+        activityFinished = true;
+      },
     });
   } catch (error) {
     if (!stream.closed) {
@@ -422,6 +565,7 @@ export function serveExecStream(
   connection: PipeConnection,
   stream: PipeStream,
   log: Log,
+  activityLogPath?: string,
 ): void {
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
@@ -436,12 +580,15 @@ export function serveExecStream(
       stream.reset("Invalid remote exec request");
       return;
     }
-    runExecRequest(stream, request, log).catch((error: unknown) => {
-      if (!stream.closed) {
-        const message = error instanceof Error ? error.message : String(error);
-        stream.reset(`exec failed: ${message}`);
-      }
-    });
+    runExecRequest(stream, request, log, activityLogPath).catch(
+      (error: unknown) => {
+        if (!stream.closed) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          stream.reset(`exec failed: ${message}`);
+        }
+      },
+    );
   };
 
   stream.handlers = {
@@ -471,16 +618,64 @@ export function serveExecStream(
   connection.accept(stream);
 }
 
+function createRsyncActivityTracker(
+  args: readonly string[],
+  activityLogPath?: string,
+) {
+  const id = randomUUID();
+  const startedAt = new Date().toISOString();
+  const { kind, targetPath } = parseRsyncActivityMeta(args);
+  const pathField =
+    targetPath === undefined
+      ? {}
+      : kind === "upload"
+        ? { destination: targetPath }
+        : { source: targetPath };
+  let bytesTransferred = 0;
+  let done = false;
+
+  appendPipeActivityRecord(
+    { id, kind, status: "running", ...pathField, startedAt },
+    activityLogPath,
+  );
+
+  return {
+    kind,
+    addBytes: (n: number) => {
+      bytesTransferred += n;
+    },
+    finish: (ok: boolean, error?: string) => {
+      if (done) return;
+      done = true;
+      appendPipeActivityRecord(
+        {
+          id,
+          kind,
+          status: ok ? "succeeded" : "failed",
+          ...pathField,
+          bytesTransferred,
+          startedAt,
+          finishedAt: new Date().toISOString(),
+          ...(error ? { error } : {}),
+        },
+        activityLogPath,
+      );
+    },
+  };
+}
+
 export function serveRsyncStream(
   connection: PipeConnection,
   stream: PipeStream,
   args: readonly string[] | undefined,
   log: Log,
+  activityLogPath?: string,
 ): void {
   if (!args || args.length === 0 || args[0] !== "--server") {
     stream.reset("Remote rsync stream requires --server arguments");
     return;
   }
+  const tracker = createRsyncActivityTracker(args, activityLogPath);
   const env = captureLoginEnv();
   let child: ReturnType<typeof spawn>;
   try {
@@ -491,6 +686,7 @@ export function serveRsyncStream(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    tracker.finish(false, message);
     stream.reset(`Could not start rsync: ${message}`);
     return;
   }
@@ -500,6 +696,7 @@ export function serveRsyncStream(
   const stderr = child.stderr;
   if (!stdin || !stdout || !stderr) {
     child.kill("SIGTERM");
+    tracker.finish(false, "rsync stdio unavailable");
     stream.reset("rsync stdio unavailable");
     return;
   }
@@ -512,12 +709,19 @@ export function serveRsyncStream(
   });
 
   log(`stream ${stream.id}: rsync (${args.length} args)`);
+  const writeToStdin = deliverTo(stdin, stream);
   stream.handlers = {
-    onData: deliverTo(stdin, stream),
+    onData: (chunk) => {
+      if (tracker.kind === "upload") {
+        tracker.addBytes(chunk.byteLength);
+      }
+      writeToStdin(chunk);
+    },
     onEnd: () => {
       stdin.end();
     },
-    onReset: () => {
+    onReset: (message) => {
+      tracker.finish(false, message);
       child.kill("SIGTERM");
     },
   };
@@ -527,21 +731,42 @@ export function serveRsyncStream(
   });
 
   child.once("error", (error) => {
+    tracker.finish(false, error.message);
     stream.reset(`rsync failed: ${error.message}`);
+  });
+
+  child.once("exit", (code, signal) => {
+    const ok = code === 0 && signal === null;
+    const errText =
+      stderrTail.trim() ||
+      (signal
+        ? `terminated by ${signal}`
+        : code !== null && code !== 0
+          ? `rsync exited with code ${code}`
+          : undefined);
+    tracker.finish(ok, ok ? undefined : errText);
   });
 
   connection.accept(stream);
 
-  void pumpToStream(stdout, stream)
+  void pumpToStream(stdout, stream, {
+    end: true,
+    onBytes:
+      tracker.kind === "download"
+        ? (n) => {
+            tracker.addBytes(n);
+          }
+        : undefined,
+  })
     .then(() => {
       // Wait briefly for child exit so stderr diagnostics surface if needed.
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      stream.reset(
-        stderrTail.trim()
-          ? `rsync failed: ${stderrTail.trim()}`
-          : `rsync closed: ${message}`,
-      );
+      const detail = stderrTail.trim()
+        ? `rsync failed: ${stderrTail.trim()}`
+        : `rsync closed: ${message}`;
+      tracker.finish(false, detail);
+      stream.reset(detail);
     });
 }
