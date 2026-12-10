@@ -61,13 +61,15 @@ internal fun BrowserUserActionCard(
                     current != null &&
                     current.problem != BrowserActionProblem.Expired &&
                     current.problem != BrowserActionProblem.Unavailable &&
-                    (current.pending ||
-                        current.showsCheck ||
+                    (current.showsCheck ||
+                        current.pending && current.editor == null ||
                         current.followup == BrowserFollowup.Ready &&
                             (current.action?.state == ActionState.SUCCEEDED ||
                                 current.action?.state == ActionState.CANCELLED))
             ) {
-                focus.requestFocus()
+                try {
+                    focus.requestFocus()
+                } catch (_: IllegalStateException) {}
             }
             returnFocus = false
         }

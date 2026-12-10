@@ -7,6 +7,8 @@ import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVari
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceToolListItemShapes
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,12 +20,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -37,6 +36,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -48,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -261,6 +264,7 @@ private fun BrowserSelect(
     val selected = edit?.indexes ?: options.filter { it.selected }.mapTo(linkedSetOf()) { it.index }
     Text(label, style = MaterialTheme.typography.titleSmall)
     if (field.control.multiple == true) {
+        val enabledIndexes = options.filterNot { it.disabled }.mapTo(hashSetOf()) { it.index }
         for (option in options) {
             val checked = option.index in selected
             BrowserCheckbox(
@@ -268,18 +272,24 @@ private fun BrowserSelect(
                 checked,
                 enabled && !option.disabled && (!field.isRequired || !option.empty || checked),
             ) {
+                val mutableSelected =
+                    selected.filterTo(linkedSetOf()) { idx -> idx in enabledIndexes }
                 change(
                     BrowserFieldEdit.Select(
-                        if (it) selected + option.index else selected - option.index,
+                        if (it) mutableSelected + option.index else mutableSelected - option.index,
                     ),
                 )
             }
         }
     } else {
         var expanded by remember { mutableStateOf(false) }
-        val visible = options.firstOrNull { it.index in selected && !it.empty }
+        LaunchedEffect(enabled) { if (!enabled) expanded = false }
+        val visible = options.firstOrNull {
+            it.index in selected && (!it.empty || !field.isRequired)
+        }
+        val hasSelectableOption = options.any { !it.disabled && (!field.isRequired || !it.empty) }
         Box {
-            OutlinedButton({ expanded = true }, enabled = enabled && options.any { !it.disabled }) {
+            OutlinedButton({ expanded = true }, enabled = enabled && hasSelectableOption) {
                 Text(
                     visible?.let { browserOptionLabel(it.label) }
                         ?: stringResource(R.string.browser_input_choose_option),
@@ -315,20 +325,37 @@ private fun browserOptionLabel(label: String): String = label.ifBlank {
 }
 
 @Composable
+private fun browserSelectionRowColors() =
+    ListItemDefaults.colors(
+        containerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+        selectedContainerColor = Color.Transparent,
+        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+        selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+@Composable
 private fun BrowserCheckbox(
     label: String,
     checked: Boolean,
     enabled: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val rowShapes = workspaceToolListItemShapes()
+    val focusColor = MaterialTheme.colorScheme.onSurface
+    ListItem(
+        checked = checked,
+        onCheckedChange = onChange,
+        modifier =
+            Modifier.fillMaxWidth()
+                .semantics { role = Role.Checkbox }
+                .updateFocusOutline(rowShapes.focusedShape, focusColor, keyboardOnly = true),
+        enabled = enabled,
+        shapes = rowShapes,
+        colors = browserSelectionRowColors(),
+        leadingContent = { Checkbox(checked, onCheckedChange = null, enabled = enabled) },
     ) {
-        Checkbox(checked, onCheckedChange = null, enabled = enabled)
         Text(label)
     }
 }
@@ -343,22 +370,32 @@ private fun BrowserRadio(
 ) {
     val options = field.control.radioOptions.orEmpty()
     val current = edit?.index ?: field.selectedRadioIndex
+    val rowShapes = workspaceToolListItemShapes()
+    val rowColors = browserSelectionRowColors()
+    val focusColor = MaterialTheme.colorScheme.onSurface
     Text(label, style = MaterialTheme.typography.titleSmall)
     Column(Modifier.selectableGroup()) {
         for (option in options) {
             val selected = current == option.index
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                    selected,
-                    enabled = enabled && !option.disabled,
-                    role = Role.RadioButton,
-                ) {
-                    change(BrowserFieldEdit.Radio(option.index))
+            val optionEnabled = enabled && !option.disabled
+            ListItem(
+                selected = selected,
+                onClick = { change(BrowserFieldEdit.Radio(option.index)) },
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .semantics { role = Role.RadioButton }
+                        .updateFocusOutline(
+                            rowShapes.focusedShape,
+                            focusColor,
+                            keyboardOnly = true,
+                        ),
+                enabled = optionEnabled,
+                shapes = rowShapes,
+                colors = rowColors,
+                leadingContent = {
+                    RadioButton(selected, onClick = null, enabled = optionEnabled)
                 },
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected, onClick = null, enabled = enabled && !option.disabled)
                 Text(browserOptionLabel(option.label))
             }
         }
@@ -518,7 +555,7 @@ private fun BrowserFileField(
                 ),
             )
         }
-        if (observed.isNotEmpty() && edit?.operation != FileOperation.KEEP) {
+        if (observed.isNotEmpty() && edit != null && edit.operation != FileOperation.KEEP) {
             TextButton({ change(BrowserFieldEdit.File(FileOperation.KEEP)) }, enabled = enabled) {
                 Text(stringResource(R.string.browser_input_keep_files))
             }

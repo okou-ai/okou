@@ -85,15 +85,29 @@ internal fun BrowserUserActionSheet(
     }
     val confirmLabel =
         when {
+            entry.operation == BrowserActionOperation.Uploading -> R.string.browser_input_uploading
+            entry.operation == BrowserActionOperation.Applying -> R.string.browser_input_applying
+            entry.operation == BrowserActionOperation.Preflight ->
+                R.string.browser_input_checking_website
             checkAction -> R.string.banking_check
             preflightNeeded -> R.string.browser_input_check_website
             else -> R.string.browser_input_apply
         }
+    val confirmLayoutLabels =
+        listOf(
+            stringResource(R.string.browser_input_apply),
+            stringResource(R.string.browser_input_applying),
+            stringResource(R.string.browser_input_uploading),
+            stringResource(R.string.browser_input_check_website),
+            stringResource(R.string.browser_input_checking_website),
+            stringResource(R.string.banking_check),
+        )
     val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = entry.action?.title ?: stringResource(R.string.browser_input_title),
         onDismiss = dismiss,
         modifier = Modifier.testTag("browser-input-sheet"),
+        contentKey = request.token,
         secure = entry.action?.hasSensitiveFields == true,
         dismissible = !locked,
         pinActions = true,
@@ -116,9 +130,12 @@ internal fun BrowserUserActionSheet(
                     entry.operation == null &&
                         (checkAction || preflightNeeded || invalid?.isEmpty() == true),
                 cancelEnabled = !locked,
+                confirmLayoutLabels = confirmLayoutLabels,
+                keepConfirmFocusWhilePending = entry.operation != null,
             )
         },
     ) {
+        entry.action?.reason?.let { ConversationActionText(it) }
         entry.action?.siteOrigin?.let { ConversationActionText(it) }
         val message =
             when {
