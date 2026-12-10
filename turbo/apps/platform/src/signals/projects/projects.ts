@@ -3,7 +3,11 @@ import {
   expandProject$,
   restoreProjectExpansion$,
 } from "./project-expansion.ts";
-import { closeProjectDialog$, type ProjectDialog } from "./project-ui.ts";
+import {
+  closeProjectDialog$,
+  type ProjectDialog,
+  type ProjectEditorFolder,
+} from "./project-ui.ts";
 import { now, nowDate } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
@@ -346,6 +350,7 @@ export const createProject$ = command(
     { get, set },
     dialog: Extract<ProjectDialog, { kind: "editor" }>,
     name: string,
+    folder: ProjectEditorFolder | null,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
@@ -358,7 +363,15 @@ export const createProject$ = command(
     const sortOrder = lastProjectSortOrder(projects);
     const confirmation = accept(
       get(apiClient$)(projectsContract).create({
-        body: { id: eventId, eventId, name, fromThreadId },
+        body: {
+          id: eventId,
+          eventId,
+          name,
+          fromThreadId,
+          ...(folder
+            ? { connectionId: folder.connectionId, path: folder.path }
+            : {}),
+        },
         fetchOptions: { signal },
       }),
       [201],
@@ -373,6 +386,8 @@ export const createProject$ = command(
             id: eventId,
             name: name.trim(),
             sortOrder,
+            connectionId: folder?.connectionId ?? null,
+            path: folder?.path ?? null,
             createdAt,
             updatedAt: createdAt,
           },
@@ -401,8 +416,17 @@ export const createProject$ = command(
       });
     }
     set(closeProjectDialog$, dialog);
-    const result = await confirmation;
+    const [settled] = await Promise.allSettled([confirmation]);
     signal.throwIfAborted();
+    if (settled.status === "rejected") {
+      set(owner.optimisticCreates$, (events) => {
+        return events.filter((event) => {
+          return event.eventId !== eventId;
+        });
+      });
+      throw settled.reason;
+    }
+    const result = settled.value;
     await set(syncProjects$, signal);
     await set(catchUpChatThreadEventSource$, signal);
     return result.body;

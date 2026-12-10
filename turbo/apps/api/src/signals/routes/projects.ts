@@ -5,6 +5,7 @@ import { chatThreadSnapshotProjectionSchema } from "@okouai/api-contracts/valida
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { publishThreadListChanged } from "../external/realtime";
@@ -19,6 +20,11 @@ import {
   publishProjectSnapshot$,
   projectCursorExpired,
 } from "../services/project-snapshot.service";
+import {
+  getProjectSkills$,
+  listLocalHostConnections$,
+  notifyComputerUseHostWorkspacesChanged$,
+} from "../services/workspace.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import { canAccessPersonalProjects } from "../services/project-reference.service";
 import { notFound } from "../../lib/error";
@@ -36,6 +42,15 @@ const conflict = Object.freeze({
       code: "CONFLICT",
       message:
         "Project state changed or the operation identity is expired or already used",
+    },
+  },
+});
+const duplicateFolderConflict = Object.freeze({
+  status: 409 as const,
+  body: {
+    error: {
+      code: "PROJECT_FOLDER_ALREADY_EXISTS",
+      message: "A project for this folder already exists",
     },
   },
 });
@@ -68,12 +83,27 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result !== "written") {
+    if (result === "duplicate_folder") {
+      return duplicateFolderConflict;
+    }
     return result === "conflict" ? conflict : unavailable;
   }
   const project = await get(projectById(owner, body.data.id));
   signal.throwIfAborted();
   if (!project) {
     return unavailable;
+  }
+  if (project.connectionId) {
+    await set(
+      notifyComputerUseHostWorkspacesChanged$,
+      {
+        orgId: owner.orgId,
+        userId: owner.userId,
+        connectionId: project.connectionId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
   }
   await publishThreadListChanged(owner);
   signal.throwIfAborted();
@@ -101,6 +131,18 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!project) {
     return unavailable;
+  }
+  if (body.data.archived !== undefined && project.connectionId) {
+    await set(
+      notifyComputerUseHostWorkspacesChanged$,
+      {
+        orgId: owner.orgId,
+        userId: owner.userId,
+        connectionId: project.connectionId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
   }
   await publishThreadListChanged(owner);
   signal.throwIfAborted();
@@ -134,12 +176,15 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const owner = get(organizationAuthContext$);
+  const id = get(pathParamsOf(projectsContract.delete)).id;
+  const existing = await get(projectById(owner, id));
+  signal.throwIfAborted();
   const result = await set(
     mutateProject$,
     owner,
     {
       kind: "deleted",
-      id: get(pathParamsOf(projectsContract.delete)).id,
+      id,
       eventId: body.data.eventId,
     },
     signal,
@@ -147,9 +192,60 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result !== "written") {
     return result === "conflict" ? conflict : unavailable;
   }
+  if (existing?.connectionId) {
+    await set(
+      notifyComputerUseHostWorkspacesChanged$,
+      {
+        orgId: owner.orgId,
+        userId: owner.userId,
+        connectionId: existing.connectionId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+  }
   await publishThreadListChanged(owner);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
+});
+const skills$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const owner = get(organizationAuthContext$);
+  const params = get(pathParamsOf(projectsContract.skills));
+  const result = await set(
+    getProjectSkills$,
+    {
+      orgId: owner.orgId,
+      userId: owner.userId,
+      projectId: params.id,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (result.status === "not_found") {
+    return unavailable;
+  }
+  return {
+    status: 200 as const,
+    body: {
+      projectId: result.projectId,
+      revision: result.revision,
+      skills: [...result.skills],
+    },
+  };
+});
+const localConnections$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const owner = get(organizationAuthContext$);
+  set(setResHeader$, "Cache-Control", "no-store");
+  const connections = await set(
+    listLocalHostConnections$,
+    { orgId: owner.orgId, userId: owner.userId },
+    signal,
+  );
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: { connections: [...connections] },
+  };
 });
 const membership$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(projectsContract.membership));
@@ -274,6 +370,16 @@ export const projectRoutes: readonly RouteEntry[] = [
     ),
   },
   {
+    route: projectsContract.localConnections,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        accept: ["session"],
+      },
+      localConnections$,
+    ),
+  },
+  {
     route: projectsContract.list,
     handler: authRoute(
       {
@@ -282,6 +388,17 @@ export const projectRoutes: readonly RouteEntry[] = [
         oauthScope: "okou:project:read",
       },
       list$,
+    ),
+  },
+  {
+    route: projectsContract.skills,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        requiredCapability: "project:read",
+        oauthScope: "okou:project:read",
+      },
+      skills$,
     ),
   },
   {

@@ -17,7 +17,7 @@ import { featureSwitches$ } from "./external/feature-switch.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { invalidateLocalDesktopTransport$ } from "./desktop-local-transport.ts";
-import { subscribeWorkspacesRealtime$ } from "./workspaces.ts";
+import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef } from "./utils.ts";
 
 const revision$ = state(0);
@@ -233,7 +233,7 @@ export const subscribeRemoteDevicesChanged$ = command(
 export const mountRemoteDeviceDirectory$ = onRef(
   command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
     set(subscribeRemoteDevicesChanged$, signal);
-    set(subscribeWorkspacesRealtime$, signal);
+    set(subscribeProjectSkillsRealtime$, signal);
     set(
       setAblyInvalidationLoop$,
       {

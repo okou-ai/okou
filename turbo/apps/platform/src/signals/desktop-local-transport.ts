@@ -1,4 +1,4 @@
-import { workspacesContract } from "@okouai/api-contracts/client/workspaces";
+import { projectsContract } from "@okouai/api-contracts/client/projects";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
 import {
@@ -137,7 +137,7 @@ const resolveLocalEndpoint$ = command(
     }
 
     const response = await accept(
-      get(apiClient$)(workspacesContract).localConnections({
+      get(apiClient$)(projectsContract).localConnections({
         fetchOptions: { signal },
       }),
       [200, 401, 403],

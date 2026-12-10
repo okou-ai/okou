@@ -12,4 +12,14 @@ export const apiProjectsHandlers = [
   mockApi(projectsContract.events, ({ respond }) => {
     return respond(200, { events: [], hasMore: false });
   }),
+  mockApi(projectsContract.localConnections, ({ respond }) => {
+    return respond(200, { connections: [] });
+  }),
+  mockApi(projectsContract.skills, ({ params, respond }) => {
+    return respond(200, {
+      projectId: params.id,
+      revision: "0:0",
+      skills: [],
+    });
+  }),
 ];

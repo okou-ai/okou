@@ -1,9 +1,9 @@
 import { command, computed, type Computed } from "ccstate";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
+import { projects } from "@okouai/db/schema/project";
 import { remoteDevices } from "@okouai/db/schema/remote-device";
-import { workspaces } from "@okouai/db/schema/workspace";
 import { db$ } from "../external/db";
 import {
   userMessageReferences,
@@ -141,20 +141,20 @@ export const resolveWorkspaceMentionPrompt$ = command(
     });
     const rows = await get(db$)
       .select({
-        workspaceId: workspaces.id,
-        name: workspaces.name,
-        path: workspaces.path,
+        workspaceId: projects.id,
+        name: projects.name,
+        path: projects.path,
         connectionId: computerUseHosts.id,
         deviceId: remoteDevices.id,
         computerName: remoteDevices.displayName,
       })
-      .from(workspaces)
+      .from(projects)
       .innerJoin(
         computerUseHosts,
         and(
-          eq(computerUseHosts.id, workspaces.connectionId),
-          eq(computerUseHosts.orgId, workspaces.orgId),
-          eq(computerUseHosts.userId, workspaces.userId),
+          eq(computerUseHosts.id, projects.connectionId),
+          eq(computerUseHosts.orgId, projects.orgId),
+          eq(computerUseHosts.userId, projects.userId),
           isNull(computerUseHosts.revokedAt),
         ),
       )
@@ -168,17 +168,24 @@ export const resolveWorkspaceMentionPrompt$ = command(
       )
       .where(
         and(
-          eq(workspaces.orgId, queryInput.orgId),
-          eq(workspaces.userId, queryInput.userId),
-          inArray(workspaces.id, queryInput.workspaceIds),
+          eq(projects.orgId, queryInput.orgId),
+          eq(projects.userId, queryInput.userId),
+          isNotNull(projects.connectionId),
+          isNotNull(projects.path),
+          inArray(projects.id, queryInput.workspaceIds),
         ),
       );
     signal.throwIfAborted();
-    const targets = new Map(
-      rows.map((row) => {
-        return [row.workspaceId, row] as const;
-      }),
-    );
+    const targets = new Map<string, ResolvedWorkspaceMentionTarget>();
+    for (const row of rows) {
+      if (row.path === null) {
+        continue;
+      }
+      targets.set(row.workspaceId, {
+        ...row,
+        path: row.path,
+      });
+    }
     return workspaceMentionPrompt({
       workspaceFiles: refs.workspaceFiles,
       workspaceSkills: refs.workspaceSkills,
@@ -201,20 +208,20 @@ export function createWorkspaceMentionPrompt(
     }
     const rows = await get(db$)
       .select({
-        workspaceId: workspaces.id,
-        name: workspaces.name,
-        path: workspaces.path,
+        workspaceId: projects.id,
+        name: projects.name,
+        path: projects.path,
         connectionId: computerUseHosts.id,
         deviceId: remoteDevices.id,
         computerName: remoteDevices.displayName,
       })
-      .from(workspaces)
+      .from(projects)
       .innerJoin(
         computerUseHosts,
         and(
-          eq(computerUseHosts.id, workspaces.connectionId),
-          eq(computerUseHosts.orgId, workspaces.orgId),
-          eq(computerUseHosts.userId, workspaces.userId),
+          eq(computerUseHosts.id, projects.connectionId),
+          eq(computerUseHosts.orgId, projects.orgId),
+          eq(computerUseHosts.userId, projects.userId),
           isNull(computerUseHosts.revokedAt),
         ),
       )
@@ -228,16 +235,23 @@ export function createWorkspaceMentionPrompt(
       )
       .where(
         and(
-          eq(workspaces.orgId, input.orgId),
-          eq(workspaces.userId, input.userId),
-          inArray(workspaces.id, workspaceIds),
+          eq(projects.orgId, input.orgId),
+          eq(projects.userId, input.userId),
+          isNotNull(projects.connectionId),
+          isNotNull(projects.path),
+          inArray(projects.id, workspaceIds),
         ),
       );
-    const targets = new Map(
-      rows.map((row) => {
-        return [row.workspaceId, row] as const;
-      }),
-    );
+    const targets = new Map<string, ResolvedWorkspaceMentionTarget>();
+    for (const row of rows) {
+      if (row.path === null) {
+        continue;
+      }
+      targets.set(row.workspaceId, {
+        ...row,
+        path: row.path,
+      });
+    }
     return workspaceMentionPrompt({
       workspaceFiles: refs.workspaceFiles,
       workspaceSkills: refs.workspaceSkills,

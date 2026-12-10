@@ -1,8 +1,5 @@
 import { chatThreadWorkspaceContract } from "@okouai/api-contracts/client/chat-threads";
-import type {
-  ChatThreadWorkspace,
-  WorkspaceDirectoryListing,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -14,22 +11,12 @@ import {
 } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { authenticatedSessionKey$ } from "../auth.ts";
-import {
-  registerOptimisticChatThreadEvent$,
-  threadMeta,
-} from "../chat-page/chat-thread-event-sourcing.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { browseLocalDirectories$ } from "../desktop-local-transport.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
-import {
-  invalidateWorkspaces$,
-  upsertWorkspace$,
-  workspaces$,
-} from "../workspaces.ts";
 import { resetSignal, waitLoopUntil } from "../utils.ts";
 
-export type WorkspacePopoverStep = "bound" | "devices" | "folders" | "path";
+export type DesktopFolderPickerStep = "closed" | "devices" | "folders" | "path";
 
 export type WorkspaceDirectoryBrowseErrorCode =
   | "access-required"
@@ -61,22 +48,20 @@ export type WorkspaceDirectoryBrowseState =
       readonly previous: WorkspaceDirectoryListing | null;
     };
 
-export interface ComposerWorkspaceUiSignals {
-  readonly open$: Computed<boolean>;
-  readonly step$: Computed<WorkspacePopoverStep>;
+export interface DesktopFolderBrowserSignals {
+  readonly step$: Computed<DesktopFolderPickerStep>;
   readonly selectedConnectionId$: Computed<string | null>;
   readonly pathDraft$: Computed<string>;
   readonly browse$: Computed<WorkspaceDirectoryBrowseState>;
-  readonly drilledIn$: Computed<boolean>;
-  readonly setOpen$: Command<void, [boolean, ChatThreadWorkspace | null]>;
-  readonly setStep$: Command<void, [WorkspacePopoverStep]>;
+  readonly reset$: Command<void, []>;
+  readonly setStep$: Command<void, [DesktopFolderPickerStep]>;
   readonly selectDevice$: Command<
     Promise<void>,
     [string, string | null, boolean, AbortSignal]
   >;
   readonly browseDirectory$: Command<
     Promise<void>,
-    [string, string | null, boolean, AbortSignal]
+    [string, string | null, AbortSignal]
   >;
   readonly allowAccessAndBrowse$: Command<
     Promise<void>,
@@ -86,50 +71,10 @@ export interface ComposerWorkspaceUiSignals {
   readonly setPathDraft$: Command<void, [string]>;
 }
 
-export interface ComposerWorkspaceSignals {
-  readonly workspace$: Computed<ChatThreadWorkspace | null>;
-  readonly setWorkspace$: Command<
-    Promise<void>,
-    [ChatThreadWorkspace | null, AbortSignal]
-  >;
-  readonly resetDraft$?: Command<void, []>;
-  readonly ui: ComposerWorkspaceUiSignals;
-}
-
-export const threadWorkspaceEnabled$ = computed(async (get) => {
+export const localFolderProjectEnabled$ = computed(async (get) => {
   const features = await get(featureSwitches$);
   return features[FeatureSwitchKey.RemoteDevices];
 });
-
-const recentRevision$ = state(0);
-
-const invalidateRecentWorkspaces$ = command(({ set }) => {
-  set(recentRevision$, (current) => {
-    return current + 1;
-  });
-  set(invalidateWorkspaces$);
-});
-
-export const recentWorkspaces$ = computed(
-  async (get): Promise<readonly ChatThreadWorkspace[]> => {
-    const session = get(authenticatedSessionKey$);
-    get(recentRevision$);
-    if (!session || !(await get(threadWorkspaceEnabled$))) {
-      return [];
-    }
-    const managed = await get(workspaces$);
-    if (managed.length > 0) {
-      return managed.map((item) => {
-        return { connectionId: item.connectionId, path: item.path };
-      });
-    }
-    const { body } = await accept(
-      get(apiClient$)(chatThreadWorkspaceContract).recent(),
-      [200],
-    );
-    return body.workspaces;
-  },
-);
 
 const BROWSE_POLL_INTERVAL_MS = 250;
 const BROWSE_POLL_DEADLINE_MS = 16_000;
@@ -236,7 +181,6 @@ async function pollDirectoryListing(
 
 function createBrowseDirectoryCommand(
   browseState$: State<WorkspaceDirectoryBrowseState>,
-  drilledInState$: State<boolean>,
   resetBrowseSignal$: ReturnType<typeof resetSignal>,
 ) {
   return command(
@@ -244,7 +188,6 @@ function createBrowseDirectoryCommand(
       { get, set },
       connectionId: string,
       path: string | null,
-      drilledIn: boolean,
       parentSignal: AbortSignal,
     ): Promise<void> => {
       const signal = set(resetBrowseSignal$, parentSignal);
@@ -253,9 +196,6 @@ function createBrowseDirectoryCommand(
         get(browseState$),
         connectionId,
       );
-      if (drilledIn) {
-        set(drilledInState$, true);
-      }
       set(browseState$, {
         status: "loading",
         connectionId,
@@ -330,18 +270,15 @@ function createBrowseDirectoryCommand(
   );
 }
 
-function createWorkspaceUiSignals(): ComposerWorkspaceUiSignals {
-  const openState$ = state(false);
-  const stepState$ = state<WorkspacePopoverStep>("devices");
+export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals {
+  const stepState$ = state<DesktopFolderPickerStep>("closed");
   const selectedConnectionState$ = state<string | null>(null);
   const pathDraftState$ = state("");
   const browseState$ = state<WorkspaceDirectoryBrowseState>({ status: "idle" });
-  const drilledInState$ = state(false);
   const resetBrowseSignal$ = resetSignal();
 
   const browseDirectory$ = createBrowseDirectoryCommand(
     browseState$,
-    drilledInState$,
     resetBrowseSignal$,
   );
 
@@ -355,19 +292,12 @@ function createWorkspaceUiSignals(): ComposerWorkspaceUiSignals {
     ): Promise<void> => {
       set(selectedConnectionState$, connectionId);
       set(stepState$, "folders");
-      set(drilledInState$, false);
       if (!accessAllowed) {
         set(resetBrowseSignal$);
         set(browseState$, { status: "idle" });
         return;
       }
-      await set(
-        browseDirectory$,
-        connectionId,
-        initialPath,
-        false,
-        parentSignal,
-      );
+      await set(browseDirectory$, connectionId, initialPath, parentSignal);
     },
   );
 
@@ -386,20 +316,11 @@ function createWorkspaceUiSignals(): ComposerWorkspaceUiSignals {
         parentSignal,
       );
       parentSignal.throwIfAborted();
-      await set(
-        browseDirectory$,
-        connectionId,
-        initialPath,
-        false,
-        parentSignal,
-      );
+      await set(browseDirectory$, connectionId, initialPath, parentSignal);
     },
   );
 
   return {
-    open$: computed((get) => {
-      return get(openState$);
-    }),
     step$: computed((get) => {
       return get(stepState$);
     }),
@@ -412,23 +333,14 @@ function createWorkspaceUiSignals(): ComposerWorkspaceUiSignals {
     browse$: computed((get) => {
       return get(browseState$);
     }),
-    drilledIn$: computed((get) => {
-      return get(drilledInState$);
+    reset$: command(({ set }) => {
+      set(resetBrowseSignal$);
+      set(stepState$, "closed");
+      set(selectedConnectionState$, null);
+      set(pathDraftState$, "");
+      set(browseState$, { status: "idle" });
     }),
-    setOpen$: command(
-      ({ set }, nextOpen: boolean, current: ChatThreadWorkspace | null) => {
-        set(openState$, nextOpen);
-        set(resetBrowseSignal$);
-        set(browseState$, { status: "idle" });
-        set(drilledInState$, false);
-        if (nextOpen) {
-          set(selectedConnectionState$, current?.connectionId ?? null);
-          set(stepState$, current ? "bound" : "devices");
-          set(pathDraftState$, "");
-        }
-      },
-    ),
-    setStep$: command(({ set }, nextStep: WorkspacePopoverStep) => {
+    setStep$: command(({ set }, nextStep: DesktopFolderPickerStep) => {
       if (nextStep !== "folders") {
         set(resetBrowseSignal$);
       }
@@ -445,86 +357,5 @@ function createWorkspaceUiSignals(): ComposerWorkspaceUiSignals {
     setPathDraft$: command(({ set }, nextPath: string) => {
       set(pathDraftState$, nextPath);
     }),
-  };
-}
-
-export function createNewThreadWorkspaceSignals(): ComposerWorkspaceSignals {
-  const draft$ = state<ChatThreadWorkspace | null>(null);
-  const ui = createWorkspaceUiSignals();
-  const workspace$ = computed((get): ChatThreadWorkspace | null => {
-    return get(draft$);
-  });
-  const setWorkspace$ = command(
-    async (
-      { set },
-      workspace: ChatThreadWorkspace | null,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      signal.throwIfAborted();
-      set(draft$, workspace);
-      if (workspace !== null) {
-        await set(
-          upsertWorkspace$,
-          {
-            connectionId: workspace.connectionId,
-            path: workspace.path,
-          },
-          signal,
-        );
-      }
-    },
-  );
-  const resetDraft$ = command(({ set }) => {
-    set(draft$, null);
-  });
-  return {
-    workspace$,
-    setWorkspace$,
-    resetDraft$,
-    ui,
-  };
-}
-
-export function createThreadWorkspaceSignals(
-  threadId: string,
-): ComposerWorkspaceSignals {
-  const ui = createWorkspaceUiSignals();
-  const meta$ = threadMeta(threadId);
-  const workspace$ = computed((get): ChatThreadWorkspace | null => {
-    return get(meta$)?.workspace ?? null;
-  });
-
-  const setWorkspace$ = command(
-    async (
-      { get, set },
-      workspace: ChatThreadWorkspace | null,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      signal.throwIfAborted();
-      const eventId = crypto.randomUUID();
-      const { body } = await accept(
-        get(apiClient$)(chatThreadWorkspaceContract).update({
-          params: { id: threadId },
-          body: { workspace, eventId },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      set(registerOptimisticChatThreadEvent$, {
-        id: eventId,
-        kind: "sort_touched",
-        chatThreadId: threadId,
-        workspace: body.workspace,
-      });
-      set(invalidateRecentWorkspaces$);
-    },
-  );
-
-  return {
-    workspace$,
-    setWorkspace$,
-    ui,
   };
 }

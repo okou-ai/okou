@@ -56,6 +56,19 @@ export function replayProjectEvents(
         : existing?.sortOrder !== undefined
           ? { sortOrder: existing.sortOrder }
           : {}),
+      ...(event.kind === "created"
+        ? {
+            ...(event.connectionId !== undefined
+              ? { connectionId: event.connectionId }
+              : {}),
+            ...(event.path !== undefined ? { path: event.path } : {}),
+          }
+        : {
+            ...(existing?.connectionId !== undefined
+              ? { connectionId: existing.connectionId }
+              : {}),
+            ...(existing?.path !== undefined ? { path: existing.path } : {}),
+          }),
     });
   }
   return [...projects.values()].sort(compareProjectSortOrder);
