@@ -5,8 +5,9 @@ import { cn, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
  * A catalog with categories of its own takes the tray's top edge for them:
  * the tray gives up its capability and type tabs, so the categories are its
  * one row of navigation, drawn as the type tabs they stand in for. `actions`
- * ends the row with the tray's close control and anything the catalog adds,
- * such as a search field.
+ * ends the row with the tray's close control. A `search` field follows the
+ * categories in a wide tray; in a narrow one it takes its own line under them,
+ * so the categories keep the row's width.
  *
  * The row keeps 4px above and below for a tab's focus ring, taken back with a
  * negative margin, so it stands as tall as the type tabs did.
@@ -17,8 +18,8 @@ export function TemplateCategoryTabs<Value extends string>({
   value,
   defaultValue,
   onValueChange,
+  search,
   actions,
-  className,
   children,
 }: {
   readonly label: string;
@@ -29,8 +30,8 @@ export function TemplateCategoryTabs<Value extends string>({
   readonly value?: Value;
   readonly defaultValue?: Value;
   readonly onValueChange?: (value: Value) => void;
+  readonly search?: ReactNode;
   readonly actions: ReactNode;
-  readonly className?: string;
   /** The categories' panels, as `TabsContent`. */
   readonly children: ReactNode;
 }) {
@@ -39,9 +40,14 @@ export function TemplateCategoryTabs<Value extends string>({
       value={value}
       defaultValue={defaultValue}
       onValueChange={onValueChange}
-      className={cn("flex min-w-0 flex-col gap-4", className)}
+      className="@container flex min-w-0 flex-col gap-4"
     >
-      <div className="flex min-w-0 items-center justify-between gap-3">
+      <div
+        className={cn(
+          "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2",
+          search !== undefined && "@lg:grid-cols-[minmax(0,1fr)_auto_auto]",
+        )}
+      >
         <TabsList
           variant="plain"
           activateOnFocus
@@ -60,7 +66,17 @@ export function TemplateCategoryTabs<Value extends string>({
             );
           })}
         </TabsList>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        {search !== undefined && (
+          <div className="col-span-full row-start-2 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1 @lg:w-40">
+            {search}
+          </div>
+        )}
+        <div
+          className={cn(
+            "col-start-2 row-start-1 flex items-center gap-1",
+            search !== undefined && "@lg:col-start-3",
+          )}
+        >
           {actions}
         </div>
       </div>

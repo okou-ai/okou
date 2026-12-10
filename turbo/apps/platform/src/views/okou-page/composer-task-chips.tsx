@@ -444,7 +444,6 @@ export function ComposerDocumentTemplateCategories({
           return { value: category, label: categoryLabels[category] };
         })}
         actions={closeButton}
-        className="@container"
       >
         {panels.map((panel) => {
           return (
