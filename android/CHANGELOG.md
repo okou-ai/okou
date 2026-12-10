@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.119.0](https://github.com/okou-ai/okou/compare/android-v0.118.2...android-v0.119.0) (2026-12-10)
+
+
+### Features
+
+* merge desktop workspace bindings into event-sourced projects ([#55408](https://github.com/okou-ai/okou/issues/55408)) ([e0feb1c](https://github.com/okou-ai/okou/commit/e0feb1ce0c35744ad444810dc0db8e9ff17f2973))
+
 ## [0.118.2](https://github.com/okou-ai/okou/compare/android-v0.118.1...android-v0.118.2) (2026-12-10)
 
 
