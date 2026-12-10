@@ -3211,6 +3211,10 @@ internal fun OkouApp(
                 },
         )
     val detailViewport = IntSize(window.width - (listWidth.takeIf { showList } ?: 0), window.height)
+    val searchOwnsFallbackBack =
+        settings == null &&
+            searchActive &&
+            (listWidth == null || navigation.search == SearchRoute.Open || managingChatConnectors)
     fun contextualBackKey(): Any? {
         if (linkedFrom != null) {
             val origin = linkedFrom.navigation
@@ -3262,11 +3266,13 @@ internal fun OkouApp(
                         onBack = { closeResources(returnToActions = true) },
                     )
                 is WorkspaceDetailPage.Find ->
-                    WorkspacePredictiveBackSpec(
-                        mainDetailPage.key,
-                        onBack = ::back,
-                        fadeOnly = true,
-                    )
+                    if (!searchOwnsFallbackBack) {
+                        WorkspacePredictiveBackSpec(
+                            mainDetailPage.key,
+                            onBack = ::back,
+                            fadeOnly = true,
+                        )
+                    } else null
                 is WorkspaceDetailPage.Main ->
                     if (
                         !searchActive ||
@@ -3369,16 +3375,7 @@ internal fun OkouApp(
             if (codeVisit != null) closeCodeReader()
             else if (selectedHubDetail == HubDetailKind.Artifact) closeHubArtifactDetail()
             else if (selectedHubDetail == HubDetailKind.Connector) closeHubConnectorDetail()
-            else if (
-                settings == null &&
-                    findVisit?.target == null &&
-                    searchActive &&
-                    (listWidth == null ||
-                        navigation.search == SearchRoute.Open ||
-                        managingChatConnectors)
-            )
-                closeSearch()
-            else back()
+            else if (searchOwnsFallbackBack) closeSearch() else back()
         },
     )
     BackHandler(enabled = shareVisit != null, onBack = ::finishShare)
