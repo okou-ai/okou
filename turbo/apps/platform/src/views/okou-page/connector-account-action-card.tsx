@@ -200,6 +200,7 @@ function ReadyConnectorAccountActionCard({
     connector?.kind === "custom" ? (
       <CustomConnectorIcon
         id={connector.id}
+        iconDataUrl={connector.iconDataUrl}
         displayName={connector.displayName ?? customConnectorLabel}
         size={22}
       />

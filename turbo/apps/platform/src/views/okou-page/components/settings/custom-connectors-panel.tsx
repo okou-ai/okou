@@ -87,6 +87,7 @@ function CustomConnectorHeaderContent({
     <>
       <CustomConnectorIcon
         id={connector.id}
+        iconDataUrl={connector.iconDataUrl}
         displayName={connector.displayName}
         size={20}
       />
@@ -440,6 +441,7 @@ export function CustomAccountDialogs({
           icon={
             <CustomConnectorIcon
               id={managedAccounts.id}
+              iconDataUrl={managedAccounts.iconDataUrl}
               displayName={managedAccounts.displayName}
               size={20}
             />

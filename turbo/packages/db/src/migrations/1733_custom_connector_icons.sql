@@ -1,0 +1,2 @@
+ALTER TABLE "org_custom_connectors" ADD COLUMN "icon_data_url" text;--> statement-breakpoint
+ALTER TABLE "org_custom_connectors" ADD CONSTRAINT "chk_org_custom_connectors_icon_size" CHECK ("org_custom_connectors"."icon_data_url" IS NULL OR octet_length("org_custom_connectors"."icon_data_url") <= 174786);

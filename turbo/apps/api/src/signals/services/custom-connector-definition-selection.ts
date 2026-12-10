@@ -15,6 +15,7 @@ export type CustomConnectorExecutionOAuthConfig = Pick<
 >;
 
 type ExecutionDefinitionFields =
+  | "iconDataUrl"
   | "enabled"
   | "createdBy"
   | "createdAt"
@@ -41,6 +42,7 @@ export function customConnectorDefinitionSelection() {
     orgId: orgCustomConnectors.orgId,
     slug: orgCustomConnectors.slug,
     displayName: orgCustomConnectors.displayName,
+    iconDataUrl: orgCustomConnectors.iconDataUrl,
     prefixTemplates: orgCustomConnectors.prefixTemplates,
     fields: orgCustomConnectors.fields,
     headerInjections: orgCustomConnectors.headerInjections,

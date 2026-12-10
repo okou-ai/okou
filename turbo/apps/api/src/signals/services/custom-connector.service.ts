@@ -274,6 +274,7 @@ interface CustomConnectorSharedRow<
   readonly orgId: string;
   readonly slug: string;
   readonly displayName: string;
+  readonly iconDataUrl?: string | null;
   readonly fields: readonly CustomConnectorField[];
   readonly headerInjections: readonly CustomConnectorHeaderInjection[];
   readonly queryInjections: readonly CustomConnectorQueryInjection[];
@@ -312,7 +313,12 @@ export type CustomConnectorRow<
 > = CustomConnectorHttpRow<OAuthConfig> | CustomConnectorMcpRow<OAuthConfig>;
 
 type CustomConnectorDefinitionMetadata =
-  "enabled" | "skillMarkdown" | "createdBy" | "createdAt" | "updatedAt";
+  | "iconDataUrl"
+  | "enabled"
+  | "skillMarkdown"
+  | "createdBy"
+  | "createdAt"
+  | "updatedAt";
 
 export type CustomConnectorConnectionDefinitionRow = Omit<
   CustomConnectorDefinitionRow,
@@ -321,6 +327,7 @@ export type CustomConnectorConnectionDefinitionRow = Omit<
 
 interface DefinitionInputBase {
   readonly displayName: string;
+  readonly iconDataUrl?: string | null;
   readonly fields: readonly CustomConnectorField[];
   readonly headerInjections: readonly CustomConnectorHeaderInjection[];
   readonly queryInjections: readonly CustomConnectorQueryInjection[];
@@ -346,6 +353,7 @@ type DefinitionInput = HttpDefinitionInput | McpDefinitionInput;
 
 interface ValidatedDefinitionBase {
   readonly displayName: string;
+  readonly iconDataUrl?: string | null;
   readonly fields: readonly CustomConnectorField[];
   readonly headerInjections: readonly CustomConnectorHeaderInjection[];
   readonly queryInjections: readonly CustomConnectorQueryInjection[];
@@ -556,11 +564,14 @@ export function normaliseCustomConnectorRow<
   OAuthConfig extends CustomConnectorOAuthAdapter =
     CustomConnectorOAuthConfigRow,
 >(
-  row: CustomConnectorDefinitionRow,
+  row: Omit<CustomConnectorDefinitionRow, "iconDataUrl"> & {
+    readonly iconDataUrl?: string | null;
+  },
   oauthConfig: OAuthConfig | null = null,
 ): CustomConnectorRow<OAuthConfig> {
   return {
     ...normaliseCustomConnectorConnectionDefinition(row, oauthConfig),
+    iconDataUrl: row.iconDataUrl,
     enabled: row.enabled,
     skillMarkdown: row.skillMarkdown,
     createdBy: row.createdBy,
@@ -958,6 +969,7 @@ export function serialiseCustomConnector(args: {
     id: args.row.id,
     slug: args.row.slug,
     displayName: args.row.displayName,
+    iconDataUrl: args.row.iconDataUrl,
     fields: [...args.row.fields],
     headerInjections: [...args.row.headerInjections],
     queryInjections: [...args.row.queryInjections],
@@ -1651,6 +1663,7 @@ function validateDefinition(
 
   const shared = {
     displayName,
+    iconDataUrl: input.iconDataUrl,
     fields,
     headerInjections,
     queryInjections,
@@ -1745,6 +1758,7 @@ function definitionFromCreateInput(
     ? {
         kind: "mcp",
         displayName: input.displayName,
+        iconDataUrl: input.iconDataUrl,
         endpoint: input.endpoint,
         transport: input.transport,
         fields: input.fields,
@@ -1758,6 +1772,7 @@ function definitionFromCreateInput(
     : {
         kind: "http",
         displayName: input.displayName,
+        iconDataUrl: input.iconDataUrl,
         prefixTemplates: input.prefixTemplates,
         fields: input.fields,
         headerInjections: input.headerInjections,
@@ -1782,6 +1797,10 @@ function definitionFromUpdateInput(
     return {
       kind: "mcp",
       displayName: input.displayName,
+      iconDataUrl:
+        input.iconDataUrl !== undefined
+          ? input.iconDataUrl
+          : existing?.iconDataUrl,
       endpoint: input.endpoint,
       transport: input.transport,
       fields: input.fields,
@@ -1795,6 +1814,10 @@ function definitionFromUpdateInput(
   return {
     kind: "http",
     displayName: input.displayName,
+    iconDataUrl:
+      input.iconDataUrl !== undefined
+        ? input.iconDataUrl
+        : existing?.iconDataUrl,
     prefixTemplates: input.prefixTemplates,
     fields: input.fields,
     headerInjections: input.headerInjections,
@@ -1912,6 +1935,10 @@ export function customConnectorCreateSource(
       sql`${sql.param(args.definition.displayName, orgCustomConnectors.displayName)}`
         .mapWith(orgCustomConnectors.displayName)
         .as("display_name"),
+    iconDataUrl:
+      sql`${sql.param(args.definition.iconDataUrl ?? null, orgCustomConnectors.iconDataUrl)}`
+        .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+        .as("icon_data_url"),
     prefixTemplates:
       sql`${sql.param(protocol.prefixTemplates, orgCustomConnectors.prefixTemplates)}`
         .mapWith(orgCustomConnectors.prefixTemplates)
@@ -2387,6 +2414,7 @@ function customConnectorDefinitionUpdateValues(
 ) {
   return {
     displayName: args.definition.displayName,
+    iconDataUrl: args.definition.iconDataUrl,
     ...protocolColumns(args.definition),
     fields: [...args.definition.fields],
     headerInjections: [...args.definition.headerInjections],
@@ -4156,7 +4184,7 @@ export function customConnectorRuntimeStorageReadInput(
 
 export function customConnectorRuntimeDataFromRows(
   connectorRows: readonly {
-    readonly connector: CustomConnectorDefinitionRow;
+    readonly connector: Omit<CustomConnectorDefinitionRow, "iconDataUrl">;
     readonly oauthConfig: CustomConnectorOAuthConfigRow | null;
   }[],
   runtimeStorage: ReturnType<typeof customConnectorRuntimeStorageSnapshot>,

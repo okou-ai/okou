@@ -826,6 +826,7 @@ function CustomDirectedConnectCard({
           connector ? (
             <CustomConnectorIcon
               id={connector.id}
+              iconDataUrl={connector.iconDataUrl}
               displayName={connector.displayName}
               size={20}
             />
@@ -901,6 +902,7 @@ function CustomDirectedReconnectCard({
         status && (
           <CustomConnectorIcon
             id={status.connector.id}
+            iconDataUrl={status.connector.iconDataUrl}
             displayName={status.connector.displayName}
             size={20}
           />

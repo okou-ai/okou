@@ -1,3 +1,4 @@
+import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
 import {
   array,
   literal,
@@ -154,6 +155,7 @@ const networkBindingWriteSchema = customConnectorCloudflareBindingSchema
   .optional();
 
 const customConnectorDefinitionWriteBaseSchema = object({
+  iconDataUrl: customConnectorIconDataUrlSchema.nullable().optional(),
   networkBinding: networkBindingWriteSchema,
   displayName: string().min(1).max(128),
   fields: array(customConnectorFieldSchema),

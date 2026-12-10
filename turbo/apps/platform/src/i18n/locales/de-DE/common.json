@@ -3537,6 +3537,18 @@
         "action": "Speichern und trennen",
         "description": "Durch diese OAuth-Änderungen werden alle derzeit über OAuth verbundenen Mitglieder getrennt. Sie müssen diese benutzerdefinierte Integration erneut verbinden.",
         "title": "Bestehende OAuth-Verbindungen trennen?"
+      },
+      "icon": {
+        "label": "Symbol",
+        "upload": "Symbol hochladen",
+        "remove": "Entfernen",
+        "hint": "PNG, JPG oder WebP · Bis 2 MB · 32–4096 px. Gespeichert mit 256 × 256.",
+        "errors": {
+          "type": "Wähle ein PNG-, JPG- oder WebP-Bild.",
+          "size": "Wähle ein kleineres Bild (bis 2 MB; gespeichertes PNG bis 128 KB).",
+          "dimensions": "Jede Bildseite muss zwischen 32 und 4096 px groß sein.",
+          "unreadable": "Das Bild konnte nicht gelesen werden. Wähle eine andere Datei."
+        }
       }
     },
     "directed": {

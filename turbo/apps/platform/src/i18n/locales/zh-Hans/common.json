@@ -3512,6 +3512,18 @@
         "action": "保存并断开连接",
         "description": "这些 OAuth 改动会断开当前通过 OAuth 连接的所有成员，他们需要重新连接此自定义连接器。",
         "title": "要断开现有的 OAuth 连接吗？"
+      },
+      "icon": {
+        "label": "图标",
+        "upload": "上传图标",
+        "remove": "移除",
+        "hint": "PNG、JPG 或 WebP · 最大 2 MB · 32–4096 px，保存为 256 × 256。",
+        "errors": {
+          "type": "请选择 PNG、JPG 或 WebP 图片。",
+          "size": "请选择更小的图片（最大 2 MB，保存后的 PNG 不超过 128 KB）。",
+          "dimensions": "图片每边需为 32 至 4096 px。",
+          "unreadable": "无法读取这张图片，请选择其他文件。"
+        }
       }
     },
     "directed": {

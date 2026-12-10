@@ -256,6 +256,7 @@ function CustomConnectorDirectoryCard({
         >
           <CustomConnectorIcon
             id={connector.id}
+            iconDataUrl={connector.iconDataUrl}
             displayName={connector.displayName}
             size={22}
           />

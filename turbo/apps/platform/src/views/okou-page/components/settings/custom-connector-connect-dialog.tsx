@@ -534,6 +534,7 @@ function CustomConnectorConnectHeader({
       <div className="flex items-center gap-3">
         <CustomConnectorIcon
           id={connector.id}
+          iconDataUrl={connector.iconDataUrl}
           displayName={connector.displayName}
           size={20}
         />

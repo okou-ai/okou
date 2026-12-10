@@ -681,6 +681,7 @@ function ExactReconnectConnectorActionCard({
         "displayName" in connector ? (
           <CustomConnectorIcon
             id={connector.id}
+            iconDataUrl={connector.iconDataUrl}
             displayName={connector.displayName}
             size={22}
           />
@@ -741,6 +742,7 @@ function CustomConnectorActionCard({
       icon={
         <CustomConnectorIcon
           id={connector.id}
+          iconDataUrl={connector.iconDataUrl}
           displayName={connector.displayName}
           size={22}
         />

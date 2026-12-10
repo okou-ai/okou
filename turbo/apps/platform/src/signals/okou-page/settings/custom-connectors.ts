@@ -1,4 +1,9 @@
 import { command, computed, state } from "ccstate";
+import {
+  normalizeConnectorIcon,
+  type ConnectorIconError,
+} from "../../../lib/normalize-connector-icon.ts";
+
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import {
@@ -628,13 +633,17 @@ export const customConnectorDialog$ = computed((get) => {
 export const customConnectorEditConfirmation$ = computed((get) => {
   return get(internalEditConfirmation$);
 });
+const resetIconSelection$ = resetSignal();
+
 export const openCustomConnectorCreateDialog$ = command(({ set }) => {
+  set(resetIconSelection$);
   set(internalCreateForm$, CREATE_FORM_DEFAULTS);
   set(internalEditConfirmation$, null);
   set(internalDialog$, { kind: "create" });
 });
 export const openCustomConnectorEditDialog$ = command(
   ({ set }, connector: CustomConnectorResponse) => {
+    set(resetIconSelection$);
     set(internalCreateForm$, createFormFromConnector(connector));
     set(internalEditConfirmation$, null);
     set(internalDialog$, { kind: "edit", connector });
@@ -662,6 +671,7 @@ export const openCustomConnectorDeleteDialog$ = command(
   },
 );
 export const closeCustomConnectorDialog$ = command(({ get, set }) => {
+  set(resetIconSelection$);
   set(internalEditConfirmation$, null);
   set(internalDialog$, { kind: "none" });
   const params = get(searchParams$);
@@ -715,6 +725,7 @@ export const openLinkedCustomConnector$ = command(
 export interface CustomConnectorCreateForm {
   kind: CustomConnectorResponse["kind"];
   displayName: string;
+  iconDataUrl: string;
   prefixesRaw: string;
   mcpEndpoint: string;
   cloudflareConfigId: string;
@@ -766,6 +777,7 @@ const OAUTH_CREATE_FORM_DEFAULTS = {
 const CREATE_FORM_DEFAULTS = {
   kind: "http",
   displayName: "",
+  iconDataUrl: "",
   prefixesRaw: "",
   mcpEndpoint: "",
   cloudflareConfigId: "",
@@ -805,6 +817,7 @@ function createFormFromConnector(
   return {
     kind: connector.kind,
     displayName: connector.displayName,
+    iconDataUrl: connector.iconDataUrl ?? "",
     prefixesRaw:
       connector.kind === "http" ? connector.prefixTemplates.join("\n") : "",
     mcpEndpoint: connector.kind === "mcp" ? connector.endpoint : "",
@@ -833,6 +846,32 @@ const internalCreateForm$ =
 export const customConnectorCreateForm$ = computed((get) => {
   return get(internalCreateForm$);
 });
+export const selectCustomConnectorIcon$ = command(
+  async (
+    { get, set },
+    file: File | null,
+    parentSignal: AbortSignal,
+  ): Promise<ConnectorIconError | null> => {
+    const signal = set(resetIconSelection$, parentSignal);
+    if (!file) {
+      set(internalCreateForm$, {
+        ...get(internalCreateForm$),
+        iconDataUrl: "",
+      });
+      return null;
+    }
+    const result = await normalizeConnectorIcon(file, signal);
+    signal.throwIfAborted();
+    if ("error" in result) {
+      return result.error;
+    }
+    set(internalCreateForm$, {
+      ...get(internalCreateForm$),
+      iconDataUrl: result.dataUrl,
+    });
+    return null;
+  },
+);
 export const setCustomConnectorCreateField$ = command(
   (
     { get, set },

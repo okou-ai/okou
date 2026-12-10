@@ -3512,6 +3512,18 @@
         "action": "Simpan dan putuskan",
         "description": "Perubahan OAuth ini akan memutus semua anggota yang saat ini terhubung dengan OAuth. Mereka perlu menghubungkan lagi konektor kustom ini.",
         "title": "Putuskan koneksi OAuth yang ada?"
+      },
+      "icon": {
+        "label": "Ikon",
+        "upload": "Unggah ikon",
+        "remove": "Hapus",
+        "hint": "PNG, JPG atau WebP · Maks. 2 MB · 32–4096 px. Disimpan sebagai 256 × 256.",
+        "errors": {
+          "type": "Pilih gambar PNG, JPG atau WebP.",
+          "size": "Pilih gambar yang lebih kecil (maks. 2 MB; PNG tersimpan maks. 128 KB).",
+          "dimensions": "Setiap sisi gambar harus berukuran 32 hingga 4096 px.",
+          "unreadable": "Gambar tidak dapat dibaca. Pilih file lain."
+        }
       }
     },
     "directed": {

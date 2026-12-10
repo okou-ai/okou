@@ -29,6 +29,7 @@ import { useTranslation } from "react-i18next";
 import { resolveApiBaseForTarget } from "../../../../signals/api-base.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import {
+  selectCustomConnectorIcon$,
   selectCustomConnectorAuthMethod$,
   closeCustomConnectorEditConfirmationDialog$,
   closeCustomConnectorDialog$,
@@ -45,6 +46,7 @@ import {
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { CustomConnectorUpdateConfirm } from "./custom-connector-update-confirm.tsx";
 import { CustomConnectorNetworkField } from "./custom-connector-network-field.tsx";
+import { CustomConnectorIconField } from "./custom-connector-icon-field.tsx";
 
 type CreateField = Exclude<
   keyof CustomConnectorCreateForm,
@@ -803,6 +805,7 @@ function oauthConfigFromForm(
 
 interface CustomConnectorSharedDefinition extends CustomConnectorDefinitionParts {
   readonly displayName: string;
+  readonly iconDataUrl?: string | null;
   readonly networkBinding?: CreateCustomConnectorBody["networkBinding"];
   readonly authMode: "none" | "manual" | "oauth" | "automatic";
   readonly oauthConfig?: NonNullable<UpdateCustomConnectorBody["oauthConfig"]>;
@@ -841,6 +844,9 @@ function sharedDefinitionFromForm(
           : oauthDefinitionFromConnector(connector);
   return {
     displayName: form.displayName.trim(),
+    ...(form.iconDataUrl !== (connector?.iconDataUrl ?? "")
+      ? { iconDataUrl: form.iconDataUrl || null }
+      : {}),
     ...(form.cloudflareConfigId !== (connector?.networkBinding?.configId ?? "")
       ? {
           networkBinding: form.cloudflareConfigId
@@ -1177,8 +1183,10 @@ function CustomConnectorForm({
   onSubmit,
   onCancel,
   connector,
+  iconField,
 }: AuthenticationFieldsProps & {
   readonly connector?: CustomConnectorResponse;
+  readonly iconField: ReactNode;
   readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
   readonly submitting: boolean;
   readonly canSubmit: boolean;
@@ -1188,6 +1196,7 @@ function CustomConnectorForm({
   const { t } = useTranslation();
   return (
     <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+      {iconField}
       <BaseFields
         form={form}
         setField={setField}
@@ -1280,6 +1289,8 @@ export function CustomConnectorCreateDialog({
   const [updateLoadable, updateConnector] = useLoadableSet(
     updateCustomConnector$,
   );
+  const [iconLoadable, selectIcon] = useLoadableSet(selectCustomConnectorIcon$);
+  const iconPending = iconLoadable.state === "loading";
   const signal = useGet(pageSignal$);
   const pendingUpdate = useGet(customConnectorEditConfirmation$);
 
@@ -1287,7 +1298,8 @@ export function CustomConnectorCreateDialog({
   const submitting = editing
     ? updateLoadable.state === "loading"
     : createLoadable.state === "loading";
-  const canSubmit = !submitting && formCanSubmit(form, connector);
+  const canSubmit =
+    !submitting && !iconPending && formCanSubmit(form, connector);
   const advancedApiDefinition = connectorHasAdvancedApiDefinition(connector);
 
   const close = () => {
@@ -1347,6 +1359,19 @@ export function CustomConnectorCreateDialog({
             <CustomConnectorDialogTitle editing={editing} />
           </DialogHeader>
           <CustomConnectorForm
+            iconField={
+              <CustomConnectorIconField
+                connector={connector}
+                disabled={submitting}
+                pending={iconPending}
+                error={
+                  iconLoadable.state === "hasData" ? iconLoadable.data : null
+                }
+                onSelect={(file) => {
+                  detach(selectIcon(file, signal), Reason.DomCallback);
+                }}
+              />
+            }
             connector={connector}
             form={form}
             setField={setField}

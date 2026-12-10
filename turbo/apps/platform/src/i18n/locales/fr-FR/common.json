@@ -3599,6 +3599,18 @@
         "action": "Enregistrer et déconnecter",
         "description": "Ces modifications OAuth déconnecteront tous les membres actuellement connectés avec OAuth. Ils devront reconnecter ce connecteur personnalisé.",
         "title": "Déconnecter les connexions OAuth existantes ?"
+      },
+      "icon": {
+        "label": "Icône",
+        "upload": "Importer une icône",
+        "remove": "Supprimer",
+        "hint": "PNG, JPG ou WebP · 2 Mo max. · 32–4096 px. Enregistrée en 256 × 256.",
+        "errors": {
+          "type": "Choisissez une image PNG, JPG ou WebP.",
+          "size": "Choisissez une image plus petite (2 Mo max. ; PNG enregistré de 128 Ko max.).",
+          "dimensions": "Chaque côté doit mesurer entre 32 et 4096 px.",
+          "unreadable": "Cette image est illisible. Choisissez un autre fichier."
+        }
       }
     },
     "directed": {

@@ -3599,6 +3599,18 @@
         "action": "Salva e disconnettiti",
         "description": "Queste modifiche a OAuth disconnetteranno tutti i membri attualmente connessi a OAuth. Dovranno connettere nuovamente questo connettore personalizzato.",
         "title": "Disconnettere le connessioni OAuth esistenti?"
+      },
+      "icon": {
+        "label": "Icona",
+        "upload": "Carica icona",
+        "remove": "Rimuovi",
+        "hint": "PNG, JPG o WebP · Max 2 MB · 32–4096 px. Salvata a 256 × 256.",
+        "errors": {
+          "type": "Scegli un’immagine PNG, JPG o WebP.",
+          "size": "Scegli un’immagine più piccola (max 2 MB; PNG salvato max 128 KB).",
+          "dimensions": "Ogni lato deve misurare tra 32 e 4096 px.",
+          "unreadable": "Impossibile leggere l’immagine. Scegli un altro file."
+        }
       }
     },
     "directed": {
