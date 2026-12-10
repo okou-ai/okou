@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -338,7 +339,7 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun ambiguousDurationOnlyFailureCannotBeConfirmedByTheUnchangedGrant() = runTest {
+    fun ambiguousSaveUnlocksOnlyAfterSuccessfullyCheckingTheUnchangedGrant() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
@@ -372,15 +373,45 @@ class BankingActionModelTest {
                 )
                 model.revokeGrant(key)
                 model.continueRequest(key, bankingRequest)
-                model.refresh()
+
+                model.deactivate(key)
+                model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
+                assertEquals(BankingWrite.Save, model.state.value.unconfirmed)
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 assertTrue(api.composer.inputs.isEmpty())
                 val recovered = model.recoverEntries()
                 assertEquals(setOf(key.clientEventId), recovered.keys)
-                assertEquals(BankingWrite.Save, recovered.getValue(key.clientEventId).write?.kind)
+                assertEquals(
+                    BankingWrite.Save,
+                    recovered.getValue(key.clientEventId).write?.kind,
+                )
                 assertFalse(recovered.toString().contains(BANK_ACCOUNT))
                 assertFalse(recovered.toString().contains(BANK_REASON))
+
+                api.readStatus = 400
+                model.refresh()
+                model.state.first { it.failed && !it.reading }
+                assertEquals(BankingWrite.Save, model.state.value.unconfirmed)
+
+                api.readStatus = 200
+                model.refresh()
+                model.state.first { it.unconfirmed == null && !it.reading }
+                assertEquals(api.status.grant, model.state.value.activeGrant)
+                assertEquals(0, model.state.value.saveRevision)
+                assertTrue(model.recoverEntries().isEmpty())
+                assertEquals(1, api.requests.count { it.method == "POST" })
+
+                api.mutationStatus = 200
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_1H,
+                )
+                model.state.first { !it.busy }
+                assertEquals(1, model.state.value.saveRevision)
+                assertEquals(2, api.requests.count { it.method == "POST" })
                 store.clear()
             }
         } finally {
@@ -414,6 +445,50 @@ class BankingActionModelTest {
                 changes.emit(Unit)
                 model.state.first { it.unconfirmed == null && !it.reading }
                 assertNull(model.state.value.activeGrant)
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun ambiguousRevokeCanBeRetriedAfterCheckingTheUnchangedGrant() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                api.mutationStatus = 502
+                val changes = MutableSharedFlow<Unit>()
+                val model =
+                    BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                model.revokeGrant(key)
+                model.state.first { !it.busy }
+
+                val passiveRead = CompletableDeferred<Unit>()
+                api.beforeRead = { passiveRead.complete(Unit) }
+                changes.emit(Unit)
+                passiveRead.await()
+                model.state.first { !it.reading }
+                assertEquals(BankingWrite.Revoke, model.state.value.unconfirmed)
+
+                model.refresh()
+                model.state.first { it.unconfirmed == null && !it.reading }
+                assertEquals(api.status.grant, model.state.value.activeGrant)
+                assertEquals(1, api.requests.count { it.method == "POST" })
+                assertTrue(model.recoverEntries().isEmpty())
+
+                api.mutationStatus = 200
+                model.revokeGrant(key)
+                model.state.first { !it.busy }
+                assertNull(model.state.value.activeGrant)
+                assertEquals(2, api.requests.count { it.method == "POST" })
                 store.clear()
             }
         } finally {

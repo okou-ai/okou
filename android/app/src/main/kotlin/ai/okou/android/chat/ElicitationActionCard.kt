@@ -32,7 +32,7 @@ internal fun ElicitationActionCard(
 ) {
     val model = LocalElicitationActions.current
     if (model == null) {
-        ConversationUnavailableActionCard(modifier)
+        ConversationActionWithoutModel(modifier)
         return
     }
     val activity = LocalActivity.current

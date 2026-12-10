@@ -30,7 +30,7 @@ internal fun WorkspaceConversationActionCard(
 ) {
     val model = LocalWorkspaceConversationActions.current
     if (model == null) {
-        ConversationUnavailableActionCard(modifier)
+        ConversationActionWithoutModel(modifier)
         return
     }
     LifecycleResumeEffect(model, request) {

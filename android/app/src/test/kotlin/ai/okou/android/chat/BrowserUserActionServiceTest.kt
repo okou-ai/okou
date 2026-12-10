@@ -12,6 +12,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -146,11 +147,23 @@ class BrowserUserActionServiceTest {
                 _ ->
             }
         }
+    }
+
+    @Test
+    fun documentPickerResolvesMimeTypesAndExtensionsTogether() {
         assertArrayEquals(
             arrayOf("image/png", "text/*"),
             browserPickerMimeTypes("image/png, text/*, "),
         )
-        assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes("image/png, .pdf"))
+        assertArrayEquals(
+            arrayOf(
+                "image/png",
+                "application/pdf",
+                checkNotNull(MimeTypeMap.getSingleton().getMimeTypeFromExtension("csv")),
+            ),
+            browserPickerMimeTypes("image/png, .PDF, .csv, application/pdf"),
+        )
+        assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes("image/png,.unknown-extension"))
         assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes(""))
     }
 

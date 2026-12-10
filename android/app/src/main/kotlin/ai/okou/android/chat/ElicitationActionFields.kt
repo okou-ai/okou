@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -265,10 +266,10 @@ private fun ElicitationDateTimeActions(
         change(value)
     }
     fun pick(date: String? = null, time: String? = null) {
-        val now = Date()
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(now)
-        val offset = SimpleDateFormat("XXX", Locale.ROOT).format(now)
-        update(composeElicitationDateTime(state.text.toString(), date, time, today, offset))
+        val zone = TimeZone.getDefault()
+        val today =
+            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = zone }.format(Date())
+        update(composeElicitationDateTime(state.text.toString(), date, time, today, zone))
     }
     ConversationDateTimeActions(
         date = current.substringBefore('T'),

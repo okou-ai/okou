@@ -11,6 +11,7 @@ import ai.okou.android.api.isAllowedTransportUrl
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import java.io.IOException
 import java.io.InputStream
@@ -259,6 +260,13 @@ internal fun browserPickerMimeTypes(accept: String?): Array<String> {
             .split(',')
             .map { it.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
+            .map { token ->
+                if (token.startsWith('.')) {
+                    // A MIME-only picker cannot represent an unknown but accepted extension.
+                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(token.drop(1))
+                        ?: return arrayOf("*/*")
+                } else token
+            }
             .distinct()
     return if (types.isNotEmpty() && types.all { safMimeType.matches(it) }) types.toTypedArray()
     else arrayOf("*/*")

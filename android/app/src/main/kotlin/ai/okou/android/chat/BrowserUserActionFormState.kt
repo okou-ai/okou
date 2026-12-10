@@ -159,7 +159,17 @@ private fun Field.scalarValue(value: String?): SubmissionValue {
             }
     if (!valid) return SubmissionValue.Invalid
     val wireValue =
-        if (fieldKind == FieldKind.DATE_TIME) control.browserDateTimeWireValue(value) else value
+        when (fieldKind) {
+            FieldKind.DATE_TIME -> control.browserDateTimeWireValue(value)
+            FieldKind.NUMBER ->
+                when {
+                    value.startsWith("-.") -> "-0${value.drop(1)}"
+                    value.startsWith('.') -> "0$value"
+                    else -> value
+                }
+            else -> value
+        }
+    if (wireValue.length > BrowserInputLengthLimit) return SubmissionValue.Invalid
     return SubmissionValue.Send(ScalarValue(key, wireValue))
 }
 

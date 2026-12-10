@@ -19,7 +19,7 @@ internal val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Uni
 internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
     val model = LocalWorkspaceConversationActions.current?.handoffs
     if (model == null) {
-        ConversationUnavailableActionCard(modifier)
+        ConversationActionWithoutModel(modifier)
         return
     }
     LifecycleResumeEffect(model, request) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -23,6 +24,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+
+internal val LocalConversationCardModelsPending = compositionLocalOf { false }
+
+@Composable
+internal fun ConversationActionWithoutModel(modifier: Modifier) {
+    if (LocalConversationCardModelsPending.current) {
+        FailureFeedbackCard(title = null, modifier = modifier) {
+            ConversationActionSkeleton(Unit, "conversation-action-model-skeleton")
+        }
+    } else {
+        ConversationUnavailableActionCard(modifier)
+    }
+}
 
 @Composable
 internal fun ConversationActionText(text: String) {
