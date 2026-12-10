@@ -9,7 +9,10 @@ import {
   userMessageReferences,
 } from "../chat-user-message.service";
 import { resolveIntegrationNotePrompt } from "../integration-note-prompt.service";
-import { buildWebChatAppendSystemPrompt } from "../web-chat-session-prompt.service";
+import {
+  buildWebChatAppendSystemPrompt,
+  buildWebChatTurnContext,
+} from "../web-chat-session-prompt.service";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 import type { ThreadProjectContext } from "../thread-project-context.service";
@@ -90,6 +93,21 @@ export function createWebThreadPrompt(
     const projection = projectUserMessage(message);
     return {
       userPromptVariables: {
+        turnContext: buildWebChatTurnContext({
+          triggerSource,
+          chatRunSource: chatRunSourceAnnotation(message),
+          references: userMessageReferences(message),
+          mentionedProjectsContext:
+            buildMentionedProjectsContext(projectContext),
+        }),
+        ...(projection.presentationPreference &&
+        projection.presentationPreference.format !== null
+          ? {
+              presentationPreference: presentationPreferenceSystemPrompt(
+                projection.presentationPreference.format,
+              ),
+            }
+          : {}),
         message: [
           projection.agentPrompt,
           artifactPrompt,
@@ -102,24 +120,11 @@ export function createWebThreadPrompt(
         ...(framework === "codex" && pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }
           : {}),
-        ...(projection.presentationPreference
-          ? {
-              presentationPreference: presentationPreferenceSystemPrompt(
-                projection.presentationPreference.format,
-              ),
-            }
-          : {}),
         integrationContext: buildWebChatAppendSystemPrompt({
           threadId: pickedEvent.chatThreadId,
-          incompleteContext: "",
-          priorContext: "",
           context: {
             projectContext: buildProjectContext(projectContext),
-            generationTemplatePrompt: "",
             computerUseHostDisplayName: null,
-            triggerSource,
-            chatRunSource: chatRunSourceAnnotation(message),
-            references: userMessageReferences(message),
             integrationNote: resolveIntegrationNotePrompt({
               triggerSource,
               featureSwitchContext,
@@ -135,23 +140,29 @@ function buildProjectContext(context: ThreadProjectContext | null): string {
   if (!context) {
     return "";
   }
-  const { current, references } = context;
-  const lines = [
+  const { current } = context;
+  return [
     "# Current Run Project context",
     "This block replaces Project context from earlier rounds. Membership is resolved for this Run; later changes apply to the next Run.",
     current
       ? `Current Project: ${JSON.stringify(current.name)} (PROJECT_ID=${current.id})`
       : "This conversation is currently unassigned to a Project.",
-  ];
-  for (const ref of references) {
-    lines.push(
-      ref.currentName !== null
-        ? `Mentioned Project ${JSON.stringify(ref.nameSnapshot)}: PROJECT_ID=${ref.projectId}; current name=${JSON.stringify(ref.currentName)}`
-        : `Mentioned Project ${JSON.stringify(ref.nameSnapshot)} (${ref.projectId}) is unavailable. Do not substitute another Project.`,
-    );
-  }
-  lines.push(
     "Discover ALL related conversations with `okou chat list --project-id <PROJECT_ID> --limit all --json`, including your authorized archived and muted chats. Read relevant history with `okou chat messages --thread-id <id> --output-dir /tmp/okou-chat-history`. Check current availability with `okou project get <PROJECT_ID> --json`. Each call checks ownership and membership. A mention does not move this conversation, change its execution context, or grant access to accounts, credentials, Instructions or private data.",
-  );
-  return lines.join("\n\n");
+  ].join("\n\n");
+}
+
+function buildMentionedProjectsContext(
+  context: ThreadProjectContext | null,
+): string {
+  if (!context || context.references.length === 0) {
+    return "";
+  }
+  return [
+    "# Mentioned Projects",
+    ...context.references.map((ref) => {
+      return ref.currentName !== null
+        ? `Mentioned Project ${JSON.stringify(ref.nameSnapshot)}: PROJECT_ID=${ref.projectId}; current name=${JSON.stringify(ref.currentName)}`
+        : `Mentioned Project ${JSON.stringify(ref.nameSnapshot)} (${ref.projectId}) is unavailable. Do not substitute another Project.`;
+    }),
+  ].join("\n\n");
 }

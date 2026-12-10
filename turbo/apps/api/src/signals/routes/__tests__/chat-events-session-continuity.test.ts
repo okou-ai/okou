@@ -643,11 +643,12 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondExec = await fixture.runExecution(second.runId);
       trackForCleanup(second.runId, secondExec.sandboxHeaders);
 
-      expect(secondExec.execution.appendSystemPrompt).toContain(
+      expect(secondExec.execution.prompt).toContain(
         "# Incomplete Rounds Context",
       );
-      expect(secondExec.execution.appendSystemPrompt).toContain(
-        `User: ${firstPrompt}`,
+      expect(secondExec.execution.prompt).toContain(`User: ${firstPrompt}`);
+      expect(secondExec.execution.appendSystemPrompt).toBe(
+        firstExec.execution.appendSystemPrompt,
       );
       expect(secondExec.execution.cliAgentType).toBe(
         firstExec.execution.cliAgentType,

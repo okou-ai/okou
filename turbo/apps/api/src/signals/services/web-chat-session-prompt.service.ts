@@ -7,12 +7,15 @@ import type {
 
 export interface WebChatSessionPromptContext {
   readonly projectContext: string;
-  readonly generationTemplatePrompt: string;
   readonly computerUseHostDisplayName: string | null;
+  readonly integrationNote: string;
+}
+
+export interface WebChatTurnPromptContext {
   readonly triggerSource: "web" | "agent";
   readonly chatRunSource: ChatRunSourceAnnotation | null;
   readonly references: UserMessageReferences;
-  readonly integrationNote: string;
+  readonly mentionedProjectsContext: string;
 }
 
 function buildWebChatPrompt(integrationNote: string): string {
@@ -101,27 +104,31 @@ function buildComputerUseSystemPrompt(displayName: string): string {
 
 export function buildWebChatAppendSystemPrompt(args: {
   readonly threadId: string;
-  readonly incompleteContext: string;
-  readonly priorContext: string;
   readonly context: WebChatSessionPromptContext;
 }): string {
   return [
     buildWebChatPrompt(args.context.integrationNote),
     buildCurrentThreadContext(args.threadId),
     args.context.projectContext,
-    buildReferencesContext(args.context.references),
-    args.context.chatRunSource
-      ? buildChatRunSourceContext(
-          args.context.chatRunSource,
-          args.context.triggerSource,
-        )
-      : "",
-    args.priorContext,
-    args.incompleteContext,
-    args.context.generationTemplatePrompt,
     args.context.computerUseHostDisplayName
       ? buildComputerUseSystemPrompt(args.context.computerUseHostDisplayName)
       : "",
+  ]
+    .filter((part) => {
+      return part.length > 0;
+    })
+    .join("\n\n");
+}
+
+export function buildWebChatTurnContext(
+  context: WebChatTurnPromptContext,
+): string {
+  return [
+    buildReferencesContext(context.references),
+    context.chatRunSource
+      ? buildChatRunSourceContext(context.chatRunSource, context.triggerSource)
+      : "",
+    context.mentionedProjectsContext,
   ]
     .filter((part) => {
       return part.length > 0;

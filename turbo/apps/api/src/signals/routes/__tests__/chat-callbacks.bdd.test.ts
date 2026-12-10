@@ -685,7 +685,11 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
       await flushWaitUntilForTest();
       const replacement = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(replacement.runId, replacement.sandboxToken);
-      expect(replacement.prompt).toBe(queued);
+      expect(replacement.prompt).toContain(queued);
+      expect(replacement.prompt).toContain("# Incomplete Rounds Context");
+      expect(replacement.appendSystemPrompt ?? "").not.toContain(
+        "# Incomplete Rounds Context",
+      );
       await expect(
         runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId),
       ).resolves.toMatchObject({ status: "cancelled" });
@@ -1089,14 +1093,17 @@ describe("CHAT-02: auto-send after failures", () => {
       );
       const probe = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(probe.runId, probe.sandboxToken);
-      const runContext = probe.appendSystemPrompt ?? "";
-      expect(probe.prompt).toBe(probeText);
+      const runPrompt = probe.prompt;
+      expect(runPrompt).toContain(probeText);
       expect(probe.nativeContinuation.sessionId).toBeNull();
-      expect(runContext).toContain("# Incomplete Rounds Context");
-      expect(runContext.match(/RUN_STATUS: failed/gu)).toHaveLength(1);
-      expect(runContext).toContain(failedText);
-      expect(runContext).toContain(`[Web file] ${filename} (text/plain)`);
-      expect(runContext).toContain(fileId);
+      expect(runPrompt).toContain("# Incomplete Rounds Context");
+      expect(probe.appendSystemPrompt ?? "").not.toContain(
+        "# Incomplete Rounds Context",
+      );
+      expect(runPrompt.match(/RUN_STATUS: failed/gu)).toHaveLength(1);
+      expect(runPrompt).toContain(failedText);
+      expect(runPrompt).toContain(`[Web file] ${filename} (text/plain)`);
+      expect(runPrompt).toContain(fileId);
     },
   );
 });
@@ -1363,8 +1370,11 @@ describe("CHAT-02: dense output across event pages", () => {
       ).toHaveLength(1);
       const probeText = "What did you finish before the failure?";
       const probe = await probeRun(owner, threadId, probeText);
-      expect(probe.prompt).toBe(probeText);
-      const incomplete = probe.appendSystemPrompt ?? "";
+      expect(probe.prompt).toContain(probeText);
+      const incomplete = probe.prompt;
+      expect(probe.appendSystemPrompt ?? "").not.toContain(
+        "# Incomplete Rounds Context",
+      );
       expect(incomplete).toContain("# Incomplete Rounds Context");
       expect(incomplete).toContain(densePrompt);
       expect(incomplete.match(/RUN_STATUS: failed/gu)).toHaveLength(1);
@@ -1468,7 +1478,10 @@ describe("CHAT-02: queued input after a failed Run", () => {
         `[Web file] ${queuedFile.filename} (text/plain)`,
       );
       expect(resent.prompt).toContain(queuedFile.id);
-      const incomplete = resent.appendSystemPrompt ?? "";
+      const incomplete = resent.prompt;
+      expect(resent.appendSystemPrompt ?? "").not.toContain(
+        "# Incomplete Rounds Context",
+      );
       for (const fragment of [
         "# Incomplete Rounds Context",
         "RUN_STATUS: failed",
@@ -2774,11 +2787,14 @@ describe("CHAT-02: completed chat callback chain", () => {
           url: expect.stringContaining(`/chats/${first.threadId}`),
         },
       ]);
-      expect(resent.prompt).toBe(
+      expect(resent.prompt).toContain(
         "[Template #1: Playful Launch Presentation (presentation)]queued next turn",
       );
-      expect(resent.appendSystemPrompt).toContain("presentation-html");
-      expect(resent.appendSystemPrompt).toContain(
+      expect(resent.prompt).toContain("presentation-html");
+      expect(resent.prompt).toContain(
+        "okou resource pull template:html-ppt-playful-launch",
+      );
+      expect(resent.appendSystemPrompt ?? "").not.toContain(
         "okou resource pull template:html-ppt-playful-launch",
       );
       expect(resent.environment?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBeDefined();

@@ -253,8 +253,8 @@ function unreachableActiveInputContextType(contextType: never): never {
 }
 
 /**
- * The Run's system prompt carries its first input's frozen default. A steered
- * input restates its own only when it differs from the input consumed last.
+ * The Run's first input carries its frozen default. A steered input restates
+ * its own only when it differs from the input consumed last.
  */
 function changedPresentationPreferencePrompt(
   current: PresentationPreferenceContext | undefined,

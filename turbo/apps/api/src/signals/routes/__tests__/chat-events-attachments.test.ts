@@ -151,37 +151,38 @@ describe("CHAT-02: generation templates and attachments", () => {
       const deckExec = await fixture.runExecution(deckRun.runId);
       tracker.track(deckRun.runId, deckExec.execution.sandboxToken);
 
-      expect(deckExec.execution.prompt).toBe(
+      const deckPrompt = deckExec.execution.prompt;
+      expect(deckPrompt).toContain(
         "make a launch deck\n\n[Template #1: Playful Launch Presentation (presentation)]",
       );
       const deckSystem = deckExec.execution.appendSystemPrompt ?? "";
       const userInfoIdx = deckSystem.indexOf("# Current User Info");
       const integrationIdx = deckSystem.indexOf("# Current Integration");
-      const inlineTemplatesIdx = deckSystem.indexOf("# Inline Templates");
       const imageModelIdx = deckSystem.indexOf("# Built-in image model");
       const restrictedIdx = deckSystem.indexOf("# Restricted Explicit Content");
       expect(userInfoIdx).toBeGreaterThanOrEqual(0);
       expect(integrationIdx).toBeGreaterThan(userInfoIdx);
-      expect(inlineTemplatesIdx).toBeGreaterThan(integrationIdx);
-      expect(imageModelIdx).toBeGreaterThan(inlineTemplatesIdx);
+      expect(imageModelIdx).toBeGreaterThan(integrationIdx);
       expect(restrictedIdx).toBeGreaterThan(imageModelIdx);
       expect(deckSystem.trimEnd().endsWith("alternative.")).toBeTruthy();
+      expect(deckSystem).not.toContain("# Inline Templates");
       expect(deckSystem).toContain("okou host screenshot");
       expect(deckSystem).toContain("--preview");
-      expect(deckSystem).toContain(
+      expect(deckPrompt).toContain("# Inline Templates");
+      expect(deckPrompt).toContain(
         `Selected presentation template: Playful Launch Presentation (${PLAYFUL_LAUNCH_ID})`,
       );
-      expect(deckSystem).toContain(
+      expect(deckPrompt).toContain(
         "okou resource pull template:html-ppt-playful-launch-runbook",
       );
-      expect(deckSystem).toContain("Color system token: carnival");
-      expect(deckSystem).toContain(
+      expect(deckPrompt).toContain("Color system token: carnival");
+      expect(deckPrompt).toContain(
         "./generated/resources/playful-launch/SKILL.md",
       );
-      expect(deckSystem).toContain(
+      expect(deckPrompt).toContain(
         "Keep all slides and visible content in index.html",
       );
-      expect(deckSystem).toContain("--artifact-kind presentation-html");
+      expect(deckPrompt).toContain("--artifact-kind presentation-html");
 
       await fixture.completeChatRunOk(deckRun.runId, deckExec.sandboxHeaders);
       tracker.markDone(deckRun.runId);
@@ -209,18 +210,20 @@ describe("CHAT-02: generation templates and attachments", () => {
       tracker.track(siteRun.runId, siteExec.execution.sandboxToken);
 
       const siteSystem = siteExec.execution.appendSystemPrompt ?? "";
+      const sitePrompt = siteExec.execution.prompt;
       expect(siteSystem).toContain("okou host screenshot");
       expect(siteSystem).toContain("--preview");
-      expect(siteSystem).toContain("# Inline Templates");
-      expect(siteSystem).toContain(
+      expect(siteSystem).not.toContain("# Inline Templates");
+      expect(sitePrompt).toContain("# Inline Templates");
+      expect(sitePrompt).toContain(
         `Template: ${website.title} (${website.id})`,
       );
-      expect(siteSystem).toContain(
+      expect(sitePrompt).toContain(
         "okou resource pull template:black-slabs --dir ./generated/resources",
       );
-      expect(siteSystem).toContain("Image workflow:");
-      expect(siteSystem).toContain("okou generate image-batch start");
-      expect(siteSystem).toContain("okou generate image-batch wait");
+      expect(sitePrompt).toContain("Image workflow:");
+      expect(sitePrompt).toContain("okou generate image-batch start");
+      expect(sitePrompt).toContain("okou generate image-batch wait");
     },
   );
 
@@ -506,7 +509,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      expect(exec.execution.prompt).toBe(
+      expect(exec.execution.prompt).toContain(
         [
           `[Template #1: ${style.name} (illustration)]`,
           `[Web file] brief.pdf (application/pdf)\n   [ID] ${fileId}`,
@@ -519,8 +522,11 @@ describe("CHAT-02: generation templates and attachments", () => {
           ].join("\n\n"),
         ].join("\n\n"),
       );
-      expect(exec.execution.appendSystemPrompt).toContain("# Inline Templates");
-      expect(exec.execution.appendSystemPrompt).toContain(style.id);
+      expect(exec.execution.prompt).toContain("# Inline Templates");
+      expect(exec.execution.prompt).toContain(style.id);
+      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
+        "# Inline Templates",
+      );
 
       const { events } = await fixture.chat.listThreadEvents(
         actor,
@@ -573,11 +579,14 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      const systemPrompt = exec.execution.appendSystemPrompt ?? "";
+      const runPrompt = exec.execution.prompt;
       const expectedLine = `- Chat thread ${JSON.stringify(title)}: CHAT_THREAD_ID=${linked.id}`;
-      expect(systemPrompt).toContain("# Referenced conversations");
-      expect(systemPrompt.split(expectedLine)).toHaveLength(2);
-      expect(systemPrompt).toContain(
+      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
+        "# Referenced conversations",
+      );
+      expect(runPrompt).toContain("# Referenced conversations");
+      expect(runPrompt.split(expectedLine)).toHaveLength(2);
+      expect(runPrompt).toContain(
         "Work sent to another chat with `okou chat send` runs independently and does not report back here. Use an authorized chat-run-finished Workflow automation when completion notifications are needed.",
       );
     },
@@ -797,8 +806,12 @@ describe("CHAT-02: generation templates and attachments", () => {
       const forwardedExec = await fixture.runExecution(forwarded.runId);
       tracker.track(forwarded.runId, forwardedExec.execution.sandboxToken);
 
-      expect(forwardedExec.execution.prompt).toBe(
+      expect(forwardedExec.execution.prompt).toContain(
         'The user forwarded this from the chat "Source launch plan":\n\n> Ship milestone 2 on Friday\n\nTurn this into tasks',
+      );
+      expect(forwardedExec.execution.prompt).toContain("# This Run's Trigger");
+      expect(forwardedExec.execution.appendSystemPrompt ?? "").not.toContain(
+        "# This Run's Trigger",
       );
 
       const { events } = await fixture.chat.listThreadEvents(
@@ -883,17 +896,20 @@ describe("CHAT-02: generation templates and attachments", () => {
         `Restyle with [Template #3: ${style.name} (illustration)] and [Template #4: Taped Consulting Presentation (presentation)]`,
       );
 
-      const systemPrompt = exec.execution.appendSystemPrompt ?? "";
-      expect(systemPrompt.split("# Inline Templates")).toHaveLength(2);
-      expect(systemPrompt).toContain("## Template #1 (illustration)");
-      expect(systemPrompt).toContain("## Template #2 (workflow)");
-      expect(systemPrompt).toContain("## Template #3 (illustration)");
-      expect(systemPrompt).toContain("## Template #4 (presentation)");
-      expect(systemPrompt).toContain(
+      const runPrompt = exec.execution.prompt;
+      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
+        "# Inline Templates",
+      );
+      expect(runPrompt.split("# Inline Templates")).toHaveLength(2);
+      expect(runPrompt).toContain("## Template #1 (illustration)");
+      expect(runPrompt).toContain("## Template #2 (workflow)");
+      expect(runPrompt).toContain("## Template #3 (illustration)");
+      expect(runPrompt).toContain("## Template #4 (presentation)");
+      expect(runPrompt).toContain(
         `Selected presentation template: Taped Consulting Presentation (${TAPED_CONSULTING_ID})`,
       );
-      expect(systemPrompt).toContain(style.id);
-      expect(systemPrompt).toContain(workflow.id);
+      expect(runPrompt).toContain(style.id);
+      expect(runPrompt).toContain(workflow.id);
 
       const { events } = await fixture.chat.listThreadEvents(
         actor,
@@ -939,18 +955,19 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      const systemPrompt = exec.execution.appendSystemPrompt ?? "";
-      expect(systemPrompt).toContain(
+      const runPrompt = exec.execution.prompt;
+      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain("Package output format: HTML");
-      expect(systemPrompt).toContain(
-        "./generated/resources/schoolhouse/SKILL.md",
+      expect(runPrompt).toContain(
+        "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain(
+      expect(runPrompt).toContain("Package output format: HTML");
+      expect(runPrompt).toContain("./generated/resources/schoolhouse/SKILL.md");
+      expect(runPrompt).toContain(
         "The message wins over the selected format preference.",
       );
-      expect(systemPrompt).toContain(
+      expect(runPrompt).toContain(
         "Keep all slides and visible content in index.html",
       );
 
@@ -993,18 +1010,21 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      const systemPrompt = exec.execution.appendSystemPrompt ?? "";
-      expect(systemPrompt).toContain(
+      const runPrompt = exec.execution.prompt;
+      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
-      expect(systemPrompt).toContain("Package output format: PPTX");
-      expect(systemPrompt).toContain(
+      expect(runPrompt).toContain(
+        "okou resource pull template:pptx-schoolhouse-runbook",
+      );
+      expect(runPrompt).toContain("Package output format: PPTX");
+      expect(runPrompt).toContain(
         "./generated/resources/pptx/schoolhouse-native/SKILL.md",
       );
-      expect(systemPrompt).toContain(
+      expect(runPrompt).toContain(
         "The message wins over the selected format preference.",
       );
-      expect(systemPrompt).toContain("Author an editable native PPTX");
+      expect(runPrompt).toContain("Author an editable native PPTX");
 
       const { events } = await fixture.chat.listThreadEvents(
         actor,
@@ -1140,16 +1160,20 @@ describe("CHAT-02: generation templates and attachments", () => {
 
       for (const exec of [deckExec, siteExec, styleExec]) {
         const systemPrompt = exec.execution.appendSystemPrompt ?? "";
-        expect(systemPrompt).toContain("# Inline Templates");
+        const runPrompt = exec.execution.prompt;
+        expect(runPrompt).toContain("# Inline Templates");
+        expect(systemPrompt).not.toContain("# Inline Templates");
         expect(systemPrompt).toContain("okou connector search");
+        expect(runPrompt).not.toContain("okou generate image-batch");
         expect(systemPrompt).not.toContain("okou generate image-batch");
+        expect(runPrompt).not.toContain("--provider built-in");
         expect(systemPrompt).not.toContain("--provider built-in");
         expect(systemPrompt).not.toContain("# Built-in image model");
       }
 
-      const styleSystem = styleExec.execution.appendSystemPrompt ?? "";
-      expect(styleSystem).toContain(`Style: ${style.name} (${style.id})`);
-      expect(styleSystem).toContain(`Style description: ${style.description}`);
+      const stylePrompt = styleExec.execution.prompt;
+      expect(stylePrompt).toContain(`Style: ${style.name} (${style.id})`);
+      expect(stylePrompt).toContain(`Style description: ${style.description}`);
       expect(style.description.trim().length).toBeGreaterThan(0);
     },
   );
@@ -1173,14 +1197,16 @@ describe("CHAT-02: generation templates and attachments", () => {
       tracker.track(firstRun.runId, firstExec.execution.sandboxToken);
 
       const firstSystem = firstExec.execution.appendSystemPrompt ?? "";
-      expect(firstSystem).toContain("# Inline Templates");
-      expect(firstSystem).toContain(
+      const firstPrompt = firstExec.execution.prompt;
+      expect(firstSystem).not.toContain("# Inline Templates");
+      expect(firstPrompt).toContain("# Inline Templates");
+      expect(firstPrompt).toContain(
         `okou generate image --provider built-in --style ${style.id} --prompt "<user request>" --compile --style-source r2`,
       );
-      expect(firstSystem).toContain("Follow the returned packet completely");
-      expect(firstSystem).toContain("do not fall back to GitHub");
-      expect(firstSystem).toContain("--compiled-prompt");
-      expect(firstSystem).toContain(style.id);
+      expect(firstPrompt).toContain("Follow the returned packet completely");
+      expect(firstPrompt).toContain("do not fall back to GitHub");
+      expect(firstPrompt).toContain("--compiled-prompt");
+      expect(firstPrompt).toContain(style.id);
 
       await fixture.completeChatRunOk(firstRun.runId, firstExec.sandboxHeaders);
       tracker.markDone(firstRun.runId);
@@ -1193,8 +1219,9 @@ describe("CHAT-02: generation templates and attachments", () => {
       tracker.track(followUpRun.runId, followUpExec.execution.sandboxToken);
 
       const followUpSystem = followUpExec.execution.appendSystemPrompt ?? "";
-      expect(followUpSystem).not.toContain("# Inline Templates");
-      expect(followUpSystem).not.toContain(style.id);
+      expect(followUpSystem).toBe(firstSystem);
+      expect(followUpExec.execution.prompt).not.toContain("# Inline Templates");
+      expect(followUpExec.execution.prompt).not.toContain(style.id);
       expect(followUpSystem).toContain("# This Chat Thread");
       expect(followUpSystem).toContain(
         '`okou search "<query>" --source agent-session` prints the local Claude Code, Codex, and Antigravity session-file locations in this sandbox (without searching files automatically or fetching remote history)',
@@ -1218,11 +1245,13 @@ describe("CHAT-02: generation templates and attachments", () => {
       tracker.track(websiteRun.runId, websiteExec.execution.sandboxToken);
 
       const websiteSystem = websiteExec.execution.appendSystemPrompt ?? "";
-      expect(websiteSystem).toContain(
+      const websitePrompt = websiteExec.execution.prompt;
+      expect(websiteSystem).toBe(firstSystem);
+      expect(websitePrompt).toContain(
         `Template: ${website.title} (${website.id})`,
       );
-      expect(websiteSystem).toContain("When you produce a website");
-      expect(websiteSystem).not.toContain(style.id);
+      expect(websitePrompt).toContain("When you produce a website");
+      expect(websitePrompt).not.toContain(style.id);
 
       const newThreadRun = await fixture.sendChatRun(actor, {
         prompt: "draw a cat",
@@ -1232,10 +1261,13 @@ describe("CHAT-02: generation templates and attachments", () => {
 
       const newThreadSystem = newThreadExec.execution.appendSystemPrompt ?? "";
       expect(newThreadSystem).not.toContain("# Inline Templates");
-      expect(newThreadSystem).not.toContain(
+      expect(newThreadExec.execution.prompt).not.toContain(
+        "# Inline Templates",
+      );
+      expect(newThreadExec.execution.prompt).not.toContain(
         "okou generate image --provider built-in --style",
       );
-      expect(newThreadSystem).not.toContain(style.id);
+      expect(newThreadExec.execution.prompt).not.toContain(style.id);
     },
   );
 
@@ -1277,41 +1309,44 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      const systemPrompt = exec.execution.appendSystemPrompt ?? "";
+      const runPrompt = exec.execution.prompt;
+      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
+        "# Inline Templates",
+      );
       const headings = items.map((_item, index) => {
         return `## Template #${index + 1} (document)`;
       });
       let cursor = -1;
       for (const [index, heading] of headings.entries()) {
-        const position = systemPrompt.indexOf(heading);
+        const position = runPrompt.indexOf(heading);
         expect(position).toBeGreaterThan(cursor);
         cursor = position;
         const item = items[index];
         if (!item) {
           throw new Error("Expected indexed document template item");
         }
-        expect(systemPrompt).toContain(
+        expect(runPrompt).toContain(
           `Selected document template: ${item.title}`,
         );
-        expect(systemPrompt).toContain(
+        expect(runPrompt).toContain(
           documentRawUrl(item.source.repo, item.source.ref, item.source.path),
         );
         if (item.source.supportingPaths?.length) {
           for (const supportingPath of item.source.supportingPaths) {
-            expect(systemPrompt).toContain(
+            expect(runPrompt).toContain(
               documentRawUrl(item.source.repo, item.source.ref, supportingPath),
             );
           }
         }
-        expect(systemPrompt).toContain(
+        expect(runPrompt).toContain(
           `Layout previews: ${item.previewPages.join(", ")}`,
         );
       }
-      expect(systemPrompt).not.toContain("## Template #7 (document)");
-      expect(systemPrompt).toContain(
+      expect(runPrompt).not.toContain("## Template #7 (document)");
+      expect(runPrompt).toContain(
         "Preserve its content organization and visual design together",
       );
-      expect(systemPrompt).toContain(
+      expect(runPrompt).toContain(
         "Replace sample content, branding, and payment links with the user's facts",
       );
 

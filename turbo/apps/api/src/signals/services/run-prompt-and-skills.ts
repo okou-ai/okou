@@ -7,21 +7,22 @@ export interface SystemPromptVariables {
   readonly userIdentity?: string;
   readonly channelUserIdentity?: string;
   readonly integrationContext?: string;
-  readonly continuationContext?: string;
-  readonly generationTemplatePrompt?: string;
   readonly computerUseContext?: string;
   readonly threadWorkspaceContext?: string;
   readonly phoneUseContext?: string;
-  readonly suggestionFeedback?: string;
   readonly connectors?: string;
   readonly codexImageUpload?: string;
   readonly builtInImageModel?: string;
-  readonly presentationPreference?: string;
   readonly antigravityRuntimeOverrides?: string;
   readonly restrictedExplicitContent?: string;
 }
 
 export interface UserPromptVariables {
+  readonly continuationContext?: string;
+  readonly turnContext?: string;
+  readonly generationTemplatePrompt?: string;
+  readonly suggestionFeedback?: string;
+  readonly presentationPreference?: string;
   readonly message?: string;
 }
 
@@ -68,8 +69,18 @@ interface RenderedRunPrompts {
 /** Render the complete prompt contributions in their stable injection order. */
 export function renderRunPrompts(part: RunPrompt): RenderedRunPrompts {
   const variables = part.systemPromptVariables;
+  const user = part.userPromptVariables;
   return {
-    userPrompt: part.userPromptVariables.message ?? "",
+    userPrompt: [
+      user.continuationContext,
+      user.turnContext,
+      user.generationTemplatePrompt,
+      user.suggestionFeedback,
+      user.presentationPreference,
+      user.message,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     systemPrompt: [
       variables.agentIdentity,
       variables.executionLimit,
@@ -78,16 +89,12 @@ export function renderRunPrompts(part: RunPrompt): RenderedRunPrompts {
         .filter(Boolean)
         .join("\n"),
       variables.integrationContext,
-      variables.continuationContext,
-      variables.generationTemplatePrompt,
       variables.computerUseContext,
       variables.threadWorkspaceContext,
       variables.phoneUseContext,
-      variables.suggestionFeedback,
       variables.connectors,
       variables.codexImageUpload,
       variables.builtInImageModel,
-      variables.presentationPreference,
       variables.antigravityRuntimeOverrides,
       // Keep the product policy last, after all caller and integration text.
       variables.restrictedExplicitContent,
