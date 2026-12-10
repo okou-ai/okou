@@ -140,9 +140,9 @@ final class ConversationRunUsageTests: XCTestCase {
     for index in 0..<16 {
       let runID = "run-\(index)"
       rows += [
-        try row(index * 4 + 1, type: "input.prompt", text: "Question", runID: runID),
-        try row(index * 4 + 2, text: "Answer", runID: runID),
-        try row(index * 4 + 3, type: "run.completed", runID: runID)
+        try row(index * 3 + 1, type: "input.prompt", text: "Question", runID: runID),
+        try row(index * 3 + 2, text: "Answer", runID: runID),
+        try row(index * 3 + 3, type: "run.completed", runID: runID)
       ]
     }
     let fixture = ConversationHistoryFixture(

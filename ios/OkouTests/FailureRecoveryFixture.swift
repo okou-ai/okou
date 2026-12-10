@@ -121,6 +121,8 @@ final class FailureRecoveryFixture: Sendable {
         return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Upload unavailable"}}"#)
       case threadPath + "/mark-read" where request.httpMethod == "POST":
         return await Self.readReceiptResponse(state: state)
+      case threadPath + "/usage" where request.httpMethod == "POST":
+        return ChatHTTPResponse(body: #"{"runs":[]}"#)
       case threadPath + "/connector-selections":
         return ChatHTTPResponse(body: #"{"selections":[]}"#)
       case threadPath + "/metadata":

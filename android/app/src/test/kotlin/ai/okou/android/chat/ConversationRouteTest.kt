@@ -1510,9 +1510,8 @@ class ConversationRouteTest {
                                     usageId,
                                     2,
                                     threadId,
-                                    type = "usage.recorded",
-                                    payload =
-                                        """{"usage":{"version":1,"totalCredits":1,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
+                                    type = "run.completed",
+                                    payload = "null",
                                     run = run,
                                 ),
                             ),

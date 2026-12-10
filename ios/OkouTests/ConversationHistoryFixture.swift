@@ -82,8 +82,8 @@ final class ConversationHistoryFixture: Sendable {
       }
       switch request.url?.path {
       case path + "/usage":
-        guard let usage else { throw URLError(.unsupportedURL) }
-        return try await usage(request)
+        if let usage { return try await usage(request) }
+        return ChatHTTPResponse(body: #"{"runs":[]}"#)
       case "/api/web/file-url":
         if let fileResponse { return fileResponse }
         return try await Self.fallbackResponse(

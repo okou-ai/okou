@@ -270,6 +270,7 @@ class ChatListApiFixture : Closeable {
                             "event-rows" -> historyRows(request)
                             "activity-summary" -> runActivity(request)
                             "followup" -> followup(request)
+                            "usage" -> jsonResponse("""{"runs":[]}""")
                             "relations" ->
                                 if (segments.getOrNull(4) in setOf("children", "communications")) {
                                     jsonResponse("""{"items":[]}""")

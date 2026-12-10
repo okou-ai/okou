@@ -78,7 +78,7 @@ final class ChatHTTPFixtureTests: XCTestCase {
     let base = try XCTUnwrap(URL(string: "https://fixture.example.invalid"))
     var request = URLRequest(url: base.appending(path: "api/chat-threads/owned/usage"))
     request.httpMethod = "POST"
-    request.httpBody = Data(#"{"runIds":["first"]}"#.utf8)
+    request.httpBody = Data(#"{"chatEventIds":["first"]}"#.utf8)
     try requireRunUsageRequest(request, threadID: "owned", runIDs: ["first"])
     for (thread, run) in [("other", "first"), ("owned", "second")] {
       XCTAssertThrowsError(try requireRunUsageRequest(request, threadID: thread, runIDs: [run])) {

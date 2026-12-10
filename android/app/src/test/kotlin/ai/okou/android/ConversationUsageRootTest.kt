@@ -238,6 +238,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
         awaitText("This run couldn’t finish")
+        compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
 
         val viewport = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
         val card = compose.onNodeWithTag("message_$HISTORY_LAST_EVENT").getUnclippedBoundsInRoot()
