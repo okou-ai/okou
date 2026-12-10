@@ -1136,6 +1136,48 @@ active access/change/revoke, load failure, feature unavailable, response loss,
 repeated Continue, and foreground/realtime updates. Verify light/dark, 320dp at
 200% font scale, and a compact-height sheet with every action reachable.
 
+### Cloud Browser input requests
+
+Promote a valid Cloud Browser input link from the current conversation to an
+inline [action card](#conversation-action-cards). Keep links inside tables inline
+and show Action unavailable for invalid, cross-conversation or inaccessible
+requests. Use the supplied title and reason when present. Show the destination
+origin as text so the user can identify the website before entering values.
+
+Use Enter input and Cancel on a pending request. Open the shared adaptive
+settings sheet for entry, with a scrolling form and pinned Cancel and Apply
+actions. In compact height the sheet uses a full-screen dialog. Check the live
+website controls first and show their labels, descriptions, requirements and
+available options. Text, number and date/time controls allow editing. Date and
+time offer native pickers alongside typed input. Select, radio and checkboxes
+respect disabled choices. Range and color use the current website value as
+context and require explicit confirmation or an edit when required. File
+controls show the current selection and offer Keep, Choose files and Clear as
+applicable. Use the system document picker and indicate the allowed number and
+combined size. Values are applied to the page without submitting the website
+form.
+
+After a website validation rejection, keep editable values and offer to check
+the website again before applying. Keep values whose controls still match and
+ask the user to review reset controls. Use the secure window policy for
+password or one-time-code entry. Mask passwords on entry with a temporary
+reveal control. Keep all draft input in memory and clear it on closing,
+cancelling or settling the request. The conversation receives only the
+original success or cancellation follow-up.
+
+When delivery is unknown, offer Check status and reconcile the original
+request before allowing another action. Show Applying while the website is
+processing the request and distinguish applied, cancelled, changed, uncertain,
+expired and unavailable outcomes. Refresh visible requests on return to the
+foreground and on remote changes. A settled request with a missing follow-up
+can continue the conversation using the original event identity.
+
+Acceptance: exercise pending, failed reads, validation rejection and refresh,
+applying, success, cancel, changed target, uncertain delivery and expired
+links. Check keyboard focus return, all field types, secure entry, and
+keep/replace/clear through the system picker. Verify light and dark appearance,
+320dp at 200% font scale, and compact height with all actions reachable.
+
 ### Cloud Browser authorization and usage resets
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser

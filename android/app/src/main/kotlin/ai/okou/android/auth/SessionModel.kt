@@ -9,7 +9,9 @@ import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.BankingActionModel
 import ai.okou.android.chat.BankingRecovery
+import ai.okou.android.chat.BrowserActionRecovery
 import ai.okou.android.chat.BrowserSessionModel
+import ai.okou.android.chat.BrowserUserActionModel
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListFilter
@@ -106,6 +108,7 @@ data class ReadyWorkspace(
     val mailDrafts: MailDraftModel? = null,
     val browserSessions: BrowserSessionModel? = null,
     val bankingActions: BankingActionModel? = null,
+    val browserUserActions: BrowserUserActionModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -180,6 +183,7 @@ sealed interface OpeningWorkspace {
         val mailDrafts: MailDraftModel? = null,
         val browserSessions: BrowserSessionModel? = null,
         val bankingActions: BankingActionModel? = null,
+        val browserUserActions: BrowserUserActionModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -237,6 +241,7 @@ private class ConversationActionRecovery(
     val workspaceActions: WorkspaceConversationActionModel.Recovery?,
     val mailWrites: Map<String, MailDraftModel.PendingWrite>,
     val bankingEntries: Map<String, BankingRecovery>,
+    val browserUserActionEntries: Map<String, BrowserActionRecovery>,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
@@ -329,13 +334,15 @@ class SessionModel(
             val workspaceActions = ready?.workspaceActions ?: opened?.workspaceActions
             val mailDrafts = ready?.mailDrafts ?: opened?.mailDrafts
             val bankingActions = ready?.bankingActions ?: opened?.bankingActions
+            val browserUserActions = ready?.browserUserActions ?: opened?.browserUserActions
             if (
                 identity != null &&
                     (devices != null ||
                         connectors != null ||
                         workspaceActions != null ||
                         mailDrafts != null ||
-                        bankingActions != null)
+                        bankingActions != null ||
+                        browserUserActions != null)
             ) {
                 actionRecovery =
                     ConversationActionRecovery(
@@ -345,6 +352,7 @@ class SessionModel(
                         workspaceActions?.recover(),
                         mailDrafts?.recoverWrites().orEmpty(),
                         bankingActions?.recoverEntries().orEmpty(),
+                        browserUserActions?.recoverEntries().orEmpty(),
                     )
             }
         } else {
@@ -989,9 +997,22 @@ class SessionModel(
                         store.workspaceModel {
                             BrowserSessionModel(
                                 service,
-                                chats.browserSessionInvalidations,
+                                chats.browserInvalidations,
                                 { workspaceFailure(ticket, snapshot, it) },
                                 owner.artifacts.images,
+                            )
+                        }
+                    }
+                val browserUserActions =
+                    owner.browserUserActions?.let { service ->
+                        store.workspaceModel {
+                            BrowserUserActionModel(
+                                service,
+                                owner,
+                                chats.browserInvalidations,
+                                chats::refreshAfterSend,
+                                { workspaceFailure(ticket, snapshot, it) },
+                                recoveredActions?.browserUserActionEntries.orEmpty(),
                             )
                         }
                     }
@@ -1014,6 +1035,7 @@ class SessionModel(
                         mailDrafts,
                         browserSessions,
                         bankingActions,
+                        browserUserActions,
                     )
                 entrySelection = null
                 setUiState(
@@ -1428,6 +1450,7 @@ class SessionModel(
                         mailDrafts = opened.mailDrafts,
                         browserSessions = opened.browserSessions,
                         bankingActions = opened.bankingActions,
+                        browserUserActions = opened.browserUserActions,
                     ),
                 working = false,
                 cachedPreferences = null,

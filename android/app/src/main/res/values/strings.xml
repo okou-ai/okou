@@ -190,4 +190,46 @@
     <string name="banking_day">24 hours</string>
     <string name="banking_week">7 days</string>
     <string name="banking_month">30 days</string>
+    <string name="browser_input_title">Browser input request</string>
+    <string name="browser_input_enter">Enter input</string>
+    <string name="browser_input_apply">Apply input</string>
+    <string name="browser_input_expired">This browser input request expired.</string>
+    <string name="browser_input_write_failed">Couldn’t update this request. Try again.</string>
+    <string name="browser_input_applying">Applying input…</string>
+    <string name="browser_input_cancelling">Cancelling request…</string>
+    <string name="browser_input_write_unconfirmed">Couldn’t confirm the change. Check status before trying again.</string>
+    <string name="browser_input_followup_unconfirmed">Couldn’t confirm the follow-up. Check status before continuing.</string>
+    <string name="browser_input_succeeded">Input applied</string>
+    <string name="browser_input_stale">The website changed. Ask for a new input request.</string>
+    <string name="browser_input_uncertain">The input may have been applied. Ask Okou to check the website.</string>
+    <string name="browser_input_check_website">Check website</string>
+    <string name="browser_input_uploading">Uploading files…</string>
+    <string name="browser_input_checking_files">Checking files…</string>
+    <string name="browser_input_checking_website">Checking website…</string>
+    <string name="browser_input_invalid">The website rejected an input. Check the website, then review your entries.</string>
+    <string name="browser_input_preflight_failed">Couldn’t check the website. Try again.</string>
+    <string name="browser_input_files_failed">Couldn’t use these files. Check the file limits or choose them again.</string>
+    <string name="browser_input_fields_changed">Some website controls changed. Review your entries before applying.</string>
+    <string name="browser_input_required_label">%1$s (required)</string>
+    <string name="browser_input_field_invalid">Enter a value that matches the website requirements.</string>
+    <string name="browser_input_show_password">Show password</string>
+    <string name="browser_input_hide_password">Hide password</string>
+    <string name="browser_input_choose_option">Choose an option</string>
+    <string name="browser_input_no_options">No options available</string>
+    <string name="browser_input_no_selection">No selection</string>
+    <string name="browser_input_color_choice">Set color to %1$s</string>
+    <string name="browser_input_confirm_current">Confirm current value</string>
+    <string name="browser_input_clear">Clear</string>
+    <string name="browser_input_file_limits">Maximum files: %1$d · 10 MiB total</string>
+    <string name="browser_input_no_files">No files selected</string>
+    <string name="browser_input_choose_files">Choose files</string>
+    <string name="browser_input_choose_file">Choose file</string>
+    <string name="browser_input_keep_files">Keep website files</string>
+    <string name="browser_input_choose_date">Choose date</string>
+    <string name="browser_input_choose_time">Choose time</string>
+    <string name="browser_input_picker_confirm">Select</string>
+    <string name="browser_input_date_format" translatable="false">YYYY-MM-DD</string>
+    <string name="browser_input_time_format" translatable="false">HH:MM[:SS[.sss]]</string>
+    <string name="browser_input_month_format" translatable="false">YYYY-MM</string>
+    <string name="browser_input_week_format" translatable="false">YYYY-Www</string>
 </resources>

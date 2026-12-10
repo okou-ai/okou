@@ -75,6 +75,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,9 +87,11 @@ internal fun SettingsModal(
     confirmDismiss: (() -> Boolean)? = null,
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    secure: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     val window = currentWindowSizeDp()
+    val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
         Dialog(
             onDismissRequest = { if (confirmDismiss?.invoke() != false) onDismiss() },
@@ -98,6 +101,7 @@ internal fun SettingsModal(
                     dismissOnClickOutside = dismissible && !fullScreen,
                     usePlatformDefaultWidth = false,
                     decorFitsSystemWindows = !fullScreen,
+                    securePolicy = securePolicy,
                 ),
         ) {
             if (onBack != null) {
@@ -205,6 +209,7 @@ internal fun SettingsModal(
                     shouldDismissOnBackPress =
                         dismissible && confirmDismiss == null && onBack == null,
                     shouldDismissOnClickOutside = dismissible,
+                    securePolicy = securePolicy,
                 ),
         ) {
             val imeVisible = WindowInsets.isImeVisible

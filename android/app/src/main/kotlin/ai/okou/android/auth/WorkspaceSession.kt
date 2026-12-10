@@ -144,6 +144,9 @@ interface WorkspaceSession :
     val bankingActions: ai.okou.android.chat.BankingActionService?
         get() = null
 
+    val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
+        get() = null
+
     val workflowService: WorkflowService?
         get() = null
 
@@ -261,6 +264,14 @@ class CanonicalWorkspaceSession(
         api.approveRemoteDevice(threadId, deviceId)
 
     private val transfers = SignedTransferClient()
+    override val browserUserActions =
+        ai.okou.android.chat.BrowserUserActionService(
+            api,
+            transfers,
+            ai.okou.android.chat.BrowserInputFileSource(
+                resolver = { imageContext().contentResolver },
+            ),
+        )
     override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {
         ignoreUnknownKeys = true

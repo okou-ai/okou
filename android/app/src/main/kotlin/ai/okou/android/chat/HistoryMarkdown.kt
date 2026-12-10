@@ -629,6 +629,12 @@ private fun HistoryMarkdownContent(
                             )
                         is ConversationActionBlock.BrowserSession ->
                             BrowserSessionCard(insert.block, Modifier.conversationFrame())
+                        is ConversationActionBlock.BrowserUserAction ->
+                            BrowserUserActionCard(
+                                insert.block.request,
+                                "$focusPrefix/${insert.start}",
+                                Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.Banking ->
                             BankingActionCard(
                                 insert.block,

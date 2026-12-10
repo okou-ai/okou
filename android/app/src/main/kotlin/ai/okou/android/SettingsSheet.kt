@@ -145,6 +145,7 @@ internal fun SettingsSheet(
     feedback: SettingsSheetFeedback? = null,
     alwaysFullScreen: Boolean = false,
     navigationDepth: Int? = null,
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val window = currentWindowSizeDp()
@@ -182,6 +183,7 @@ internal fun SettingsSheet(
                 }
             },
         onBack = onBack,
+        secure = secure,
     ) { centered ->
         val header:
             @Composable

@@ -215,10 +215,22 @@ class AblyRealtimeConnectionTest {
                             ),
                             sdk.takeObservation().changes,
                         )
+                        remote.message(
+                            "user:user-a",
+                            "browserUserActionChanged:11111111-1111-4111-8111-111111111111",
+                        )
+                        val browserChange = sdk.state.first { it.revision > changed.revision }
+                        assertEquals(
+                            ChatChanges(
+                                browserUserActionThreads =
+                                    setOf("11111111-1111-4111-8111-111111111111"),
+                            ),
+                            sdk.takeObservation().changes,
+                        )
                         remote.attach(
                             "user-org:user-a:org-a",
                         ) // ATTACHED without resumed means a continuity gap.
-                        val gap = sdk.state.first { it.revision > changed.revision }
+                        val gap = sdk.state.first { it.revision > browserChange.revision }
                         assertEquals(RealtimePhase.Connected, gap.phase)
                         assertEquals(ChatChanges(resync = true), sdk.takeObservation().changes)
                         remote.renew()

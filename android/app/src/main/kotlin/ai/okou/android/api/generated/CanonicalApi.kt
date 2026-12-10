@@ -23,6 +23,40 @@ import retrofit2.http.QueryMap
 import retrofit2.http.Streaming
 
 internal interface CanonicalApi {
+    @GET("/api/browser/user-actions/{requestToken}")
+    suspend fun `browserUserAction`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+    ): Response<BrowserUserActionResponse>
+
+    @POST("/api/browser/user-actions/{requestToken}/preflight")
+    suspend fun `preflightBrowserUserAction`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: BrowserUserActionEmptyRequest,
+    ): Response<BrowserUserActionResponse>
+
+    @POST("/api/browser/user-actions/{requestToken}/files/prepare")
+    suspend fun `prepareBrowserUserActionFileUpload`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: BrowserUserActionFileUploadPrepareRequest,
+    ): Response<BrowserUserActionFileUploadPrepareResponse>
+
+    @POST("/api/browser/user-actions/{requestToken}/apply")
+    suspend fun `applyBrowserUserAction`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: BrowserUserActionApplyRequest,
+    ): Response<BrowserUserActionResponse>
+
+    @POST("/api/browser/user-actions/{requestToken}/cancel")
+    suspend fun `cancelBrowserUserAction`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: BrowserUserActionEmptyRequest,
+    ): Response<BrowserUserActionResponse>
+
     @GET("/api/banking/access-requests/current")
     suspend fun `bankingStatus`(
         @Header("Authorization") token: String,

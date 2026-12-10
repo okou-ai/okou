@@ -44,6 +44,7 @@ data class ChatChanges(
     val mailConnectorSlugs: Set<String> = emptySet(),
     val browserSessionThreads: Set<String> = emptySet(),
     val bankingAccess: Boolean = false,
+    val browserUserActionThreads: Set<String> = emptySet(),
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -63,6 +64,7 @@ data class ChatChanges(
             mailConnectorSlugs + other.mailConnectorSlugs,
             browserSessionThreads + other.browserSessionThreads,
             bankingAccess || other.bankingAccess,
+            browserUserActionThreads + other.browserUserActionThreads,
         )
 }
 
@@ -94,6 +96,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "chatThreadDetailChanged" -> ChatChanges(detailThreads = setOf(id))
         "chatArtifactCatalogChanged" -> ChatChanges(artifactThreads = setOf(id))
         "mailDraftChanged" -> ChatChanges(mailDraftIds = setOf(id.lowercase()))
+        "browserUserActionChanged" -> ChatChanges(browserUserActionThreads = setOf(id.lowercase()))
         else -> null
     }
 }

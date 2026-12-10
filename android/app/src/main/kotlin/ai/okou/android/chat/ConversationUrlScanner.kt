@@ -60,6 +60,13 @@ internal sealed interface ConversationActionBlock {
 
     data class BrowserSession(override val originalUrl: String, val threadId: String) :
         ConversationActionBlock
+
+    data class BrowserUserAction(
+        override val originalUrl: String,
+        val request: BrowserUserActionRequest,
+    ) : ConversationActionBlock {
+        override fun toString() = "BrowserUserAction"
+    }
 }
 
 internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
@@ -819,6 +826,7 @@ internal fun classifyConversationActionUrl(
         val prompt = prompts.singleOrNull().orEmpty()
         val valid =
             url.fragment == null &&
+                hasValidPercentEncoding(value) &&
                 browserUserActionTokenPattern.matches(token) &&
                 queryNames == setOf("threadId", "callbackPrompt") &&
                 threadIds.size == 1 &&
@@ -826,7 +834,12 @@ internal fun classifyConversationActionUrl(
                 chatActionIdMatches(threadIds[0], context.threadId) &&
                 prompt.isNotBlank() &&
                 prompt.length <= MaxBrowserCallbackPromptLength
-        return if (valid) null else invalid
+        return if (valid) {
+            ConversationActionBlock.BrowserUserAction(
+                value,
+                BrowserUserActionRequest(token, context.threadId.lowercase(Locale.ROOT), prompt),
+            )
+        } else invalid
     }
 
     return null
