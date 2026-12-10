@@ -1,4 +1,4 @@
-import { recordRunnerRemoteAccessAudit$ } from "../services/runner-remote-access-audit.service";
+import { isRunnerRemoteConnectionCurrent$ } from "../services/runner-remote-access.service";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { command, computed } from "ccstate";
 
@@ -96,18 +96,20 @@ const resolveSsh$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const result = await set(resolveRunnerSsh$, selected, signal);
   signal.throwIfAborted();
-  const accessEventId = await set(
-    recordRunnerRemoteAccessAudit$,
-    { ...get(pathParamsOf(runnerSshContract.resolve)), ...body.data },
-    "ssh",
-    result.outcome !== "unavailable",
-  );
-  signal.throwIfAborted();
-  if (result.outcome !== "unavailable" && accessEventId === null) {
-    return { status: 200 as const, body: { outcome: "unavailable" as const } };
-  }
-  if (accessEventId) {
-    set(setResHeader$, "X-Okou-Access-Audit-Id", accessEventId);
+  if (result.outcome !== "unavailable") {
+    const current = await set(
+      isRunnerRemoteConnectionCurrent$,
+      { ...get(pathParamsOf(runnerSshContract.resolve)), ...body.data },
+      "ssh",
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!current) {
+      return {
+        status: 200 as const,
+        body: { outcome: "unavailable" as const },
+      };
+    }
   }
   if (result.outcome !== "unavailable" && selected !== null) {
     set(setResHeader$, "X-SSH-Connection-Created-At", selected.createdAt);

@@ -7,7 +7,7 @@ import type {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, or, ne, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -168,17 +168,23 @@ export const grantMemberConnectorAccount$ = command(
     signal: AbortSignal,
   ) => {
     const at = nowDate();
-    const [row] = await set(writeDb$)
+    const expiresAt = approvalExpirySql(approvalExpiry(at));
+    const db = set(writeDb$);
+    const [changed] = await db
       .update(connectors)
       .set({
         chatAccessAllowed: true,
-        chatAccessExpiresAt: approvalExpirySql(approvalExpiry(at)),
+        chatAccessExpiresAt: expiresAt,
         updatedAt: at,
       })
       .where(
         and(
           connectorAccessAccountOwner(owner),
           eq(connectors.id, connectionId),
+          or(
+            ne(connectors.chatAccessAllowed, true),
+            sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${expiresAt}`,
+          ),
         ),
       )
       .returning({
@@ -187,6 +193,21 @@ export const grantMemberConnectorAccount$ = command(
           "audit_event_id",
         ),
       });
+    signal.throwIfAborted();
+    const row =
+      changed ??
+      (
+        await db
+          .select(policyColumns())
+          .from(connectors)
+          .where(
+            and(
+              connectorAccessAccountOwner(owner),
+              eq(connectors.id, connectionId),
+            ),
+          )
+          .limit(1)
+      )[0];
     signal.throwIfAborted();
     if (!row) {
       return null;
@@ -206,18 +227,25 @@ export const updateConnectorAccountPolicy$ = command(
   ) => {
     const at = nowDate();
     const hours = policyDurationHours[policy];
-    const [row] = await set(writeDb$)
+    const allowed = policy !== "deny";
+    const expiresAt =
+      hours === null ? null : new Date(at.getTime() + hours * 3_600_000);
+    const db = set(writeDb$);
+    const [changed] = await db
       .update(connectors)
       .set({
-        chatAccessAllowed: policy !== "deny",
-        chatAccessExpiresAt:
-          hours === null ? null : new Date(at.getTime() + hours * 3_600_000),
+        chatAccessAllowed: allowed,
+        chatAccessExpiresAt: expiresAt,
         updatedAt: at,
       })
       .where(
         and(
           connectorAccessAccountOwner(owner),
           eq(connectors.id, connectionId),
+          or(
+            ne(connectors.chatAccessAllowed, allowed),
+            sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}::timestamp`,
+          ),
         ),
       )
       .returning({
@@ -226,6 +254,21 @@ export const updateConnectorAccountPolicy$ = command(
           "audit_event_id",
         ),
       });
+    signal.throwIfAborted();
+    const row =
+      changed ??
+      (
+        await db
+          .select(policyColumns())
+          .from(connectors)
+          .where(
+            and(
+              connectorAccessAccountOwner(owner),
+              eq(connectors.id, connectionId),
+            ),
+          )
+          .limit(1)
+      )[0];
     signal.throwIfAborted();
     if (!row) {
       return null;

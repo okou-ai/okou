@@ -99,6 +99,10 @@ export function connectorPermissionMutationSql(
       }),
     });
   };
+  const savedExpiry = sql`CASE WHEN ${inArray(connectorPermissionGrants.permission, preserveExpiryPermissions)}
+    AND ${eq(connectorPermissionGrants.action, "allow")}
+    AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
+    THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END`;
   const saved =
     values.length === 0
       ? sql`SELECT ${count()} FROM removed_connector_grants`
@@ -109,10 +113,9 @@ export function connectorPermissionMutationSql(
       WHERE EXISTS (SELECT 1 FROM owned_connector)
         AND (SELECT ${count()} FROM removed_connector_grants) >= 0
       ON CONFLICT ${conflict} DO UPDATE SET action = excluded.action,
-        expires_at = CASE WHEN ${inArray(connectorPermissionGrants.permission, preserveExpiryPermissions)}
-          AND ${eq(connectorPermissionGrants.action, "allow")}
-          AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
-          THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END
+        expires_at = ${savedExpiry}
+      WHERE ${connectorPermissionGrants.action} IS DISTINCT FROM excluded.action
+        OR ${connectorPermissionGrants.expiresAt} IS DISTINCT FROM (${savedExpiry})
       RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
   return sql`WITH owned_connector AS MATERIALIZED (
     SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)} LIMIT 1

@@ -86,10 +86,17 @@ export function approveMemberConnectorAccountSql(
     WHERE ${connectorAccessThreadOwner(owner)}
       AND ${connectorAccessAccountOwner(owner)}
       AND ${eq(connectors.id, connectionId)}
+      AND (${connectors.chatAccessAllowed} IS DISTINCT FROM true
+        OR ${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${approvalExpirySql(expiresAt)})
     RETURNING ${chatThreads.id} AS thread_id, ${connectors.id} AS account_id,
       ${connectors.connectorSlug}, ${connectors.customConnectorId}, ${connectorAccountAuditSql("account.access_changed", { threadId: owner.chatThreadId })} AS audit_event_id
   ) INSERT INTO ${chatThreadConnectorSelections} (chat_thread_id, connector_id, connector_slug, custom_connector_id)
     SELECT thread_id, account_id, connector_slug, custom_connector_id FROM approved
+    UNION ALL
+    SELECT ${chatThreads.id}, ${connectors.id}, ${connectors.connectorSlug}, ${connectors.customConnectorId}
+    FROM ${chatThreads} JOIN ${connectors} ON ${connectorAccessAccountOwner(owner)}
+    WHERE ${connectorAccessThreadOwner(owner)} AND ${eq(connectors.id, connectionId)}
+      AND NOT EXISTS (SELECT 1 FROM approved)
     ON CONFLICT ${selectionConflictTarget(owner.target)} DO UPDATE SET connector_id = excluded.connector_id
     RETURNING connector_id, ${auditEventSql({
       ...owner,

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { auditEventsRoutes } from "../audit-events";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
@@ -164,6 +166,99 @@ function entry(
 }
 
 describe("chat remote access", () => {
+  it.each(["ssh", "vnc"] as const)(
+    "audits changed %s allowances once for defaults and thread overrides",
+    async (protocol) => {
+      const owner = await member();
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.AuditEvents]: true,
+      });
+      signIn(owner);
+      const threadId = await createThread();
+      const connection =
+        protocol === "ssh"
+          ? await createSshHost("Audit SSH")
+          : (
+              await accept(
+                setupApp({ context, routes: vncConnectionsRoutes })(
+                  vncConnectionsContract,
+                ).create({ headers, body: vncConnectionBody() }),
+                [201],
+              )
+            ).body;
+      const connectionId = connection.id;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await accept(
+          accessApi().updateHostDefault({
+            headers,
+            params: { protocol, connectionId },
+            body: { enabled: true },
+          }),
+          [200],
+        );
+        expect(result.body.defaultEnabled).toBeTruthy();
+      }
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await accept(
+          accessApi().setThreadOverride({
+            headers,
+            params: { threadId, protocol, connectionId },
+            body: { enabled: true },
+          }),
+          [200],
+        );
+        expect(result.body).toMatchObject({
+          enabled: true,
+          source: "override",
+        });
+      }
+      await accept(
+        accessApi().setThreadOverride({
+          headers,
+          params: { threadId, protocol, connectionId },
+          body: { enabled: false },
+        }),
+        [200],
+      );
+      const inherited = await accept(
+        accessApi().clearThreadOverride({
+          headers,
+          params: { threadId, protocol, connectionId },
+        }),
+        [200],
+      );
+      expect(inherited.body).toMatchObject({
+        enabled: true,
+        source: "default",
+      });
+      const history = await accept(
+        setupApp({ context, routes: auditEventsRoutes })(
+          auditEventsContract,
+        ).list({ headers, query: { connectionId } }),
+        [200],
+      );
+      expect(history.body.events).toStrictEqual([
+        expect.objectContaining({
+          action: "connection.access_changed",
+          connectionKind: protocol,
+          threadId,
+          actorType: "user",
+          details: expect.objectContaining({
+            allowed: true,
+            operation: "thread_override.set",
+          }),
+        }),
+        expect.objectContaining({
+          action: "connection.access_changed",
+          connectionKind: protocol,
+          threadId: null,
+          actorType: "user",
+          details: { allowed: true },
+        }),
+      ]);
+    },
+  );
+
   it("chat-remote-access-003 exposes VNC host defaults and thread overrides", async () => {
     signIn(await member());
     const threadId = await createThread();

@@ -1,4 +1,3 @@
-import { recordConnectorRequestAudit$ } from "../services/connector-request-audit.service";
 import { command } from "ccstate";
 import { delay } from "signal-timers";
 import type { HomeReuseResult } from "@okouai/api-contracts/contracts/runner-primitives";
@@ -962,8 +961,6 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [run] = await db
     .select({
       id: agentRuns.id,
-      orgId: agentRuns.orgId,
-      threadId: agentRuns.chatThreadId,
       ...(body.sandboxOperations?.length
         ? { attribution: runOperationAttributionColumns }
         : {}),
@@ -1016,12 +1013,6 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   if (body.networkLogs && body.networkLogs.length > 0) {
-    await set(
-      recordConnectorRequestAudit$,
-      { orgId: run.orgId, userId: auth.userId, runId, threadId: run.threadId },
-      body.networkLogs,
-    );
-    signal.throwIfAborted();
     telemetryBatches.push({
       dataset: getDatasetName(SANDBOX_TELEMETRY_NETWORK_DATASET),
       events: networkTelemetryEvents(body.networkLogs, runId, auth.userId),

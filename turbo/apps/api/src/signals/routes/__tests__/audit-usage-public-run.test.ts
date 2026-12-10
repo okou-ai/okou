@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { uuid } from "zod";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { runnerRemoteAuditContract } from "@okouai/api-contracts/contracts/runner-remote-audit";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
@@ -17,7 +15,6 @@ import { nowDate } from "../../../lib/time";
 import { auditEventsRoutes } from "../audit-events";
 import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
-import { runnerRemoteAuditRoutes } from "../runner-remote-audit";
 import { runnerSshRoutes } from "../runner-ssh";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { sshConnectionsRoutes } from "../ssh-connections";
@@ -30,7 +27,7 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 
-test("attributes real-run network and remote receipts to exact identities and deduplicates delivery", async () => {
+test("keeps real-run activity in telemetry while auditing account creation and explicit device allowance", async () => {
   const owner = await publicChatActor(context);
   const { actor } = owner;
   if (!actor.orgId) {
@@ -122,9 +119,6 @@ test("attributes real-run network and remote receipts to exact identities and de
     [200],
   );
   expect(handoff.body.outcome).toBe("resolved");
-  const accessEventId = uuid().parse(
-    handoff.headers.get("x-okou-access-audit-id"),
-  );
   const timestamp = nowDate().toISOString();
   const telemetry = setupApp({
     context,
@@ -192,105 +186,33 @@ test("attributes real-run network and remote receipts to exact identities and de
       [200],
     );
   }
-  const remote = setupApp({ context, routes: runnerRemoteAuditRoutes })(
-    runnerRemoteAuditContract,
-  );
-  const receipt = {
-    eventId: randomUUID(),
-    accessEventId,
-    connectionId: ssh.id,
-    connectionKind: "ssh" as const,
-    operation: "ssh.exec" as const,
-    sessionId: null,
-    success: true,
-    occurredAt: timestamp,
-    runnerIdentity: { runnerId, heartbeatGeneration },
-  };
-  await accept(
-    setupApp({ context, routes: sshConnectionsRoutes })(
-      sshConnectionsContract,
-    ).delete({
-      headers,
-      params: { connectionId: ssh.id },
-      body: { expectedGeneration: ssh.generation },
-    }),
-    [204],
-  );
-  await accept(
-    remote.record({
-      headers: official,
-      params: { runId: run.runId },
-      body: receipt,
-    }),
-    [204],
-  );
-  await accept(
-    remote.record({
-      headers: official,
-      params: { runId: run.runId },
-      body: receipt,
-    }),
-    [204],
-  );
-  await accept(
-    remote.record({
-      headers: official,
-      params: { runId: run.runId },
-      body: {
-        ...receipt,
-        eventId: randomUUID(),
-        runnerIdentity: { runnerId: randomUUID(), heartbeatGeneration },
-      },
-    }),
-    [404],
-  );
-  await accept(
-    remote.record({
-      headers: official,
-      params: { runId: run.runId },
-      body: { ...receipt, eventId: randomUUID(), accessEventId: randomUUID() },
-    }),
-    [404],
-  );
   const result = await accept(
     setupApp({ context, routes: auditEventsRoutes })(auditEventsContract).list({
       headers,
-      query: { runId: run.runId },
+      query: {},
     }),
     [200],
   );
-  expect(result.body.events).toHaveLength(4);
-  expect(result.body.events).toStrictEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        type: "connector",
-        action: "request.completed",
-        accountId: account.connectionId,
-        outcome: "success",
-        threadId: run.threadId,
-      }),
-      expect.objectContaining({
-        type: "connector",
-        action: "request.completed",
-        accountId: account.connectionId,
-        outcome: "denied",
-        threadId: run.threadId,
-      }),
-      expect.objectContaining({
-        type: "remote_device",
-        action: "connection.accessed",
-        connectionId: ssh.id,
-        outcome: "success",
-      }),
-      expect.objectContaining({
-        type: "remote_device",
-        action: "operation.completed",
-        connectionId: ssh.id,
-        connectionKind: "ssh",
-        threadId: run.threadId,
-        details: expect.objectContaining({ operation: "ssh.exec" }),
-      }),
-    ]),
-  );
+  expect(result.body.events).toStrictEqual([
+    expect.objectContaining({
+      type: "connector",
+      action: "account.disconnected",
+      accountId: account.connectionId,
+      actorType: "user",
+    }),
+    expect.objectContaining({
+      type: "remote_device",
+      action: "device.access_changed",
+      deviceId,
+      actorType: "user",
+      details: expect.objectContaining({ allowed: true }),
+    }),
+    expect.objectContaining({
+      type: "connector",
+      action: "account.connected",
+      accountId: account.connectionId,
+      actorType: "user",
+    }),
+  ]);
   expect(JSON.stringify(result.body)).not.toContain("must-not-be-retained");
 });

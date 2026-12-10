@@ -17,7 +17,16 @@ import {
   computerUseCommands,
 } from "@okouai/db/schema/computer-use-host";
 import { remoteDevices } from "@okouai/db/schema/remote-device";
-import { and, eq, exists, getTableName, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  getTableName,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { array, boolean, number, object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -318,17 +327,37 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       "Remote device access expiry must be in the future",
     );
   }
-  const [row] = await set(writeDb$)
+  const allowed = body.data.mode !== "denied";
+  const db = set(writeDb$);
+  const [changed] = await db
     .update(remoteDevices)
     .set({
-      accessAllowed: body.data.mode !== "denied",
+      accessAllowed: allowed,
       accessExpiresAt: expiresAt,
     })
-    .where(ownedRemoteDevice(owner, deviceId))
+    .where(
+      and(
+        ownedRemoteDevice(owner, deviceId),
+        or(
+          ne(remoteDevices.accessAllowed, allowed),
+          sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, remoteDevices.accessExpiresAt)}::timestamp`,
+        ),
+      ),
+    )
     .returning({
       ...remoteDeviceFields,
       auditEventId: deviceAudit("device.access_changed").as("audit_event_id"),
     });
+  signal.throwIfAborted();
+  const row =
+    changed ??
+    (
+      await db
+        .select(remoteDeviceFields)
+        .from(remoteDevices)
+        .where(ownedRemoteDevice(owner, deviceId))
+        .limit(1)
+    )[0];
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -507,23 +536,47 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
         ),
       ),
   );
-  const [row] = await set(writeDb$)
+  const approvalExpiry = sql`CASE
+    WHEN ${and(eq(remoteDevices.accessAllowed, true), isNull(remoteDevices.accessExpiresAt))}
+    THEN NULL
+    ELSE GREATEST(${remoteDevices.accessExpiresAt}, ${remoteDeviceStatementTime()} + INTERVAL '1 hour')
+  END`;
+  const ownedApproval = and(
+    ownedRemoteDevice(owner, body.data.deviceId),
+    ownedThread,
+  );
+  const db = set(writeDb$);
+  const [changed] = await db
     .update(remoteDevices)
     .set({
       accessAllowed: true,
-      accessExpiresAt: sql`CASE
-        WHEN ${remoteDevices.accessAllowed} AND ${remoteDevices.accessExpiresAt} IS NULL
-        THEN NULL
-        ELSE GREATEST(${remoteDevices.accessExpiresAt}, ${remoteDeviceStatementTime()} + INTERVAL '1 hour')
-      END`,
+      accessExpiresAt: approvalExpiry,
     })
-    .where(and(ownedRemoteDevice(owner, body.data.deviceId), ownedThread))
+    .where(
+      and(
+        ownedApproval,
+        or(
+          ne(remoteDevices.accessAllowed, true),
+          sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM (${approvalExpiry})`,
+        ),
+      ),
+    )
     .returning({
       ...remoteDeviceFields,
       auditEventId: deviceAudit("device.access_changed", threadId).as(
         "audit_event_id",
       ),
     });
+  signal.throwIfAborted();
+  const row =
+    changed ??
+    (
+      await db
+        .select(remoteDeviceFields)
+        .from(remoteDevices)
+        .where(ownedApproval)
+        .limit(1)
+    )[0];
   signal.throwIfAborted();
   if (row) {
     await Promise.all([

@@ -4,10 +4,9 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { sshConnections } from "@okouai/db/runtime/ssh-connection";
 import { vncConnections } from "@okouai/db/schema/vnc-connection";
 import { writeDb$ } from "../external/db";
-import { auditDetailsSql, auditEventSql } from "./audit-event-sql";
 
-/** Persist the actual JIT handoff decision without treating it as remote execution. */
-export const recordRunnerRemoteAccessAudit$ = command(
+/** Recheck the handoff owner after credential decryption without recording access. */
+export const isRunnerRemoteConnectionCurrent$ = command(
   async (
     { set },
     input: {
@@ -19,28 +18,12 @@ export const recordRunnerRemoteAccessAudit$ = command(
       };
     },
     kind: "ssh" | "vnc",
-    resolved: boolean,
+    signal: AbortSignal,
   ) => {
     const connection = kind === "ssh" ? sshConnections : vncConnections;
-    const [recorded] = await set(writeDb$)
+    const [current] = await set(writeDb$)
       .select({
-        auditEventId: auditEventSql({
-          orgId: agentRuns.orgId,
-          userId: agentRuns.userId,
-          runId: agentRuns.id,
-          threadId: agentRuns.chatThreadId,
-          type: "remote_device",
-          action: "connection.accessed",
-          source: "runner.remote.resolve",
-          outcome: resolved ? "success" : "denied",
-          deviceId: connection.remoteDeviceId,
-          connectionId: connection.id,
-          connectionKind: kind,
-          details: auditDetailsSql({
-            displayName: connection.displayName,
-            ...(resolved ? {} : { reason: "access_unavailable" }),
-          }),
-        }).as("audit_event_id"),
+        id: connection.id,
       })
       .from(agentRuns)
       .innerJoin(
@@ -62,6 +45,7 @@ export const recordRunnerRemoteAccessAudit$ = command(
         ),
       )
       .limit(1);
-    return recorded?.auditEventId ?? null;
+    signal.throwIfAborted();
+    return current !== undefined;
   },
 );

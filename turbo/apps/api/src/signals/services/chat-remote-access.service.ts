@@ -14,7 +14,7 @@ import { chatThreadVncAccessOverrides } from "@okouai/db/schema/chat-thread-vnc-
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { sshConnections } from "@okouai/db/runtime/ssh-connection";
 import { vncConnections } from "@okouai/db/schema/vnc-connection";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
@@ -254,6 +254,7 @@ export const updateRemoteHostDefault$ = command(
             eq(sshConnections.id, owner.connectionId),
             eq(sshConnections.orgId, owner.orgId),
             eq(sshConnections.userId, owner.userId),
+            ne(sshConnections.defaultEnabledForChats, enabled),
           ),
         )
         .returning({
@@ -270,7 +271,26 @@ export const updateRemoteHostDefault$ = command(
           displayName: sshConnections.displayName,
           defaultEnabledForChats: sshConnections.defaultEnabledForChats,
         });
-      result = row ? toHostDefault(row) : null;
+      const current =
+        row ??
+        (
+          await db
+            .select({
+              id: sshConnections.id,
+              displayName: sshConnections.displayName,
+              defaultEnabledForChats: sshConnections.defaultEnabledForChats,
+            })
+            .from(sshConnections)
+            .where(
+              and(
+                eq(sshConnections.id, owner.connectionId),
+                eq(sshConnections.orgId, owner.orgId),
+                eq(sshConnections.userId, owner.userId),
+              ),
+            )
+            .limit(1)
+        )[0];
+      result = current ? toHostDefault(current) : null;
     } else {
       const [row] = await db
         .update(vncConnections)
@@ -280,6 +300,7 @@ export const updateRemoteHostDefault$ = command(
             eq(vncConnections.id, owner.connectionId),
             eq(vncConnections.orgId, owner.orgId),
             eq(vncConnections.userId, owner.userId),
+            ne(vncConnections.defaultEnabledForChats, enabled),
           ),
         )
         .returning({
@@ -296,7 +317,26 @@ export const updateRemoteHostDefault$ = command(
           displayName: vncConnections.displayName,
           defaultEnabledForChats: vncConnections.defaultEnabledForChats,
         });
-      result = row ? toHostDefault(row) : null;
+      const current =
+        row ??
+        (
+          await db
+            .select({
+              id: vncConnections.id,
+              displayName: vncConnections.displayName,
+              defaultEnabledForChats: vncConnections.defaultEnabledForChats,
+            })
+            .from(vncConnections)
+            .where(
+              and(
+                eq(vncConnections.id, owner.connectionId),
+                eq(vncConnections.orgId, owner.orgId),
+                eq(vncConnections.userId, owner.userId),
+              ),
+            )
+            .limit(1)
+        )[0];
+      result = current ? toHostDefault(current) : null;
     }
     if (result) {
       await set(notifyRemoteAccessChange$, owner, protocol);
@@ -445,6 +485,7 @@ export const setThreadRemoteAccessOverride$ = command(
                 chatThreadVncAccessOverrides.connectionId,
               ],
               set: { enabled },
+              setWhere: ne(chatThreadVncAccessOverrides.enabled, enabled),
             })
             .returning({
               auditEventId: threadRemoteAccessAuditSql(

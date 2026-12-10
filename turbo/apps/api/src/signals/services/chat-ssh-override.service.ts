@@ -1,7 +1,7 @@
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadSshAccessOverrides } from "@okouai/db/schema/chat-thread-ssh-access-override";
 import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { and, eq, exists, ne, sql } from "drizzle-orm";
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
 import { threadRemoteAccessAuditSql } from "./audit-event-sql";
@@ -94,6 +94,7 @@ export const commitThreadSshOverride$ = command(
                 chatThreadSshAccessOverrides.connectionId,
               ],
               set: { enabled },
+              setWhere: ne(chatThreadSshAccessOverrides.enabled, enabled),
             })
             .returning({
               id: chatThreadSshAccessOverrides.connectionId,
