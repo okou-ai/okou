@@ -2,7 +2,6 @@ import { count, sql } from "drizzle-orm";
 import { literal, number, object } from "zod";
 import { agentRuns } from "../runtime/agent-run";
 import { usageEvent } from "../runtime/usage-event";
-import { agentRunCallbacks } from "../runtime/agent-run-callback";
 import { blobs } from "../schema/blob";
 
 /** One admitted threadless Run owns at most one historical blob reference. */
@@ -13,7 +12,7 @@ export const threadlessRunDeletionOutcomeSchema = object({
 });
 
 /**
- * Requires restrictive callback and usage Run FKs. A late pending child
+ * Requires restrictive usage Run FK. A late pending child
  * must reject the parent DELETE, never disappear through CASCADE or SET NULL.
  * The owning Run lock and final nonblocking blob lock retain their old order.
  */
@@ -47,10 +46,6 @@ export function deleteThreadlessRunHistorySql(input: {
           WHERE ${usageEvent.runId} = locked_run.id
             AND ${usageEvent.status} = 'pending'
         )
-    ), removed_callbacks AS (
-      DELETE FROM ${agentRunCallbacks}
-      WHERE ${agentRunCallbacks.runId} IN (SELECT id FROM eligible_run)
-      RETURNING ${agentRunCallbacks.id}
     ), detached_usage AS (
       UPDATE ${usageEvent} SET ${sql.identifier(usageEvent.runId.name)} = NULL
       WHERE ${usageEvent.runId} IN (SELECT id FROM eligible_run)
@@ -59,8 +54,7 @@ export function deleteThreadlessRunHistorySql(input: {
     ), removed_runs AS (
       DELETE FROM ${agentRuns}
       WHERE ${agentRuns.id} IN (SELECT id FROM eligible_run)
-        AND (SELECT ${count()} FROM removed_callbacks) +
-          (SELECT ${count()} FROM detached_usage) >= 0
+        AND (SELECT ${count()} FROM detached_usage) >= 0
       RETURNING ${agentRuns.id} AS id,
         ${agentRuns.legacyConversationHistoryHash} AS hash
     ), held_blobs AS MATERIALIZED (

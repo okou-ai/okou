@@ -4565,6 +4565,13 @@
       "when": 1796889009025,
       "tag": "1730_add_run_model_catalog_short_name",
       "breakpoints": true
+    },
+    {
+      "idx": 1731,
+      "version": "7",
+      "when": 1796890509906,
+      "tag": "1731_drop_agent_run_callbacks",
+      "breakpoints": true
     }
   ]
 }

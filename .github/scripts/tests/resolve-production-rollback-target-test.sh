@@ -119,6 +119,9 @@ case "${1:-}" in
       "7676767676767676767676767676767676767676")
         [ "${MOCK_VERCEL_OAUTH_V2_API_VALID:-1}" = "1" ]
         ;;
+      "e7a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d")
+        [ "${MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_VALID:-1}" = "1" ]
+        ;;
       "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
@@ -734,6 +737,9 @@ case "${1:-}" in
         ;;
       *1616_retire_agents_table.sql*)
         printf '%s\n' "bcd1540000000000000000000000000000000000"
+        ;;
+      *1731_drop_agent_run_callbacks.sql*)
+        printf '%s\n' "${MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_COMMIT-e7a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d}"
         ;;
       *1375_workflow_name_scopes.sql*)
         printf '%s\n' '52525252525252525252525252525252525252ab'
@@ -2205,6 +2211,10 @@ queue_rejection "Rollback target predates the column-independent Connector accou
   MOCK_MEMBER_CONNECTOR_POLICY_VALID=0
 queue_rejection "Rollback API target predates mountPath-free storage output completion requests" '^(curl|ssh) ' '' '' \
   MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID=0
+queue_rejection "Rollback target predates the agent_run_callbacks table removal" '^(curl|ssh) ' '' '' \
+  MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_VALID=0
+queue_rejection "Cannot resolve the merged agent_run_callbacks contraction on main" '^(curl|ssh) ' '' '' \
+  MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_COMMIT=
 
 # Contracted installation indexes must reject incompatible API rollbacks before
 # any provider access, and a broken main-owned floor must fail closed.
