@@ -219,6 +219,7 @@ function MailMessageHeader({
   const { t } = useTranslation();
   const active = draft.status === "draft";
   const bounced = Boolean(draft.bounces?.length);
+  const status = bounced ? "bounced" : draft.status;
   const senderName = draft.fromName?.trim() || null;
   const senderInitial = (senderName ?? draft.from).slice(0, 1).toUpperCase();
   return (
@@ -253,25 +254,9 @@ function MailMessageHeader({
             ) : (
               <CircleCheck size={11} />
             )}
-            {bounced
-              ? t(($) => {
-                  return $.chat.mail.status.bounced;
-                })
-              : draft.status === "sending"
-                ? t(($) => {
-                    return $.chat.mail.status.sending;
-                  })
-                : draft.status === "queued"
-                  ? t(($) => {
-                      return $.chat.mail.status.queued;
-                    })
-                  : active
-                    ? t(($) => {
-                        return $.chat.mail.status.draft;
-                      })
-                    : t(($) => {
-                        return $.chat.mail.status.sent;
-                      })}
+            {t(($) => {
+              return $.chat.mail.status[status];
+            })}
           </span>
         </div>
         <SidebarCloseButton close={close} />
