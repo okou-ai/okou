@@ -3,8 +3,11 @@ package ai.okou.android
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -20,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,6 +94,17 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun phoneSearchKeepsTheHomePreviewAfterReturningFromAChatResult() {
         val input = startOnList()
+        val titleBounds = compose.onNodeWithText("Personal chat").fetchSemanticsNode().boundsInRoot
+        val home = compose.onRoot().captureToImage().toPixelMap()
+        val titleXs = titleBounds.left.toInt() until titleBounds.right.toInt()
+        val titleYs = titleBounds.top.toInt() until titleBounds.bottom.toInt()
+        val background = home[titleXs.last, titleYs.last].luminance()
+        val (inkX, inkY) =
+            titleYs
+                .flatMap { y -> titleXs.map { x -> x to y } }
+                .maxBy { (x, y) -> abs(home[x, y].luminance() - background) }
+        val titleInk = home[inkX, inkY].luminance()
+        assertTrue(abs(titleInk - background) > 0.25f)
         compose.onNodeWithTag("workspace_search_entry").performClick()
         val query = compose.onNodeWithTag("chat_search_query")
         query.performTextReplacement("personal")
@@ -101,7 +117,18 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         val expanded = query.getUnclippedBoundsInRoot()
         drag(input)
-        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+        val dragging = query.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Search to contract from $expanded, saw $dragging",
+            dragging.width < expanded.width,
+        )
+        val preview = compose.onRoot().captureToImage().toPixelMap()
+        assertEquals(
+            "Home chat title during the drag",
+            titleInk,
+            preview[inkX, inkY].luminance(),
+            0.12f,
+        )
         compose.runOnIdle { input.backCancelled() }
         query.assertTextContains("personal")
         assertEquals(expanded, query.getUnclippedBoundsInRoot())
