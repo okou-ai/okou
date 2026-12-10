@@ -15,6 +15,7 @@ import { resetSignal } from "../../utils.ts";
 export type CreditBalanceTab = "mine" | "team";
 
 const creditBalanceTabState$ = state<CreditBalanceTab>("mine");
+const hoveredSubscriptionTokenBucketKeyState$ = state<string | null>(null);
 const usagePackMembersDialogOpenState$ = state(false);
 const usagePackMemberAdditionsExpandedMemberIdState$ = state<string | null>(
   null,
@@ -28,6 +29,17 @@ export const creditBalanceTab$ = computed((get) => {
 export const setCreditBalanceTab$ = command(
   ({ set }, tab: CreditBalanceTab) => {
     set(creditBalanceTabState$, tab);
+    set(hoveredSubscriptionTokenBucketKeyState$, null);
+  },
+);
+
+export const hoveredSubscriptionTokenBucketKey$ = computed((get) => {
+  return get(hoveredSubscriptionTokenBucketKeyState$);
+});
+
+export const setHoveredSubscriptionTokenBucketKey$ = command(
+  ({ set }, bucketKey: string | null) => {
+    set(hoveredSubscriptionTokenBucketKeyState$, bucketKey);
   },
 );
 
@@ -117,6 +129,7 @@ export const teamUsageRange$ = computed((get) => {
 
 export const setMyUsageRange$ = command(({ set }, range: UsageRecordRange) => {
   set(myUsageRangeState$, range);
+  set(hoveredSubscriptionTokenBucketKeyState$, null);
   set(resetMyUsageRecordPages$);
 });
 

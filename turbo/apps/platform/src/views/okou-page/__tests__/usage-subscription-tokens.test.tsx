@@ -2,6 +2,7 @@ import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-recor
 import { usageSubscriptionTokensContract } from "@okouai/api-contracts/contracts/usage-subscription-tokens";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import {
@@ -266,9 +267,24 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
   expect(
     within(card).getByTestId("subscription-token-total"),
   ).toHaveTextContent("248.8K");
+  const user = userEvent.setup();
+  const chart = within(card).getByTestId("subscription-token-usage-chart");
+  expect(chart).toBeInTheDocument();
+  const bar = within(chart).getByTestId(
+    "subscription-token-usage-bar-2026-12-09T10:00",
+  );
+  await user.hover(bar);
+  const tooltip = within(chart).getByTestId("subscription-token-usage-tooltip");
+  expect(within(tooltip).getByText("10:00")).toBeInTheDocument();
+  expect(within(tooltip).getByText("248.8K tokens")).toBeInTheDocument();
+  expect(within(tooltip).getByText("GPT 6.2 Sol")).toBeInTheDocument();
+  expect(within(tooltip).getByText("180K")).toBeInTheDocument();
+  expect(within(tooltip).getByText("Claude Opus 5.5")).toBeInTheDocument();
+  expect(within(tooltip).getByText("68.8K")).toBeInTheDocument();
+  await user.unhover(bar);
   expect(
-    within(card).getByTestId("subscription-token-usage-chart"),
-  ).toBeVisible();
+    within(chart).queryByTestId("subscription-token-usage-tooltip"),
+  ).toBeNull();
   const modelList = within(card).getByTestId("subscription-token-model-list");
   expect(within(modelList).getByText("GPT 6.2 Sol")).toBeVisible();
   expect(within(modelList).getByText("180K tokens")).toBeVisible();
