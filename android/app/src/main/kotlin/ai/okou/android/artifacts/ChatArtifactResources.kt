@@ -4,13 +4,13 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
-import ai.okou.android.WorkspacePaneBackHandler
+import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.WorkspacePageHost
 import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
@@ -20,16 +20,20 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.ArtifactCatalogOpening
+import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
@@ -52,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,14 +77,12 @@ internal fun ChatArtifactLinkPreview(
         model.state.value.preview(id)?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalWorkspacePaneInteractive.current) {
-        LifecycleStartEffect(model, link) {
-            model.select(link)
-            model.setActive(true, showCatalog = false)
-            onStopOrDispose { model.setActive(false) }
-        }
+    LifecycleStartEffect(model, link) {
+        model.select(link)
+        model.setActive(true, showCatalog = false)
+        onStopOrDispose { model.setActive(false) }
     }
-    WorkspacePaneBackHandler(onBack = onClose)
+    BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
@@ -120,8 +123,6 @@ internal fun ChatArtifactResources(
     }
     val focusReturn = remember(model, threadId) { DirectoryReturnFocus() }
     val inputMode = LocalInputModeManager.current
-    val rowFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     val position = rememberLazyListState()
     val matchesQuery = state.query == query
@@ -137,9 +138,8 @@ internal fun ChatArtifactResources(
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
-    val interactive = LocalWorkspacePaneInteractive.current
-    LaunchedEffect(unavailable, interactive) {
-        if (unavailable != null && interactive) {
+    LaunchedEffect(unavailable) {
+        if (unavailable != null) {
             page.selectedId = null
             page.openingRow = null
             page.catalogOpening = null
@@ -149,20 +149,18 @@ internal fun ChatArtifactResources(
     }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
-    if (interactive) {
-        LifecycleStartEffect(model, threadId) {
-            model.setActive(true, query)
-            onStopOrDispose { model.setActive(false) }
-        }
-        LaunchedEffect(model, selected, gallery) {
-            if (gallery == null) model.select(selected)
-        }
-        LaunchedEffect(model, threadId, workflowIds) {
-            model.relatedWorkflowIds(threadId, workflowIds)
-        }
+    LifecycleStartEffect(model, threadId) {
+        model.setActive(true, query)
+        onStopOrDispose { model.setActive(false) }
     }
-    LaunchedEffect(focusReturn, resourceFocusKey, selected, interactive) {
-        if (interactive && selected == null && resourceFocusKey != null) {
+    LaunchedEffect(model, selected, gallery) {
+        if (gallery == null) model.select(selected)
+    }
+    LaunchedEffect(model, threadId, workflowIds) {
+        model.relatedWorkflowIds(threadId, workflowIds)
+    }
+    LaunchedEffect(focusReturn, resourceFocusKey, selected) {
+        if (selected == null && resourceFocusKey != null) {
             focusReturn.returningFrom(
                 resourceFocusKey,
                 inputMode.inputMode,
@@ -173,12 +171,6 @@ internal fun ChatArtifactResources(
             page.openingRow = null
             onResourceFocusTaken()
         }
-    }
-
-    fun recordOpeningRow(key: String) {
-        focusReturn.cancel()
-        val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-        page.openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
     }
 
     fun back() {
@@ -200,45 +192,138 @@ internal fun ChatArtifactResources(
         }
     }
 
-    WorkspacePaneBackHandler(onBack = ::back)
-    val toolbarPadding = if (wide) 28.dp else 12.dp
-    if (unavailable != null) {
-        Column(
-            Modifier.fillMaxSize()
-                .restoreDirectoryFocus(focusReturn, true, position, rowFocus, backFocus, false)
-                .testTag("chat_artifact_resources"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            WorkspaceDetailTopBar(
-                title = stringResource(R.string.chat_resources),
-                onBack = ::back,
-                backLabel = stringResource(R.string.back),
-                horizontalInset = toolbarPadding,
-                backModifier = Modifier.focusRequester(backFocus),
-            )
-            ArtifactInitialReadFailure(unavailable, Modifier.widthIn(max = 768.dp).weight(1f))
+    BackHandler(onBack = ::back)
+    val destination =
+        when {
+            unavailable != null -> ResourcesPage.Unavailable(unavailable)
+            selected != null -> ResourcesPage.Preview(selected)
+            else -> ResourcesPage.List
         }
-        return
+    val opening = page.catalogOpening
+    WorkspacePageHost(
+        destination,
+        currentWindowSizeDp(),
+        Modifier.fillMaxSize(),
+        direction = { from, to ->
+            when {
+                from == ResourcesPage.List && to is ResourcesPage.Preview ->
+                    WorkspacePageDirection.Push
+                from is ResourcesPage.Preview && to == ResourcesPage.List ->
+                    WorkspacePageDirection.Pop
+                else -> null
+            }
+        },
+    ) {
+        when (destination) {
+            is ResourcesPage.Unavailable ->
+                UnavailableResources(
+                    destination.failure,
+                    focusReturn,
+                    position,
+                    wide,
+                    ::back,
+                )
+            is ResourcesPage.Preview ->
+                ArtifactSelectionPreview(
+                    model,
+                    state,
+                    page,
+                    destination.id,
+                    wide,
+                    saveLauncher,
+                    ::back,
+                    R.string.chat_resources_back,
+                    threads = threads,
+                    onSource = onSource,
+                    scopeTitle = stringResource(R.string.chat_resources),
+                    openingIsImage = opening?.isImage == true,
+                    openingIsVideo = opening?.isVideo == true,
+                )
+            ResourcesPage.List ->
+                ChatResourcesList(
+                    model,
+                    state,
+                    page,
+                    threadId,
+                    query,
+                    history,
+                    focusReturn,
+                    position,
+                    wide,
+                    refreshAnnouncements,
+                    availableRelatedChats,
+                    onOpenLink,
+                    onOpenWorkflow,
+                    ::back,
+                )
+        }
     }
-    if (selected != null) {
-        Column(Modifier.fillMaxSize()) {
-            ArtifactSelectionPreview(
-                model,
-                state,
-                page,
-                selected,
-                wide,
-                saveLauncher,
-                ::back,
-                R.string.chat_resources_back,
-                threads = threads,
-                onSource = onSource,
-                scopeTitle = stringResource(R.string.chat_resources),
-                openingIsImage = page.catalogOpening?.isImage == true,
-                openingIsVideo = page.catalogOpening?.isVideo == true,
-            )
-        }
-        return
+}
+
+private sealed interface ResourcesPage {
+    data object List : ResourcesPage
+
+    data class Preview(val id: String) : ResourcesPage
+
+    data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
+}
+
+@Composable
+private fun UnavailableResources(
+    unavailable: ArtifactCatalogFailure,
+    focusReturn: DirectoryReturnFocus,
+    position: LazyListState,
+    wide: Boolean,
+    back: () -> Unit,
+) {
+    val rowFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    Column(
+        Modifier.fillMaxSize()
+            .restoreDirectoryFocus(focusReturn, true, position, rowFocus, backFocus, false)
+            .testTag("chat_artifact_resources"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        WorkspaceDetailTopBar(
+            title = stringResource(R.string.chat_resources),
+            onBack = back,
+            backLabel = stringResource(R.string.back),
+            horizontalInset = resourcesToolbarInset(wide),
+            backModifier = Modifier.focusRequester(backFocus),
+        )
+        ArtifactInitialReadFailure(unavailable, Modifier.widthIn(max = 768.dp).weight(1f))
+    }
+}
+
+private fun resourcesToolbarInset(wide: Boolean): Dp = if (wide) 28.dp else 12.dp
+
+@Composable
+private fun ChatResourcesList(
+    model: ArtifactCatalogModel,
+    state: ArtifactCatalogState,
+    page: ArtifactPageState,
+    threadId: String,
+    query: ArtifactQuery,
+    history: ConversationUiState,
+    focusReturn: DirectoryReturnFocus,
+    position: LazyListState,
+    wide: Boolean,
+    refreshAnnouncements: PaneReadAnnouncements,
+    availableRelatedChats: Map<String, String?>,
+    onOpenLink: (ConversationLink, String) -> Unit,
+    onOpenWorkflow: ((String, String) -> Unit)?,
+    back: () -> Unit,
+) {
+    val rowFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    val matchesQuery = state.query == query
+    val failure = state.failedRead.takeIf { matchesQuery }
+    val references = history.transcript?.resources
+    val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
+    fun recordOpeningRow(key: String) {
+        focusReturn.cancel()
+        val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+        page.openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
     }
     val result = state.page.takeIf { matchesQuery }
     val artifacts = result?.items.orEmpty()
@@ -421,9 +506,9 @@ internal fun ChatArtifactResources(
     ) {
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
-            onBack = ::back,
+            onBack = back,
             backLabel = stringResource(R.string.back),
-            horizontalInset = toolbarPadding,
+            horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
         if (

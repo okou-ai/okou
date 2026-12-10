@@ -2239,11 +2239,12 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun closingRetainsTheSearchVisitUntilItFadesAndAReopenStartsFresh() {
+    fun closingDisposesSearchImmediatelyWhileContractingAndReopenStartsFresh() {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
         awaitListAndNames()
         val entry = compose.onNodeWithTag("workspace_search_entry")
+        val closed = entry.getUnclippedBoundsInRoot()
         val query = compose.onNodeWithTag("chat_search_query", useUnmergedTree = true)
         val chats = compose.onNodeWithTag("search_type_Chats", useUnmergedTree = true)
         entry.performClick()
@@ -2254,12 +2255,15 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
         try {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(48)
-            query.assertTextContains("project")
-            chats.assertIsSelected()
+            query.assertDoesNotExist()
+            chats.assertDoesNotExist()
             compose.onNodeWithTag("chat_search").assertDoesNotExist()
+            assertTrue(
+                "Expected search entry to still be contracting at 48ms",
+                entry.getUnclippedBoundsInRoot().right > closed.right,
+            )
 
             compose.mainClock.advanceTimeBy(64)
-            // The outgoing pane can still be composed as the shared toolbar contracts.
             entry.performClick()
             compose.mainClock.advanceTimeBy(48)
             query.assertIsFocused().performTextInput("new visit")

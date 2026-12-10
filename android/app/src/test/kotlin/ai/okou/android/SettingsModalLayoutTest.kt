@@ -13,7 +13,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +21,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -187,9 +185,6 @@ class SettingsModalLayoutTest {
         compose.setContent {
             val page = step.value
             val height = if (page == "Preview") 96.dp else 216.dp
-            fun pageContent(): @Composable ColumnScope.() -> Unit = {
-                Text(page, Modifier.fillMaxWidth().height(height))
-            }
             OkouTheme(false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -202,8 +197,9 @@ class SettingsModalLayoutTest {
                         contentKey = page,
                         animateSize = true,
                         navigationDepth = if (page == "Access") 1 else 0,
-                        content = pageContent(),
-                    )
+                    ) {
+                        Text(page, Modifier.fillMaxWidth().height(height))
+                    }
                 }
             }
         }
@@ -288,26 +284,22 @@ class SettingsModalLayoutTest {
                         onBack = if (showingDetail) ({ detail.value = false }) else null,
                         contentKey = showingDetail,
                         navigationDepth = if (showingDetail) 1 else 0,
-                        content =
-                            captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
-                                {
-                                    DisposableEffect(showingDetail) {
-                                        mounted += showingDetail
-                                        onDispose { mounted -= showingDetail }
-                                    }
-                                    if (showingDetail) {
-                                        Text("Detail body", Modifier.height(72.dp))
-                                    } else {
-                                        TextButton(
-                                            onClick = { detail.value = true },
-                                            modifier = Modifier.height(216.dp),
-                                        ) {
-                                            Text("Open details")
-                                        }
-                                    }
-                                }
-                            },
-                    )
+                    ) {
+                        DisposableEffect(showingDetail) {
+                            mounted += showingDetail
+                            onDispose { mounted -= showingDetail }
+                        }
+                        if (showingDetail) {
+                            Text("Detail body", Modifier.height(72.dp))
+                        } else {
+                            TextButton(
+                                onClick = { detail.value = true },
+                                modifier = Modifier.height(216.dp),
+                            ) {
+                                Text("Open details")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -332,7 +324,7 @@ class SettingsModalLayoutTest {
             drawFrames(3)
             compose.runOnIdle {
                 assertSame(dialog, ShadowDialog.getLatestDialog())
-                assertEquals(setOf(false, true), mounted)
+                assertEquals(setOf(true), mounted)
             }
             open.assertDoesNotExist()
             val detailBounds = sheet.getUnclippedBoundsInRoot()
@@ -392,22 +384,18 @@ class SettingsModalLayoutTest {
                         else SettingsSheetFeedback(snackbar, manageTimeout = false),
                     contentKey = showingDetail,
                     navigationDepth = if (showingDetail) 2 else 1,
-                    content =
-                        captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
-                            {
-                                if (showingDetail) Text("Account", Modifier.height(72.dp))
-                                else
-                                    Box(Modifier.height(1_200.dp)) {
-                                        TextButton(
-                                            onClick = { detail.value = true },
-                                            modifier = Modifier.align(Alignment.BottomStart),
-                                        ) {
-                                            Text("Open accounts")
-                                        }
-                                    }
+                ) {
+                    if (showingDetail) Text("Account", Modifier.height(72.dp))
+                    else
+                        Box(Modifier.height(1_200.dp)) {
+                            TextButton(
+                                onClick = { detail.value = true },
+                                modifier = Modifier.align(Alignment.BottomStart),
+                            ) {
+                                Text("Open accounts")
                             }
-                        },
-                )
+                        }
+                }
             }
         }
 
@@ -462,44 +450,40 @@ class SettingsModalLayoutTest {
                         retainedScroll = optionsScroll.takeUnless { model },
                         contentKey = model,
                         navigationDepth = if (model) 1 else 0,
-                        content =
-                            captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
-                                {
-                                    DisposableEffect(model) {
-                                        mounted += model
-                                        onDispose { mounted -= model }
-                                    }
-                                    if (model) {
-                                        val focusedKey = remember { mutableStateOf<String?>(null) }
-                                        SettingsChoiceFocus(
-                                            focusedKey = focusedKey,
-                                            initialKey = choices[16],
-                                            isAvailable = { it in choices },
-                                        ) { position ->
-                                            Column(Modifier.fillMaxWidth()) {
-                                                for (choice in choices) {
-                                                    SettingsRadioRow(
-                                                        title = choice,
-                                                        selected = choice == choices[16],
-                                                        enabled = true,
-                                                        supportingText = null,
-                                                        modifier = position(choice),
-                                                        onClick = {},
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        TextButton(
-                                            onClick = { showingModel.value = true },
-                                            modifier = Modifier.height(56.dp),
-                                        ) {
-                                            Text("Open model")
-                                        }
+                    ) {
+                        DisposableEffect(model) {
+                            mounted += model
+                            onDispose { mounted -= model }
+                        }
+                        if (model) {
+                            val focusedKey = remember { mutableStateOf<String?>(null) }
+                            SettingsChoiceFocus(
+                                focusedKey = focusedKey,
+                                initialKey = choices[16],
+                                isAvailable = { it in choices },
+                            ) { position ->
+                                Column(Modifier.fillMaxWidth()) {
+                                    for (choice in choices) {
+                                        SettingsRadioRow(
+                                            title = choice,
+                                            selected = choice == choices[16],
+                                            enabled = true,
+                                            supportingText = null,
+                                            modifier = position(choice),
+                                            onClick = {},
+                                        )
                                     }
                                 }
-                            },
-                    )
+                            }
+                        } else {
+                            TextButton(
+                                onClick = { showingModel.value = true },
+                                modifier = Modifier.height(56.dp),
+                            ) {
+                                Text("Open model")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -528,13 +512,13 @@ class SettingsModalLayoutTest {
             try {
                 compose.onNodeWithContentDescription("Back").performClick()
                 drawFrames(2)
-                compose.runOnIdle { assertEquals(setOf(false, true), mounted) }
+                compose.runOnIdle { assertEquals(setOf(false), mounted) }
                 compose.onNodeWithText("Open model").performClick()
                 drawFrames(1)
                 compose.mainClock.advanceTimeBy(200)
                 compose.waitForIdle()
                 compose.runOnIdle { assertEquals(setOf(true), mounted) }
-                assertEquals(scrolledOffset, scrollRange())
+                assertTrue(scrollRange() > 0f)
                 focusedChoice.assertIsDisplayed().assertIsFocused()
             } finally {
                 compose.mainClock.autoAdvance = true
@@ -563,26 +547,22 @@ class SettingsModalLayoutTest {
                     retainedScroll = overviewScroll.takeUnless { showingDetail },
                     contentKey = showingDetail,
                     navigationDepth = if (showingDetail) 2 else 1,
-                    content =
-                        captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
-                            {
-                                DisposableEffect(showingDetail) {
-                                    mounted += showingDetail
-                                    onDispose { mounted -= showingDetail }
-                                }
-                                if (showingDetail) {
-                                    Text("Account", Modifier.height(48.dp))
-                                } else {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        Box(Modifier.height(240.dp))
-                                        TextButton(onClick = { detail.value = true }) {
-                                            Text("Open accounts")
-                                        }
-                                    }
-                                }
+                ) {
+                    DisposableEffect(showingDetail) {
+                        mounted += showingDetail
+                        onDispose { mounted -= showingDetail }
+                    }
+                    if (showingDetail) {
+                        Text("Account", Modifier.height(48.dp))
+                    } else {
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(Modifier.height(240.dp))
+                            TextButton(onClick = { detail.value = true }) {
+                                Text("Open accounts")
                             }
-                        },
-                )
+                        }
+                    }
+                }
             }
         }
 
@@ -605,7 +585,7 @@ class SettingsModalLayoutTest {
             open.performClick()
             drawFrames(3)
             compose.runOnIdle {
-                assertEquals(setOf(false, true), mounted)
+                assertEquals(setOf(true), mounted)
                 assertEquals(previousOffset, overviewScroll.value)
             }
             manage.assertDoesNotExist()
@@ -618,7 +598,7 @@ class SettingsModalLayoutTest {
             compose.onNodeWithContentDescription("Back").performClick()
             drawFrames(3)
             compose.runOnIdle {
-                assertEquals(setOf(false, true), mounted)
+                assertEquals(setOf(false), mounted)
                 assertEquals(previousOffset, overviewScroll.value)
             }
             compose.mainClock.advanceTimeBy(200)

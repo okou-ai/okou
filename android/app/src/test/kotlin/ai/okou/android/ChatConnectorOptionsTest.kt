@@ -198,21 +198,15 @@ private object EmptyWorkflowService : WorkflowService {
         error("unused")
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w412dp-h892dp",
-    application = ChatConnectorRootApplication::class,
-)
-class ChatConnectorOptionsTest {
+abstract class ChatConnectorOptionsTestFixture {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    private val app
+    protected val app
         get() = compose.activity.application as ChatConnectorRootApplication
 
-    private val primaryPolicy = policyRow("Allow always")
-    private val repairTag = "chat-connector-repair-$CONNECTOR_CALENDAR_SECONDARY"
-    private val calendarTag = "chat-connector-service-$CONNECTOR_CALENDAR"
-    private val calendarReads =
+    protected val primaryPolicy = policyRow("Allow always")
+    protected val repairTag = "chat-connector-repair-$CONNECTOR_CALENDAR_SECONDARY"
+    protected val calendarTag = "chat-connector-service-$CONNECTOR_CALENDAR"
+    protected val calendarReads =
         listOf(
             "/api/connector-account-access" to null,
             "/api/connector-accounts/connections" to CONNECTOR_CALENDAR,
@@ -252,6 +246,121 @@ class ChatConnectorOptionsTest {
             }
         }
     }
+
+    internal fun composer() =
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+            .composer
+
+    internal fun connectorOptions() =
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.connectors,
+            )
+            .chatOptions
+
+    protected fun openNewChat() {
+        waitText("New chat")
+        compose.onNodeWithText("New chat").performClick()
+        waitForComposer()
+    }
+
+    protected fun openProjectDraftFromComposer() {
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitText("Research")
+        compose.onNodeWithText("Research").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("New chat in this Project").performClick()
+        waitForComposer()
+    }
+
+    protected fun waitForComposer() {
+        waitTag("message_input")
+        compose.waitUntil(10_000) { compose.runOnIdle { composer().uiState.value.journal != null } }
+    }
+
+    protected fun openPicker(expectedPolicy: SemanticsMatcher = primaryPolicy) {
+        openOverview()
+        compose.onNodeWithTag(calendarTag).performClick()
+        waitPolicy(expectedPolicy)
+    }
+
+    protected fun openOverview(waitForRows: Boolean = true) {
+        waitTag("chat-options-button")
+        val options = compose.onNodeWithTag("chat-options-button")
+        val bounds = options.getUnclippedBoundsInRoot()
+        assertEquals(48.dp, bounds.bottom - bounds.top)
+        options.performClick()
+        waitTag("chat-options-connectors")
+        compose
+            .onNodeWithTag("chat-options-connectors")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        waitTag(if (waitForRows) calendarTag else "chat-connector-manage")
+    }
+
+    protected fun backToComposer() {
+        inSheet(hasContentDescription("Back")).performClick()
+        waitPolicy(primaryPolicy)
+        closeOptions()
+    }
+
+    protected fun closeOptions() {
+        inSheet(hasContentDescription("Back")).performClick()
+        waitTag(calendarTag)
+        inSheet(hasContentDescription("Back")).performClick()
+        dismissParentOptions()
+    }
+
+    protected fun dismissParentOptions() {
+        waitTag("chat-options-connectors")
+        compose.onNodeWithTag("chat-options-connectors").assertIsDisplayed()
+        dismissSheet()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("chat-options-connectors").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    protected fun dismissSheet() {
+        compose
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                    !hasAnyAncestor(isPopup()),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+    }
+
+    protected fun inSheet(matcher: SemanticsMatcher) =
+        compose.onNode(matcher and hasAnyAncestor(hasTestTag("connector-sheet")))
+
+    protected fun policyRow(summary: String, substring: Boolean = false) =
+        hasText("工作日历") and hasText(summary, substring = substring)
+
+    protected fun waitPolicy(policy: SemanticsMatcher) =
+        compose.waitUntilAtLeastOneExists(policy, 10_000)
+
+    protected fun waitTag(tag: String) =
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    protected fun waitText(label: String) =
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h892dp",
+    application = ChatConnectorRootApplication::class,
+)
+class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
 
     @Test
     fun coldConnectorReadsShowTheSharedFailureIllustrationOnBothLevels() {
@@ -906,47 +1015,6 @@ class ChatConnectorOptionsTest {
         )
     }
 
-    private fun composer() =
-        checkNotNull(
-                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
-            )
-            .composer
-
-    private fun connectorOptions() =
-        checkNotNull(
-                ViewModelProvider(compose.activity)[SessionModel::class.java]
-                    .uiState
-                    .value
-                    .ready
-                    ?.connectors,
-            )
-            .chatOptions
-
-    private fun openNewChat() {
-        waitText("New chat")
-        compose.onNodeWithText("New chat").performClick()
-        waitForComposer()
-    }
-
-    private fun openProjectDraftFromComposer() {
-        compose.onNodeWithContentDescription("Back").performClick()
-        waitText("Research")
-        compose.onNodeWithText("Research").performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithText("New chat in this Project").performClick()
-        waitForComposer()
-    }
-
-    private fun waitForComposer() {
-        waitTag("message_input")
-        compose.waitUntil(10_000) { compose.runOnIdle { composer().uiState.value.journal != null } }
-    }
-
-    private fun openPicker(expectedPolicy: SemanticsMatcher = primaryPolicy) {
-        openOverview()
-        compose.onNodeWithTag(calendarTag).performClick()
-        waitPolicy(expectedPolicy)
-    }
-
     @Test
     fun chatOptionsHeadingsRowsAndAccountRowsAlignAtSixteenDpInset() {
         openNewChat()
@@ -994,21 +1062,6 @@ class ChatConnectorOptionsTest {
             compose.onNodeWithText(scopeNote, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(scopeFeedback.left, accountRowHeading.left)
         assertEquals(repairOffset, repairRow.getUnclippedBoundsInRoot().top - accountRowHeading.top)
-    }
-
-    private fun openOverview(waitForRows: Boolean = true) {
-        waitTag("chat-options-button")
-        val options = compose.onNodeWithTag("chat-options-button")
-        val bounds = options.getUnclippedBoundsInRoot()
-        assertEquals(48.dp, bounds.bottom - bounds.top)
-        options.performClick()
-        waitTag("chat-options-connectors")
-        compose
-            .onNodeWithTag("chat-options-connectors")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
-        waitTag(if (waitForRows) calendarTag else "chat-connector-manage")
     }
 
     @Test
@@ -1105,54 +1158,34 @@ class ChatConnectorOptionsTest {
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
         compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
     }
+}
 
-    private fun backToComposer() {
-        inSheet(hasContentDescription("Back")).performClick()
-        waitPolicy(primaryPolicy)
-        closeOptions()
-    }
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h892dp",
+    application = ChatConnectorRootApplication::class,
+)
+class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
+    @Test
+    fun closingDirectConnectorAccountDismissesAccountSheetDuringExit() {
+        openNewChat()
+        openPicker()
+        compose.onNodeWithTag(repairTag).performClick()
+        waitText("Update permissions")
+        inSheet(hasText("team@example.com")).assertExists()
 
-    private fun closeOptions() {
-        inSheet(hasContentDescription("Back")).performClick()
-        waitTag(calendarTag)
-        inSheet(hasContentDescription("Back")).performClick()
-        dismissParentOptions()
-    }
-
-    private fun dismissParentOptions() {
-        waitTag("chat-options-connectors")
-        compose.onNodeWithTag("chat-options-connectors").assertIsDisplayed()
-        dismissSheet()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("chat-options-connectors").fetchSemanticsNodes().isEmpty()
+        compose.mainClock.autoAdvance = false
+        try {
+            inSheet(hasContentDescription("Back")).performClick()
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithText("Update permissions").assertDoesNotExist()
+            compose.onNodeWithTag(repairTag).assertExists()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
+        compose.onNodeWithTag("connector-detail").assertDoesNotExist()
+        waitTag(repairTag)
     }
-
-    private fun dismissSheet() {
-        compose
-            .onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    !hasAnyAncestor(isPopup()),
-            )
-            .performSemanticsAction(SemanticsActions.Dismiss)
-    }
-
-    private fun inSheet(matcher: SemanticsMatcher) =
-        compose.onNode(matcher and hasAnyAncestor(hasTestTag("connector-sheet")))
-
-    private fun policyRow(summary: String, substring: Boolean = false) =
-        hasText("工作日历") and hasText(summary, substring = substring)
-
-    private fun waitPolicy(policy: SemanticsMatcher) =
-        compose.waitUntilAtLeastOneExists(policy, 10_000)
-
-    private fun waitTag(tag: String) =
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-        }
-
-    private fun waitText(label: String) =
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-        }
 }

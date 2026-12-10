@@ -145,12 +145,12 @@ internal fun ArtifactPreview(
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
-    LaunchedEffect(source?.id, restoreSourceFocus) {
-        if (source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+    LaunchedEffect(active, source?.id, restoreSourceFocus) {
+        if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    if (browserUrl != null || restoreBrowserFocus) {
+    if (active && (browserUrl != null || restoreBrowserFocus)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
     }
@@ -649,9 +649,9 @@ private fun HostedArtifactPreview(
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
     val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
-    LaunchedEffect(content) {
+    LaunchedEffect(active, content) {
         // A fresh grant can recover a failed view without reloading a healthy document.
-        if (content !== currentRead && attempt.failure != null) {
+        if (active && content !== currentRead && attempt.failure != null) {
             onVisibilityChanged(false)
             currentRead = content
         }
@@ -713,12 +713,14 @@ private fun HostedArtifactPreview(
                 )
             }
             retryDelay != null -> {
-                val lifecycle = LocalLifecycleOwner.current.lifecycle
-                LaunchedEffect(lifecycle) {
-                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        delay(retryDelay)
-                        currentCoroutineContext().ensureActive()
-                        usedRetries++
+                if (active) {
+                    val lifecycle = LocalLifecycleOwner.current.lifecycle
+                    LaunchedEffect(lifecycle) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            delay(retryDelay)
+                            currentCoroutineContext().ensureActive()
+                            usedRetries++
+                        }
                     }
                 }
             }

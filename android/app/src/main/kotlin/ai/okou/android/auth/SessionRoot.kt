@@ -4,7 +4,6 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
@@ -458,8 +457,7 @@ private fun WorkspaceSettingsContent(
         state.stage == SessionStage.Unavailable &&
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
-    val interactive = LocalWorkspacePaneInteractive.current
-    if (settings != null && interactive) {
+    if (settings != null) {
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
@@ -478,27 +476,23 @@ private fun WorkspaceSettingsContent(
     }
     LaunchedEffect(
         destination,
-        interactive,
         settings,
         waitingForSettings,
         developerOptionsUnavailable,
     ) {
         if (
-            interactive &&
-                destination in
-                    setOf(
-                        SettingsDestination.DeveloperOptions,
-                        SettingsDestination.FeatureSwitches,
-                    ) &&
-                (developerOptionsUnavailable || (settings == null && !waitingForSettings))
+            destination in
+                setOf(
+                    SettingsDestination.DeveloperOptions,
+                    SettingsDestination.FeatureSwitches,
+                ) && (developerOptionsUnavailable || (settings == null && !waitingForSettings))
         ) {
             returnFocus.featureSwitches = false
             returnFocus.page = SettingsDestination.Account
             open(SettingsDestination.Overview)
         }
     }
-    LaunchedEffect(destination, interactive) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedEffect(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
             returnFocus.featureSwitches = false
@@ -707,7 +701,7 @@ private fun WorkspaceSettingsContent(
                     )
                 },
             )
-            if (instructionsOpen && interactive) {
+            if (instructionsOpen) {
                 PersonalInstructionsSettings(
                     entries?.instructions,
                     close,

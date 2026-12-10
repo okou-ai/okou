@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -32,7 +31,6 @@ import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
@@ -176,8 +174,7 @@ internal fun ForYouScreen(
     attachmentImages: InlineArtifactImages?,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
-    val interactive = LocalWorkspacePaneInteractive.current
-    val state = retainWorkspacePageValue(interactive, stateInput.value)
+    val state = stateInput.value
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
     var feedbackInOptions by remember(model) { mutableStateOf(false) }
@@ -196,8 +193,8 @@ internal fun ForYouScreen(
                     .distinct()
             else emptyList()
         }
-    LaunchedEffect(card?.id, sourceIds, resumed, interactive) {
-        if (resumed && interactive) sourceIds.forEach(model::checkSource)
+    LaunchedEffect(card?.id, sourceIds, resumed) {
+        if (resumed) sourceIds.forEach(model::checkSource)
     }
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
     val readError =
@@ -234,7 +231,7 @@ internal fun ForYouScreen(
                                 page,
                                 composer,
                                 cardWidth,
-                                active && interactive,
+                                active,
                             )
                         }
                     }

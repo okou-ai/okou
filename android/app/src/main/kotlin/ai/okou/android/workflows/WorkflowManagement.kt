@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -467,7 +468,7 @@ internal fun WorkflowEditor(
             Column(
                 Modifier.fillMaxSize()
                     .testTag("workflow_editor_fields")
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(key(editing) { rememberScrollState() })
                     .padding(horizontal = horizontalPadding, vertical = OkouFormLayout.GroupGap),
                 verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap),
             ) {

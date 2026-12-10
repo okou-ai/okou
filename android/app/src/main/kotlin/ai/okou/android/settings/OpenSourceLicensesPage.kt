@@ -4,7 +4,6 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -136,32 +135,27 @@ internal fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> 
             }
         val searchFocus = remember { FocusRequester() }
         val rowFocus = remember { FocusRequester() }
-        val interactive = LocalWorkspacePaneInteractive.current
-        val pending = visit.returnFocus.pending.takeIf { interactive }
-        val returnRow = pending?.let { request ->
-            entries
-                .indexOfFirst { it.id == request.rowKey }
-                .takeIf { it >= 0 }
-                ?.let { index ->
-                    DirectoryReturnFocus.RowPosition(request.rowKey, index)
-                }
-        }
+        val returnRow =
+            visit.returnFocus.pending?.let { request ->
+                entries
+                    .indexOfFirst { it.id == request.rowKey }
+                    .takeIf { it >= 0 }
+                    ?.let { index -> DirectoryReturnFocus.RowPosition(request.rowKey, index) }
+            }
         val inputMode = LocalInputModeManager.current
+        ObserveCommittedSearchInput(search.state, search::onComposingChange) {
+            if (search.commit(it)) visit.position.requestScrollToItem(0)
+        }
         val restore =
-            if (interactive) {
-                ObserveCommittedSearchInput(search.state, search::onComposingChange) {
-                    if (search.commit(it)) visit.position.requestScrollToItem(0)
-                }
-                Modifier.restoreDirectoryFocus(
-                    visit.returnFocus,
-                    ready = true,
-                    visit.position,
-                    rowFocus,
-                    searchFocus,
-                    rowEnabled = returnRow != null,
-                    revealRow = returnRow,
-                )
-            } else Modifier
+            Modifier.restoreDirectoryFocus(
+                visit.returnFocus,
+                ready = true,
+                visit.position,
+                rowFocus,
+                searchFocus,
+                rowEnabled = returnRow != null,
+                revealRow = returnRow,
+            )
         Column(
             Modifier.widthIn(max = 720.dp).fillMaxSize().then(restore).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

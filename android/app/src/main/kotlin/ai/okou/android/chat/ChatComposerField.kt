@@ -1,11 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
@@ -19,6 +17,7 @@ import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -360,10 +359,7 @@ internal fun ChatComposerField(
             !workflowDismissed &&
             conversationSnackbar?.currentSnackbarData == null
     val workflowOpen =
-        LocalWorkspacePaneInteractive.current &&
-            workflowSuggestionsAvailable &&
-            workflowHeight != null &&
-            compactWorkflow == null
+        workflowSuggestionsAvailable && workflowHeight != null && compactWorkflow == null
     val compactToken = workflowToken.takeIf {
         workflowSuggestionsAvailable &&
             workflowHeight == null &&
@@ -419,7 +415,7 @@ internal fun ChatComposerField(
         if (keyboardWasVisible && !imeVisible && workflowOpen) dismissWorkflow()
         keyboardWasVisible = imeVisible
     }
-    WorkspacePaneBackHandler(enabled = workflowOpen && !imeVisible, onBack = ::dismissWorkflow)
+    BackHandler(enabled = workflowOpen && !imeVisible, onBack = ::dismissWorkflow)
     val latestAttachments by rememberUpdatedState(attachments)
     var requestedImage by remember(target, draftKey) { mutableStateOf<DraftImageRequest?>(null) }
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }

@@ -2,11 +2,9 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -88,15 +86,10 @@ internal fun ArtifactDetailPane(
                 )
             }
         } else null
-    val interactive = LocalWorkspacePaneInteractive.current
-    val gallery =
-        retainWorkspacePageValue(
-            interactive,
-            model?.previewVisit?.takeIf { it.initialLink == selectedId },
-        )
+    val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
-    LaunchedEffect(interactive, model, selectedId, gallery) {
-        if (interactive && gallery == null) model?.select(selectedId)
+    LaunchedEffect(model, selectedId, gallery) {
+        if (gallery == null) model?.select(selectedId)
     }
 
     if (selectedId != null) {
@@ -235,11 +228,7 @@ internal fun ArtifactSelectionPreview(
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
 ) {
-    val gallery =
-        retainWorkspacePageValue(
-            LocalWorkspacePaneInteractive.current,
-            model.previewVisit?.takeIf { it.initialLink == selectedId },
-        )
+    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
         key(gallery) {
             ArtifactPreviewSequence(

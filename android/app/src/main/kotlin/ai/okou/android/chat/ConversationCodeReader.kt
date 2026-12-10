@@ -421,9 +421,7 @@ internal fun ConversationFullCode(
     val code =
         rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
     val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
-    LaunchedEffect(retire) {
-        if (retire) back()
-    }
+    LaunchedEffect(retire) { if (retire) back() }
     FullCodePage(
         code.takeUnless { missing },
         wide,

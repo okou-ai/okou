@@ -5,11 +5,14 @@ import ai.okou.android.auth.SessionModel
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,11 +20,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -217,6 +225,152 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 RuntimeEnvironment.setQualifiers(originalQualifiers)
             }
         }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideWorkflowEditorRetainsDetailGeometryAndSeparatesEditors() {
+        app.gate.countDown()
+        openWorkflowDetail()
+        val detailTitle = compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
+        val detailTopBefore = detailTitle.getUnclippedBoundsInRoot().top
+
+        compose.onNodeWithText("Edit instructions").performClick()
+        waitForTag("workflow_editor_fields")
+        val nameField = compose.onNodeWithContentDescription("Display name")
+        nameField.performClick()
+        nameField.performTextReplacement("")
+        back()
+        waitFor("Discard unsaved changes?")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Discard").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(
+                detailTopBefore.value,
+                detailTitle.getUnclippedBoundsInRoot().top.value,
+                1f,
+            )
+
+            compose.onNodeWithTag("workflow_tab_automations").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Add automation").performClick()
+            compose.mainClock.advanceTimeBy(300)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        waitForTag("workflow_editor_fields")
+        compose.onNodeWithText("Add automation").assertIsDisplayed()
+        compose.onNodeWithText("Edit instructions").assertDoesNotExist()
+    }
+
+    @Test
+    fun workflowFromResourcesInsideWorkflowChatPushesForwardAndReturnsThroughStack() {
+        val chatsFixture = app.fixture.chats
+        val sharedTitle = app.fixture.sharedTitle
+        val started = AtomicReference<String?>(null)
+        val workflowResponse = chatsFixture.commandResponse
+        chatsFixture.commandResponse = { request ->
+            val url = request.requestUrl
+            val path = url?.encodedPath
+            if (
+                request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
+            ) {
+                val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                if (path == "/api/chat-threads" || wire["destination"] != null) {
+                    val threadId = wire["clientThreadId"]?.jsonPrimitive?.content
+                    if (threadId != null && started.compareAndSet(null, threadId)) {
+                        chatsFixture.historyThreadIds += threadId
+                    }
+                }
+            }
+            val startedId = started.get()
+            if (
+                request.method == "GET" &&
+                    startedId != null &&
+                    path == "/api/chat-threads/$startedId/event-rows"
+            ) {
+                val rows =
+                    if ((url.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L) {
+                        val launch =
+                            historyEventWire(
+                                id = HISTORY_RUN,
+                                seq = 1,
+                                thread = startedId,
+                                type = "input.automation",
+                                payload =
+                                    """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_SHARED","workflowName":"$sharedTitle"}]}}""",
+                            )
+                        "$launch,${historyEventWire(thread = startedId, type = "run.completed", payload = "null")}"
+                    } else ""
+                jsonResponse(
+                    """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
+                )
+            } else {
+                workflowResponse(request)
+            }
+        }
+
+        app.gate.countDown()
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_use").performClick()
+        waitForTag("message_input")
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        val chats = compose.runOnIdle {
+            checkNotNull(
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready,
+                )
+                .chats
+        }
+        compose.waitUntil(10_000) {
+            val id = started.get()
+            id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
+        }
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("Chat actions") and isEnabled(),
+            10_000,
+        )
+
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Chat resources").performClick()
+        waitFor(sharedTitle)
+
+        compose.mainClock.autoAdvance = false
+        val enteringLeft: Dp
+        val settledLeft: Dp
+        try {
+            compose.onNodeWithText(sharedTitle).performClick()
+            compose.mainClock.advanceTimeBy(140)
+            enteringLeft = compose.onNodeWithText("Workflows").getUnclippedBoundsInRoot().left
+            compose.mainClock.advanceTimeBy(250)
+            settledLeft = compose.onNodeWithText("Workflows").getUnclippedBoundsInRoot().left
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        assertTrue(
+            "Expected workflow opened from Resources inside a workflow chat to push from the right of $settledLeft, saw $enteringLeft",
+            enteringLeft > settledLeft,
+        )
+        waitForTag("workflow_detail_title")
+        compose
+            .onNodeWithTag("workflow_detail_title")
+            .assertIsDisplayed()
+            .assertTextContains(sharedTitle)
+
+        back()
+        waitForTag("chat_artifact_resources")
+        back()
+        waitForTag("conversation")
+        back()
+        waitForTag("workflow_detail_title")
+        compose
+            .onNodeWithTag("workflow_detail_title")
+            .assertIsDisplayed()
+            .assertTextContains(app.fixture.releaseTitle)
+    }
 
     private fun fillerGithubRules(count: Int): List<String> =
         List(count) { index ->

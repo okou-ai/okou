@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -20,7 +19,6 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -341,75 +339,6 @@ internal fun ConversationShareSheet(
                 state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
             else -> actionLabels.first()
         }
-    // Create a body for this page's values so its last composition can finish drawing on exit.
-    fun pageContent(): @Composable ColumnScope.() -> Unit = {
-        when (panel) {
-            ConversationSharePanel.Review -> {
-                val selected =
-                    remember(state.rows, state.selected) {
-                        state.rows.filter { it.message.id in state.selected }
-                    }
-                // The opening focus belongs to Preview even when the scope rows scroll away.
-                ShareAudienceOptions(
-                    state.audience,
-                    state.canSelectAudience,
-                    workspaceName,
-                    visit::selectAudience,
-                ) { scopeChoices ->
-                    LazyColumn(
-                        Modifier.weight(1f, fill = false)
-                            .testTag("conversation_share_review_content"),
-                    ) {
-                        item { scopeChoices() }
-                        item {
-                            HorizontalDivider()
-                            ShareLinkNote(
-                                stringResource(R.string.conversation_share_snapshot_hint),
-                                Modifier.padding(vertical = 8.dp),
-                            )
-                        }
-                        items(selected, key = { it.message.id }) { row ->
-                            ConversationShareMessage(
-                                row.message,
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
-                            )
-                            HorizontalDivider()
-                        }
-                    }
-                }
-            }
-            ConversationSharePanel.Link -> {
-                if (LocalWorkspacePaneInteractive.current) {
-                    LaunchedEffect(busy) {
-                        if (!busy && inputMode.inputMode == InputMode.Keyboard)
-                            panelFocus.requestFocus()
-                    }
-                }
-                state.link?.let { link ->
-                    key(link.id) {
-                        ConversationShareResult(
-                            link,
-                            workspaceName,
-                            visit::manageAccess,
-                            showNotice = { linkNotice = it },
-                        )
-                    }
-                }
-            }
-            ConversationSharePanel.Access -> {
-                state.link?.let { link ->
-                    ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
-                    ShareAudienceOptions(
-                        state.audience,
-                        state.canSelectAudience,
-                        workspaceName,
-                        visit::selectAudience,
-                    )
-                }
-            }
-        }
-    }
     SettingsSheet(
         title =
             stringResource(
@@ -461,8 +390,72 @@ internal fun ConversationShareSheet(
                         },
             )
         },
-        content = pageContent(),
-    )
+    ) {
+        when (panel) {
+            ConversationSharePanel.Review -> {
+                val selected =
+                    remember(state.rows, state.selected) {
+                        state.rows.filter { it.message.id in state.selected }
+                    }
+                // The opening focus belongs to Preview even when the scope rows scroll away.
+                ShareAudienceOptions(
+                    state.audience,
+                    state.canSelectAudience,
+                    workspaceName,
+                    visit::selectAudience,
+                ) { scopeChoices ->
+                    LazyColumn(
+                        Modifier.weight(1f, fill = false)
+                            .testTag("conversation_share_review_content"),
+                    ) {
+                        item { scopeChoices() }
+                        item {
+                            HorizontalDivider()
+                            ShareLinkNote(
+                                stringResource(R.string.conversation_share_snapshot_hint),
+                                Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        items(selected, key = { it.message.id }) { row ->
+                            ConversationShareMessage(
+                                row.message,
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+            ConversationSharePanel.Link -> {
+                LaunchedEffect(busy) {
+                    if (!busy && inputMode.inputMode == InputMode.Keyboard)
+                        panelFocus.requestFocus()
+                }
+                state.link?.let { link ->
+                    key(link.id) {
+                        ConversationShareResult(
+                            link,
+                            workspaceName,
+                            visit::manageAccess,
+                            showNotice = { linkNotice = it },
+                        )
+                    }
+                }
+            }
+            ConversationSharePanel.Access -> {
+                state.link?.let { link ->
+                    ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
+                    ShareAudienceOptions(
+                        state.audience,
+                        state.canSelectAudience,
+                        workspaceName,
+                        visit::selectAudience,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

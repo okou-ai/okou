@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentReadProgress
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsChoiceSheet
@@ -55,15 +54,13 @@ internal fun BuiltInToolsPage(
     val state = modelState?.value ?: remember { BuiltInToolsState() }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    if (LocalWorkspacePaneInteractive.current) {
-        DisposableEffect(model) {
-            model?.show(foreground = active)
-            onDispose { model?.hidePage() }
-        }
-        DisposableEffect(model, active) {
-            model?.setForeground(active)
-            onDispose { model?.setForeground(false) }
-        }
+    DisposableEffect(model) {
+        model?.show(foreground = active)
+        onDispose { model?.hidePage() }
+    }
+    DisposableEffect(model, active) {
+        model?.setForeground(active)
+        onDispose { model?.setForeground(false) }
     }
     Text(
         stringResource(R.string.settings_tool_scope, workspace),

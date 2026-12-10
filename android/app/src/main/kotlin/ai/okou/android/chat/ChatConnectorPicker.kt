@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -468,7 +467,6 @@ internal fun ChatConnectorOptionsButton(
                 }
             }
         } else null
-    // Create a body for this page's values so its last composition can finish drawing on exit.
     fun pageContent(): @Composable ColumnScope.() -> Unit = {
         if (showingWorkflow) {
             ComposerWorkflowPickerContent(
@@ -564,18 +562,14 @@ internal fun ChatConnectorOptionsButton(
             )
         } else if (!showingConnectors) {
             var positioned by remember { mutableStateOf(false) }
-            if (LocalWorkspacePaneInteractive.current) {
-                LaunchedEffect(restoreEntry, positioned, modelEnabled) {
-                    if (restoreEntry != null && positioned) {
-                        if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
-                            modelFocus.requestFocus()
-                        else if (
-                            restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null
-                        )
-                            workflowFocus.requestFocus()
-                        else if (options != null) entryFocus.requestFocus()
-                        restoreEntry = null
-                    }
+            LaunchedEffect(restoreEntry, positioned, modelEnabled) {
+                if (restoreEntry != null && positioned) {
+                    if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
+                        modelFocus.requestFocus()
+                    else if (restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null)
+                        workflowFocus.requestFocus()
+                    else if (options != null) entryFocus.requestFocus()
+                    restoreEntry = null
                 }
             }
             Column(

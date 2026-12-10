@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
@@ -16,7 +15,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -313,9 +311,21 @@ internal fun MailReviewPanel(
             }
         } else null
 
-    // Give the outgoing page its own content during the shared-axis exit.
-    fun pageContent(): @Composable ColumnScope.() -> Unit = {
-        if (batchLink != null && !focusedBatchOpen && LocalWorkspacePaneInteractive.current) {
+    SettingsSheet(
+        title = title,
+        onDismiss = dismiss,
+        modifier = Modifier.testTag("mail-review-panel"),
+        actions = writeActions,
+        pinActions = true,
+        retainedScroll = batchScroll.takeIf { id == null },
+        contentKey = id ?: review,
+        showBack = true,
+        onBack = detailBack,
+        backFocus = backFocus,
+        animateSize = true,
+        navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
+    ) {
+        if (batchLink != null && !focusedBatchOpen) {
             val inputMode = LocalInputModeManager.current
             LaunchedEffect(review) {
                 focusedBatchOpen = true
@@ -323,10 +333,8 @@ internal fun MailReviewPanel(
             }
         }
         if (id != null) {
-            if (LocalWorkspacePaneInteractive.current) {
-                val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                LaunchedEffect(id) { if (keyboard) backFocus.requestFocus() }
-            }
+            val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+            LaunchedEffect(id) { if (keyboard) backFocus.requestFocus() }
             MailDraftDetails(
                 model,
                 id,
@@ -342,7 +350,6 @@ internal fun MailReviewPanel(
             val pendingReturn = returnRow
             if (
                 pendingReturn != null &&
-                    LocalWorkspacePaneInteractive.current &&
                     batch?.drafts.orEmpty().none { it.mailDraftId == pendingReturn }
             ) {
                 val inputMode = LocalInputModeManager.current
@@ -370,7 +377,7 @@ internal fun MailReviewPanel(
                         val selectedRow = returnRow == mailId
                         val rowFocus = remember(mailId) { FocusRequester() }
                         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                        if (selectedRow && LocalWorkspacePaneInteractive.current) {
+                        if (selectedRow) {
                             LaunchedEffect(mailId) {
                                 if (keyboard) rowFocus.requestFocus()
                                 returnRow = null
@@ -423,21 +430,6 @@ internal fun MailReviewPanel(
             }
         }
     }
-    SettingsSheet(
-        title = title,
-        onDismiss = dismiss,
-        modifier = Modifier.testTag("mail-review-panel"),
-        actions = writeActions,
-        pinActions = true,
-        retainedScroll = batchScroll.takeIf { id == null },
-        contentKey = id ?: review,
-        showBack = true,
-        onBack = detailBack,
-        backFocus = backFocus,
-        animateSize = true,
-        navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
-        content = pageContent(),
-    )
     deleteConfirmation?.let { reviewed ->
         if (id != null) {
             OkouConfirmationDialog(

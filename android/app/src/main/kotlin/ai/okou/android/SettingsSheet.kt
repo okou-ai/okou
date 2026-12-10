@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,7 +59,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -73,7 +72,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -346,15 +344,21 @@ internal fun SettingsSheet(
                                 scrollHeader,
                             ),
                             window,
-                            motion = WorkspacePageMotion.Compact,
-                        ) { from, to ->
-                            when {
-                                from.scrollHeader || to.scrollHeader -> null
-                                from.depth < to.depth -> WorkspacePageDirection.Push
-                                from.depth > to.depth -> WorkspacePageDirection.Pop
-                                else -> null
-                            }
-                        }
+                            enabled = !scrollHeader,
+                            pageKey = { it.key to it.depth },
+                            transition = { from, to ->
+                                val direction =
+                                    when {
+                                        from.scrollHeader || to.scrollHeader -> null
+                                        from.depth < to.depth -> WorkspacePageDirection.Push
+                                        from.depth > to.depth -> WorkspacePageDirection.Pop
+                                        else -> null
+                                    }
+                                direction?.let {
+                                    WorkspacePageTransition(it, WorkspacePageMotion.Compact)
+                                }
+                            },
+                        )
                     } else null
                 val headerScrollState =
                     if (scrollHeader && scroll != SettingsSheetScroll.None) {
@@ -568,102 +572,89 @@ private fun SettingsSheetBodyViewport(
     val lastMeasuredNotice =
         if (pageFrame == null) null
         else remember(pageFrame.viewport, LocalDensity.current) { SheetNoticeCache() }
-    val render =
-        captureWorkspacePageContent<@Composable (Modifier, Boolean) -> Unit> {
-            { viewport, active ->
-                val pageScroll =
-                    if (scroll == SettingsSheetScroll.None) null
-                    else retainedScroll ?: rememberScrollState()
-                val bodyScroll =
-                    Modifier.settingsSheetBodyScroll(pageScroll, keyboardReadingBody, centered)
-                if (scrolledActions != null) {
-                    Column(
-                        viewport
-                            .then(
-                                if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
-                            )
-                            .then(bodyScroll),
-                        verticalArrangement = Arrangement.spacedBy(actionGap),
-                    ) {
-                        BoxWithConstraints(
-                            Modifier.fillMaxWidth()
-                                .trackSettingsSheetBodyBottom(outsideAnchor.takeIf { active }),
-                            propagateMinConstraints = true,
-                        ) {
-                            SettingsSheetFeedbackBody(
-                                contentKey = contentKey,
-                                feedback = feedback,
-                                modifier = Modifier,
-                                availableWidth = maxWidth,
-                                availableHeight = maxHeight,
-                                fullScreen = fullScreen,
-                                centerCompactContent = centerCompactContent,
-                                scrollTogether = true,
-                                lastMeasuredNotice = lastMeasuredNotice,
-                                content = content,
-                            )
-                        }
-                        scrolledActions()
-                    }
-                } else {
-                    BoxWithConstraints(
-                        viewport.trackSettingsSheetBodyBottom(outsideAnchor.takeIf { active }),
-                        propagateMinConstraints = true,
-                    ) {
-                        SettingsSheetFeedbackBody(
-                            contentKey = contentKey,
-                            feedback = feedback,
-                            modifier = bodyScroll,
-                            availableWidth = maxWidth,
-                            availableHeight = maxHeight,
-                            fullScreen = fullScreen,
-                            centerCompactContent = centerCompactContent,
-                            scrollTogether = scrollTogether,
-                            lastMeasuredNotice = lastMeasuredNotice,
-                            content = content,
-                        )
-                    }
+    val render: @Composable (Modifier) -> Unit = { viewport ->
+        val pageScroll =
+            if (scroll == SettingsSheetScroll.None) null
+            else retainedScroll ?: rememberScrollState()
+        val bodyScroll = Modifier.settingsSheetBodyScroll(pageScroll, keyboardReadingBody, centered)
+        if (scrolledActions != null) {
+            Column(
+                viewport
+                    .then(if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .then(bodyScroll),
+                verticalArrangement = Arrangement.spacedBy(actionGap),
+            ) {
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().trackSettingsSheetBodyBottom(outsideAnchor),
+                    propagateMinConstraints = true,
+                ) {
+                    SettingsSheetFeedbackBody(
+                        contentKey = contentKey,
+                        feedback = feedback,
+                        modifier = Modifier,
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        fullScreen = fullScreen,
+                        centerCompactContent = centerCompactContent,
+                        scrollTogether = true,
+                        lastMeasuredNotice = lastMeasuredNotice,
+                        content = content,
+                    )
                 }
+                scrolledActions()
+            }
+        } else {
+            BoxWithConstraints(
+                viewport.trackSettingsSheetBodyBottom(outsideAnchor),
+                propagateMinConstraints = true,
+            ) {
+                SettingsSheetFeedbackBody(
+                    contentKey = contentKey,
+                    feedback = feedback,
+                    modifier = bodyScroll,
+                    availableWidth = maxWidth,
+                    availableHeight = maxHeight,
+                    fullScreen = fullScreen,
+                    centerCompactContent = centerCompactContent,
+                    scrollTogether = scrollTogether,
+                    lastMeasuredNotice = lastMeasuredNotice,
+                    content = content,
+                )
             }
         }
-    if (pageFrame == null) render(modifier, true)
-    else SettingsSheetPageBody(modifier, pageFrame, render)
+    }
+    if (pageFrame == null) render(modifier) else SettingsSheetPageBody(modifier, pageFrame, render)
 }
 
 @Composable
 private fun SettingsSheetPageBody(
     modifier: Modifier,
     frame: WorkspacePageFrame<SettingsSheetPage>,
-    content: @Composable (Modifier, Boolean) -> Unit,
+    content: @Composable (Modifier) -> Unit,
 ) {
-    val pages = listOfNotNull(frame.outgoing, frame.target)
-    val viewportConstraints = remember { mutableMapOf<SettingsSheetPage, Constraints>() }
-    Layout(
-        modifier = modifier.clipToBounds(),
-        content = {
-            for (page in pages) {
-                key(page.key, page.depth) {
-                    val active = page == frame.target
-                    val render = retainWorkspacePageValue(active, content)
-                    WorkspacePaneLayer(active, Modifier.fillMaxWidth()) {
-                        render(Modifier.fillMaxWidth().workspacePageLayer(frame, page), active)
-                    }
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        // Only the active viewport sets the size for the native modal's height animation.
-        val active = measurables.last().measure(constraints)
-        // A taller destination can otherwise clamp the outgoing viewport's retained scroll.
-        val outgoing =
-            frame.outgoing?.let { page ->
-                measurables.first().measure(viewportConstraints[page] ?: constraints)
-            }
-        viewportConstraints.keys.retainAll(pages)
-        viewportConstraints[frame.target] = constraints
-        layout(active.width, active.height) {
-            outgoing?.placeRelative(0, 0)
-            active.placeRelative(0, 0)
+    val target = frame.target
+    val outgoing = frame.outgoing
+    val snapshots =
+        rememberWorkspaceSnapshots(
+            target.key to target.depth,
+            outgoing?.let { it.key to it.depth },
+            enabled = !target.scrollHeader,
+        )
+    Box(modifier.clipToBounds()) {
+        val outgoingSnapshot = snapshots.outgoing
+        if (outgoing != null && outgoingSnapshot != null) {
+            Box(
+                Modifier.matchParentSize().workspacePageLayer(frame, outgoing).drawBehind {
+                    outgoingSnapshot.draw(this)
+                },
+            )
+        }
+        key(target.key, target.depth) {
+            content(
+                Modifier.fillMaxWidth()
+                    .workspacePageLayer(frame, target)
+                    .then(snapshots.recordModifier),
+            )
         }
     }
 }
@@ -681,7 +672,6 @@ private fun SettingsSheetFeedbackBody(
     lastMeasuredNotice: SheetNoticeCache?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val active = LocalWorkspacePaneInteractive.current
     val snackbar = feedback?.state
     val popupSnackbar = feedback?.placement == SettingsSheetFeedbackPlacement.BodyOverlay
     val density = LocalDensity.current
@@ -763,8 +753,7 @@ private fun SettingsSheetFeedbackBody(
                                 else Modifier,
                             )
                             .onSizeChanged {
-                                if (active)
-                                    measurements.recordBody(it.height, inlineFeedback?.state)
+                                measurements.recordBody(it.height, inlineFeedback?.state)
                             },
                         verticalArrangement =
                             if (centerCompact)
@@ -774,11 +763,11 @@ private fun SettingsSheetFeedbackBody(
                     )
                 }
                 if (scrollNotice && inlineFeedback != null) {
-                    if (active) notice(inlineFeedback) else Spacer(Modifier.height(clearance))
+                    notice(inlineFeedback)
                 }
             }
         }
-        if (active && snackbar != null) {
+        if (snackbar != null) {
             if (popupSnackbar) {
                 // Anchor the popup at the bottom of the body.
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -826,8 +815,7 @@ private fun rememberSheetFeedbackMeasurements(
                 }
             SheetFeedbackMeasurements(previous?.height ?: 0)
         }
-    // Preserve the outgoing scroll range after the current page takes over feedback.
-    if (LocalWorkspacePaneInteractive.current) SideEffect { measurements.settle(snackbar) }
+    SideEffect { measurements.settle(snackbar) }
     return measurements
 }
 

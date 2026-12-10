@@ -56,6 +56,12 @@ It inserts an editable command into the new-chat draft. Run only on
 Send. Returning restores the original tab. The editor uses its own
 fixed primary and secondary actions.
 
+Opening or leaving a direct workflow, following its `Use in chat` action
+and returning to it, and entering or leaving the editor use
+[horizontal shared-axis motion](../shared/components.md#motion).
+The editor's app bar moves with the editor inside its pane. The wide detail
+body retains its position through the transition.
+
 ## Workflow editor
 
 Use the Material 3 `TextButton` for `New` with native `Primary` in the
@@ -147,6 +153,10 @@ and an existing rule keeps its activation state. After enabling,
 display the next run supplied by the server.
 
 ## Acceptance scenarios
+
+- Open a direct workflow, choose `Use in chat` and return. Open its editor and
+  discard an edit. Verify motion direction, restored tab and focus, and fixed
+  detail geometry on a wide window.
 
 - In compact and wide catalogs, compare the search field edges with the outer
   edges of segmented catalog cards and loading placeholders. Verify that card

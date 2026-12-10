@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
@@ -145,10 +144,9 @@ internal fun WorkspaceHubSearchField(
     onFocused: () -> Unit,
     onInputFocusGained: () -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusOnEntry, interactive) {
-        if (focusOnEntry && interactive) {
+    LaunchedEffect(focusOnEntry) {
+        if (focusOnEntry) {
             inputFocus.requester.requestFocus()
             keyboard?.show()
             onFocused()
@@ -165,7 +163,7 @@ internal fun WorkspaceHubSearchField(
                     .focusRequester(inputFocus.requester)
                     .onFocusChanged {
                         inputFocus.onFocusChanged(it.isFocused)
-                        if (interactive && it.isFocused) onInputFocusGained()
+                        if (it.isFocused) onInputFocusGained()
                     }
                     .testTag("chat_search_query"),
         )
@@ -248,10 +246,7 @@ internal fun WorkspaceSearchScreen(
         { _, _ ->
         },
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
-    if (interactive) {
-        ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
-    }
+    ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
         SearchSources(
             state,
@@ -388,9 +383,7 @@ internal fun WorkspaceSearchScreen(
             }
             val returnType = search.directoryCardReturnType
             if (
-                interactive &&
-                    returnType != null &&
-                    (!typesEnabled || directories.none { it.type == returnType })
+                returnType != null && (!typesEnabled || directories.none { it.type == returnType })
             ) {
                 SideEffect { search.clearDirectoryCardReturn() }
             }
@@ -402,7 +395,7 @@ internal fun WorkspaceSearchScreen(
                         workflowCount = workflowCount,
                         connectedServiceCount = connectedServiceCount,
                         enabled = typesEnabled,
-                        returnType = returnType.takeIf { interactive },
+                        returnType = returnType,
                         onReturnHandled = search::clearDirectoryCardReturn,
                         onSelect = { type ->
                             if (selectType(type) && inputMode.inputMode == InputMode.Keyboard) {
@@ -491,7 +484,7 @@ internal fun WorkspaceSearchScreen(
                             onOpenArtifact,
                             onOpenConnector,
                             resolveMessageChats,
-                            restoreResultFocus && interactive,
+                            restoreResultFocus,
                             resultWorkflowStart,
                             resultConnectorStart,
                             guardResultNavigation = guardResultNavigation,
@@ -730,7 +723,6 @@ private fun SearchResults(
     directoryEntries: (@Composable () -> Unit)?,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
     val keyword = search.keyword
     val type = search.type
     val untitled = stringResource(R.string.chat_untitled)
@@ -801,7 +793,7 @@ private fun SearchResults(
         }
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
-    if (interactive && missingMessageChats.isNotEmpty()) {
+    if (missingMessageChats.isNotEmpty()) {
         val latestMissingChats by rememberUpdatedState(missingMessageChats)
         val latestListConfirmation by rememberUpdatedState(list.confirmedAt)
         LaunchedEffect(keyword, messageHits) {
@@ -981,7 +973,7 @@ private fun SearchResults(
     val readNotice =
         if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
-    if (interactive) SideEffect { search.updateReadFailure(showReadNotice) }
+    SideEffect { search.updateReadFailure(showReadNotice) }
     val snackbar =
         rememberPaneReadFeedback(
             search.readAnnouncements,
@@ -990,7 +982,7 @@ private fun SearchResults(
             extraErrors = actionErrors,
         )
     val resultFocus = remember { FocusRequester() }
-    val anchor = search.pendingAnchor.takeIf { interactive }
+    val anchor = search.pendingAnchor
     val inputMode = LocalInputModeManager.current
     val request = search.returnFocus.pending.takeIf { restoreResultFocus }
     val pendingFocus = request?.rowKey

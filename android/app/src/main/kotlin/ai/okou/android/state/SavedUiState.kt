@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -412,8 +414,33 @@ internal fun rememberConnectorDirectory(initialSlug: String? = null): ConnectorD
 @Composable
 internal fun rememberUpdateWorkspaceState(): SaveableStateHolder = rememberSaveableStateHolder()
 
+/** Evict closed visits after their provider has saved the last frame and detached. */
+internal class WorkspacePageState(private val holder: SaveableStateHolder) {
+    private val mounted = mutableSetOf<String>()
+
+    fun removeState(key: String) {
+        if (key !in mounted) holder.removeState(key)
+    }
+
+    @Composable
+    fun Content(key: String, retain: () -> Boolean, content: @Composable () -> Unit) {
+        val shouldRetain by rememberUpdatedState(retain)
+        DisposableEffect(this, key) {
+            mounted.add(key)
+            onDispose {
+                mounted.remove(key)
+                if (!shouldRetain()) holder.removeState(key)
+            }
+        }
+        holder.SaveableStateProvider(key, content)
+    }
+}
+
 @Composable
-internal fun rememberWorkflowPageState(): SaveableStateHolder = rememberSaveableStateHolder()
+internal fun rememberWorkspacePageState(): WorkspacePageState {
+    val holder = rememberSaveableStateHolder()
+    return remember(holder) { WorkspacePageState(holder) }
+}
 
 @Composable
 internal fun rememberWorkflowEditorReturnFocus(
@@ -741,6 +768,9 @@ internal const val RetainedExternalImagePreview = "external-image"
 // recreation.
 private fun String.restorableArtifactLink() =
     if (isInMemoryOnlyArtifactLink()) RetainedExternalImagePreview else this
+
+internal fun WorkspaceNavigation.inlineArtifactPageKey(): String? =
+    chatArtifactLink?.restorableArtifactLink()?.let { "chat-artifact-link:$it" }
 
 internal data class ArtifactsDestination(
     val sourceId: String? = null,
@@ -1739,7 +1769,7 @@ internal class ConversationUiState(
         pages.Content(composerKey(id), content)
     }
 
-    private fun composerKey(id: String) = "composer:${composerSlots.value[id] ?: id}"
+    fun composerKey(id: String) = "composer:${composerSlots.value[id] ?: id}"
 }
 
 @Composable

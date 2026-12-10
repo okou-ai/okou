@@ -25,8 +25,8 @@ import ai.okou.android.state.rememberChatSearchState
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
-import ai.okou.android.state.rememberWorkflowPageState
 import ai.okou.android.state.rememberWorkflowsRoute
+import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.workflows.WorkflowDetailHost
 import ai.okou.android.workflows.WorkflowModel
 import android.content.Intent
@@ -102,7 +102,7 @@ internal fun WorkspaceHubStandalone(
     }
 
     val workflowInput = workflows?.state?.collectAsStateWithLifecycle()
-    val workflowPageState = rememberWorkflowPageState()
+    val workflowPageState = rememberWorkspacePageState()
     var workflowRoute by rememberWorkflowsRoute(initialId = initialWorkflowId)
     val workflowPosition = rememberLazyListState()
     val workflowDetailPositions =
@@ -631,9 +631,10 @@ internal fun WorkspaceHubStandalone(
                             )
                         }
                         if (workflowId != null) {
-                            workflowPageState.SaveableStateProvider(
+                            workflowPageState.Content(
                                 "workflow:$workflowId",
-                                workflowContent,
+                                retain = { workflowRoute.id == workflowId },
+                                content = workflowContent,
                             )
                         } else {
                             workflowContent()

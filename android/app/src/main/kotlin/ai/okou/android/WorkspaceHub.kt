@@ -108,8 +108,6 @@ internal fun WorkspaceHubPane(
     onSelectConnectorCategory: (String?) -> Unit,
     onSelectConnectorItem: (ConnectorEntry) -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
-    val inactiveReturnFocus = if (interactive) null else remember { DirectoryReturnFocus() }
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val allKeyword =
         searchState.keyword.takeIf {
@@ -254,7 +252,7 @@ internal fun WorkspaceHubPane(
                 onClearQuery = clearQuery,
                 position = artifactPosition,
                 selectedId = artifactSelectedId.takeIf { wide },
-                returnFocus = inactiveReturnFocus ?: artifactReturnFocus,
+                returnFocus = artifactReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = artifactFilterFocus,
                 onSelect = onSelectArtifactItem,
@@ -284,9 +282,7 @@ internal fun WorkspaceHubPane(
                 createError = createError,
                 onCreate = onCreateWorkflow,
                 restoreCreateFocus =
-                    interactive &&
-                        !handoffPending &&
-                        draftFocusAction == WorkflowDraftAction.Create,
+                    !handoffPending && draftFocusAction == WorkflowDraftAction.Create,
                 onCreateFocusRestored = onWorkflowDraftFocusRestored,
                 onScope = onSelectWorkflowScope,
                 onClearQuery = clearQuery,
@@ -296,7 +292,7 @@ internal fun WorkspaceHubPane(
                         it.id == id && it.matches(workflowRoute.scope, searchState.keyword)
                     } != false
                 },
-                returnFocus = inactiveReturnFocus ?: workflowReturnFocus,
+                returnFocus = workflowReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = workflowFilterFocus,
             )
@@ -312,7 +308,7 @@ internal fun WorkspaceHubPane(
                 position = connectorPosition,
                 announcements = connectorAnnouncements,
                 selected = connectorSelectedSlug.takeIf { wide },
-                returnFocus = inactiveReturnFocus ?: connectorReturnFocus,
+                returnFocus = connectorReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = connectorFilterFocus,
                 rowStillPresent = { slug ->

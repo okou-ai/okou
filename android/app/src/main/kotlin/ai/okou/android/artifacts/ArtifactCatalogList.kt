@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
@@ -177,7 +176,7 @@ internal fun ArtifactCatalogBody(
     val canChooseAlternative =
         returnRequest != null && returnRow == null && page?.items?.isNotEmpty() == true
 
-    if (model != null && LocalWorkspacePaneInteractive.current) {
+    if (model != null) {
         LoadNextArtifactPage(
             position,
             page.takeIf { failure == null && reading == null },

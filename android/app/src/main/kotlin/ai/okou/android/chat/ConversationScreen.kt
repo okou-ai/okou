@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
@@ -1255,9 +1254,7 @@ internal fun ConversationRoute(
                                                     usageOpened =
                                                         usageRun != null &&
                                                             usageRun == usageSelection,
-                                                    active =
-                                                        visible &&
-                                                            LocalWorkspacePaneInteractive.current,
+                                                    active = visible,
                                                 )
                                             }
                                         }

@@ -84,6 +84,12 @@ in the preview's Snackbar. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
+Opening an inline artifact, opening a preview from conversation Resources,
+opening a document's image sequence, and following a preview's source
+conversation use [horizontal shared-axis motion](../shared/components.md#motion).
+Back reverses the transition and restores the source. The viewer's own
+full-screen dialog expansion and media paging keep their existing motion.
+
 ## Continuous browsing
 
 Start at the clicked item and lock source, query, filters and order.
@@ -378,6 +384,9 @@ cancelling system UI restores item, zoom, scroll and focus.
   file identity, preview fragment, authorized thumbnail and original. Keep signed
   external files on direct transfer, and reject authenticated upload links from
   other trusted frontends as well as unrelated origins.
+- Open an artifact from Resources, open an image from its document and return
+  through both pages. Check that each exit preserves the visible content, and
+  that Back restores reading position and the opening control.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.
