@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1256.0](https://github.com/okou-ai/okou/compare/app-v0.1255.2...app-v0.1256.0) (2026-12-10)
+
+
+### Features
+
+* **app:** add gated app downloads to channels ([#55466](https://github.com/okou-ai/okou/issues/55466)) ([93916bb](https://github.com/okou-ai/okou/commit/93916bb7365d64f7fa5472f180baec98afdf3b8e))
+* **app:** prioritize permissions in compact audit history ([#55469](https://github.com/okou-ai/okou/issues/55469)) ([0aa4d67](https://github.com/okou-ai/okou/commit/0aa4d6754db085eddf040f91918ad6689ffde140))
+
+
+### Bug Fixes
+
+* **app:** shorten website example all labels across locales ([#55468](https://github.com/okou-ai/okou/issues/55468)) ([74d535d](https://github.com/okou-ai/okou/commit/74d535dcc10024c2e940a35964d7cf10dc4c43db))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.937.0
+    * @okouai/ui bumped to 1.28.3
+
 ## [0.1255.2](https://github.com/okou-ai/okou/compare/app-v0.1255.1...app-v0.1255.2) (2026-12-10)
 
 

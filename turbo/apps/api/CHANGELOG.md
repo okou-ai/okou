@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.17.1](https://github.com/okou-ai/okou/compare/api-v3.17.0...api-v3.17.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **api:** detect gmail bounces in nested mime parts ([#55472](https://github.com/okou-ai/okou/issues/55472)) ([d97950c](https://github.com/okou-ai/okou/commit/d97950c5bbe5def723722f05e1d2a940e56f80f2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.937.0
+    * @okouai/db bumped to 3.7.4
+    * @okouai/pi-agent-runtime bumped to 1.54.17
+
 ## [3.17.0](https://github.com/okou-ai/okou/compare/api-v3.16.0...api-v3.17.0) (2026-12-10)
 
 

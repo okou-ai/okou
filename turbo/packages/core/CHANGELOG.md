@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.937.0](https://github.com/okou-ai/okou/compare/core-v8.936.1...core-v8.937.0) (2026-12-10)
+
+
+### Features
+
+* **app:** add gated app downloads to channels ([#55466](https://github.com/okou-ai/okou/issues/55466)) ([93916bb](https://github.com/okou-ai/okou/commit/93916bb7365d64f7fa5472f180baec98afdf3b8e))
+
 ## [8.936.1](https://github.com/okou-ai/okou/compare/core-v8.936.0...core-v8.936.1) (2026-12-10)
 
 

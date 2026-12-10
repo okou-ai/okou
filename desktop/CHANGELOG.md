@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/okou-ai/okou/compare/desktop-v1.2.0...desktop-v1.3.0) (2026-12-10)
+
+
+### Features
+
+* **remote:** unify exec, upload, download, and pipe over okou pipe ([#55431](https://github.com/okou-ai/okou/issues/55431)) ([8fc8676](https://github.com/okou-ai/okou/commit/8fc8676bf5072796e72b8b496a3aa2cbe13c4d91))
+
 ## [1.2.0](https://github.com/okou-ai/okou/compare/desktop-v1.1.0...desktop-v1.2.0) (2026-12-09)
 
 
