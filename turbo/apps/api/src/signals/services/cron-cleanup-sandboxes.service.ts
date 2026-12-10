@@ -164,6 +164,8 @@ interface CleanupCutoffs {
 interface MaintenanceTerminalSideEffectsInput {
   readonly runId: string;
   readonly orgId: string;
+  readonly userId: string;
+  readonly chatThreadId: string | null;
   readonly deliveryNotification?: {
     readonly userId: string;
     readonly chatThreadId: string;
@@ -196,6 +198,8 @@ const dispatchMaintenanceTerminalSideEffects$ = command(
         firstTerminalTransition: true,
         runId: input.runId,
         orgId: input.orgId,
+        userId: input.userId,
+        chatThreadId: input.chatThreadId,
         status: "failed",
         ...(input.deliveryNotification
           ? { deliveryNotification: input.deliveryNotification }
@@ -258,6 +262,8 @@ const cleanupSingleRun$ = command(
         {
           runId: run.id,
           orgId: committed.orgId,
+          userId: committed.userId,
+          chatThreadId: committed.chatThreadId,
           ...(committed.chatThreadId !== null
             ? {
                 deliveryNotification: {
@@ -365,6 +371,8 @@ const redriveTerminalLifecycle$ = command(
         firstTerminalTransition: false,
         runId: candidate.runId,
         orgId: candidate.orgId,
+        userId: candidate.userId,
+        chatThreadId: null,
         status: candidate.status === "completed" ? "completed" : "failed",
       },
       signal,

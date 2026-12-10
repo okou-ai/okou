@@ -746,9 +746,11 @@ class ChatListModel(
                 if (changes.resync) {
                     history.invalidate()
                     history.invalidateDetail()
+                    history.invalidateUsage()
                 } else {
                     changes.messageThreads.forEach { history.invalidateLive(it) }
                     changes.detailThreads.forEach { history.invalidateDetail(it) }
+                    changes.usageThreads.forEach { history.invalidateUsage(it) }
                 }
                 if (changes.resync || changes.messageThreads.isNotEmpty()) warming.invalidate()
                 if (

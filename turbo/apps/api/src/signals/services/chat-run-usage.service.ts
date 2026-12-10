@@ -1,13 +1,15 @@
 import type { ChatEventUsagePayload } from "@okouai/api-contracts/contracts/chat-threads";
 import { CHAT_THREAD_USAGE_RUN_LIMIT } from "@okouai/api-contracts/validators/chat-threads";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { command } from "ccstate";
 import {
   and,
   eq,
   inArray,
+  isNotNull,
   isNull,
   max,
   notExists,
@@ -15,128 +17,94 @@ import {
   sql,
   sum,
 } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
   pgInt8ToSafeIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { writeDb$ } from "../external/db";
-import { buildFinalizedUsageRelation } from "./finalized-usage-relation";
 import {
   modelCatalog$,
   resolveUsageModelDisplayName,
   type ModelCatalog,
 } from "./model-catalog.service";
 
-const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"] as const;
-
-interface RunUsageScope {
-  readonly runIds: readonly string[];
-  readonly threadId?: string;
-  readonly orgId?: string;
-  readonly userId?: string;
+interface ThreadTurnUsageScope {
+  readonly chatEventIds: readonly string[];
+  readonly threadId: string;
+  readonly orgId: string;
+  readonly userId: string;
 }
 
-/** SQL only. Canonical billing identity survives raw-event compaction and run erasure. */
-function settledRunUsageQuery(args: RunUsageScope) {
-  const usage = buildFinalizedUsageRelation();
+const pendingUsage = alias(usageEvent, "pending_usage");
+
+/**
+ * SQL only. Validates each turn trigger `chat_event` by primary key against the
+ * thread and reads only settled rows from the 4-day hot `usage_event` ledger.
+ * Turns that are still active, have pending usage, were compacted into hourly
+ * rollups (>4 days), or were archived out of `chat_events` (>30 days) return no
+ * per-turn breakdown.
+ */
+function settledTurnUsageQuery(args: ThreadTurnUsageScope) {
   const query = new QueryBuilder();
-  const runId = sql`COALESCE(${usage.billingRunId}, ${usage.runId})`;
-  const provider = sql`COALESCE(NULLIF(${usage.provider}, ''), 'unknown')`;
+  const provider = sql`COALESCE(NULLIF(${usageEvent.provider}, ''), 'unknown')`;
   return query
     .select({
-      runId: sql`${runId}::text`.mapWith(pgTextDecoder).as("run_id"),
-      chatThreadId: chatThreads.id,
-      orgId: usage.orgId,
-      userId: chatThreads.userId,
-      kind: usage.kind,
+      runId: sql`${usageEvent.runId}::text`.mapWith(pgTextDecoder).as("run_id"),
+      kind: usageEvent.kind,
       provider: provider.mapWith(pgTextDecoder).as("provider"),
-      credits: sql`COALESCE(${sum(usage.creditsCharged)}, 0)::bigint`
+      credits: sql`COALESCE(${sum(usageEvent.creditsCharged)}, 0)::bigint`
         .mapWith(pgInt8ToSafeIntegerDecoder)
         .as("credits"),
-      settledAt:
-        sql`COALESCE(${max(billingRunAttribution.runCompletedAt)}, ${max(billingRunAttribution.runStartedAt)})`
-          .mapWith(billingRunAttribution.runStartedAt)
-          .as("settled_at"),
+      settledAt: max(usageEvent.processedAt)
+        .mapWith(usageEvent.createdAt)
+        .as("settled_at"),
     })
-    .from(usage)
-    .leftJoin(
-      billingRunAttribution,
-      and(
-        eq(billingRunAttribution.runId, usage.billingRunId),
-        eq(billingRunAttribution.orgId, usage.orgId),
-        eq(billingRunAttribution.userId, usage.userId),
-      ),
-    )
+    .from(usageEvent)
     .innerJoin(
-      chatThreads,
+      chatEvents,
       and(
-        eq(chatThreads.id, billingRunAttribution.threadId),
-        eq(chatThreads.userId, usage.userId),
-        eq(chatThreads.orgId, usage.orgId),
+        eq(chatEvents.id, usageEvent.runId),
+        eq(chatEvents.chatThreadId, args.threadId),
       ),
     )
     .where(
       and(
-        or(
-          inArray(usage.billingRunId, [...args.runIds]),
-          and(
-            isNull(usage.billingRunId),
-            inArray(usage.runId, [...args.runIds]),
-          ),
-        ),
-        args.threadId === undefined
-          ? undefined
-          : eq(chatThreads.id, args.threadId),
-        args.orgId === undefined
-          ? undefined
-          : eq(chatThreads.orgId, args.orgId),
-        args.userId === undefined
-          ? undefined
-          : eq(chatThreads.userId, args.userId),
-        or(
-          // Historical unavailable lifecycle keeps the former absent-Run behavior.
-          eq(billingRunAttribution.runLifecycleContext, "legacy_unavailable"),
-          and(
-            eq(billingRunAttribution.runLifecycleContext, "captured"),
-            inArray(billingRunAttribution.runTerminalStatus, [
-              ...TERMINAL_RUN_STATUSES,
-            ]),
-          ),
+        eq(usageEvent.orgId, args.orgId),
+        eq(usageEvent.userId, args.userId),
+        eq(usageEvent.status, "processed"),
+        isNotNull(usageEvent.processedAt),
+        inArray(usageEvent.runId, [...args.chatEventIds]),
+        or(isNull(usageEvent.threadId), eq(usageEvent.threadId, args.threadId)),
+        notExists(
+          query
+            .select({ runId: activeAgentRuns.runId })
+            .from(activeAgentRuns)
+            .where(eq(activeAgentRuns.runId, usageEvent.runId)),
         ),
         notExists(
           query
-            .select({ id: usageEvent.id })
-            .from(usageEvent)
+            .select({ id: pendingUsage.id })
+            .from(pendingUsage)
             .where(
               and(
-                eq(usageEvent.orgId, usage.orgId),
-                eq(usageEvent.userId, usage.userId),
-                eq(usageEvent.status, "pending"),
-                sql`COALESCE(${usageEvent.billingRunId}, ${usageEvent.runId}) = ${runId}`,
+                eq(pendingUsage.orgId, usageEvent.orgId),
+                eq(pendingUsage.userId, usageEvent.userId),
+                eq(pendingUsage.status, "pending"),
+                eq(pendingUsage.runId, usageEvent.runId),
               ),
             ),
         ),
       ),
     )
-    .groupBy(
-      runId,
-      chatThreads.id,
-      usage.orgId,
-      chatThreads.userId,
-      usage.kind,
-      provider,
-    )
-    .orderBy(runId, usage.kind, provider)
-    .as("settled_run_usage");
+    .groupBy(usageEvent.runId, usageEvent.kind, provider)
+    .orderBy(usageEvent.runId, usageEvent.kind, provider)
+    .as("settled_turn_usage");
 }
 
-interface RunUsageRow {
+interface TurnUsageRow {
   readonly runId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
   readonly kind: string;
   readonly provider: string;
   readonly credits: number;
@@ -147,23 +115,24 @@ function isModelUsageKind(kind: string): boolean {
   return kind === "model" || kind.startsWith("model/");
 }
 
-function groupRunUsage(rows: readonly RunUsageRow[], catalog?: ModelCatalog) {
+function groupTurnUsage(rows: readonly TurnUsageRow[], catalog?: ModelCatalog) {
   const grouped = new Map<
     string,
     {
       runId: string;
-      chatThreadId: string;
-      orgId: string;
-      userId: string;
+      settledAtMs: number;
       usage: ChatEventUsagePayload;
     }
   >();
   for (const row of rows) {
-    const run = grouped.get(row.runId) ?? {
+    const rowSettledAtMs = row.settledAt.getTime();
+    const existing = grouped.get(row.runId);
+    const settledAtMs = existing
+      ? Math.max(existing.settledAtMs, rowSettledAtMs)
+      : rowSettledAtMs;
+    const run = existing ?? {
       runId: row.runId,
-      chatThreadId: row.chatThreadId,
-      orgId: row.orgId,
-      userId: row.userId,
+      settledAtMs,
       usage: {
         version: 1 as const,
         totalCredits: 0,
@@ -203,49 +172,39 @@ function groupRunUsage(rows: readonly RunUsageRow[], catalog?: ModelCatalog) {
           },
         ];
     grouped.set(row.runId, {
-      ...run,
+      runId: row.runId,
+      settledAtMs,
       usage: {
         ...run.usage,
+        settledAt: new Date(settledAtMs).toISOString(),
         totalCredits: run.usage.totalCredits + credits,
         breakdown,
       },
     });
   }
-  return [...grouped.values()];
+  return [...grouped.values()].map(({ runId, usage }) => {
+    return { runId, usage };
+  });
 }
-
-export const readSettledRunUsage$ = command(
-  async ({ get, set }, args: RunUsageScope, signal: AbortSignal) => {
-    if (
-      args.runIds.length === 0 ||
-      args.runIds.length > CHAT_THREAD_USAGE_RUN_LIMIT
-    ) {
-      throw new Error("Invalid chat usage batch size");
-    }
-    const db = set(writeDb$);
-    const rows = await db.select().from(settledRunUsageQuery(args));
-    signal.throwIfAborted();
-    const catalog = rows.some((row) => {
-      return isModelUsageKind(row.kind);
-    })
-      ? await get(modelCatalog$)
-      : undefined;
-    signal.throwIfAborted();
-    return groupRunUsage(rows, catalog);
-  },
-);
 
 export const readChatThreadUsage$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly threadId: string;
       readonly orgId: string;
       readonly userId: string;
-      readonly runIds: readonly string[];
+      readonly chatEventIds: readonly string[];
     },
     signal: AbortSignal,
   ) => {
+    const uniqueIds = [...new Set(args.chatEventIds)];
+    if (
+      uniqueIds.length === 0 ||
+      uniqueIds.length > CHAT_THREAD_USAGE_RUN_LIMIT
+    ) {
+      throw new Error("Invalid chat usage batch size");
+    }
     const db = set(writeDb$);
     const [thread] = await db
       .select({ id: chatThreads.id })
@@ -262,11 +221,18 @@ export const readChatThreadUsage$ = command(
     if (!thread) {
       return null;
     }
-    const runs = await set(readSettledRunUsage$, args, signal);
+    const rows = await db
+      .select()
+      .from(settledTurnUsageQuery({ ...args, chatEventIds: uniqueIds }));
+    signal.throwIfAborted();
+    const catalog = rows.some((row) => {
+      return isModelUsageKind(row.kind);
+    })
+      ? await get(modelCatalog$)
+      : undefined;
+    signal.throwIfAborted();
     return {
-      runs: runs.map(({ runId, usage }) => {
-        return { runId, usage };
-      }),
+      runs: groupTurnUsage(rows, catalog),
     };
   },
 );

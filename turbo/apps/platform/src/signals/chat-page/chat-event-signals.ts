@@ -297,7 +297,7 @@ export interface ChatEventSignals extends ChatEventProjectionSignals {
   readonly threadId: string;
   readonly chatEvents$: Computed<ChatEvent[]>;
   readonly newResponseRunIds$: Computed<ReadonlySet<string>>;
-  readonly lastUsageEventIdByRunId$: Computed<ReadonlyMap<string, string>>;
+  readonly terminatedRunIds$: Computed<ReadonlySet<string>>;
   readonly hasOptimisticUserMessage$: Computed<boolean>;
   readonly serverRunState$: Computed<RunIndicatorState>;
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
@@ -323,7 +323,7 @@ export function createChatEventSignals(threadId: string): ChatEventSignals {
     threadId,
     chatEvents$: events.chatEvents$,
     newResponseRunIds$: events.newResponseRunIds$,
-    lastUsageEventIdByRunId$: events.lastUsageEventIdByRunId$,
+    terminatedRunIds$: events.terminatedRunIds$,
     ...createChatEventProjectionSignals(events.chatEvents$),
     hasOptimisticUserMessage$: events.hasOptimisticUserMessage$,
     serverRunState$: events.serverRunState$,

@@ -1,18 +1,9 @@
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
 import { command } from "ccstate";
-import { and, eq, sql } from "drizzle-orm";
-import { pgTextDecoder } from "../../lib/db-structured-result";
-import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { settle } from "../utils";
 import type { SandboxAuth } from "../../types/auth";
 import { writeDb$ } from "../external/db";
-import {
-  attributedUsageIdentity,
-  managedAttributionQuery,
-  managedAttributionWrite,
-} from "./managed-usage-attribution";
 import { xResourceClockQuery } from "./x-resource-usage-lifecycle";
 import {
   type UsageBody,
@@ -39,7 +30,7 @@ export const ingestXResourceUsage$ = command(
     const actor = { orgId: auth.orgId, userId: auth.userId, runId: body.runId };
     const db = set(writeDb$);
     const outcome = await settle(
-      // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: ordered source reservations, global resource claims, billable winner quantities and immutable Run attribution must commit or roll back together; single-statement alternative: one snapshot cannot read committed conflict receipts or fresh Run completion after native waits, so later READ COMMITTED clock and Run checks must reject the whole batch without leaving claims or placeholders.
+      // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: ordered source reservations, global resource claims, and billable winner quantities must commit or roll back together; single-statement alternative: one snapshot cannot read committed conflict receipts or fresh Run completion after native waits, so later READ COMMITTED clock and Run checks must reject the whole batch without leaving claims or placeholders.
       db.transaction(
         async (tx) => {
           const [run] = await tx.select().from(xUsageRunQuery(actor));
@@ -53,38 +44,17 @@ export const ingestXResourceUsage$ = command(
           if (billable.length === 0) {
             return;
           }
-          let [attribution] = await tx
-            .select()
-            .from(managedAttributionQuery(body.runId));
-          if (!attribution) {
-            const capture = managedAttributionWrite({ actor }, run);
-            [attribution] = await tx
-              .insert(billingRunAttribution)
-              .values(capture.values)
-              .onConflictDoUpdate(capture.conflict)
-              .returning({
-                runId: billingRunAttribution.runId,
-                orgId: billingRunAttribution.orgId,
-                userId: billingRunAttribution.userId,
-                startedAt:
-                  sql`${billingRunAttribution.runStartedAt}::text`.mapWith(
-                    pgTextDecoder,
-                  ),
-              });
-            if (!attribution) {
-              throw new Error("X usage attribution conflicts with history");
-            }
-          }
-          const identity = attributedUsageIdentity({ actor }, run, attribution);
+          const threadId = auth.threadId ?? run.threadId ?? null;
           // Reserve all ordered source identities before any shared resource identity.
           const inserted = await tx
             .insert(usageEvent)
             .values(
               billable.map((event) => {
                 return {
-                  ...identity,
                   orgId: auth.orgId,
                   userId: auth.userId,
+                  runId: body.runId,
+                  threadId,
                   kind: event.kind,
                   provider: event.provider,
                   category: event.category,
@@ -135,17 +105,6 @@ export const ingestXResourceUsage$ = command(
           checkObservationTimes(claimedAt?.at, events, current);
           // Zero results keep resource claims but no usage receipt, matching existing replay semantics.
           await tx.execute(resourceUsagePublicationSql(claims, reads));
-          if (owned.size > 0) {
-            await tx
-              .update(billingRunAttribution)
-              .set({ usageObserved: true })
-              .where(
-                and(
-                  eq(billingRunAttribution.runId, body.runId),
-                  eq(billingRunAttribution.usageObserved, false),
-                ),
-              );
-          }
           signal.throwIfAborted();
         },
         { isolationLevel: "read committed" },
@@ -154,11 +113,7 @@ export const ingestXResourceUsage$ = command(
     );
     signal.throwIfAborted();
     if (!outcome.ok) {
-      // No Run row lock: a Run deleted after the admission read fails the
-      // usage insert's FK check once; that is the deterministic not-found.
-      throw isForeignKeyViolation(outcome.error)
-        ? new XResourceUsageError(404, "Run not found")
-        : outcome.error;
+      throw outcome.error;
     }
   },
 );

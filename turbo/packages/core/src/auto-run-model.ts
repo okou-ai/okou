@@ -57,6 +57,8 @@ export function isAutoRunKeyVendor(vendor: string): boolean {
 }
 export const AUTO_RUN_UPSTREAM_MODEL = "@preset/okou-1-0";
 export const AUTO_RUN_PRICING_PROVIDER = "okou-1.0";
+/** Zero-priced usage provider key for platform proactive model runs. */
+export const PROACTIVE_USAGE_PRICING_PROVIDER = "@preset/okou-proactive";
 
 /** Canonical captured Auto bills its runtime; old captures keep their original key. */
 export function autoRunBillingProvider(

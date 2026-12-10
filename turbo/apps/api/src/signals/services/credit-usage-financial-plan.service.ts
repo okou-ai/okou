@@ -1,4 +1,3 @@
-import { isPlatformPaidPolicy } from "./platform-paid-run.service";
 import type { PricedUsageEvent } from "./credit-usage-pricing";
 import { planUsageCharges } from "./credit-usage-settlement-plan";
 
@@ -11,7 +10,7 @@ export function usageFinancialPlan(
   const freeOnly =
     priced.length > 0 &&
     priced.every((event) => {
-      return isPlatformPaidPolicy(event.record.creditChargePolicy);
+      return event.grossCredits === 0;
     });
   return { at, priced, charges, freeOnly };
 }

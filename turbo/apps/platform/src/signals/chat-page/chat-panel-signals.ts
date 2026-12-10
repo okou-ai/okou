@@ -80,6 +80,7 @@ export interface MessageListSignals {
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
+  readonly reloadUsage$: Command<void, []>;
   readonly initialEventsReady$: Computed<boolean>;
   readonly assistantErrorRecovery$: Computed<
     Promise<AssistantErrorRecovery | null>

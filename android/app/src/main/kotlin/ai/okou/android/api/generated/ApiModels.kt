@@ -15500,7 +15500,8 @@ typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
 
 @Serializable
 data class ChatThreadUsageRequest(
-    val `runIds`: List<String>,
+    val `chatEventIds`: List<String>? = null,
+    val `runIds`: List<String>? = null,
 )
 
 @Serializable

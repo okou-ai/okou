@@ -34,6 +34,7 @@ data class ChatChanges(
     val readCursor: Boolean = false,
     val messageThreads: Set<String> = emptySet(),
     val detailThreads: Set<String> = emptySet(),
+    val usageThreads: Set<String> = emptySet(),
     val artifactThreads: Set<String> = emptySet(),
     val forYou: Boolean = false,
     val remoteDevices: Boolean = false,
@@ -54,6 +55,7 @@ data class ChatChanges(
             readCursor || other.readCursor,
             messageThreads + other.messageThreads,
             detailThreads + other.detailThreads,
+            usageThreads + other.usageThreads,
             artifactThreads + other.artifactThreads,
             forYou || other.forYou,
             remoteDevices || other.remoteDevices,
@@ -94,6 +96,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
     return when (name) {
         "chatThreadMessageCreated" -> ChatChanges(messageThreads = setOf(id))
         "chatThreadDetailChanged" -> ChatChanges(detailThreads = setOf(id))
+        "chatThreadUsageChanged" -> ChatChanges(usageThreads = setOf(id))
         "chatArtifactCatalogChanged" -> ChatChanges(artifactThreads = setOf(id))
         "mailDraftChanged" -> ChatChanges(mailDraftIds = setOf(id.lowercase()))
         "browserUserActionChanged" -> ChatChanges(browserUserActionThreads = setOf(id.lowercase()))

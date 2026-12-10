@@ -544,15 +544,15 @@ internal fun ConversationRoute(
                 restored != null && (waitingForAnchor || waitingForSearch)
         val visibleTimeline = if (showTimeline) timeline else emptyList()
         val usageStore = model.runUsage
-        val usageHints =
+        val terminatedRuns =
             transcript
-                ?.usageHints
+                ?.terminatedRunIds
                 ?.takeIf { usageStore != null && usageAuthorized && !missing }
                 .orEmpty()
         val usageAnchors =
-            remember(visibleTimeline, usageHints, shareVisit) {
-                if (usageHints.isEmpty() || shareVisit != null) emptyMap()
-                else runUsageAnchors(visibleTimeline, usageHints)
+            remember(visibleTimeline, terminatedRuns, shareVisit) {
+                if (terminatedRuns.isEmpty() || shareVisit != null) emptyMap()
+                else runUsageAnchors(visibleTimeline, terminatedRuns)
             }
         val latestUsageAnchors by rememberUpdatedState(usageAnchors)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -594,7 +594,7 @@ internal fun ConversationRoute(
         var usageSelection by remember(threadId) { mutableStateOf<String?>(null) }
         val selectedUsage =
             usageSelection
-                ?.takeIf { visible && it in usageHints && shareVisit == null }
+                ?.takeIf { visible && it in terminatedRuns && shareVisit == null }
                 ?.let { usageResults[it]?.usage }
         LaunchedEffect(usageSelection, selectedUsage) {
             if (selectedUsage == null) usageSelection = null
@@ -622,7 +622,7 @@ internal fun ConversationRoute(
             return hasVisibleReplyActions(
                 reply = entry.replyTarget?.message,
                 canShare = shareReplyAction(entry) != null,
-                usageHint = usageHints[usageRun],
+                usageRunId = usageRun,
                 usageResult = usageResults[usageRun],
                 debugRunId = debugRunId(entry),
             )
@@ -1190,7 +1190,7 @@ internal fun ConversationRoute(
                                                 hasVisibleReplyActions(
                                                     reply = entry.replyTarget?.message,
                                                     canShare = shareAction != null,
-                                                    usageHint = usageHints[usageRun],
+                                                    usageRunId = usageRun,
                                                     usageResult = usageResults[usageRun],
                                                     debugRunId = entryDebugRunId,
                                                 )
@@ -1261,7 +1261,7 @@ internal fun ConversationRoute(
                                                     shareOpened =
                                                         shareReplyId != null &&
                                                             shareReplyId == reply?.message?.id,
-                                                    usageHint = usageHints[usageRun],
+                                                    usageRunId = usageRun,
                                                     usageResult = usageResults[usageRun],
                                                     onUsage = { usageSelection = usageRun },
                                                     usageOpened =
@@ -1419,13 +1419,13 @@ private val TimelineFixedKeys =
 /** The timeline is newest first, including any status row following the reply. */
 internal fun runUsageAnchors(
     timeline: List<ConversationTimelineRow>,
-    hints: Map<String, String>,
+    terminatedRuns: Set<String>,
 ): Map<Any, String> = buildMap {
     val anchored = hashSetOf<String>()
     for (row in timeline) {
         val message = row as? ConversationMessage ?: continue
         val run = message.message.runId ?: continue
-        if (message.turnEnd && run in hints && anchored.add(run)) put(message.key, run)
+        if (message.turnEnd && run in terminatedRuns && anchored.add(run)) put(message.key, run)
     }
 }
 

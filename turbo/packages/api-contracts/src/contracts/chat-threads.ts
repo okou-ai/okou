@@ -609,8 +609,20 @@ export const chatThreadUsageContract = c.router({
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
-      runIds: array(uuid()).min(1).max(CHAT_THREAD_USAGE_RUN_LIMIT),
-    }),
+      chatEventIds: array(uuid())
+        .min(1)
+        .max(CHAT_THREAD_USAGE_RUN_LIMIT)
+        .optional(),
+      runIds: array(uuid()).min(1).max(CHAT_THREAD_USAGE_RUN_LIMIT).optional(),
+    }).refine(
+      (value) => {
+        return (
+          (value.chatEventIds?.length ?? 0) > 0 ||
+          (value.runIds?.length ?? 0) > 0
+        );
+      },
+      { message: "Either chatEventIds or runIds is required" },
+    ),
     responses: {
       200: object({
         runs: array(

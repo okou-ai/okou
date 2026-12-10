@@ -6,7 +6,6 @@ import {
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
 import { rootSignal$ } from "../context/root";
-import { platformPaidRunCreditAccess$ } from "./platform-paid-run.service";
 import {
   featureSwitchContextFromRows,
   userFeatureSwitchRowCondition,
@@ -86,6 +85,7 @@ import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import {
   AUTO_RUN_KEY_VENDORS,
   AUTO_RUN_PROVIDER,
+  PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
 import {
   connectorCatalog,
@@ -578,6 +578,25 @@ function mergeExpiresAt(
 type BillableFirewallCacheExpiry =
   { readonly expiresAt?: number } | ResolveFirewallAuthErrorResult;
 
+function isManagedBuiltInModelFirewallRequest(body: FirewallAuthBody): boolean {
+  if (body.matchedFirewall !== undefined) {
+    return false;
+  }
+  const referenced = collectReferencedKeys(
+    body.authHeaders,
+    body.authBase,
+    body.authQuery,
+    body.authAwsSigv4,
+  );
+  const managedSecretName = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
+  return (
+    referenced.secrets.size === 1 &&
+    referenced.secrets.has(managedSecretName) &&
+    !Object.hasOwn(body.secretConnectorMap ?? {}, managedSecretName) &&
+    !Object.hasOwn(body.secretConnectorMetadataMap ?? {}, managedSecretName)
+  );
+}
+
 export const resolveBillableFirewallCacheExpiry$ = command(
   async (
     { set },
@@ -595,6 +614,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
       .select({
         status: agentRuns.status,
         triggerSource: agentRuns.triggerSource,
+        modelUsageProvider: agentRuns.modelUsageProvider,
       })
       .from(agentRuns)
       .where(
@@ -651,13 +671,13 @@ export const resolveBillableFirewallCacheExpiry$ = command(
       }
     }
     if (
-      (await set(platformPaidRunCreditAccess$, params.auth, signal)) === "free"
+      run.modelUsageProvider === PROACTIVE_USAGE_PRICING_PROVIDER &&
+      isManagedBuiltInModelFirewallRequest(params.body)
     ) {
-      const leaseSeconds = isFreeDataRouterRun
-        ? LOW_BILLABLE_FIREWALL_LEASE_SECONDS
-        : NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS;
       return {
-        expiresAt: Math.floor(nowDate().getTime() / 1000) + leaseSeconds,
+        expiresAt:
+          Math.floor(nowDate().getTime() / 1000) +
+          NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS,
       };
     }
     const spendableCredits =

@@ -42,7 +42,6 @@ import {
 import { resolveProviderReferenceUrls$ } from "./provider-reference-url.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
 import { processUsageEventKeys$ } from "./credit-usage.service";
-import { platformPaidRunCreditAccess$ } from "./platform-paid-run.service";
 import {
   builtInGenerationImageUsageKeys,
   builtInGenerationUsageIdempotencyKey,
@@ -275,8 +274,6 @@ const settleStoredOpenAiImageJob$ = command(
         orgId: job.orgId,
         userId: job.userId,
         runId: job.runId ?? undefined,
-        billingRunId: job.billingRunId,
-        billingContext: job.billingContext,
         generation: { model: options.model, billing: settlement.billing },
       },
       signal,
@@ -287,8 +284,6 @@ const settleStoredOpenAiImageJob$ = command(
         orgId: job.orgId,
         userId: job.userId,
         runId: job.runId ?? undefined,
-        billingRunId: job.billingRunId,
-        billingContext: job.billingContext,
         events,
       },
       signal,
@@ -303,30 +298,17 @@ const settleStoredOpenAiImageJob$ = command(
       },
       signal,
     );
-    const access = await set(
-      platformPaidRunCreditAccess$,
-      {
-        orgId: job.orgId,
-        userId: job.userId,
-        runId: job.billingRunId ?? job.runId ?? undefined,
-      },
-      signal,
-    );
-    const orchestrationCredits =
-      access === "standard"
-        ? events.reduce((total, event) => {
-            const price = pricing.find((entry) => {
-              return entry.category === event.category;
-            });
-            if (!price) {
-              throw new Error("Missing OpenAI orchestration pricing");
-            }
-            return (
-              total +
-              Math.ceil((event.quantity * price.unitPrice) / price.unitSize)
-            );
-          }, 0)
-        : 0;
+    const orchestrationCredits = events.reduce((total, event) => {
+      const price = pricing.find((entry) => {
+        return entry.category === event.category;
+      });
+      if (!price) {
+        throw new Error("Missing OpenAI orchestration pricing");
+      }
+      return (
+        total + Math.ceil((event.quantity * price.unitPrice) / price.unitSize)
+      );
+    }, 0);
     await set(
       completeBuiltInGenerationJob$,
       {
@@ -415,8 +397,6 @@ const advanceOpenAiImageJob$ = command(
         orgId: job.orgId,
         userId: job.userId,
         runId: job.runId ?? undefined,
-        billingRunId: job.billingRunId,
-        billingContext: job.billingContext,
         privateArtifacts: builtInGenerationIsPrivate(job.request),
         pricing,
         generation,

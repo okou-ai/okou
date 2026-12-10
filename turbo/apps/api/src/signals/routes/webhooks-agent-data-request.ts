@@ -42,7 +42,12 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const [registered] = await db
     .insert(dataRouterRequests)
-    .values({ requestId: body.data.requestId, runId: run.id })
+    .values({
+      requestId: body.data.requestId,
+      runId: run.id,
+      orgId: auth.orgId,
+      userId: auth.userId,
+    })
     .onConflictDoNothing()
     .returning({ requestId: dataRouterRequests.requestId });
   signal.throwIfAborted();

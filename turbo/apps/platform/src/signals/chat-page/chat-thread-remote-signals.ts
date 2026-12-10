@@ -42,6 +42,7 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 
 interface ChatThreadRealtimeInvalidations {
   readonly automations: RealtimeInvalidationCommands;
+  readonly usage: RealtimeInvalidationCommands;
 }
 
 interface ChatThreadRealtimeHandlers {
@@ -105,6 +106,7 @@ function changedModelSettingsPatch(args: {
 type ChatRealtimeSubscription =
   | {
       readonly kind: "invalidate";
+      readonly scope?: "credential" | "user";
       readonly topic: string;
       readonly invalidations: RealtimeInvalidationCommands;
     }
@@ -224,6 +226,12 @@ export const subscribeChatThreadRealtime$ = command(
         invalidations: invalidations.automations,
       },
       {
+        kind: "invalidate",
+        scope: "credential",
+        topic: `chatThreadUsageChanged:${threadId}`,
+        invalidations: invalidations.usage,
+      },
+      {
         kind: "command",
         topic: `chatThreadWorkflowsChanged:${threadId}`,
         loopCommand$: handlers.onWorkflowsChanged$,
@@ -240,6 +248,9 @@ export const subscribeChatThreadRealtime$ = command(
         set(
           setAblyInvalidationLoop$,
           {
+            ...(subscription.scope === undefined
+              ? {}
+              : { scope: subscription.scope }),
             topic: subscription.topic,
             invalidations: subscription.invalidations,
             options,

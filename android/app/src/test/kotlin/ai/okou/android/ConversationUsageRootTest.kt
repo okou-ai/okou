@@ -56,7 +56,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
         awaitText("148")
         assertEquals(initialBounds, actions.getUnclippedBoundsInRoot())
-        assertEquals(listOf(HISTORY_RUN), usage.reads.single().runIds)
+        assertEquals(listOf(HISTORY_RUN), usage.reads.single().chatEventIds)
         compose.onNodeWithContentDescription("Credit usage").performClick()
         awaitText("Total credits")
         compose.onNodeWithText("Recorded model name").assertIsDisplayed()
@@ -78,13 +78,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Stop this run"}]}}""",
                 ),
                 historyEventWire(HISTORY_LAST_EVENT, 2, type = "run.cancelled", payload = "null"),
-                historyEventWire(
-                    "51385000-0000-4000-8000-000000000013",
-                    3,
-                    type = "usage.recorded",
-                    payload =
-                        """{"usage":{"version":1,"totalCredits":9,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
-                ),
             ),
         )
         app.responseGate.countDown()
@@ -201,12 +194,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$longPrompt"}]}}""",
                 ),
                 historyEventWire(HISTORY_LAST_EVENT, 2, type = "run.failed", payload = "null"),
-                historyEventWire(
-                    "51385000-0000-4000-8000-000000000013",
-                    3,
-                    type = "usage.recorded",
-                    payload = "null",
-                ),
             ),
         )
         app.responseGate.countDown()
@@ -232,7 +219,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun failureCardWithoutReplyActionsKeepsTwentyDpEndClearance() {
-        ConversationUsageApiFixture(app.fixture)
+        ConversationUsageApiFixture(app.fixture, emptyRuns = true)
         val longPrompt = (1..24).joinToString("\\n") { "Checklist line $it" }
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,

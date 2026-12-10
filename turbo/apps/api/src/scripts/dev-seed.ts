@@ -323,6 +323,27 @@ export const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
   }),
   ...usageGroup(
     "model",
+    "@preset/okou-proactive",
+    withLongContextPricing(
+      [
+        ["tokens.input", 0, 1_000_000],
+        ["tokens.output", 0, 1_000_000],
+        ["tokens.cache_read", 0, 1_000_000],
+        ["tokens.cache_creation", 0, 1_000_000],
+      ],
+      1,
+      1,
+    ),
+  ),
+  {
+    kind: "model",
+    provider: "@preset/okou-proactive",
+    category: "__fallback__",
+    unitPrice: 0,
+    unitSize: 1_000_000,
+  },
+  ...usageGroup(
+    "model",
     "gpt-5.5",
     withLongContextPricing(GPT_5_5_PRICING, 2, 1.5),
   ),

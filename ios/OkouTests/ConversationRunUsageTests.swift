@@ -47,7 +47,7 @@ final class ConversationRunUsageTests: XCTestCase {
     let fixture = ConversationHistoryFixture(
       rows: [
         try row(1, type: "input.prompt", text: "Question"), try row(2, text: "Answer"),
-        try row(3, type: "run.completed"), try row(4, type: "usage.recorded")
+        try row(3, type: "run.completed")
       ],
       usage: { _ in
         reads.withLock { $0 += 1 }
@@ -67,9 +67,8 @@ final class ConversationRunUsageTests: XCTestCase {
     }
     selected = false
     conversation.reconcileVisibility()
-    fixture.append(try row(5, type: "usage.recorded"))
     total.withLock { $0 = 9 }
-    await conversation.refresh()
+    conversation.runUsage.invalidate()
     XCTAssertEqual(reads.withLock { $0 }, 1)
     selected = true
     conversation.reconcileVisibility()
@@ -96,10 +95,10 @@ final class ConversationRunUsageTests: XCTestCase {
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
-    store.update(runIDs: [Self.runID], events: [Self.runID: "event"])
+    store.update(runIDs: [Self.runID])
     try await gate.started()
-    store.update(runIDs: [], events: [Self.runID: "event"])
-    store.update(runIDs: [Self.runID], events: [Self.runID: "event"])
+    store.update(runIDs: [])
+    store.update(runIDs: [Self.runID])
     try await waitForBusinessResult { usage.states[Self.runID] == .available(Self.usage(3)) }
     gate.release()
     XCTAssertEqual(usage.states[Self.runID], .available(Self.usage(3)))
@@ -113,7 +112,7 @@ final class ConversationRunUsageTests: XCTestCase {
         try row(2, text: "Earlier work"), try row(3, text: "First reply"),
         try row(4, type: "input.prompt", text: "Supplement"),
         try row(5, text: "More work"), try row(6, text: "Final reply"),
-        try row(7, type: "run.cancelled"), try row(8, type: "usage.recorded")
+        try row(7, type: "run.cancelled")
       ], usage: { _ in Self.response(8) })
     let conversation = fixture.conversation()
     let usage = RunUsageProbe(conversation.runUsage, owner: self)
@@ -143,16 +142,15 @@ final class ConversationRunUsageTests: XCTestCase {
       rows += [
         try row(index * 4 + 1, type: "input.prompt", text: "Question", runID: runID),
         try row(index * 4 + 2, text: "Answer", runID: runID),
-        try row(index * 4 + 3, type: "run.completed", runID: runID),
-        try row(index * 4 + 4, type: "usage.recorded", runID: runID)
+        try row(index * 4 + 3, type: "run.completed", runID: runID)
       ]
     }
     let fixture = ConversationHistoryFixture(
       rows: rows,
       usage: { request in
         let body = try JSONDecoder().decode(UsageBody.self, from: chatRequestBody(request))
-        reads.withLock { $0 += body.runIds }
-        return Self.response(5, runIDs: body.runIds)
+        reads.withLock { $0 += body.chatEventIds }
+        return Self.response(5, runIDs: body.chatEventIds)
       })
     let conversation = fixture.conversation()
     let usage = RunUsageProbe(conversation.runUsage, owner: self)
@@ -192,20 +190,17 @@ final class ConversationRunUsageTests: XCTestCase {
     XCTAssertTrue(usageRuns(conversation).isEmpty)
     XCTAssertEqual(reads.withLock { $0 }, 0)
     fixture.append(try row(3, type: "run.failed"))
-    fixture.append(try row(4, type: "usage.recorded"))
     await conversation.refresh()
     try await waitForBusinessResult { usage.states[Self.runID] == .unavailable }
     response.withLock { $0 = Self.response(0) }
-    fixture.append(try row(5, type: "usage.recorded"))
-    await conversation.refresh()
+    conversation.runUsage.invalidate()
     try await waitForBusinessResult {
       usage.states[Self.runID] == .available(Self.usage(0))
     }
     response.withLock {
       $0 = ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Offline\"}}")
     }
-    fixture.append(try row(6, type: "usage.recorded"))
-    await conversation.refresh()
+    conversation.runUsage.invalidate()
     try await waitForBusinessResult {
       if case .failed = usage.states[Self.runID] { return true }
       return false
@@ -231,7 +226,7 @@ final class ConversationRunUsageTests: XCTestCase {
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
-    store.update(runIDs: [Self.runID], events: [Self.runID: "event"])
+    store.update(runIDs: [Self.runID])
     try await gate.started()
     store.close()
     let other = ChatHTTPFixture { request in
@@ -243,7 +238,7 @@ final class ConversationRunUsageTests: XCTestCase {
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let nextUsage = RunUsageProbe(next, owner: self)
     defer { next.close() }
-    next.update(runIDs: [Self.runID], events: [Self.runID: "event"])
+    next.update(runIDs: [Self.runID])
     gate.release()
     try await waitForBusinessResult { nextUsage.states[Self.runID] == .available(Self.usage(3)) }
     XCTAssertTrue(usage.states.isEmpty)
@@ -267,9 +262,9 @@ final class ConversationRunUsageTests: XCTestCase {
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
-    store.update(runIDs: [Self.runID], events: [Self.runID: "first"])
+    store.update(runIDs: [Self.runID])
     try await first.started()
-    store.update(runIDs: [Self.runID], events: [Self.runID: "replacement"])
+    store.invalidate()
     store.retry(Self.runID)
     first.release()
     try await second.started()
@@ -283,8 +278,8 @@ final class ConversationRunUsageTests: XCTestCase {
     let sizes = Mutex<[Int]>([])
     let fixture = ChatHTTPFixture { request in
       let body = try JSONDecoder().decode(UsageBody.self, from: chatRequestBody(request))
-      sizes.withLock { $0.append(body.runIds.count) }
-      return Self.response(5, runIDs: body.runIds)
+      sizes.withLock { $0.append(body.chatEventIds.count) }
+      return Self.response(5, runIDs: body.chatEventIds)
     }
     let store = ConversationRunUsageStore(
       sync: ChatSync(client: fixture.client), threadID: "thread",
@@ -292,8 +287,7 @@ final class ConversationRunUsageTests: XCTestCase {
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
     let ids = (0..<205).map { "run-\($0)" }
-    store.update(
-      runIDs: ids + ids, events: Dictionary(uniqueKeysWithValues: ids.map { ($0, "event") }))
+    store.update(runIDs: ids + ids)
     try await waitForBusinessResult {
       usage.states.count == 205
         && usage.states.values.allSatisfy { $0 == .available(Self.usage(5)) }
@@ -316,7 +310,7 @@ final class ConversationRunUsageTests: XCTestCase {
     defer { store.close() }
     let label = RunUsageProbe(store, owner: self)
     let details = RunUsageProbe(store, owner: self)
-    store.update(runIDs: [Self.runID], events: [Self.runID: "settled"])
+    store.update(runIDs: [Self.runID])
     try await gate.started()
     label.detach()
     gate.release()
@@ -333,24 +327,23 @@ final class ConversationRunUsageTests: XCTestCase {
         return $0
       }
       let body = try JSONDecoder().decode(UsageBody.self, from: chatRequestBody(request))
-      return Self.response(count > 3 ? 9 : 5, runIDs: body.runIds)
+      return Self.response(count > 3 ? 9 : 5, runIDs: body.chatEventIds)
     }
     let store = ConversationRunUsageStore(
       sync: ChatSync(client: fixture.client), threadID: "bounded-thread",
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
-    let events = Dictionary(uniqueKeysWithValues: ids.map { ($0, "settled") })
-    store.update(runIDs: ids, events: events)
+    store.update(runIDs: ids)
     try await waitForBusinessResult {
       usage.states.count == 205
         && usage.states.values.allSatisfy { $0 == .available(Self.usage(5)) }
     }
     let last = try XCTUnwrap(ids.last)
-    store.update(runIDs: [last], events: events)
+    store.update(runIDs: [last])
     XCTAssertEqual(usage.states[last], .available(Self.usage(5)))
     let oldest = try XCTUnwrap(ids.first)
-    store.update(runIDs: [oldest, last], events: events)
+    store.update(runIDs: [oldest, last])
     try await waitForBusinessResult { usage.states[oldest] == .available(Self.usage(9)) }
     XCTAssertEqual(usage.states[last], .available(Self.usage(5)))
     XCTAssertEqual(reads.withLock { $0 }, 4)
@@ -365,7 +358,7 @@ final class ConversationRunUsageTests: XCTestCase {
   nonisolated private static func usage(_ credits: Int) -> ChatRunUsage {
     try! JSONDecoder().decode(ChatRunUsage.self, from: Data(receipt(credits).utf8))
   }
-  private struct UsageBody: Decodable { let runIds: [String] }
+  private struct UsageBody: Decodable { let chatEventIds: [String] }
 }
 
 private final class UsageResponseGate: Sendable {

@@ -1,64 +1,41 @@
 import { randomUUID } from "node:crypto";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { command } from "ccstate";
-import { and, eq, exists } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
 import { processUsageEventKeys$ } from "./credit-usage.service";
-import {
-  attributedUsageIdentity,
-  managedBillingRunQuery,
-  type BillingAttribution,
-} from "./managed-usage-attribution";
+
+export interface DataRouterUsageTarget {
+  readonly runId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly threadId: string | null;
+}
 
 export const recordDataRouterUsage$ = command(
   async (
     { set },
-    attribution: BillingAttribution,
+    target: DataRouterUsageTarget,
     credits: number,
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
     const idempotencyKey = randomUUID();
-    const [run] = await db
-      .select()
-      .from(managedBillingRunQuery(attribution.runId));
-    signal.throwIfAborted();
-    const values = {
-      ...attributedUsageIdentity({ actor: attribution }, run, attribution),
+    await db.insert(usageEvent).values({
       idempotencyKey,
-      orgId: attribution.orgId,
-      userId: attribution.userId,
+      orgId: target.orgId,
+      userId: target.userId,
+      runId: target.runId,
+      threadId: target.threadId,
       kind: "data-search",
       provider: "data-router",
       category: "credits",
       quantity: credits,
-    };
-    const inserted = db
-      .$with("data_router_inserted_usage")
-      .as(
-        db.insert(usageEvent).values(values).returning({ id: usageEvent.id }),
-      );
-    const observed = db.$with("data_router_observed_attribution").as(
-      db
-        .update(billingRunAttribution)
-        .set({ usageObserved: true })
-        .where(
-          and(
-            eq(billingRunAttribution.runId, attribution.runId),
-            eq(billingRunAttribution.usageObserved, false),
-            exists(db.select({ id: inserted.id }).from(inserted)),
-          ),
-        ),
-    );
-    await db
-      .with(inserted, observed)
-      .select({ id: inserted.id })
-      .from(inserted);
+    });
     signal.throwIfAborted();
     await set(
       processUsageEventKeys$,
-      { orgId: attribution.orgId, idempotencyKeys: [idempotencyKey] },
+      { orgId: target.orgId, idempotencyKeys: [idempotencyKey] },
       signal,
     );
     signal.throwIfAborted();

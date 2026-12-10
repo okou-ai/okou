@@ -788,8 +788,9 @@ export function mockChatLifecycle(
           return event.runId && event.usage ? [[event.runId, event.usage]] : [];
         }),
       );
+    const requestedIds = body.chatEventIds ?? body.runIds ?? [];
     return respond(200, {
-      runs: body.runIds.flatMap((runId) => {
+      runs: requestedIds.flatMap((runId) => {
         const usage = values[runId];
         return usage ? [{ runId, usage }] : [];
       }),

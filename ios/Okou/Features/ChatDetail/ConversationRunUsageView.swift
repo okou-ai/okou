@@ -79,10 +79,10 @@ private struct ConversationRunUsageLabel: View {
 
   var body: some View {
     Group {
-      if case .loading = state {
-        Color.clear.frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .accessibilityHidden(true)
-      } else {
+      switch state {
+      case .loading, .unavailable:
+        EmptyView()
+      case .available, .failed:
         Button(action: showDetails) {
           HStack(spacing: OkouSpace.xs) {
             OkouIcon("coins", size: OkouIconSize.inline)

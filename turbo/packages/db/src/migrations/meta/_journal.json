@@ -4579,6 +4579,20 @@
       "when": 1796894075873,
       "tag": "1732_nano_banana_3_usage_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 1733,
+      "version": "7",
+      "when": 1796899434020,
+      "tag": "1733_decouple_billing_ledger_from_agent_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 1734,
+      "version": "7",
+      "when": 1796899435020,
+      "tag": "1734_add_billing_ledger_thread_and_owner_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,44 +1,31 @@
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import {
   AUTO_SELECTED_MODEL,
   isAutoRunPreset,
 } from "@okouai/core/auto-run-model";
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { command } from "ccstate";
-import { and, count, eq, exists, ne, notExists, or, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
-import {
-  nullableDriverValueDecoder,
-  pgIntegerDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
-import { isForeignKeyViolation, safeSqlStateCode } from "../../lib/pg-errors";
-import { settle } from "../utils";
+import { and, eq } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
-import {
-  attributedUsageIdentity,
-  managedAttributionQuery,
-  managedAttributionWrite,
-  managedBillingRunQuery,
-  type BillingAttribution,
-  type BillingRun,
-} from "./managed-usage-attribution";
+
+interface UsageEventInput {
+  readonly idempotencyKey: string;
+  readonly kind: string;
+  readonly provider: string;
+  readonly category: string;
+  readonly quantity: number;
+}
 
 interface ProviderUsageBatch {
   readonly orgId: string;
   readonly userId: string;
-  readonly runId: string | undefined;
-  readonly billingRunId?: string | null;
-  readonly billingContext: string;
-  readonly events: readonly {
-    readonly idempotencyKey: string;
-    readonly kind: string;
-    readonly provider: string;
-    readonly category: string;
-    readonly quantity: number;
-  }[];
+  readonly runId?: string;
+  readonly threadId?: string | null;
+  readonly events: readonly UsageEventInput[];
 }
 
 export class RunnerUsageRunMissingError extends Error {}
@@ -47,11 +34,50 @@ interface RunnerUsageBatch {
   readonly orgId: string;
   readonly userId: string;
   readonly runId: string;
-  readonly events: ProviderUsageBatch["events"];
+  readonly threadId?: string | null;
+  readonly modelBillable?: boolean;
+  readonly modelUsageProvider?: string | null;
+  readonly events: readonly UsageEventInput[];
 }
 
-function billableRunnerEvents(
-  events: ProviderUsageBatch["events"],
+function sortUsageEventsByKey(events: readonly UsageEventInput[]) {
+  return [...events].sort((left, right) => {
+    return left.idempotencyKey
+      .toLowerCase()
+      .localeCompare(right.idempotencyKey.toLowerCase());
+  });
+}
+
+function billableRunnerEventsFromJwt(
+  events: readonly UsageEventInput[],
+  billing: {
+    readonly modelBillable: boolean;
+    readonly modelUsageProvider: string | null;
+  },
+) {
+  return sortUsageEventsByKey(
+    events
+      .filter((event) => {
+        return (
+          event.quantity > 0 &&
+          (event.kind !== "model" || billing.modelBillable)
+        );
+      })
+      .map((event) => {
+        if (event.kind !== "model" || billing.modelUsageProvider === null) {
+          return event;
+        }
+        return { ...event, provider: billing.modelUsageProvider };
+      }),
+  );
+}
+
+/**
+ * Temporary Release 1 fallback for legacy sandbox JWTs issued within 3 hours
+ * before deploy (lacking billing claims). Remove in Release 2.
+ */
+function legacyBillableRunnerEvents(
+  events: readonly UsageEventInput[],
   run: {
     readonly triggerSource: string | null;
     readonly modelProvider: string | null;
@@ -60,314 +86,150 @@ function billableRunnerEvents(
     readonly modelUsageProvider: string | null;
   },
 ) {
-  return events
-    .filter((event) => {
-      return (
-        event.quantity > 0 &&
-        (event.kind !== "model" ||
-          run.triggerSource === null ||
-          run.modelProvider === null ||
-          isBuiltInModelProviderType(run.modelProvider))
-      );
-    })
-    .map((event) => {
-      if (event.kind !== "model") {
-        return event;
-      }
-      if (run.modelUsageProvider !== null) {
-        return { ...event, provider: run.modelUsageProvider };
-      }
-      // Outgoing API captures have no independent usage identity until the operator backfill.
-      if (run.selectedModel !== AUTO_SELECTED_MODEL) {
-        return event;
-      }
-      if (!isAutoRunPreset(run.modelRuntimeModel)) {
-        throw new Error(
-          "Canonical Auto usage requires its captured runtime model",
+  return sortUsageEventsByKey(
+    events
+      .filter((event) => {
+        return (
+          event.quantity > 0 &&
+          (event.kind !== "model" ||
+            run.triggerSource === null ||
+            run.modelProvider === null ||
+            isBuiltInModelProviderType(run.modelProvider))
         );
-      }
-      // The Run, not an upstream response or the current org preset, owns billing.
-      // Legacy captures below PR2 retain their producer's original billing key.
-      return { ...event, provider: run.modelRuntimeModel };
-    })
-    .sort((left, right) => {
-      return left.idempotencyKey
-        .toLowerCase()
-        .localeCompare(right.idempotencyKey.toLowerCase());
-    });
-}
-
-function runnerUsageRunQuery(
-  args: Pick<RunnerUsageBatch, "runId" | "orgId" | "userId">,
-) {
-  return new QueryBuilder()
-    .select({
-      id: agentRuns.id,
-      orgId: agentRuns.orgId,
-      userId: agentRuns.userId,
-      startedAt: sql`${agentRuns.createdAt}::text`
-        .mapWith(pgTextDecoder)
-        .as("started_at"),
-      triggerSource: agentRuns.triggerSource,
-      threadId: agentRuns.chatThreadId,
-      status: agentRuns.status,
-      billingCompletedAt: sql`${agentRuns.completedAt}::text`
-        .mapWith(nullableDriverValueDecoder(pgTextDecoder))
-        .as("billing_completed_at"),
-      modelProvider: agentRuns.modelProvider,
-      selectedModel: agentRuns.selectedModel,
-      modelRuntimeModel: agentRuns.modelRuntimeModel,
-      modelUsageProvider: agentRuns.modelUsageProvider,
-    })
-    .from(agentRuns)
-    .where(
-      and(
-        eq(agentRuns.id, args.runId),
-        eq(agentRuns.orgId, args.orgId),
-        eq(agentRuns.userId, args.userId),
-      ),
-    )
-    .as("runner_usage_run");
-}
-
-function preparedRunnerUsageValues(
-  args: RunnerUsageBatch,
-  events: ProviderUsageBatch["events"],
-  run: BillingRun,
-  attribution: BillingAttribution | undefined,
-) {
-  const capture = attribution
-    ? undefined
-    : managedAttributionWrite({ actor: args }, run);
-  const expectedAttribution = attribution ?? {
-    runId: run.id,
-    orgId: run.orgId,
-    userId: run.userId,
-    startedAt: run.startedAt,
-  };
-  const identity = attributedUsageIdentity(
-    { actor: args },
-    run,
-    expectedAttribution,
-  );
-  return {
-    capture,
-    values: events.map((event) => {
-      return {
-        ...event,
-        ...identity,
-        orgId: args.orgId,
-        userId: args.userId,
-      };
-    }),
-  };
-}
-
-function runnerLockedRunQuery(args: RunnerUsageBatch) {
-  const query = new QueryBuilder();
-  return query.$with("runner_locked_run").as(
-    query
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
-        ),
-      )
-      .for("key share"),
+      })
+      .map((event) => {
+        if (event.kind !== "model") {
+          return event;
+        }
+        if (run.modelUsageProvider !== null) {
+          return { ...event, provider: run.modelUsageProvider };
+        }
+        if (run.selectedModel !== AUTO_SELECTED_MODEL) {
+          return event;
+        }
+        if (!isAutoRunPreset(run.modelRuntimeModel)) {
+          throw new Error(
+            "Canonical Auto usage requires its captured runtime model",
+          );
+        }
+        return { ...event, provider: run.modelRuntimeModel };
+      }),
   );
 }
 
-/** A Runner batch retains its live owner and commits captured identity with its events. */
+/**
+ * Records runner usage directly from sandbox JWT billing claims without
+ * touching `agent_runs` or `billing_run_attribution`. Falls back to
+ * `agent_runs` only for pre-Release-1 JWTs lacking `modelBillable`.
+ */
 export const recordRunnerUsageBatch$ = command(
   async ({ set }, args: RunnerUsageBatch, signal: AbortSignal) => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const outcome = await settle(
-      (async () => {
-        const [run] = await db.select().from(runnerUsageRunQuery(args));
-        if (!run) {
-          throw new RunnerUsageRunMissingError("Run not found");
-        }
-        const events = billableRunnerEvents(args.events, run);
-        if (events.length === 0) {
-          return;
-        }
-        const [attribution] = await db
-          .select()
-          .from(managedAttributionQuery(args.runId));
-        const { capture, values } = preparedRunnerUsageValues(
-          args,
-          events,
-          run,
-          attribution,
-        );
-        signal.throwIfAborted();
-        if (capture) {
-          const expectedInsert = providerBatchInsertionExpected(values);
-          const captured = db.$with("runner_captured_attribution").as(
-            db
-              .insert(billingRunAttribution)
-              .values({ ...capture.values, usageObserved: expectedInsert })
-              .onConflictDoUpdate({
-                ...capture.conflict,
-                set: {
-                  ...capture.conflict.set,
-                  usageObserved: or(
-                    eq(billingRunAttribution.usageObserved, true),
-                    expectedInsert,
-                  ),
-                },
-              })
-              .returning({ runId: billingRunAttribution.runId }),
-          );
-          const captureCount = db.select({ value: count() }).from(captured);
-          const inserted = db.$with("runner_inserted_usage").as(
-            db
-              .insert(usageEvent)
-              .values(
-                values.map((value) => {
-                  return {
-                    ...value,
-                    // Resolve the real capture before any event's Run FK lock.
-                    quantity: sql`${sql.param(value.quantity, usageEvent.quantity)}::bigint / (${captureCount})`,
-                  };
-                }),
-              )
-              .onConflictDoNothing({ target: usageEvent.idempotencyKey })
-              .returning({ id: usageEvent.id }),
-          );
-          const insertedAny = exists(
-            db.select({ id: inserted.id }).from(inserted),
-          );
-          const query = db
-            .with(captured, inserted)
-            .select({
-              checked:
-                sql`1 / CASE WHEN ${ne(count(), 1)} THEN 0 WHEN ${ne(insertedAny, expectedInsert)} THEN 0 ELSE 1 END`.mapWith(
-                  pgIntegerDecoder,
-                ),
-            })
-            .from(captured);
-          // Re-execute once only after a definite guarded statement rollback,
-          // retaining this same filtered/sorted batch and captured Run context.
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            const published = await settle(
-              (async () => {
-                await query;
-              })(),
-            );
-            signal.throwIfAborted();
-            if (published.ok) {
-              return;
-            }
-            if (safeSqlStateCode(published.error) !== "22012") {
-              throw published.error;
-            }
-            if (attempt === 1) {
-              throw new Error(
-                "Runner usage attribution conflicts with history",
-              );
-            }
-          }
-        }
-        const lockedRun = runnerLockedRunQuery(args);
-        const inserted = db
-          .$with("runner_inserted_usage")
-          .as(
-            db
-              .insert(usageEvent)
-              .values(values)
-              .onConflictDoNothing({ target: usageEvent.idempotencyKey })
-              .returning({ id: usageEvent.id }),
-          );
-        const observed = db.$with("runner_observed_attribution").as(
-          db
-            .update(billingRunAttribution)
-            .set({ usageObserved: true })
-            .where(
-              and(
-                eq(billingRunAttribution.runId, args.runId),
-                eq(billingRunAttribution.usageObserved, false),
-                exists(db.select({ id: inserted.id }).from(inserted)),
-                // INSERT's Run FK checks run after the modifying CTEs. Resolve
-                // the FK-compatible Run lock before attribution, matching
-                // completion's Run-first lock order.
-                exists(db.select({ id: lockedRun.id }).from(lockedRun)),
-              ),
-            ),
-        );
-        await db
-          .with(lockedRun, inserted, observed)
-          .select({ id: inserted.id })
-          .from(inserted);
-        signal.throwIfAborted();
-      })(),
-      signal,
-    );
-    // usage_event.run_id is the only FK written here. If the Run was deleted
-    // after the read above, retain the same missing-Run outcome as an absent Run.
-    if (!outcome.ok) {
-      throw isForeignKeyViolation(outcome.error)
-        ? new RunnerUsageRunMissingError("Run not found")
-        : outcome.error;
+    let threadId: string | null;
+    let events: readonly UsageEventInput[];
+
+    if (args.modelBillable !== undefined) {
+      threadId = args.threadId ?? null;
+      events = billableRunnerEventsFromJwt(args.events, {
+        modelBillable: args.modelBillable,
+        modelUsageProvider: args.modelUsageProvider ?? null,
+      });
+    } else {
+      // Temporary Release 1 fallback for pre-deploy sandbox JWTs; remove in PR 2.
+      const [run] = await db
+        .select({
+          triggerSource: agentRuns.triggerSource,
+          threadId: agentRuns.chatThreadId,
+          modelProvider: agentRuns.modelProvider,
+          selectedModel: agentRuns.selectedModel,
+          modelRuntimeModel: agentRuns.modelRuntimeModel,
+          modelUsageProvider: agentRuns.modelUsageProvider,
+        })
+        .from(agentRuns)
+        .where(
+          and(
+            eq(agentRuns.id, args.runId),
+            eq(agentRuns.orgId, args.orgId),
+            eq(agentRuns.userId, args.userId),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (!run) {
+        throw new RunnerUsageRunMissingError("Run not found");
+      }
+      threadId = run.threadId;
+      events = legacyBillableRunnerEvents(args.events, run);
     }
+
+    if (events.length === 0) {
+      return;
+    }
+
+    await db
+      .insert(usageEvent)
+      .values(
+        events.map((event) => {
+          return {
+            ...event,
+            orgId: args.orgId,
+            userId: args.userId,
+            runId: args.runId,
+            threadId,
+          };
+        }),
+      )
+      .onConflictDoNothing({ target: usageEvent.idempotencyKey });
+    signal.throwIfAborted();
   },
 );
 
-function providerBatchInsertionExpected(events: ProviderUsageBatch["events"]) {
-  return sql`(${sql.join(
-    events.map((event) => {
-      return notExists(
-        new QueryBuilder()
-          .select({ id: usageEvent.id })
-          .from(usageEvent)
-          .where(eq(usageEvent.idempotencyKey, event.idempotencyKey)),
-      );
-    }),
-    sql` OR `,
-  )})`;
-}
+const resolveThreadIdForRunUsage$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const db = set(writeDb$);
+    const [active] = await db
+      .select({ chatThreadId: activeAgentRuns.chatThreadId })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (active) {
+      return active.chatThreadId;
+    }
+    // Claimed turn input events use `chat_events.id === runId`.
+    const [event] = await db
+      .select({ chatThreadId: chatEvents.chatThreadId })
+      .from(chatEvents)
+      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
+      .where(
+        and(
+          eq(chatEvents.id, args.runId),
+          eq(chatThreads.orgId, args.orgId),
+          eq(chatThreads.userId, args.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return event?.chatThreadId ?? null;
+  },
+);
 
-function preparedProviderUsageValues(
-  args: ProviderUsageBatch,
-  actor: Pick<ProviderUsageBatch, "orgId" | "userId" | "runId">,
-  run: BillingRun | undefined,
-  attribution: BillingAttribution | undefined,
-) {
-  const capture =
-    !attribution && run ? managedAttributionWrite({ actor }, run) : undefined;
-  const expectedAttribution =
-    attribution ??
-    (capture && run
-      ? {
-          runId: run.id,
-          orgId: run.orgId,
-          userId: run.userId,
-          startedAt: run.startedAt,
-        }
-      : undefined);
-  const identity = attributedUsageIdentity({ actor }, run, expectedAttribution);
-  const values = args.events.map((event) => {
-    return {
-      ...event,
-      ...identity,
-      orgId: args.orgId,
-      userId: args.userId,
-      // An old generation with no original identity is not proof of runless usage.
-      ...(!actor.runId && args.billingContext !== "runless"
-        ? { billingContext: "legacy_unknown", billingAnchorAt: null }
-        : {}),
-      // Retained billing identity alone never restores a deleted content link.
-      runId: args.runId === undefined ? null : identity.runId,
-    };
-  });
-  return { capture, values };
-}
-
-/** One provider response's categories and captured billing identity commit together. */
+/** Records provider usage directly into `usage_event` without `billing_run_attribution`. */
 export const recordProviderUsageBatch$ = command(
   async (
     { set },
@@ -377,126 +239,32 @@ export const recordProviderUsageBatch$ = command(
     if (args.events.length === 0) {
       return;
     }
-    if (args.runId && args.billingRunId && args.runId !== args.billingRunId) {
-      throw new Error("Live and billing Run identities disagree");
-    }
-    const runId = args.billingRunId ?? args.runId ?? undefined;
-    const actor = { orgId: args.orgId, userId: args.userId, runId };
     const db = set(writeDb$);
     signal.throwIfAborted();
-    await (async () => {
-      const [run] = runId
-        ? await db.select().from(managedBillingRunQuery(runId))
-        : [];
-      const [attribution] = runId
-        ? await db.select().from(managedAttributionQuery(runId))
-        : [];
-      const { capture, values } = preparedProviderUsageValues(
-        args,
-        actor,
-        run,
-        attribution,
-      );
-      signal.throwIfAborted();
-      if (capture) {
-        const expectedInsert = providerBatchInsertionExpected(values);
-        const captured = db.$with("provider_captured_attribution").as(
-          db
-            .insert(billingRunAttribution)
-            .values({ ...capture.values, usageObserved: expectedInsert })
-            .onConflictDoUpdate({
-              ...capture.conflict,
-              set: {
-                ...capture.conflict.set,
-                usageObserved: or(
-                  eq(billingRunAttribution.usageObserved, true),
-                  expectedInsert,
-                ),
-              },
-            })
-            .returning({ runId: billingRunAttribution.runId }),
-        );
-        const captureCount = db.select({ value: count() }).from(captured);
-        const inserted = db.$with("provider_inserted_usage").as(
-          db
-            .insert(usageEvent)
-            .values(
-              values.map((value) => {
-                return {
-                  ...value,
-                  // Resolve the actual capture before any event's Run FK lock.
-                  quantity: sql`${sql.param(value.quantity, usageEvent.quantity)}::bigint / (${captureCount})`,
-                };
-              }),
+    const threadId =
+      args.threadId !== undefined
+        ? args.threadId
+        : args.runId !== undefined
+          ? await set(
+              resolveThreadIdForRunUsage$,
+              { orgId: args.orgId, userId: args.userId, runId: args.runId },
+              signal,
             )
-            .onConflictDoNothing({ target: usageEvent.idempotencyKey })
-            .returning({ id: usageEvent.id }),
-        );
-        const insertedAny = exists(
-          db.select({ id: inserted.id }).from(inserted),
-        );
-        const query = db
-          .with(captured, inserted)
-          .select({
-            checked:
-              sql`1 / CASE WHEN ${ne(count(), 1)} THEN 0 WHEN ${ne(insertedAny, expectedInsert)} THEN 0 ELSE 1 END`.mapWith(
-                pgIntegerDecoder,
-              ),
-          })
-          .from(captured);
-        // Concurrent idempotency winners can invalidate the snapshot prediction.
-        // Retry this same atomic statement once, only after definite rollback.
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          const published = await settle(
-            (async () => {
-              await query;
-            })(),
-          );
-          signal.throwIfAborted();
-          if (published.ok) {
-            return;
-          }
-          if (safeSqlStateCode(published.error) !== "22012") {
-            throw published.error;
-          }
-          if (attempt === 1) {
-            throw new Error(
-              "Provider usage Run attribution conflicts with history",
-            );
-          }
-        }
-      }
-      const inserted = db
-        .$with("provider_inserted_usage")
-        .as(
-          db
-            .insert(usageEvent)
-            .values(values)
-            .onConflictDoNothing({ target: usageEvent.idempotencyKey })
-            .returning({ id: usageEvent.id }),
-        );
-      if (attribution) {
-        const observed = db.$with("provider_observed_attribution").as(
-          db
-            .update(billingRunAttribution)
-            .set({ usageObserved: true })
-            .where(
-              and(
-                eq(billingRunAttribution.runId, attribution.runId),
-                eq(billingRunAttribution.usageObserved, false),
-                exists(db.select({ id: inserted.id }).from(inserted)),
-              ),
-            ),
-        );
-        await db
-          .with(inserted, observed)
-          .select({ id: inserted.id })
-          .from(inserted);
-      } else {
-        await db.with(inserted).select({ id: inserted.id }).from(inserted);
-      }
-      signal.throwIfAborted();
-    })();
+          : null;
+    await db
+      .insert(usageEvent)
+      .values(
+        args.events.map((event) => {
+          return {
+            ...event,
+            orgId: args.orgId,
+            userId: args.userId,
+            runId: args.runId ?? null,
+            threadId,
+          };
+        }),
+      )
+      .onConflictDoNothing({ target: usageEvent.idempotencyKey });
     signal.throwIfAborted();
   },
 );

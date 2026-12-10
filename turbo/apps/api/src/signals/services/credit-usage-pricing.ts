@@ -1,11 +1,9 @@
-import type { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { isAutoRunPreset } from "@okouai/core/auto-run-model";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { logger } from "../../lib/log";
 import { usageUnderbillingFields } from "../usage-underbilling";
 import type { CreditLowBalanceAlertArgs } from "./credit-low-balance-threshold";
 import { findUsagePricing, usagePricingByKey } from "./built-in-route-pricing";
-import { isPlatformPaidPolicy } from "./platform-paid-run.service";
 
 const L = logger("CreditUsage");
 
@@ -21,9 +19,14 @@ export interface SettlementWorkObservation {
   readonly expiryRows: number;
 }
 
+export interface SettledUsageThreadTarget {
+  readonly userId: string;
+  readonly threadId: string;
+}
+
 export interface ProcessOrgUsageEventsResult {
   readonly sharedCreditsCharged: number;
-  readonly runIds: readonly string[];
+  readonly threadTargets: readonly SettledUsageThreadTarget[];
   readonly lowBalanceAlert: CreditLowBalanceAlertArgs | null;
   readonly work: SettlementWorkObservation;
 }
@@ -31,8 +34,7 @@ export interface ProcessOrgUsageEventsResult {
 export interface UsageEventRecord {
   readonly id: string;
   readonly runId: string | null;
-  readonly creditChargePolicy?: typeof billingRunAttribution.$inferSelect.creditChargePolicy;
-  readonly billingAnchorAt: Date | null;
+  readonly threadId: string | null;
   readonly idempotencyKey: string;
   readonly userId: string;
   readonly kind: string;
@@ -90,7 +92,6 @@ export function priceUsageEvents(
       if (reportErrors) {
         L.error("Missing usage_pricing — priced at zero credits", {
           ...(record.quantity > 0 &&
-            !isPlatformPaidPolicy(record.creditChargePolicy) &&
             usageUnderbillingFields("missing_pricing", "confirmed")),
           orgId,
           runId: record.runId,
@@ -114,7 +115,6 @@ export function priceUsageEvents(
     if (!exact && reportErrors) {
       L.error("Missing usage_pricing — using fallback rate", {
         ...(record.quantity > 0 &&
-          !isPlatformPaidPolicy(record.creditChargePolicy) &&
           usageUnderbillingFields("fallback_pricing", "risk")),
         orgId,
         runId: record.runId,

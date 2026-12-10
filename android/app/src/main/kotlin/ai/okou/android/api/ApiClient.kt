@@ -396,7 +396,7 @@ class ApiClient(
     }
 
     internal suspend fun chatThreadUsage(threadId: String, runIds: List<String>) = read {
-        chatThreadUsage(it, threadId, ChatThreadUsageRequest(runIds))
+        chatThreadUsage(it, threadId, ChatThreadUsageRequest(chatEventIds = runIds))
     }
 
     suspend fun threadDetail(threadId: String) = read { threadDetail(it, threadId) }

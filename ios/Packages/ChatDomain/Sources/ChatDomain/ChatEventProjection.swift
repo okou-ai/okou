@@ -52,10 +52,6 @@ public enum ChatEventProjection {
     }
     let work = ChatWorkProjection.build(rows: rows, messages: messages)
     let turns = ChatCompletionProjection.semanticTurns(rows: rows)
-    var usageEventIDs: [String: String] = [:]
-    for row in rows where row.eventType == .usageRecorded {
-      if let runID = row.runId { usageEventIDs[runID] = row.id }
-    }
     return ChatHistory(
       messages: work.messages, executionState: state,
       activeRunIDs: activeRuns.subtracting(interrupted).sorted(),
@@ -70,7 +66,7 @@ public enum ChatEventProjection {
       completion: try ChatCompletionProjection.completion(ordered: turns, active: state.isActive),
       latestCompletedUserEventID: ChatCompletionProjection.latestCompletedUserEventID(
         ordered: turns),
-      usageEventIDs: usageEventIDs, runUsageAnchors: work.usageAnchors)
+      terminatedRunIDs: terminated, runUsageAnchors: work.usageAnchors)
   }
 
   private struct UserModelTracker {

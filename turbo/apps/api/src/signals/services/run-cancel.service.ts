@@ -2,6 +2,7 @@ import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import {
   publishCancelToRunnerGroup,
+  publishChatThreadUsageChangedSafely,
   publishDesktopShellAuthorizationChangedSafely,
   publishRunQueueChangedForOrgSafely,
 } from "../external/realtime";
@@ -109,7 +110,16 @@ export const dispatchCancelSideEffects$ = command(
     // is independent of terminal callback dispatch, so run both concurrently.
     const billingTask = (async () => {
       await tapError(
-        set(settleDataRouterRun$, result.runId, signal),
+        set(
+          settleDataRouterRun$,
+          {
+            runId: result.runId,
+            orgId: result.orgId,
+            userId: result.userId,
+            threadId: result.chatThreadId,
+          },
+          signal,
+        ),
         (error) => {
           L.error(
             "Data Router cancellation billing failed; no retry scheduled",
@@ -122,6 +132,14 @@ export const dispatchCancelSideEffects$ = command(
       );
       signal.throwIfAborted();
       await set(processOrgUsageEvents$, result.orgId, signal);
+      signal.throwIfAborted();
+      if (result.chatThreadId !== null) {
+        await publishChatThreadUsageChangedSafely({
+          userId: result.userId,
+          orgId: result.orgId,
+          threadId: result.chatThreadId,
+        });
+      }
     })();
 
     await Promise.all([dispatchCallbacksTask, billingTask]);

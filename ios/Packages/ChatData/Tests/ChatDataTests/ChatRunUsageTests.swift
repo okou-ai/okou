@@ -13,7 +13,7 @@ final class ChatRunUsageTests: XCTestCase {
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Type"), "iOS")
       let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
-      XCTAssertEqual(body.runIds, ["run-a", "run-b"])
+      XCTAssertEqual(body.chatEventIds, ["run-a", "run-b"])
       return ChatHTTPResponse(
         body: """
           {"runs":[{"runId":"run-a","usage":{"version":1,"totalCredits":1234,"settledAt":"2026-10-20T00:00:00Z","breakdown":[{"kind":"model","credits":1234,"providers":[{"provider":"anthropic/claude-opus-4.8","credits":1234}]}]}},{"runId":"run-b","usage":{"version":1,"totalCredits":0,"settledAt":"2026-10-20T00:00:00Z","breakdown":[]}}]}
@@ -68,7 +68,7 @@ final class ChatRunUsageTests: XCTestCase {
     }
   }
 
-  private struct Body: Decodable { let runIds: [String] }
+  private struct Body: Decodable { let chatEventIds: [String] }
   private let receipt =
     "{\"version\":1,\"totalCredits\":0,\"settledAt\":\"2026-10-20T00:00:00Z\",\"breakdown\":[]}"
 }

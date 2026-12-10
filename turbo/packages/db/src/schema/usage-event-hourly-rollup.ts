@@ -10,8 +10,6 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-import { agentRuns } from "./agent-run";
-
 /** Hourly fragments of finalized usage, regrouped by product readers. */
 export const usageEventHourlyRollup = pgTable(
   "usage_event_hourly_rollup",
@@ -20,12 +18,8 @@ export const usageEventHourlyRollup = pgTable(
     processedHour: timestamp("processed_hour").notNull(),
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
-    runId: uuid("run_id").references(
-      () => {
-        return agentRuns.id;
-      },
-      { onDelete: "set null" },
-    ),
+    runId: uuid("run_id"),
+    threadId: uuid("thread_id"),
     // Original identity survives run_id SET NULL. Missing historical context is
     // explicit. Publication validates ownership; settlement resolves the captured
     // credit policy through the retained billing attribution.
@@ -65,6 +59,9 @@ export const usageEventHourlyRollup = pgTable(
         table.category,
       ),
       index("idx_usage_event_hourly_rollup_run_id").on(table.runId),
+      index("idx_usage_event_hourly_rollup_thread_id")
+        .on(table.threadId)
+        .where(sql`${table.threadId} IS NOT NULL`),
       index("idx_usage_event_hourly_rollup_user_id").on(table.userId),
       check(
         "chk_usage_event_hourly_rollup_processed_hour",

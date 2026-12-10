@@ -1,3 +1,4 @@
+import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import type {
   ExecutionContext,
   PreparedExecutionContext,
@@ -123,6 +124,11 @@ export function buildExecutionContext(args: {
       args.run.userId,
       args.run.id,
       args.run.orgId,
+      {
+        threadId: args.run.chatThreadId,
+        modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
+        modelUsageProvider: args.run.modelUsageProvider,
+      },
     ),
     firewallToken: generateFirewallToken(
       args.run.userId,

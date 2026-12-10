@@ -18,13 +18,14 @@ const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   set(setResHeader$, "Cache-Control", "no-store");
+  const chatEventIds = body.data.chatEventIds ?? body.data.runIds ?? [];
   const result = await set(
     readChatThreadUsage$,
     {
       threadId: id,
       orgId: auth.orgId,
       userId: auth.userId,
-      runIds: body.data.runIds,
+      chatEventIds,
     },
     signal,
   );

@@ -545,7 +545,8 @@ function isUserOrgRealtimeTopic(topic: string): boolean {
     topic === "chatIndicatorsChanged" ||
     topic === "chatThreadReadCursorUpdated" ||
     topic === "threadListChanged" ||
-    topic.startsWith("chatThreadMessageCreated:")
+    topic.startsWith("chatThreadMessageCreated:") ||
+    topic.startsWith("chatThreadUsageChanged:")
   );
 }
 

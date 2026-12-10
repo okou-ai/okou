@@ -10,7 +10,7 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { fill, setupPage, click } from "../../../__tests__/page-helper.ts";
-import { createChatEvent } from "../../../mocks/mock-helpers.ts";
+import { changeChatThreadUsage } from "../../../mocks/mock-helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -38,8 +38,7 @@ function usageHint(): MockChatEventInput {
 
 async function openAnswer(
   answer: string,
-  ledger: ChatEventUsagePayload,
-  updates: MockChatEventInput[],
+  runUsage: Record<string, ChatEventUsagePayload>,
 ) {
   const threadId = context.resourceId;
   mockChatLifecycle(context, {
@@ -49,8 +48,7 @@ async function openAnswer(
       { runId, createdAt, role: "assistant", content: answer },
       { runId, createdAt, runLifecycleEvent: "completed", content: null },
     ],
-    chatEvents: updates,
-    runUsage: { [runId]: ledger },
+    runUsage,
   });
   await setupPage({
     context,
@@ -95,13 +93,9 @@ async function inspectCredits(total: number) {
   return { details, amount };
 }
 
-test("credit-usage-display-002 a late hint makes the completed answer’s settled charge available", async () => {
-  const updates: MockChatEventInput[] = [];
-  await openAnswer(
-    "Your November balance is ready.",
-    settled(17, [usageLine("connector", ["calendar", 17])]),
-    updates,
-  );
+test("credit-usage-display-002 a late usage change notification makes the completed answer’s settled charge available", async () => {
+  const runUsage: Record<string, ChatEventUsagePayload> = {};
+  await openAnswer("Your November balance is ready.", runUsage);
   expect(
     screen.queryByLabelText(/^Credit usage /u, { selector: "button" }),
   ).toBeNull();
@@ -112,8 +106,8 @@ test("credit-usage-display-002 a late hint makes the completed answer’s settle
       ),
     ).toBeTruthy();
   });
-  updates.push(usageHint());
-  createChatEvent(context.resourceId);
+  runUsage[runId] = settled(17, [usageLine("connector", ["calendar", 17])]);
+  changeChatThreadUsage(context.resourceId);
   const { details, amount } = await inspectCredits(17);
   await expect(amount("Calendar", 17)).resolves.toBeVisible();
   expect(details.queryByText("999")).toBeNull();
@@ -121,9 +115,8 @@ test("credit-usage-display-002 a late hint makes the completed answer’s settle
 });
 
 test("credit-usage-display-007 the settled ledger groups data services separately from connectors and models", async () => {
-  await openAnswer(
-    "The multichannel campaign report is ready.",
-    settled(170, [
+  await openAnswer("The multichannel campaign report is ready.", {
+    [runId]: settled(170, [
       usageLine("connector", ["x", 12]),
       usageLine("social", ["socialkit", 33], ["monid/instagram", 22]),
       usageLine("social/monid/instagram/provider_cost_usd_micros", [
@@ -144,8 +137,7 @@ test("credit-usage-display-007 the settled ledger groups data services separatel
         ["gpt-5.6-luna", 9, "GPT 5.6 Luna"],
       ),
     ]),
-    [usageHint()],
-  );
+  });
   const { amount } = await inspectCredits(170);
   await expect(amount("X", 12)).resolves.toBeVisible();
   await expect(amount("Data Search", 135)).resolves.toBeVisible();
@@ -158,9 +150,8 @@ test("credit-usage-display-011 an ambiguous route stays identifiable and retired
   const shared = "openai/shared-proxy";
   const unknown = "anthropic/uncataloged-claude-haiku";
   const disabled = "anthropic/disabled-opus";
-  await openAnswer(
-    "Historical model charges are available.",
-    settled(10, [
+  await openAnswer("Historical model charges are available.", {
+    [runId]: settled(10, [
       usageLine(
         "model",
         [shared, 1],
@@ -169,8 +160,7 @@ test("credit-usage-display-011 an ambiguous route stays identifiable and retired
         ["claude-opus-4.8", 3, "Claude Opus 4.8"],
       ),
     ]),
-    [usageHint()],
-  );
+  });
   const { amount, details } = await inspectCredits(10);
   await expect(amount(shared, 1)).resolves.toBeVisible();
   await expect(amount(unknown, 2)).resolves.toBeVisible();
@@ -194,15 +184,13 @@ test("credit-usage-display-010 the English receipt rolls historical provider ali
     ["okou-1.0-pro", 11, "Okou 1.0 Pro"],
     ["okou-1.0-max", 12, "Okou 1.0 Max"],
   );
-  await openAnswer(
-    "The historical receipt is attached.",
-    settled(99, [
+  await openAnswer("The historical receipt is attached.", {
+    [runId]: settled(99, [
       models,
       usageLine("social", ["news-index", 4]),
       usageLine("commerce", ["catalog", 17]),
     ]),
-    [usageHint()],
-  );
+  });
   const { amount, details } = await inspectCredits(99);
   for (const [label, charge] of [
     ["Okou", 15],
@@ -288,7 +276,6 @@ test("credit-usage-display-001 scrolling to the first answer reveals its own set
       },
     );
     if (turn === 1 || turn === 7) {
-      history.push({ ...usageHint(), runId: id, createdAt: stamp });
       ledger[id] = settled(60 + turn, [
         usageLine("model", ["gpt-6-luna", 60 + turn]),
       ]);

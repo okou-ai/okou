@@ -3,10 +3,7 @@ import { usageEventHourlyRollup } from "@okouai/db/schema/usage-event-hourly-rol
 import { and, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
-import {
-  nullableDriverValueDecoder,
-  pgInt8ToSafeIntegerDecoder,
-} from "../../lib/db-structured-result";
+import { pgInt8ToSafeIntegerDecoder } from "../../lib/db-structured-result";
 
 const FINALIZED_USAGE_RELATION_ALIAS = "finalized_usage";
 
@@ -14,14 +11,6 @@ interface FinalizedUsageBounds {
   readonly start?: Date;
   readonly end?: Date;
 }
-
-/*
- * `billingAnchorAt` is the original run start captured when the usage was
- * written, independent of the live `agent_runs` row. Only a `run` context has
- * one: every other context deliberately records no run anchor, and a reader
- * must not substitute the event, processing or compaction time for a run whose
- * start it never knew.
- */
 
 /** Read finalized raw and hourly usage with the originally recorded credit charge. */
 export function buildFinalizedUsageRelation(bounds?: FinalizedUsageBounds) {
@@ -31,14 +20,12 @@ export function buildFinalizedUsageRelation(bounds?: FinalizedUsageBounds) {
       processedHour: sql`date_trunc('hour', ${usageEvent.processedAt})`
         .mapWith(usageEvent.processedAt)
         .as("processed_hour"),
+      activityAt: sql`${usageEvent.processedAt}`
+        .mapWith(usageEvent.createdAt)
+        .as("activity_at"),
       orgId: usageEvent.orgId,
       userId: usageEvent.userId,
-      runId: usageEvent.runId,
-      billingRunId: usageEvent.billingRunId,
-      billingAnchorAt:
-        sql`CASE WHEN ${usageEvent.billingContext} = 'run' THEN ${usageEvent.billingAnchorAt} END`
-          .mapWith(nullableDriverValueDecoder(usageEvent.billingAnchorAt))
-          .as("billing_anchor_at"),
+      threadId: usageEvent.threadId,
       kind: usageEvent.kind,
       provider: usageEvent.provider,
       category: usageEvent.category,
@@ -59,16 +46,12 @@ export function buildFinalizedUsageRelation(bounds?: FinalizedUsageBounds) {
   const hourlyRows = queryBuilder
     .select({
       processedHour: usageEventHourlyRollup.processedHour,
+      activityAt: sql`${usageEventHourlyRollup.processedHour}`
+        .mapWith(usageEvent.createdAt)
+        .as("activity_at"),
       orgId: usageEventHourlyRollup.orgId,
       userId: usageEventHourlyRollup.userId,
-      runId: usageEventHourlyRollup.runId,
-      billingRunId: usageEventHourlyRollup.billingRunId,
-      billingAnchorAt:
-        sql`CASE WHEN ${usageEventHourlyRollup.billingContext} = 'run' THEN ${usageEventHourlyRollup.billingAnchorAt} END`
-          .mapWith(
-            nullableDriverValueDecoder(usageEventHourlyRollup.billingAnchorAt),
-          )
-          .as("billing_anchor_at"),
+      threadId: usageEventHourlyRollup.threadId,
       kind: usageEventHourlyRollup.kind,
       provider: usageEventHourlyRollup.provider,
       category: usageEventHourlyRollup.category,

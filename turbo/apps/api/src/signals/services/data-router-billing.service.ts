@@ -7,8 +7,10 @@ import { env } from "../../lib/env";
 import { writeDb$ } from "../external/db";
 import { settleIncludingAbort } from "../utils";
 import { fetchDataRouter } from "./data-router-request";
-import { recordDataRouterUsage$ } from "./data-router-usage.service";
-import { managedAttributionQuery } from "./managed-usage-attribution";
+import {
+  recordDataRouterUsage$,
+  type DataRouterUsageTarget,
+} from "./data-router-usage.service";
 
 const billingResponse = object({
   result: object({
@@ -102,7 +104,7 @@ export const readDataRouterRunCredits$ = command(
 
 /** One best-effort lookup on the first terminal transition. No reconciliation job. */
 export const settleDataRouterRun$ = command(
-  async ({ set }, runId: string, signal: AbortSignal) => {
+  async ({ set }, target: DataRouterUsageTarget, signal: AbortSignal) => {
     const url = env("OKOU_DATA_ROUTER_URL");
     const token = env("OKOU_DATA_TOKEN");
     if (!url || !token) {
@@ -112,17 +114,10 @@ export const settleDataRouterRun$ = command(
     const requests = await db
       .select({ requestId: dataRouterRequests.requestId })
       .from(dataRouterRequests)
-      .where(eq(dataRouterRequests.runId, runId));
+      .where(eq(dataRouterRequests.runId, target.runId));
     signal.throwIfAborted();
     if (requests.length === 0) {
       return;
-    }
-    const [attribution] = await db
-      .select()
-      .from(managedAttributionQuery(runId));
-    signal.throwIfAborted();
-    if (!attribution) {
-      throw new Error("Missing Data Router Run attribution");
     }
     const requestIds = new Set(
       requests.map((request) => {
@@ -138,7 +133,7 @@ export const settleDataRouterRun$ = command(
     if (credits === 0) {
       return;
     }
-    await set(recordDataRouterUsage$, attribution, credits, signal);
+    await set(recordDataRouterUsage$, target, credits, signal);
     signal.throwIfAborted();
   },
 );

@@ -20,14 +20,14 @@ final class ChatEventProjectionTests: XCTestCase {
     XCTAssertEqual(output.messages.first?.failure?.outputError, "Ordinary output error")
   }
 
-  func testUsageHintsRetainLatestEventIdentityWithoutInventingMessagesOrActiveRuns() throws {
+  func testHistoricalUsageEventsAreIgnoredWithoutInventingMessagesOrActiveRuns() throws {
     let history = try ChatEventProjection.history(
       rows: [
         event(1, type: .usageRecorded, at: 1, runID: "old"),
         event(2, type: .usageRecorded, at: 2, runID: "other"),
         event(3, type: .usageRecorded, at: 3, runID: "old")
       ])
-    XCTAssertEqual(history.usageEventIDs, ["old": eventID(3), "other": eventID(2)])
+    XCTAssertTrue(history.terminatedRunIDs.isEmpty)
     XCTAssertTrue(history.messages.isEmpty)
     XCTAssertTrue(history.activeRunIDs.isEmpty)
     XCTAssertEqual(history.executionState, .idle)

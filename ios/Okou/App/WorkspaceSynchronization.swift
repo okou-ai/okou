@@ -413,5 +413,15 @@ final class WorkspaceSynchronization {
         await workspace?.conversation(for: id)?.refresh(waitForCurrent: true)
       }
     }
+    var usageIDs = Set<String>()
+    for invalidation in batch {
+      if case .usage(let id) = invalidation { usageIDs.insert(id) }
+    }
+    if batch.contains(where: \.requiresFullRefresh), let selectedThreadID {
+      usageIDs.insert(selectedThreadID)
+    }
+    for id in usageIDs {
+      conversations[id]?.runUsage.invalidate()
+    }
   }
 }

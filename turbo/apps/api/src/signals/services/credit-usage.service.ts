@@ -1,13 +1,11 @@
-import { waitUntil } from "../context/wait-until";
-import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { and, asc, eq } from "drizzle-orm";
 import { recordBillingOperationTimings } from "../external/sandbox-op-log";
 import { writeDb$ } from "../external/db";
+import { publishChatThreadUsageChangedSafely } from "../external/realtime";
 import { logger } from "../../lib/log";
 import { safeSync, tapError } from "../utils";
-import { maybeEmitRunUsageEvent$ } from "./chat-usage-event.service";
 import { enqueueCreditLowBalanceAlert$ } from "./credit-low-balance-alert.service";
 import { triggerAutoRecharge$ } from "./credit-recharge.service";
 import { USAGE_SETTLEMENT_BATCH_SIZE } from "./credit-usage-batch";
@@ -25,7 +23,7 @@ export const completeProcessedOrgUsage$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const { orgId, result } = args;
-    const { sharedCreditsCharged, runIds, lowBalanceAlert } = result;
+    const { sharedCreditsCharged, threadTargets, lowBalanceAlert } = result;
     signal.throwIfAborted();
     // Postcommit only: a rollback is not reported as a completed settlement.
     // No org, user, run or event ID is sent with these timing operations.
@@ -97,21 +95,13 @@ export const completeProcessedOrgUsage$ = command(
       signal.throwIfAborted();
     }
 
-    for (const runId of runIds) {
-      const publication = await tapError(
-        set(maybeEmitRunUsageEvent$, runId, signal),
-        (error) => {
-          L.error("Failed to emit chat usage message after usage processing", {
-            orgId,
-            runId,
-            error,
-          });
-        },
-      );
+    for (const target of threadTargets) {
+      await publishChatThreadUsageChangedSafely({
+        userId: target.userId,
+        orgId,
+        threadId: target.threadId,
+      });
       signal.throwIfAborted();
-      if (publication) {
-        waitUntil(set(projectCommittedChatThreadSearch$, publication, signal));
-      }
     }
   },
 );

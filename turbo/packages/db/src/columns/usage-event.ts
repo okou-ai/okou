@@ -5,6 +5,7 @@ export function usageEventColumns() {
   return {
     id: uuid("id").defaultRandom().primaryKey(),
     runId: uuid("run_id"),
+    threadId: uuid("thread_id"),
     idempotencyKey: uuid("idempotency_key").notNull(),
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),

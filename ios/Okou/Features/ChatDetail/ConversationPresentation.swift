@@ -432,7 +432,7 @@ final class ConversationPresentation {
         ? visibleItems.compactMap {
           if case .usage(let runID) = $0 { return runID }
           return nil
-        } : [], events: history?.usageEventIDs ?? [:])
+        } : [])
   }
 
   func artifactGroup(for messageID: String) -> MessageArtifactGroup? {

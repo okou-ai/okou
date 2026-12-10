@@ -158,13 +158,13 @@ export function createThreadModelSignals(
   bootstrap: AgentRunContextSignals,
   chatThreadId: string,
   effectiveSelection$: Computed<Promise<ChatInputModelSelection | null>>,
-  creditsWaived$: Computed<Promise<boolean>>,
+  isProactiveRun$: Computed<Promise<boolean>>,
   dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ): ThreadModelSignals {
   const queuedModel$ = createQueuedModel(
     bootstrap,
     effectiveSelection$,
-    creditsWaived$,
+    isProactiveRun$,
   );
   const selection$ = createModelSelection(
     bootstrap,
@@ -207,7 +207,7 @@ export function createThreadModelSignals(
 function createQueuedModel(
   bootstrap: AgentRunContextSignals,
   effectiveSelection$: Computed<Promise<ChatInputModelSelection | null>>,
-  creditsWaived$: Computed<Promise<boolean>>,
+  isProactiveRun$: Computed<Promise<boolean>>,
 ) {
   const subscriptionModels$ = computed(async (get) => {
     return memberSubscriptionModelRoutesFromCatalog(
@@ -235,12 +235,12 @@ function createQueuedModel(
   const pricedBuiltInRoute$ = createPricedBuiltInRoute(
     bootstrap,
     modelPin$,
-    creditsWaived$,
+    isProactiveRun$,
   );
   const providerAdmission$ = createProviderAdmission(
     bootstrap,
     modelPin$,
-    creditsWaived$,
+    isProactiveRun$,
   );
   const queuedModel$ = computed(async (get): Promise<QueuedModelContext> => {
     const [resolved] = await Promise.all([
@@ -287,7 +287,7 @@ function createQueuedModel(
 function createPricedBuiltInRoute(
   bootstrap: AgentRunContextSignals,
   modelPin$: QueuedModelPinSignal,
-  creditsWaived$: Computed<Promise<boolean>>,
+  isProactiveRun$: Computed<Promise<boolean>>,
 ) {
   const pricedBuiltInRoute$ = computed(async (get) => {
     const resolved = await get(modelPin$);
@@ -298,14 +298,14 @@ function createPricedBuiltInRoute(
     ) {
       return undefined;
     }
-    const [catalog, modelPricing, keys, creditsWaived] = await Promise.all([
+    const [catalog, modelPricing, keys, isProactiveRun] = await Promise.all([
       get(bootstrap.modelCatalog$),
       get(bootstrap.modelPricing$),
       get(bootstrap.managedModelKeys$),
-      get(creditsWaived$),
+      get(isProactiveRun$),
     ]);
-    // Platform-paid Official Runs spend from their own managed key.
-    const vendor = creditsWaived
+    // Proactive Runs spend from their own managed key and are priced at 0 via @preset/okou-proactive.
+    const vendor = isProactiveRun
       ? PROACTIVE_RUN_KEY_VENDOR
       : AUTO_RUN_KEY_VENDOR;
     const pricing = builtInRoutePricingFromSnapshot(
@@ -328,7 +328,7 @@ function createPricedBuiltInRoute(
 function createProviderAdmission(
   bootstrap: AgentRunContextSignals,
   modelPin$: QueuedModelPinSignal,
-  creditsWaived$: Computed<Promise<boolean>>,
+  isProactiveRun$: Computed<Promise<boolean>>,
 ) {
   const providerAdmission$ = computed(async (get) => {
     const resolved = await get(modelPin$);
@@ -357,7 +357,7 @@ function createProviderAdmission(
     if (
       error ||
       !isBuiltInModelProviderType(effectiveModelProvider) ||
-      (await get(creditsWaived$))
+      (await get(isProactiveRun$))
     ) {
       return {
         error,

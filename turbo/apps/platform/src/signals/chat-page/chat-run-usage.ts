@@ -19,20 +19,22 @@ export interface ChatRunUsageSignals {
 function createRunUsageSignals(
   threadId: string,
   runId: string,
-  lastUsageEventIdByRunId$: Computed<ReadonlyMap<string, string>>,
+  terminatedRunIds$: Computed<ReadonlySet<string>>,
+  usageRevision$: Computed<number>,
 ): ChatRunUsageSignals {
-  const lastUsageEventId$ = computed((get): string | undefined => {
-    return get(lastUsageEventIdByRunId$).get(runId);
+  const isTerminated$ = computed((get): boolean => {
+    return get(terminatedRunIds$).has(runId);
   });
   const usage$ = computed(async (get) => {
-    if (get(lastUsageEventId$) === undefined) {
+    if (!get(isTerminated$)) {
       return undefined;
     }
+    get(usageRevision$);
     const client = get(apiClient$)(chatThreadUsageContract);
     const result = await accept(
       client.read({
         params: { id: threadId },
-        body: { runIds: [runId] },
+        body: { chatEventIds: [runId] },
       }),
       [200],
     );
@@ -46,13 +48,20 @@ function createRunUsageSignals(
 /** Only visible runs own usage graphs; responses stay in their async computeds. */
 export function createChatRunUsageSignals(
   threadId: string,
-  lastUsageEventIdByRunId$: Computed<ReadonlyMap<string, string>>,
+  terminatedRunIds$: Computed<ReadonlySet<string>>,
 ) {
   // Preserve signal identity across transcript updates, not fetched values.
   // Replacing the render window releases runs that are no longer represented.
   const internalVisibleRuns$ = state<readonly ChatRunUsageSignals[]>([]);
+  const internalUsageRevision$ = state(0);
+  const usageRevision$ = computed((get) => {
+    return get(internalUsageRevision$);
+  });
   const visibleRunUsageSignals$ = computed((get) => {
     return get(internalVisibleRuns$);
+  });
+  const reloadUsage$ = command(({ get, set }): void => {
+    set(internalUsageRevision$, get(internalUsageRevision$) + 1);
   });
   const syncVisibleRuns$ = command(
     ({ get, set }, groups: readonly ChatEventGroup[]): void => {
@@ -72,7 +81,13 @@ export function createChatRunUsageSignals(
         return (
           previous.find((run) => {
             return run.runId === runId;
-          }) ?? createRunUsageSignals(threadId, runId, lastUsageEventIdByRunId$)
+          }) ??
+          createRunUsageSignals(
+            threadId,
+            runId,
+            terminatedRunIds$,
+            usageRevision$,
+          )
         );
       });
       if (
@@ -85,5 +100,5 @@ export function createChatRunUsageSignals(
       }
     },
   );
-  return { visibleRunUsageSignals$, syncVisibleRuns$ };
+  return { visibleRunUsageSignals$, syncVisibleRuns$, reloadUsage$ };
 }

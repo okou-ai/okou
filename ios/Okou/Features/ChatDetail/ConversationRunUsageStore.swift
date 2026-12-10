@@ -61,7 +61,7 @@ private final class ConversationRunUsageRead {
 
 @MainActor
 private final class ConversationRunUsageBatch {
-  let events: [String: String]
+  let runIDs: Set<String>
   private(set) var reads: [String: ConversationRunUsageRead] = [:]
   private var replies: [String: AsyncStream<Result<ChatRunUsage?, Error>>.Continuation] = [:]
   private let sync: ChatSync
@@ -71,15 +71,15 @@ private final class ConversationRunUsageBatch {
   private var request: Task<Void, Error>?
 
   init(
-    events: [String: String], sync: ChatSync, threadID: String,
+    runIDs: [String], sync: ChatSync, threadID: String,
     completed: @escaping @MainActor () -> Void, failed: @escaping @MainActor (Error) -> Void
   ) {
-    self.events = events
+    self.runIDs = Set(runIDs)
     self.sync = sync
     self.threadID = threadID
     self.completed = completed
     self.failed = failed
-    for id in events.keys {
+    for id in runIDs {
       let (stream, reply) = AsyncStream<Result<ChatRunUsage?, Error>>.makeStream(
         bufferingPolicy: .bufferingOldest(1))
       replies[id] = reply
@@ -100,12 +100,13 @@ private final class ConversationRunUsageBatch {
     Computed { [weak self] _, options in
       guard let self else { throw CancellationError() }
       let signal = options.signal
+      let ids = Array(runIDs)
       let task =
-        Task<Void, Error> { @MainActor [self, sync, threadID, events, replies, completed, failed] in
+        Task<Void, Error> { @MainActor [self, sync, threadID, ids, replies, completed, failed] in
           let outcome: Result<[String: ChatRunUsage], Error>
           do {
             try Task.checkCancellation()
-            let result = try await sync.runUsage(threadID: threadID, runIDs: Array(events.keys))
+            let result = try await sync.runUsage(threadID: threadID, runIDs: ids)
             try Task.checkCancellation()
             try signal.checkCancellation()
             outcome = .success(result)
@@ -155,8 +156,9 @@ final class ConversationRunUsageStore {
   private let sync: ChatSync
   private let threadID: String
   private let didFail: @MainActor (Error) -> Void
-  private var requestedEvents: [String: String] = [:]
-  private var wanted: [String: String] = [:]
+  private var revision = 0
+  private var requestedRevisions: [String: Int] = [:]
+  private var wanted: Set<String> = []
   private var recentRunIDs: [String] = []
   private var active: ConversationRunUsageBatch?
   private var generation = UUID()
@@ -174,12 +176,11 @@ final class ConversationRunUsageStore {
     resources = Computed(equals: sameResources) { get in try get(table) }
   }
 
-  func update(runIDs: [String], events: [String: String]) {
+  func update(runIDs: [String]) {
     guard !closed else { return }
-    wanted = Dictionary(
-      uniqueKeysWithValues: Set(runIDs).compactMap { id in events[id].map { (id, $0) } })
-    recentRunIDs.removeAll { wanted[$0] != nil }
-    recentRunIDs.append(contentsOf: wanted.keys.sorted())
+    wanted = Set(runIDs)
+    recentRunIDs.removeAll { wanted.contains($0) }
+    recentRunIDs.append(contentsOf: wanted.sorted())
     recentRunIDs = Array(recentRunIDs.suffix(max(128, wanted.count)))
     let retained = Set(recentRunIDs)
     let current = currentResources
@@ -187,14 +188,20 @@ final class ConversationRunUsageStore {
       do { try resource.close(in: store) } catch { didFail(error) }
     }
     publish(current.filter { retained.contains($0.key) })
-    requestedEvents = requestedEvents.filter { retained.contains($0.key) }
+    requestedRevisions = requestedRevisions.filter { retained.contains($0.key) }
     if wanted.isEmpty { stopReading() }
     startReading()
   }
 
+  func invalidate() {
+    guard !closed else { return }
+    revision += 1
+    startReading()
+  }
+
   func retry(_ runID: String) {
-    guard !closed, wanted[runID] != nil, active?.events[runID] == nil else { return }
-    requestedEvents[runID] = nil
+    guard !closed, wanted.contains(runID), active?.runIDs.contains(runID) != true else { return }
+    requestedRevisions[runID] = nil
     startReading()
   }
 
@@ -205,8 +212,8 @@ final class ConversationRunUsageStore {
       do { try resource.close(in: store) } catch { didFail(error) }
     }
     publish([:])
-    requestedEvents = [:]
-    wanted = [:]
+    requestedRevisions = [:]
+    wanted = []
     recentRunIDs = []
   }
 
@@ -214,23 +221,23 @@ final class ConversationRunUsageStore {
     generation = UUID()
     active?.cancel()
     if let active {
-      for id in active.events.keys { requestedEvents[id] = nil }
+      for id in active.runIDs { requestedRevisions[id] = nil }
     }
     active = nil
   }
 
   private func startReading() {
     guard active == nil, !closed else { return }
-    let pending = wanted.filter { requestedEvents[$0.key] != $0.value }
+    let pending = wanted.filter { requestedRevisions[$0] != revision }
     guard !pending.isEmpty else { return }
-    let entries = pending.sorted { $0.key < $1.key }.prefix(100)
-    let events = Dictionary(uniqueKeysWithValues: entries.map { ($0.key, $0.value) })
+    let ids = Array(pending.sorted().prefix(100))
+    let batchRevision = revision
     let request = generation
     let batch = ConversationRunUsageBatch(
-      events: events, sync: sync, threadID: threadID,
+      runIDs: ids, sync: sync, threadID: threadID,
       completed: { [weak self] in
         guard let self, !closed, generation == request else { return }
-        for id in events.keys where wanted[id] == nil { requestedEvents[id] = nil }
+        for id in ids where !wanted.contains(id) { requestedRevisions[id] = nil }
         active = nil
         startReading()
       },
@@ -244,7 +251,7 @@ final class ConversationRunUsageStore {
     do {
       var next = currentResources
       for (id, read) in batch.reads {
-        requestedEvents[id] = events[id]
+        requestedRevisions[id] = batchRevision
         if let existing = next[id] {
           try existing.use(read, in: store)
         } else {

@@ -52,13 +52,13 @@ class ConversationReplyUsageTest {
         val transcript =
             projectHistory(HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor("event-17", 17)))
         assertEquals(
-            mapOf(HISTORY_RUN to "event-6", failedRun to "event-11", stoppedRun to "event-16"),
-            transcript.usageHints,
+            setOf(HISTORY_RUN, failedRun, stoppedRun),
+            transcript.terminatedRunIds,
         )
         val turns = conversationTurns(transcript.messages, transcript.liveRunIds.toSet())
         assertEquals(
             mapOf("event-4" to HISTORY_RUN, "event-10" to failedRun, "event-14" to stoppedRun),
-            runUsageAnchors(turns.messages.asReversed(), transcript.usageHints),
+            runUsageAnchors(turns.messages.asReversed(), transcript.terminatedRunIds),
         )
         val stopped = turns.messages.first { it.key == "event-14" }
         assertEquals("event-13", stopped.replyTarget?.message?.id)
