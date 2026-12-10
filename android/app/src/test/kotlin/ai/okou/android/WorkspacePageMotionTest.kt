@@ -148,6 +148,44 @@ internal class WorkspacePageMotionTest {
     }
 
     @Test
+    fun reversingDuringTargetEnterFadesOutTargetSnapshotAndReturnsSource() {
+        render()
+        val settled = checkNotNull(marker(detail = false))
+        compose.mainClock.autoAdvance = false
+        try {
+            navigate(toDetail = true)
+            markerInMotion(detail = true, settled.center)
+            compose.mainClock.advanceTimeBy(64)
+            val entering = checkNotNull(marker(detail = true))
+            assertNull(marker(detail = false))
+            assertTrue(
+                "Expected target to enter right of $settled, saw $entering",
+                entering.center > settled.center && entering.strength < 0.99f,
+            )
+
+            navigate(toDetail = false)
+            val departingTarget = checkNotNull(marker(detail = true))
+            assertTrue(departingTarget.center > settled.center)
+            compose.mainClock.advanceTimeBy(32)
+            val fadingTarget = checkNotNull(marker(detail = true))
+            assertTrue(
+                "Expected departing target to fade from $departingTarget, saw $fadingTarget",
+                fadingTarget.strength < departingTarget.strength,
+            )
+            val returningSource = markerInMotion(detail = false, settled.center)
+            assertTrue(
+                "Expected source to return from left of $settled, saw $returningSource",
+                returningSource.center < settled.center,
+            )
+            compose.mainClock.advanceTimeBy(250)
+            assertEquals(settled, marker(detail = false))
+            assertNull(marker(detail = true))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun resizeAndZeroScaleSettleWithoutRetainingThePreviousPage() {
         render()
         val center = checkNotNull(marker(detail = false)).center
