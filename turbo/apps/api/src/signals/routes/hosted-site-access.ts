@@ -21,6 +21,7 @@ import {
   exchangeHostedSiteSession$,
   hostedSiteSessionViewer$,
 } from "../services/hosted-site-sessions.service";
+import { setHostedSiteFavorite$ } from "../services/hosted-site-favorites.service";
 import { conflict, notFound, resourceUnavailable } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -53,14 +54,18 @@ const access$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { siteId } = get(pathParamsOf(hostContract.siteAccess));
   let body = await set(checkHostedSiteAccess$, { siteId }, signal);
   if (body.decision === "authenticate") {
-    const userId = await set(
+    const viewer = await set(
       hostedSiteSessionViewer$,
       { siteId, origin: get(queryOf(hostContract.siteAccess)).origin },
       signal,
     );
     signal.throwIfAborted();
-    if (userId) {
-      body = await set(checkHostedSiteAccess$, { siteId, userId }, signal);
+    if (viewer) {
+      body = await set(
+        checkHostedSiteAccess$,
+        { siteId, userId: viewer.userId },
+        signal,
+      );
     }
   }
   return { status: 200 as const, body };
@@ -181,6 +186,39 @@ const exchangeSession$ = command(async ({ get, set }, signal: AbortSignal) => {
   return body ? { status: 200 as const, body } : sessionUnauthorized();
 });
 
+/** Only the site's banner calls this, through its same-origin Worker endpoint. */
+const favorite$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const input = await get(bodyResultOf(hostContract.siteFavorite));
+  signal.throwIfAborted();
+  if (!input.ok) {
+    return input.response;
+  }
+  const { siteId } = get(pathParamsOf(hostContract.siteFavorite));
+  const viewer = await set(
+    hostedSiteSessionViewer$,
+    { siteId, origin: get(queryOf(hostContract.siteFavorite)).origin },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!viewer) {
+    return sessionUnauthorized();
+  }
+  // Adding re-checks the site's current authority; removing is always allowed.
+  const result = await set(
+    setHostedSiteFavorite$,
+    { viewer, siteId, favorited: input.data.favorited },
+    signal,
+  );
+  if (result.status === "unavailable") {
+    return resourceUnavailable("Favorites are not available");
+  }
+  if (result.status === "not_found") {
+    return notFound("Published website not found");
+  }
+  return { status: 200 as const, body: { favorited: result.favorited } };
+});
+
 export const hostedSiteAccessRoutes: readonly RouteEntry[] = [
   {
     route: hostContract.siteBanner,
@@ -197,5 +235,6 @@ export const hostedSiteAccessRoutes: readonly RouteEntry[] = [
   { route: hostContract.authorizeSiteSession, handler: authorizeSession$ },
   { route: hostContract.exchangeSiteSession, handler: exchangeSession$ },
   { route: hostContract.siteAccess, handler: access$ },
+  { route: hostContract.siteFavorite, handler: favorite$ },
   { route: hostContract.downloadAuthorization, handler: download$ },
 ];

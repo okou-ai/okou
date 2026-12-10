@@ -17,6 +17,7 @@ import { HostedSiteBannerActions } from "@okouai/ui/components/ui/artifact-banne
 import assets from "./site-banner-assets.json";
 
 const siteUrl = "https://demo.okou.app/";
+const siteId = "00000000-0000-4000-8000-000000000001";
 const server = setupServer();
 beforeAll(() => {
   return server.listen({ onUnhandledRequest: "error" });
@@ -29,10 +30,12 @@ beforeEach(() => {
   const banner = document.createElement("div");
   banner.id = "okou-site-banner";
   banner.dataset.siteUrl = siteUrl;
+  banner.dataset.siteId = siteId;
   document.body.append(banner);
   banner.attachShadow({ mode: "open" }).innerHTML = renderToString(
     createElement(HostedSiteBannerActions, {
       continueUrl: "https://app.okou.ai/",
+      favorite: { favorited: false },
     }),
   );
   // Execute the same isolated browser entry point delivered with the banner.
@@ -54,8 +57,61 @@ function controls() {
     download: root.querySelector<HTMLButtonElement>(
       'button[aria-label="Download"]',
     )!,
+    favorite: root.querySelector<HTMLButtonElement>(
+      "button[data-okou-banner-favorite]",
+    )!,
   };
 }
+
+it("favorites the Site in place and lets the viewer undo it", async () => {
+  const requests: unknown[] = [];
+  server.use(
+    http.post(
+      new URL("/.okou/favorite", location.origin).href,
+      async ({ request }) => {
+        expect(request.headers.get("Content-Type")).toBe("application/json");
+        const body = (await request.json()) as { favorited: boolean };
+        requests.push(body);
+        return HttpResponse.json({ favorited: body.favorited });
+      },
+    ),
+  );
+  const { favorite, status } = controls();
+  expect(favorite.getAttribute("aria-pressed")).toBe("false");
+  favorite.click();
+  await vi.waitFor(() => {
+    expect(status.textContent).toBe("Added to favorites");
+  });
+  expect(favorite.getAttribute("aria-pressed")).toBe("true");
+  expect(favorite.getAttribute("aria-label")).toBe("Remove from favorites");
+  expect(favorite.disabled).toBe(false);
+  favorite.click();
+  await vi.waitFor(() => {
+    expect(status.textContent).toBe("Removed from favorites");
+  });
+  expect(favorite.getAttribute("aria-pressed")).toBe("false");
+  expect(favorite.getAttribute("aria-label")).toBe("Add to favorites");
+  expect(requests).toStrictEqual([
+    { siteId, favorited: true },
+    { siteId, favorited: false },
+  ]);
+});
+
+it("keeps the favorite state when the Site cannot update it", async () => {
+  server.use(
+    http.post(new URL("/.okou/favorite", location.origin).href, () => {
+      return new HttpResponse(null, { status: 401 });
+    }),
+  );
+  const { favorite, status } = controls();
+  favorite.click();
+  await vi.waitFor(() => {
+    expect(status.textContent).toBe("Could not update favorites");
+  });
+  expect(status.hidden).toBe(false);
+  expect(favorite.getAttribute("aria-pressed")).toBe("false");
+  expect(favorite.disabled).toBe(false);
+});
 
 it("copies the site link with visible feedback and keeps Share available for another copy", async () => {
   const copied: string[] = [];

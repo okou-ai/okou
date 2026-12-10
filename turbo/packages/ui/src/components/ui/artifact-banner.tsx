@@ -6,6 +6,7 @@ import {
   Download,
   Maximize2,
   Share2,
+  Star,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { buttonVariants } from "./button";
@@ -67,12 +68,31 @@ export function ArtifactBanner({
 export function HostedSiteBannerActions({
   continueUrl,
   downloadAllowed = true,
+  favorite,
 }: {
   readonly continueUrl: string;
   readonly downloadAllowed?: boolean;
+  /** Omitted when the viewer cannot favorite this site in place. */
+  readonly favorite?: { readonly favorited: boolean };
 }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {favorite && (
+        <button
+          type="button"
+          data-okou-banner-favorite=""
+          aria-pressed={favorite.favorited}
+          aria-label={
+            favorite.favorited ? "Remove from favorites" : "Add to favorites"
+          }
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "icon-sm" }),
+            "aria-pressed:[&_svg]:fill-current",
+          )}
+        >
+          <Star size={16} aria-hidden />
+        </button>
+      )}
       <button
         type="button"
         data-okou-banner-share=""

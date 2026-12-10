@@ -96,11 +96,15 @@ export const hostedSiteBannerStatusSchema = object({
   revision: uuid().nullable(),
 });
 
+export const hostedSiteFavoriteStateSchema = object({ favorited: boolean() });
+
 export const hostedSitePresentationSchema = object({
   showBanner: boolean(),
   title: string(),
   siteUrl: url(),
   downloadAllowed: boolean(),
+  // Only a verified site browser session with Artifact Library favorites.
+  favorite: hostedSiteFavoriteStateSchema.optional(),
 });
 
 export const hostedSiteAccessDecisionSchema = discriminatedUnion("decision", [

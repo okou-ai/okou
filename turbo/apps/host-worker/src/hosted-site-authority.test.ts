@@ -214,8 +214,10 @@ it("decorates authorized standalone HTML with a shared banner and a credential-f
   expect(html).toContain("Weekly &lt;report&gt; &quot;Q4&quot;");
   expect(html).toContain("Continue with Okou");
   expect(html).toContain('data-okou-banner-download=""');
+  expect(html).not.toMatch(/<button[^>]*data-okou-banner-favorite/u);
+  expect(html).not.toContain("data-site-id");
   expect(html).toContain(
-    "connect-src https://demo.okou.app/.okou/files https://demo.okou.app/.okou/download",
+    "connect-src https://demo.okou.app/.okou/files https://demo.okou.app/.okou/download https://demo.okou.app/.okou/favorite",
   );
   expect(html).toContain("<h1>Original report</h1>");
   expect(html).toContain('<script src="/report-12345678.js"></script>');
@@ -512,6 +514,169 @@ it("limits download paths to files in the authorized manifest", async () => {
     environment(),
   );
   expect(response.status).toBe(404);
+});
+
+it("offers a signed-in viewer's favorite in the banner when the authority includes it", async () => {
+  server.use(
+    http.get(endpoint, ({ request }) => {
+      expect(request.headers.get("Authorization")).toBe(
+        `Bearer ${siteSession}`,
+      );
+      return HttpResponse.json(
+        {
+          allowed: true,
+          decision: "allow",
+          presentation: {
+            showBanner: true,
+            title: "Report",
+            siteUrl: "https://demo.okou.app/",
+            downloadAllowed: true,
+            favorite: { favorited: true },
+          },
+        },
+        sessionViewer,
+      );
+    }),
+  );
+  const response = await fetchWorker(
+    new Request("https://demo.okou.app/", {
+      headers: { ...siteSessionHeaders, "Sec-Fetch-Dest": "document" },
+    }),
+    {
+      ...environment(
+        true,
+        undefined,
+        "okou",
+        true,
+        "<!doctype html><html><head></head><body><h1>Report</h1></body></html>",
+      ),
+      HOSTED_SITE_AUTH_URL: "https://app.okou.ai/hosted-site-authorize",
+    },
+  );
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain(`data-site-id="${siteId}"`);
+  expect(html).toMatch(
+    /<button[^>]*data-okou-banner-favorite=""[^>]*aria-pressed="true"[^>]*aria-label="Remove from favorites"/u,
+  );
+});
+
+const favoriteEndpoint =
+  "https://authority.test/api/host/sites/:siteId/favorite";
+
+function favoriteRequest(
+  headers: Record<string, string> = {},
+  body: unknown = { siteId, favorited: true },
+) {
+  return new Request("https://demo.okou.app/.okou/favorite", {
+    method: "POST",
+    headers: {
+      ...siteSessionHeaders,
+      Origin: "https://demo.okou.app",
+      "Sec-Fetch-Site": "same-origin",
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+it("forwards the banner's favorite to the authority with the Site session", async () => {
+  const forwarded: unknown[] = [];
+  server.use(
+    http.put(favoriteEndpoint, async ({ request, params }) => {
+      expect(params.siteId).toBe(siteId);
+      expect(new URL(request.url).searchParams.get("origin")).toBe(
+        "https://demo.okou.app",
+      );
+      expect(request.headers.get("Authorization")).toBe(
+        `Bearer ${siteSession}`,
+      );
+      forwarded.push(await request.json());
+      return HttpResponse.json({ favorited: true });
+    }),
+  );
+  const response = await fetchWorker(favoriteRequest(), environment());
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(await response.json()).toStrictEqual({ favorited: true });
+  expect(forwarded).toStrictEqual([{ favorited: true }]);
+});
+
+it("passes the authority's refusal of a banner favorite through", async () => {
+  server.use(
+    http.put(favoriteEndpoint, () => {
+      return HttpResponse.json(
+        {
+          error: { code: "NOT_FOUND", message: "Published website not found" },
+        },
+        { status: 404 },
+      );
+    }),
+  );
+  const response = await fetchWorker(favoriteRequest(), environment());
+  expect(response.status).toBe(404);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+});
+
+const refusedFavorites: readonly {
+  readonly from: string;
+  readonly headers: Record<string, string>;
+  readonly body?: unknown;
+  readonly status: number;
+}[] = [
+  {
+    from: "another Site's origin",
+    headers: {
+      Origin: "https://other.okou.app",
+      "Sec-Fetch-Site": "same-site",
+    },
+    status: 403,
+  },
+  {
+    from: "a same-site request",
+    headers: { "Sec-Fetch-Site": "same-site" },
+    status: 403,
+  },
+  {
+    from: "a simple form post",
+    headers: { "Content-Type": "text/plain" },
+    status: 403,
+  },
+  {
+    from: "a viewer without a Site session",
+    headers: { Cookie: "" },
+    status: 401,
+  },
+  {
+    from: "an invalid body",
+    headers: {},
+    body: { siteId: "demo", favorited: true },
+    status: 400,
+  },
+];
+
+it.each(refusedFavorites)(
+  "refuses a banner favorite from $from without asking the authority",
+  async ({ headers, body, status }) => {
+    const response = await fetchWorker(
+      favoriteRequest(headers, body),
+      environment(),
+    );
+    expect(response.status).toBe(status);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  },
+);
+
+it("reserves the favorite path for the banner's POST", async () => {
+  const response = await fetchWorker(
+    new Request("https://demo.okou.app/.okou/favorite", {
+      headers: siteSessionHeaders,
+    }),
+    environment(),
+  );
+  expect(response.status).toBe(405);
+  expect(response.headers.get("Allow")).toBe("POST");
 });
 
 it.each([

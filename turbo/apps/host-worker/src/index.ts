@@ -50,6 +50,7 @@ import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-
 import { withArtifactOg } from "./artifact-og";
 import { standaloneSiteDocument, withSiteBanner } from "./site-banner";
 import { isSiteDownloadPath, siteDownloadResponse } from "./site-download";
+import { hostedSiteFavorite } from "./site-favorite";
 
 interface R2ObjectBody {
   readonly size: number;
@@ -1038,6 +1039,7 @@ async function serveLegacyHostedSite(
         }),
         presentation,
         env.HOSTED_SITE_AUTH_URL,
+        pointer.siteId,
       ),
       authHeaders,
     );
@@ -1904,9 +1906,14 @@ export default {
     }
     // The reserved callback never reaches publisher-controlled HTML, including
     // missing/renamed Sites, storage outages and preparation-only configurations.
+    // The banner's favorite action is reserved the same way.
     return hostedSiteAuthCallback(request, env)
-      .then((callback) => {
-        return callback ?? serveHostedSite(request, env, execution);
+      .then(async (callback) => {
+        return (
+          callback ??
+          (await hostedSiteFavorite(request, env)) ??
+          serveHostedSite(request, env, execution)
+        );
       })
       .catch(() => {
         // A registry/policy/storage failure is unavailable, never anonymous access.

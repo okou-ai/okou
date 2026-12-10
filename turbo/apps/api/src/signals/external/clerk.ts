@@ -322,6 +322,7 @@ export interface ClerkSessionsApi {
     readonly userId: string;
     readonly status: string;
     readonly expireAt: number;
+    readonly lastActiveOrganizationId?: string | null;
   }>;
 }
 

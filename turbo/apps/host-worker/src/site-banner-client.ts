@@ -4,6 +4,10 @@ import {
   HOSTED_SITE_FILE_DOWNLOAD_PATH,
   hostedSiteDownloadManifestSchema,
 } from "@okouai/api-contracts/contracts/hosted-site-download";
+import {
+  HOSTED_SITE_FAVORITE_PATH,
+  hostedSiteFavoriteResponseSchema,
+} from "@okouai/api-contracts/contracts/hosted-site-favorite";
 
 const banner = document.getElementById("okou-site-banner");
 const root = banner?.shadowRoot;
@@ -15,6 +19,9 @@ const fullscreen = root?.querySelector<HTMLButtonElement>(
 );
 const download = root?.querySelector<HTMLButtonElement>(
   "[data-okou-banner-download]",
+);
+const favorite = root?.querySelector<HTMLButtonElement>(
+  "[data-okou-banner-favorite]",
 );
 const status = root?.querySelector<HTMLElement>("[data-okou-banner-status]");
 const message = root?.querySelector<HTMLElement>("[data-okou-banner-message]");
@@ -140,6 +147,47 @@ download?.addEventListener("click", async () => {
     activeDownload = undefined;
     download.disabled = false;
     download.removeAttribute("aria-busy");
+  }
+});
+
+async function changeFavorite(siteId: string, favorited: boolean) {
+  const response = await fetch(
+    new URL(HOSTED_SITE_FAVORITE_PATH, location.origin),
+    {
+      method: "POST",
+      credentials: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ siteId, favorited }),
+    },
+  );
+  if (!response.ok) throw new Error("Site favorite unavailable");
+  return hostedSiteFavoriteResponseSchema.parse(await response.json())
+    .favorited;
+}
+
+favorite?.addEventListener("click", async () => {
+  const siteId = banner?.dataset.siteId;
+  if (!siteId) return;
+  favorite.disabled = true;
+  favorite.setAttribute("aria-busy", "true");
+  try {
+    const favorited = await changeFavorite(
+      siteId,
+      favorite.getAttribute("aria-pressed") !== "true",
+    );
+    favorite.setAttribute("aria-pressed", String(favorited));
+    favorite.setAttribute(
+      "aria-label",
+      favorited ? "Remove from favorites" : "Add to favorites",
+    );
+    notify(favorited ? "Added to favorites" : "Removed from favorites");
+  } catch {
+    notify("Could not update favorites", true);
+  } finally {
+    favorite.disabled = false;
+    favorite.removeAttribute("aria-busy");
   }
 });
 

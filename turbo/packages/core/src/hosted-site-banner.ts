@@ -4,8 +4,9 @@ import {
   HOSTED_SITE_FILES_PATH,
   HOSTED_SITE_FILE_DOWNLOAD_PATH,
 } from "@okouai/api-contracts/contracts/hosted-site-download";
+import { HOSTED_SITE_FAVORITE_PATH } from "@okouai/api-contracts/contracts/hosted-site-favorite";
 
-/** Permit platform chrome and its download endpoints alongside the original policy. */
+/** Permit platform chrome and its same-origin endpoints alongside the original policy. */
 export function hostedSiteBannerCsp(
   policy: string,
   nonce: string,
@@ -64,6 +65,7 @@ export function hostedSiteBannerCsp(
           }),
           `${siteOrigin}${HOSTED_SITE_FILES_PATH}`,
           `${siteOrigin}${HOSTED_SITE_FILE_DOWNLOAD_PATH}`,
+          `${siteOrigin}${HOSTED_SITE_FAVORITE_PATH}`,
         ]);
       }
       return [...directives]

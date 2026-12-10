@@ -1,18 +1,22 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { mockNow } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { hostRoutes } from "../host";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -53,6 +57,7 @@ function signInWithAppSession(actor: ApiTestUser) {
       userId: String(id).slice("sess_".length),
       status: "active",
       expireAt: Date.parse("2100-01-01T00:00:00Z"),
+      lastActiveOrganizationId: actor.orgId,
     });
   });
   return { authorization: "Bearer clerk-session" };
@@ -716,6 +721,86 @@ describe("hosted site access", () => {
       deliveryRequest(storage, site, { sessionToken: session }),
       [500],
     );
+  });
+
+  it("hosted-site-access-029 favorites a non-public site from its banner in the viewer's open workspace", async () => {
+    const storage = host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const viewer = bdd.user();
+    const workspace = viewer.orgId ?? "";
+    const site = await publishSite(owner, { visibility: "public" });
+    await setVisibility(owner, site.siteId, "organization");
+    clerkLists(owner.orgId ?? "", [viewer.userId]);
+    const session = await siteSession(viewer, site);
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [
+        {
+          role: "org:member",
+          organization: { id: workspace },
+          publicUserData: { userId: viewer.userId },
+        },
+      ],
+      totalCount: 1,
+    });
+    const banner = async () => {
+      const decision = await deliveryDecision(storage, site, {
+        presentation: "banner",
+        sessionToken: session,
+      });
+      return decision.allowed ? decision.presentation?.favorite : undefined;
+    };
+    const favorite = (favorited: boolean, token = session) => {
+      anonymous();
+      return hostApi().siteFavorite({
+        headers: { authorization: `Bearer ${token}` },
+        params: { siteId: site.siteId },
+        query: { origin: `https://${site.publicSlug}.okou.app` },
+        body: { favorited },
+      });
+    };
+    const favoritedInApp = async () => {
+      const resolved = await accept(
+        setupApp({ context, routes: artifactFavoritesRoutes })(
+          artifactFavoritesContract,
+        ).resolve({
+          headers: signIn(viewer),
+          query: { url: `https://${site.publicSlug}.okou.app/` },
+        }),
+        [200],
+      );
+      return resolved.body.favorited;
+    };
+
+    await expect(banner()).resolves.toBeUndefined();
+    await accept(favorite(true), [403]);
+
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...viewer, orgId: workspace },
+      { [FeatureSwitchKey.ArtifactLibrary]: true },
+    );
+    await expect(banner()).resolves.toStrictEqual({ favorited: false });
+    const added = await accept(favorite(true), [200]);
+    expect(added.body).toStrictEqual({ favorited: true });
+    await expect(banner()).resolves.toStrictEqual({ favorited: true });
+    await expect(favoritedInApp()).resolves.toBeTruthy();
+
+    const removed = await accept(favorite(false), [200]);
+    expect(removed.body).toStrictEqual({ favorited: false });
+    await expect(banner()).resolves.toStrictEqual({ favorited: false });
+    await expect(favoritedInApp()).resolves.toBeFalsy();
+
+    await accept(favorite(true, `okou_site_${"0".repeat(64)}`), [401]);
+    await expect(favoritedInApp()).resolves.toBeFalsy();
+
+    // A workspace the viewer has since left is no collection to write to.
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [],
+      totalCount: 0,
+    });
+    mockNow(now() + 2 * 60_000);
+    await accept(favorite(true), [403]);
+    await expect(favoritedInApp()).resolves.toBeFalsy();
   });
 
   it("hosted-site-access-013 stops honoring an issued download grant after the policy revision changes", async () => {
