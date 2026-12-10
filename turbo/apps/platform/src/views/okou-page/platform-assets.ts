@@ -9,8 +9,8 @@ function pageAssetUrl(path: string): string {
 export const channelIosAppIllustrationImg = platformStaticAssetUrl(
   "views/okou-page/assets/channel-app-ios-phone-c2dc1672ecb3.webp",
 );
-export const channelDesktopAppIllustrationImg = platformStaticAssetUrl(
-  "views/okou-page/assets/channel-app-mac-desktop-7a7bb0e21e74.webp",
+export const channelDesktopAppIllustrationImg = pageAssetUrl(
+  "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
 );
 
 export function avatarSvgAssetUrl(filename: string): string {
