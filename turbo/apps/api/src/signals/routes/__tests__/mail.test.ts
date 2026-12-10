@@ -3281,7 +3281,15 @@ describe("mail bounce checks", () => {
   function bounceReport(
     id: string,
     statusBody: { readonly data?: string; readonly attachmentId?: string },
+    format: "flat" | "nested" = "flat",
   ) {
+    const statusPart = {
+      partId: "1",
+      mimeType: "message/delivery-status",
+      filename: "",
+      headers: [{ name: "Content-Type", value: "message/delivery-status" }],
+      body: { size: 1, ...statusBody },
+    };
     return {
       id,
       threadId: "bounce-thread",
@@ -3299,32 +3307,32 @@ describe("mail bounce checks", () => {
             headers: [],
             body: { size: 5, data: base64Url("Oops.") },
           },
-          {
-            partId: "1",
-            mimeType: "message/delivery-status",
-            filename: "",
-            headers: [
-              { name: "Content-Type", value: "message/delivery-status" },
-            ],
-            body: { size: 1, ...statusBody },
-          },
+          format === "nested"
+            ? {
+                ...statusPart,
+                body: { size: 0 },
+                parts: [
+                  {
+                    partId: "1.0",
+                    mimeType: "text/plain",
+                    filename: "",
+                    headers: [
+                      { name: "Reporting-MTA", value: "dns; googlemail.com" },
+                    ],
+                    body: statusPart.body,
+                  },
+                ],
+              }
+            : statusPart,
         ],
       },
     };
   }
 
-  it("mail-084 records bounced recipients from the sent thread on schedule and stops after 24 hours", async () => {
-    // The cron reads due emails across every account.
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronCheckMailBouncesRoutes,
-        isolatePg: true,
-      })
-    )(cronCheckMailBouncesContract);
-    const checkBounces = () => {
-      return bounceCheck(cron.check({ headers: CRON_HEADERS }));
-    };
+  const checkBounceSchedule = async (
+    format: "flat" | "nested",
+    checkBounces: () => Promise<unknown>,
+  ) => {
     const start = Date.parse("2026-12-09T08:00:00.000Z");
     mockNow(start);
     const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
@@ -3404,7 +3412,10 @@ describe("mail bounce checks", () => {
     ]);
     server.use(
       http.get(`${GMAIL}/threads/b-thread`, () => {
-        return HttpResponse.json({ id: "b-thread", messages: threadMessages });
+        return HttpResponse.json({
+          id: "b-thread",
+          messages: threadMessages,
+        });
       }),
       http.get(`${GMAIL}/messages/dsn-old`, () => {
         return HttpResponse.json(
@@ -3421,12 +3432,12 @@ describe("mail bounce checks", () => {
       }),
       http.get(`${GMAIL}/messages/dsn-1`, () => {
         return HttpResponse.json(
-          bounceReport("dsn-1", { data: base64Url(failedStatus) }),
+          bounceReport("dsn-1", { data: base64Url(failedStatus) }, format),
         );
       }),
       http.get(`${GMAIL}/messages/dsn-2`, () => {
         return HttpResponse.json(
-          bounceReport("dsn-2", { attachmentId: "status-part" }),
+          bounceReport("dsn-2", { attachmentId: "status-part" }, format),
         );
       }),
       http.get(`${GMAIL}/messages/dsn-2/attachments/status-part`, () => {
@@ -3510,8 +3521,28 @@ describe("mail bounce checks", () => {
       );
     }
     mockNow(start + 72 * HOUR);
-    await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-  });
+    return checkBounces();
+  };
+
+  it.each(["flat", "nested"] as const)(
+    "mail-084 records bounced recipients from the sent thread on schedule and stops after 24 hours (%s DSN)",
+    async (format) => {
+      // The cron reads due emails across every account.
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronCheckMailBouncesRoutes,
+          isolatePg: true,
+        })
+      )(cronCheckMailBouncesContract);
+      const checkBounces = () => {
+        return bounceCheck(cron.check({ headers: CRON_HEADERS }));
+      };
+      await expect(
+        checkBounceSchedule(format, checkBounces),
+      ).resolves.toStrictEqual(checked({}));
+    },
+  );
 
   it("mail-085 leaves emails unchecked while bounce status is off and stops when the sent thread is gone", async () => {
     // The cron reads due emails across every account.
