@@ -3,6 +3,7 @@ import {
   type AuditEvent,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -12,6 +13,7 @@ import {
   click,
   queryAllByRoleFast,
   setupPage,
+  startPage,
 } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -268,6 +270,162 @@ function mockDevices() {
   });
 }
 
+test("shows precise grants before metadata loads, then enriches their descriptions and icons", async () => {
+  setDesktopViewport(false, context.signal);
+  mockDevices();
+  const metadataReady = createDeferredPromise<void>(context.signal);
+  context.mocks.api(
+    connectorCatalogContract.permissions,
+    async ({ params, respond }) => {
+      await metadataReady.promise;
+      return respond(200, {
+        permissions: {
+          connectorSlug: params.connectorSlug,
+          label: "GitHub",
+          icon: {
+            url: "https://example.test/github-audit.svg",
+            invertInDarkMode: true,
+          },
+          permissions: [
+            { name: "repos.read", description: "Read repository data" },
+          ],
+          permissionCount: 1,
+          categories: null,
+          defaultPolicy: { permissionDefault: "ask", unknownPolicy: "ask" },
+        },
+      });
+    },
+  );
+  const event: AuditEvent = {
+    ...SAMPLE_EVENTS[1],
+    action: "permission.changed",
+    outcome: "success",
+    actorType: "user",
+    accountId: null,
+    threadId: null,
+    threadTitle: null,
+    runId: null,
+    details: {
+      permissions: [
+        {
+          permission: "repos.read",
+          action: "allow",
+          expiresAt: "2026-12-09T11:07:58.000Z",
+        },
+        { permission: "future.permission", action: "deny", expiresAt: null },
+      ],
+    },
+  };
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [event], nextCursor: null });
+  });
+  const page = await startPage({
+    context,
+    path: "/audit",
+    featureSwitches: AUDIT_ENABLED,
+  });
+  await page.content;
+  await expect(screen.findByText("repos.read")).resolves.toBeInTheDocument();
+  expect(screen.getByText("future.permission")).toBeInTheDocument();
+  metadataReady.resolve();
+  await page.ready;
+  await expect(
+    screen.findByText("Read repository data"),
+  ).resolves.toBeInTheDocument();
+  const row = getControl("button", /Read repository data.*Permission updated/u);
+  expect(within(row).getByText("repos.read")).toBeInTheDocument();
+  expect(
+    within(row).getByText(/Permission allowed · Until/u),
+  ).toBeInTheDocument();
+  expect(within(row).getByText("Permission denied")).toBeInTheDocument();
+  expect(within(row).getByAltText("")).toHaveAttribute(
+    "src",
+    "https://example.test/github-audit.svg",
+  );
+  click(row);
+  const details = await screen.findByRole("region", {
+    name: "Audit event details",
+  });
+  expect(within(details).getByText("repos.read (allow)")).toBeInTheDocument();
+  expect(
+    within(details).getByText("future.permission (deny)"),
+  ).toBeInTheDocument();
+  expect(within(details).getByText(/Until.*2026/u)).toBeInTheDocument();
+});
+
+test("keeps same-title conversations separate and renders added and deleted accounts by snapshot name", async () => {
+  setDesktopViewport(false, context.signal);
+  mockDevices();
+  const events: AuditEvent[] = [
+    { ...SAMPLE_EVENTS[2], threadTitle: "Shared title" },
+    {
+      ...SAMPLE_EVENTS[1],
+      action: "account.access_changed",
+      outcome: "success",
+      actorType: "user",
+      threadId: THREAD_MEETINGS,
+      threadTitle: "Shared title",
+      runId: null,
+      details: { displayName: "Work account", allowed: true },
+    },
+    {
+      ...SAMPLE_EVENTS[5],
+      connectorSlug: "stripe",
+      accountId: null,
+      details: { displayName: "Removed finance account" },
+    },
+    {
+      ...SAMPLE_EVENTS[5],
+      id: "0196d2e4-89b2-7000-8123-4a5a0a90d331",
+      action: "account.connected",
+      connectorSlug: "stripe",
+      details: { displayName: "New finance account", authMethod: "oauth" },
+    },
+  ];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    return respond(200, {
+      events: events.filter((event) => {
+        return !query.type || query.type === event.type;
+      }),
+      nextCursor: null,
+    });
+  });
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  await findControl("link", "Shared title");
+  const conversations = queryAllByRoleFast("link").filter((link) => {
+    return controlLabel(link) === "Shared title";
+  });
+  expect(conversations).toHaveLength(2);
+  expect(conversations[0]).toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
+  expect(conversations[1]).toHaveAttribute("href", `/chats/${THREAD_MEETINGS}`);
+  expect(
+    within(conversations[0].closest("article") as HTMLElement).getByText(
+      "Yuma Mac",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(conversations[1].closest("article") as HTMLElement).getByText(
+      "Work account",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Removed finance account")).toBeInTheDocument();
+  expect(screen.getByText("New finance account")).toBeInTheDocument();
+  click(getControl("radio", "Connectors"));
+  await findControl(
+    "button",
+    /Removed finance account · Account disconnected/u,
+  );
+  click(
+    getControl("button", /Removed finance account · Account disconnected/u),
+  );
+  const details = await screen.findByRole("region", {
+    name: "Audit event details",
+  });
+  expect(
+    within(details).getByRole("heading", { name: "Removed finance account" }),
+  ).toBeInTheDocument();
+});
+
 test("hides the Audit rail entry and renders NotFound when AuditEvents is disabled", async () => {
   let requested = false;
   context.mocks.api(auditEventsContract.list, ({ respond }) => {
@@ -306,8 +464,8 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
   expect(threadLink).toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
 
   expect(threadLink.closest("[data-audit-layout='journey']")).not.toBeNull();
-  expect(screen.getByText("Connector + remote device")).toBeInTheDocument();
-  expect(screen.getByText("Changes you made")).toBeInTheDocument();
+  expect(screen.getByText("3 records on this page")).toBeInTheDocument();
+  expect(screen.getAllByText("Other changes")).toHaveLength(2);
 
   const deployCard = threadLink.closest("article");
   expect(deployCard).not.toBeNull();
@@ -317,9 +475,9 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
       return button.getAttribute("aria-label");
     }),
   ).toStrictEqual([
-    "Device access approved on Yuma Mac",
-    "Connector request blocked on Github",
-    "Remote operation completed on Yuma Mac",
+    "ssh.exec · Remote operation completed on Yuma Mac",
+    "repos.write · Connector request blocked on Github",
+    "Yuma Mac · Device access approved on Yuma Mac",
   ]);
 
   click(stepButtons[1]);
@@ -329,7 +487,9 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
   expect(
     within(detailRegion).getByText("POST api.github.com"),
   ).toBeInTheDocument();
-  expect(within(detailRegion).getByText("repos.write")).toBeInTheDocument();
+  expect(
+    within(detailRegion).getByRole("heading", { name: "repos.write" }),
+  ).toBeInTheDocument();
   expect(
     within(detailRegion).getByText(
       "Only your activity in this workspace is shown.",
@@ -368,14 +528,14 @@ test("switches to the side-detail split layout when filtering Connectors or Remo
   expect(connectorDetail.closest("[data-audit-layout='split']")).not.toBeNull();
   expect(
     within(connectorDetail).getByRole("heading", {
-      name: "Connector request blocked",
+      name: "repos.write",
     }),
   ).toBeInTheDocument();
 
   click(getControl("button", /Account disconnected/u));
   expect(
     within(connectorDetail).getByRole("heading", {
-      name: "Account disconnected",
+      name: "Project account",
     }),
   ).toBeInTheDocument();
 
@@ -391,10 +551,9 @@ test("switches to the side-detail split layout when filtering Connectors or Remo
   expect(remoteDetail.closest("[data-audit-layout='split']")).not.toBeNull();
   expect(
     within(remoteDetail).getByRole("heading", {
-      name: "Remote operation completed",
+      name: "ssh.exec",
     }),
   ).toBeInTheDocument();
-  expect(within(remoteDetail).getByText("ssh.exec")).toBeInTheDocument();
 
   click(getControl("radio", "All activity"));
   await waitFor(() => {

@@ -932,11 +932,9 @@
     "inspectEventAriaLabel": "{{resource}}의 {{event}}",
     "journey": {
       "backgroundRun": "실행 {{id}}",
-      "changesYouMade": "내가 변경한 항목",
-      "multipleRunsMeta_other": "실행 {{count}}회",
-      "singleRunMeta": "실행 {{id}}",
-      "stepResourceWithRun": "{{resource}} · 실행 {{runId}}",
-      "systemActivity": "시스템 활동"
+      "otherChanges": "기타 변경",
+      "recordsOnPage_one": "이 페이지의 기록 {{count}}개",
+      "recordsOnPage_other": "이 페이지의 기록 {{count}}개"
     },
     "outcomes": {
       "denied": "거부됨",
@@ -979,6 +977,11 @@
       "noResultsTitle": "일치하는 활동 없음",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
+    },
+    "summary": {
+      "permissionAllowed": "권한 허용",
+      "permissionDefault": "기본 접근 권한 복원",
+      "permissionDenied": "권한 거부"
     },
     "tabs": {
       "all": "전체 활동",

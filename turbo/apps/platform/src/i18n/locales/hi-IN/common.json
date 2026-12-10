@@ -933,12 +933,9 @@
     "inspectEventAriaLabel": "{{resource}} पर {{event}}",
     "journey": {
       "backgroundRun": "रन {{id}}",
-      "changesYouMade": "आपके द्वारा किए गए बदलाव",
-      "multipleRunsMeta_one": "{{count}} रन",
-      "multipleRunsMeta_other": "{{count}} रन",
-      "singleRunMeta": "रन {{id}}",
-      "stepResourceWithRun": "{{resource}} · रन {{runId}}",
-      "systemActivity": "सिस्टम गतिविधि"
+      "otherChanges": "अन्य बदलाव",
+      "recordsOnPage_one": "इस पेज पर {{count}} रिकॉर्ड",
+      "recordsOnPage_other": "इस पेज पर {{count}} रिकॉर्ड"
     },
     "outcomes": {
       "denied": "अस्वीकृत",
@@ -981,6 +978,11 @@
       "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
+    },
+    "summary": {
+      "permissionAllowed": "अनुमति दी गई",
+      "permissionDefault": "डिफ़ॉल्ट ऐक्सेस बहाल",
+      "permissionDenied": "अनुमति अस्वीकृत"
     },
     "tabs": {
       "all": "सभी गतिविधियाँ",

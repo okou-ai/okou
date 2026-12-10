@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { useGet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import {
   Ban,
   Bot,
@@ -36,6 +36,9 @@ import {
   type AuditPageSize,
 } from "../../signals/audit-page/audit-page-model.ts";
 import { assistantName$ } from "../../signals/branding.ts";
+import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
+import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   auditActorText,
@@ -94,6 +97,12 @@ export function useAuditResourceLine(event: AuditEvent): {
 }
 
 export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
+  const metadata = useLoadable(auditConnectorMetadata$);
+  const connector =
+    metadata.state === "hasData" && event.connectorSlug
+      ? metadata.data.get(event.connectorSlug)
+      : undefined;
+  const resource = useAuditResourceLine(event);
   const Icon = (() => {
     if (event.type === "connector") {
       return Plug;
@@ -118,9 +127,20 @@ export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
   return (
     <span
       aria-hidden="true"
+      title={connector?.label ?? resource.primary}
       className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
     >
-      <Icon className="size-4" />
+      {event.type === "connector" && event.customConnectorId ? (
+        <CustomConnectorIcon
+          id={event.customConnectorId}
+          displayName={event.customConnectorName ?? resource.primary}
+          size={20}
+        />
+      ) : event.type === "connector" && connector ? (
+        <ConnectorIcon icon={connector.icon} size={20} />
+      ) : (
+        <Icon className="size-4" />
+      )}
     </span>
   );
 }

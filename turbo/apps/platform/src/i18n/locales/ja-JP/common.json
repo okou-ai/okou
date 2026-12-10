@@ -932,11 +932,9 @@
     "inspectEventAriaLabel": "{{resource}} の {{event}}",
     "journey": {
       "backgroundRun": "実行 {{id}}",
-      "changesYouMade": "あなたの変更",
-      "multipleRunsMeta_other": "{{count}} 件の実行",
-      "singleRunMeta": "実行 {{id}}",
-      "stepResourceWithRun": "{{resource}} · 実行 {{runId}}",
-      "systemActivity": "システムアクティビティ"
+      "otherChanges": "その他の変更",
+      "recordsOnPage_one": "このページに {{count}} 件の記録",
+      "recordsOnPage_other": "このページに {{count}} 件の記録"
     },
     "outcomes": {
       "denied": "拒否",
@@ -979,6 +977,11 @@
       "noResultsTitle": "一致するアクティビティがありません",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
+    },
+    "summary": {
+      "permissionAllowed": "権限を許可",
+      "permissionDefault": "既定のアクセスに戻しました",
+      "permissionDenied": "権限を拒否"
     },
     "tabs": {
       "all": "すべてのアクティビティ",

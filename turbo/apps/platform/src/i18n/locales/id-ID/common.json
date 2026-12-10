@@ -932,11 +932,9 @@
     "inspectEventAriaLabel": "{{event}} pada {{resource}}",
     "journey": {
       "backgroundRun": "Run {{id}}",
-      "changesYouMade": "Perubahan yang Anda buat",
-      "multipleRunsMeta_other": "{{count}} run",
-      "singleRunMeta": "Run {{id}}",
-      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
-      "systemActivity": "Aktivitas sistem"
+      "otherChanges": "Perubahan lainnya",
+      "recordsOnPage_one": "{{count}} catatan di halaman ini",
+      "recordsOnPage_other": "{{count}} catatan di halaman ini"
     },
     "outcomes": {
       "denied": "Ditolak",
@@ -979,6 +977,11 @@
       "noResultsTitle": "Tidak ada aktivitas yang cocok",
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
+    },
+    "summary": {
+      "permissionAllowed": "Izin diberikan",
+      "permissionDefault": "Akses default dipulihkan",
+      "permissionDenied": "Izin ditolak"
     },
     "tabs": {
       "all": "Semua aktivitas",

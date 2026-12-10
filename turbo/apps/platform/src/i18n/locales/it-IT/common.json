@@ -950,13 +950,10 @@
     "inspectEventAriaLabel": "{{event}} su {{resource}}",
     "journey": {
       "backgroundRun": "Esecuzione {{id}}",
-      "changesYouMade": "Modifiche effettuate da te",
-      "multipleRunsMeta_one": "{{count}} esecuzione",
-      "multipleRunsMeta_many": "{{count}} esecuzioni",
-      "multipleRunsMeta_other": "{{count}} esecuzioni",
-      "singleRunMeta": "Esecuzione {{id}}",
-      "stepResourceWithRun": "{{resource}} · Esecuzione {{runId}}",
-      "systemActivity": "Attività di sistema"
+      "otherChanges": "Altre modifiche",
+      "recordsOnPage_one": "{{count}} record in questa pagina",
+      "recordsOnPage_many": "",
+      "recordsOnPage_other": "{{count}} record in questa pagina"
     },
     "outcomes": {
       "denied": "Negato",
@@ -999,6 +996,11 @@
       "noResultsTitle": "Nessuna attività corrispondente",
       "tryAgain": "Riprova",
       "viewConnectors": "Visualizza connettori"
+    },
+    "summary": {
+      "permissionAllowed": "Autorizzazione concessa",
+      "permissionDefault": "Accesso predefinito ripristinato",
+      "permissionDenied": "Autorizzazione negata"
     },
     "tabs": {
       "all": "Tutta l’attività",

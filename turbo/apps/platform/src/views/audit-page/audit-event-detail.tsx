@@ -15,6 +15,7 @@ import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { formatShortId } from "../../signals/audit-page/audit-page-model.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
+import { useAuditEventPresentation } from "./audit-event-row.tsx";
 import {
   auditEventHeading,
   auditPermissionActionText,
@@ -134,6 +135,20 @@ function AuditEventAccessRows({
                       permission: grant.permission,
                       action: auditPermissionActionText(grant.action),
                     },
+                  )}
+                  {grant.expiresAt && (
+                    <span className="mt-0.5 block text-muted-foreground">
+                      {t(
+                        ($) => {
+                          return $.auditHistory.detail.expiresAt;
+                        },
+                        {
+                          date: formatters.fullDateTime.format(
+                            new Date(grant.expiresAt),
+                          ),
+                        },
+                      )}
+                    </span>
                   )}
                 </li>
               );
@@ -383,7 +398,8 @@ export function AuditEventDetailPanel({
   readonly inSheet?: boolean;
 }) {
   const { t } = useTranslation();
-  const heading = auditEventHeading(event);
+  const presentation = useAuditEventPresentation(event, formatters);
+  const heading = presentation.title;
   const resource = useAuditResourceLine(event);
   const operationText = event.details.operation ?? event.action;
 
@@ -402,7 +418,7 @@ export function AuditEventDetailPanel({
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">{heading}</h2>
           <p className="mt-1 break-words text-xs text-muted-foreground">
-            {resource.line}
+            {presentation.heading} · {resource.line}
           </p>
         </div>
         <DetailCloseButton inSheet={inSheet} onClose={onClose} />

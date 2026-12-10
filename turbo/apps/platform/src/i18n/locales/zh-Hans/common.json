@@ -932,11 +932,9 @@
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
     "journey": {
       "backgroundRun": "Run {{id}}",
-      "changesYouMade": "你的手动变更",
-      "multipleRunsMeta_other": "{{count}} 次运行",
-      "singleRunMeta": "Run {{id}}",
-      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
-      "systemActivity": "系统活动"
+      "otherChanges": "其他变更",
+      "recordsOnPage_one": "本页 {{count}} 条记录",
+      "recordsOnPage_other": "本页 {{count}} 条记录"
     },
     "outcomes": {
       "denied": "已拒绝",
@@ -979,6 +977,11 @@
       "noResultsTitle": "没有匹配的活动",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"
+    },
+    "summary": {
+      "permissionAllowed": "权限已允许",
+      "permissionDefault": "已恢复默认权限",
+      "permissionDenied": "权限已拒绝"
     },
     "tabs": {
       "all": "全部活动",

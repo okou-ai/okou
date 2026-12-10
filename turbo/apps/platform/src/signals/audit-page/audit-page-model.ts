@@ -504,7 +504,7 @@ interface AuditJourneyGroupBase {
   readonly scopeKind: AuditJourneyScopeKind;
   readonly latestOccurredAt: string;
   readonly earliestOccurredAt: string;
-  /** Steps in ascending chronological order for top-to-bottom timeline reading. */
+  /** Steps in reverse chronological order, matching the audit list. */
   readonly steps: readonly AuditEvent[];
 }
 
@@ -561,12 +561,13 @@ function resolveScopeKind(steps: readonly AuditEvent[]): AuditJourneyScopeKind {
 
 function finalizeJourneyGroup(group: MutableJourneyGroup): AuditJourneyGroup {
   const newest = group.newestFirst[0];
-  const steps = [...group.newestFirst].reverse();
+  const steps = [...group.newestFirst];
   const base: AuditJourneyGroupBase = {
     key: group.key,
     scopeKind: resolveScopeKind(steps),
     latestOccurredAt: newest.occurredAt,
-    earliestOccurredAt: steps[0].occurredAt,
+    earliestOccurredAt:
+      group.newestFirst[group.newestFirst.length - 1].occurredAt,
     steps,
   };
   if (group.kind === "thread") {

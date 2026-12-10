@@ -7,60 +7,10 @@ import {
   groupEventsByDay,
   type AuditPageSize,
 } from "../../signals/audit-page/audit-page-model.ts";
+import { AuditEventRow } from "./audit-event-row.tsx";
 import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
-import { auditEventHeading, formatAuditDayHeading } from "./audit-labels.ts";
-import {
-  AuditOutcome,
-  AuditPaginationFooter,
-  AuditResourceIcon,
-  useAuditResourceLine,
-} from "./audit-shared.tsx";
-
-function SplitEventRow({
-  event,
-  formatters,
-  selected,
-  onSelect,
-}: {
-  readonly event: AuditEvent;
-  readonly formatters: AuditFormatters;
-  readonly selected: boolean;
-  readonly onSelect: (eventId: string) => void;
-}) {
-  useTranslation();
-  const heading = auditEventHeading(event);
-  const resource = useAuditResourceLine(event);
-
-  return (
-    <button
-      type="button"
-      aria-current={selected ? "true" : undefined}
-      onClick={() => {
-        onSelect(event.id);
-      }}
-      className={cn(
-        "flex w-full items-start gap-3 border-t border-divider/40 px-4 py-3.5 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        selected ? "bg-state-selected" : "hover:bg-state-hover",
-      )}
-    >
-      <AuditResourceIcon event={event} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium text-foreground">
-          {heading}
-        </span>
-        <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {resource.line}
-        </span>
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-1.5">
-        <AuditOutcome outcome={event.outcome} />
-        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-          {formatters.timeWithSeconds.format(new Date(event.occurredAt))}
-        </span>
-      </span>
-    </button>
-  );
-}
+import { formatAuditDayHeading } from "./audit-labels.ts";
+import { AuditPaginationFooter } from "./audit-shared.tsx";
 
 export function AuditSplitView({
   events,
@@ -138,7 +88,7 @@ export function AuditSplitView({
                 </p>
                 {section.events.map((event) => {
                   return (
-                    <SplitEventRow
+                    <AuditEventRow
                       key={event.id}
                       event={event}
                       formatters={formatters}

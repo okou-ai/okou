@@ -932,11 +932,9 @@
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
     "journey": {
       "backgroundRun": "Run {{id}}",
-      "changesYouMade": "你的手動變更",
-      "multipleRunsMeta_other": "{{count}} 次執行",
-      "singleRunMeta": "Run {{id}}",
-      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
-      "systemActivity": "系統活動"
+      "otherChanges": "其他變更",
+      "recordsOnPage_one": "本頁 {{count}} 筆記錄",
+      "recordsOnPage_other": "本頁 {{count}} 筆記錄"
     },
     "outcomes": {
       "denied": "已拒絕",
@@ -979,6 +977,11 @@
       "noResultsTitle": "沒有符合的活動",
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
+    },
+    "summary": {
+      "permissionAllowed": "權限已允許",
+      "permissionDefault": "已恢復預設權限",
+      "permissionDenied": "權限已拒絕"
     },
     "tabs": {
       "all": "全部活動",
