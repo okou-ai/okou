@@ -32,6 +32,7 @@ import {
   hostedSiteAuthCodeSchema,
   hostedSiteSessionSchema,
   hostedSiteBannerStatusSchema,
+  hostedSiteFavoriteStateSchema,
 } from "./hosted-site-access";
 
 const c = initContract();
@@ -500,6 +501,22 @@ export const hostContract = c.router({
       500: apiErrorSchema,
     },
     summary: "Check site access before serving a preview or share",
+  },
+  siteFavorite: {
+    method: "PUT",
+    path: "/api/host/sites/:siteId/favorite",
+    headers: authHeadersSchema,
+    pathParams: object({ siteId: uuid() }),
+    query: object({ origin: url() }),
+    body: hostedSiteFavoriteStateSchema,
+    responses: {
+      200: hostedSiteFavoriteStateSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Favorite or unfavorite a site for its verified browser session",
   },
   downloadAuthorization: {
     method: "GET",

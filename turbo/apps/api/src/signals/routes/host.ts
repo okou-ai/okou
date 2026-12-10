@@ -3,8 +3,12 @@ import { checkHostedSitePolicyAccess$ } from "../services/hosted-site-access.ser
 import { hostedSiteDomainRoutes } from "./hosted-site-domains";
 import { resolveHostedCustomDomain$ } from "../services/hosted-site-domains.service";
 import { hostedSiteAccessRoutes } from "./hosted-site-access";
-import { hostedSiteSessionViewer$ } from "../services/hosted-site-sessions.service";
+import {
+  hostedSiteSessionViewer$,
+  type HostedSiteViewer,
+} from "../services/hosted-site-sessions.service";
 import { hostedSitePresentation$ } from "../services/hosted-site-banner.service";
+import { hostedSiteFavoriteState$ } from "../services/hosted-site-favorites.service";
 import {
   appDownloadPaywalled$,
   artifactPaywallRequired,
@@ -148,9 +152,9 @@ const deliveryAuthorization$ = command(
       };
     }
     const policy = await set(readHostedSiteDeliveryPolicy$, args, signal);
-    let userId: string | undefined;
+    let viewer: HostedSiteViewer | undefined;
     if (policy && policy.visibility !== "public") {
-      userId = await set(
+      viewer = await set(
         hostedSiteSessionViewer$,
         {
           siteId: args.siteId,
@@ -164,14 +168,14 @@ const deliveryAuthorization$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (userId) {
+      if (viewer) {
         set(setResHeader$, HOSTED_SITE_VIEWER_HEADER, "session");
       }
     }
     const body = await set(
       checkHostedSitePolicyAccess$,
       policy,
-      userId,
+      viewer?.userId,
       signal,
     );
     if (body.allowed && args.presentation === "banner") {
@@ -180,9 +184,21 @@ const deliveryAuthorization$ = command(
         args.siteId,
         signal,
       );
+      if (!presentation) {
+        return { status: 200 as const, body };
+      }
+      // Anonymous visitors have no collection, so only a verified site
+      // session can favorite in place.
+      const favorite =
+        presentation.showBanner && viewer && policy
+          ? await set(hostedSiteFavoriteState$, { viewer, policy }, signal)
+          : null;
       return {
         status: 200 as const,
-        body: { ...body, ...(presentation ? { presentation } : {}) },
+        body: {
+          ...body,
+          presentation: favorite ? { ...presentation, favorite } : presentation,
+        },
       };
     }
     return { status: 200 as const, body };

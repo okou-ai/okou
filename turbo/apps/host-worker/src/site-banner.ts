@@ -26,11 +26,17 @@ export function standaloneSiteDocument(request: Request) {
   );
 }
 
+/** The favorite action names its Site; the API checks it against the session. */
+function favoriteSiteAttribute(presentation: Presentation, siteId: string) {
+  return presentation.favorite ? ` data-site-id="${escapeUTF8(siteId)}"` : "";
+}
+
 export async function withSiteBanner(
   request: Request,
   response: Response,
   presentation: Presentation | undefined,
   authUrl: string | undefined,
+  siteId: string,
 ): Promise<Response> {
   if (
     !presentation?.showBanner ||
@@ -82,13 +88,15 @@ export async function withSiteBanner(
       children: createElement(HostedSiteBannerActions, {
         continueUrl: continueUrl.href,
         downloadAllowed: presentation.downloadAllowed,
+        favorite: presentation.favorite,
       }),
     }),
     { signal: request.signal },
   );
   const chrome = await new Response(markup).text();
   const siteUrl = escapeUTF8(presentation.siteUrl);
-  const banner = `<style nonce="${nonce}">#okou-site-banner{all:initial;position:fixed;inset:0 0 auto;z-index:2147483646;display:block;height:56px;font:14px/1.5 system-ui,sans-serif}#okou-site-banner-space{all:initial;display:block;height:56px}:fullscreen #okou-site-banner,:fullscreen #okou-site-banner-space{display:none}</style><div id="okou-site-banner-space" aria-hidden="true"></div><div id="okou-site-banner" data-site-url="${siteUrl}" data-theme="light"><template shadowrootmode="open"><style nonce="${nonce}">${assets.css}</style>${chrome}</template></div><script nonce="${nonce}">${assets.script}</script>`;
+  const favoriteSite = favoriteSiteAttribute(presentation, siteId);
+  const banner = `<style nonce="${nonce}">#okou-site-banner{all:initial;position:fixed;inset:0 0 auto;z-index:2147483646;display:block;height:56px;font:14px/1.5 system-ui,sans-serif}#okou-site-banner-space{all:initial;display:block;height:56px}:fullscreen #okou-site-banner,:fullscreen #okou-site-banner-space{display:none}</style><div id="okou-site-banner-space" aria-hidden="true"></div><div id="okou-site-banner" data-site-url="${siteUrl}"${favoriteSite} data-theme="light"><template shadowrootmode="open"><style nonce="${nonce}">${assets.css}</style>${chrome}</template></div><script nonce="${nonce}">${assets.script}</script>`;
   let body = response.body;
   if (body && (encoding === "gzip" || encoding === "deflate")) {
     body = body.pipeThrough(new DecompressionStream(encoding));

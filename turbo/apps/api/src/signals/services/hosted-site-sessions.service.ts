@@ -62,16 +62,17 @@ const liveSession$ = command(
     );
     if (!read.ok) {
       if (isClerkResourceNotFound(read.error)) {
-        return false;
+        return null;
       }
       throw read.error;
     }
-    return (
-      read.value.id === identity.clerkSessionId &&
+    // A live session also names the App workspace its user currently has open.
+    return read.value.id === identity.clerkSessionId &&
       read.value.userId === identity.userId &&
       read.value.status === "active" &&
       read.value.expireAt > nowDate().getTime()
-    );
+      ? { orgId: read.value.lastActiveOrganizationId ?? null }
+      : null;
   },
 );
 
@@ -244,12 +245,19 @@ export const exchangeHostedSiteSession$ = command(
   },
 );
 
+export interface HostedSiteViewer {
+  readonly userId: string;
+  /** The workspace the viewer's App session currently has open. */
+  readonly orgId: string | null;
+}
+
+/** The user behind a verified site browser session. */
 export const hostedSiteSessionViewer$ = command(
   async (
     { get, set },
     args: { readonly siteId: string; readonly origin: string },
     signal: AbortSignal,
-  ) => {
+  ): Promise<HostedSiteViewer | undefined> => {
     const authorization = get(request$).header("Authorization");
     const token = hostedSiteSessionTokenSchema.safeParse(
       authorization?.startsWith("Bearer ") ? authorization.slice(7) : null,
@@ -285,11 +293,12 @@ export const hostedSiteSessionViewer$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    return session &&
-      session.customDomainRevision === customDomainRevision &&
-      (await set(liveSession$, session, signal)) &&
-      session.expiresAt.getTime() > nowDate().getTime()
-      ? session.userId
+    if (!session || session.customDomainRevision !== customDomainRevision) {
+      return undefined;
+    }
+    const live = await set(liveSession$, session, signal);
+    return live && session.expiresAt.getTime() > nowDate().getTime()
+      ? { userId: session.userId, orgId: live.orgId }
       : undefined;
   },
 );

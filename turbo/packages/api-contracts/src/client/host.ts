@@ -210,6 +210,17 @@ export const hostContract: ClientDescriptor<typeof OriginalHostContract> = {
       500: true,
     },
   },
+  siteFavorite: {
+    method: "PUT",
+    path: "/api/host/sites/:siteId/favorite",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   downloadAuthorization: {
     method: "GET",
     path: "/api/host/downloads/:token",
