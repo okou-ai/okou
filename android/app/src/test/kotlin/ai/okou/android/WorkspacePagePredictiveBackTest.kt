@@ -25,8 +25,6 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -66,7 +64,6 @@ internal class WorkspacePagePredictiveBackTest {
     private var viewport by mutableStateOf(IntSize(400, 320))
     private var primary by mutableStateOf(Color.Green)
     private var rootBacks = 0
-    private var hides = 0
 
     @Test
     fun cancelledDragKeepsTheEditorAndTheSourceIsOnlyPixels() {
@@ -208,7 +205,7 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun visibleImeConsumesBackBeforePageNavigation() {
+    fun staleImeInsetsSuppressPreviewAndDeliveredBackPops() {
         render()
         navigate(1)
         compose.runOnIdle {
@@ -223,8 +220,7 @@ internal class WorkspacePagePredictiveBackTest {
         drag()
         assertEquals(Color.Blue, pixel(0.02f))
         compose.runOnIdle { back.backCompleted() }
-        compose.onNodeWithTag("page-1").assertIsDisplayed()
-        assertEquals(1, hides)
+        compose.onNodeWithTag("page-0").assertIsDisplayed()
     }
 
     private fun render(
@@ -233,19 +229,8 @@ internal class WorkspacePagePredictiveBackTest {
         previous: (Int) -> Int = { it - 1 },
     ) {
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
-        val keyboard =
-            object : SoftwareKeyboardController {
-                override fun show() = Unit
-
-                override fun hide() {
-                    hides++
-                }
-            }
         compose.setContent {
-            CompositionLocalProvider(
-                LocalLayoutDirection provides direction,
-                LocalSoftwareKeyboardController provides keyboard,
-            ) {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 MaterialTheme(
                     colorScheme = lightColorScheme(background = Color.White, primary = primary),
                 ) {

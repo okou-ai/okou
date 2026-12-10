@@ -140,7 +140,9 @@ gesture progresses. Cancelling keeps the search field, selection, query and
 result position. Completing closes Search using the same return behavior as
 its toolbar Back button. The contextual connector hub, a foreground detail
 or a protected editor keeps its own Back behavior. The IME, menus, dialogs
-and sheets, including Personal Instructions, take precedence. At zero
+and sheets, including Personal Instructions, take precedence. IME insets
+pause the page preview. Once Android delivers Back to the page, complete the
+navigation even if insets from the previous window are still present. At zero
 animation scale, apply the same Back action immediately on completion.
 
 ## Stable layout and gestures

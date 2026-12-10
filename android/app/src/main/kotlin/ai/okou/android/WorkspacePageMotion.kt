@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -125,9 +124,7 @@ internal fun rememberWorkspacePredictiveBack(
 ): WorkspacePredictiveBackState {
     val navigation = rememberNavigationEventState(NavigationEventInfo.None)
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
-    val imeVisible = WindowInsets.isImeVisible
-    val keyboard = LocalSoftwareKeyboardController.current
-    val seek = spec != null && enabled && !rememberReducedMotion() && !imeVisible
+    val seek = spec != null && enabled && !rememberReducedMotion() && !WindowInsets.isImeVisible
     val dragging by
         remember(navigation, seek) {
             derivedStateOf { seek && navigation.transitionState.workspaceBackEvent() != null }
@@ -156,10 +153,8 @@ internal fun rememberWorkspacePredictiveBack(
             rebound = release()?.takeIf { it.startProgress > 0f }?.let(::WorkspaceBackRebound)
         },
         onBackCompleted = {
-            if (imeVisible) {
-                keyboard?.hide()
-                rebound = null
-            } else if (spec != null && pending == null) {
+            // Android dispatches Back to the IME first. Insets can outlive its window.
+            if (spec != null && pending == null) {
                 pending = release()
                 rebound = null
                 spec.onBack()

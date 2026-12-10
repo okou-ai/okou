@@ -188,7 +188,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     @Test
-    fun aVisibleImePreventsSeekingAndClosingSearch() {
+    fun staleImeInsetsSuppressSeekingAndDeliveredBackClosesSearch() {
         render()
         open()
         compose.runOnIdle {
@@ -204,8 +204,8 @@ internal class WorkspaceSearchPredictiveBackTest {
         drag(0.65f)
         assertEquals(expanded, query.getUnclippedBoundsInRoot())
         compose.runOnIdle { input.backCompleted() }
-        assertEquals(0, closes)
-        query.assertIsDisplayed()
+        compose.onNodeWithTag("entry").assertIsDisplayed()
+        assertEquals(1, closes)
     }
 
     private fun render(

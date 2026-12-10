@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -37,17 +36,9 @@ internal fun rememberWorkspaceSearchTransition(
     val state = remember { SeekableTransitionState(searchActive) }
     val transition = rememberTransition(state, label = "Workspace search")
     val navigation = rememberNavigationEventState(NavigationEventInfo.None)
-    val imeVisible = WindowInsets.isImeVisible
-    val keyboard = LocalSoftwareKeyboardController.current
     val animate = animateNavigation && !rememberReducedMotion()
-    val seek = animate && ownsBack && !imeVisible
-    NavigationBackHandler(
-        navigation,
-        isBackEnabled = ownsBack,
-        onBackCompleted = {
-            if (imeVisible) keyboard?.hide() else closeSearch()
-        },
-    )
+    val seek = animate && ownsBack && !WindowInsets.isImeVisible
+    NavigationBackHandler(navigation, isBackEnabled = ownsBack, onBackCompleted = closeSearch)
 
     LaunchedEffect(state, searchActive, seek, animate) {
         snapshotFlow {
