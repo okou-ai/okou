@@ -198,30 +198,33 @@ internal fun ChatArtifactResources(
         }
     }
 
+    val opening = page.catalogOpening
     val destination =
         when {
             unavailable != null -> ResourcesPage.Unavailable(unavailable)
-            selected != null -> ResourcesPage.Preview(selected)
+            selected != null ->
+                ResourcesPage.Preview(selected, opening?.isImage ?: (gallery?.opensImage == true))
             else -> ResourcesPage.List
         }
     val showingPreview = destination is ResourcesPage.Preview
     BackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
-    val opening = page.catalogOpening
     WorkspacePageHost(
         destination,
         viewport,
         Modifier.fillMaxSize(),
+        // Opening-kind metadata chooses motion without changing the preview's state identity.
+        contentKey = { if (it is ResourcesPage.Preview) it.id else it },
         retainBackPreviews = true,
         captureBackPreview = destination == ResourcesPage.List,
         predictiveBack =
             if (showingPreview) WorkspacePredictiveBackSpec(ResourcesPage.List, onBack = ::back)
             else null,
-        direction = { from, to ->
+        transition = { from, to ->
             when {
                 from == ResourcesPage.List && to is ResourcesPage.Preview ->
-                    WorkspacePageDirection.Push
+                    artifactPreviewTransition(WorkspacePageDirection.Push, to.opensImage)
                 from is ResourcesPage.Preview && to == ResourcesPage.List ->
-                    WorkspacePageDirection.Pop
+                    artifactPreviewTransition(WorkspacePageDirection.Pop, from.opensImage)
                 else -> null
             }
         },
@@ -275,7 +278,7 @@ internal fun ChatArtifactResources(
 private sealed interface ResourcesPage {
     data object List : ResourcesPage
 
-    data class Preview(val id: String) : ResourcesPage
+    data class Preview(val id: String, val opensImage: Boolean) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
 }

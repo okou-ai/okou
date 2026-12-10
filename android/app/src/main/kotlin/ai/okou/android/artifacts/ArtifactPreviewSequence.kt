@@ -87,6 +87,7 @@ internal class ArtifactPreviewVisit(
     private var pendingAutoPlay = autoPlayInitial
     private val mediaStates = mutableMapOf<String, ArtifactPreviewMediaState>()
     val initialLink = entries[start].source
+    val opensImage = entries[start].isImage
     val readingHistory = ArtifactPreviewPageHistory()
     var selectedIndex = start
     var entries by mutableStateOf(entries)

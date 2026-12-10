@@ -174,6 +174,24 @@ internal class SecondaryPageDirectionTest {
     }
 
     @Test
+    fun anImagePreviewUsesViewerMotionOnlyAgainstItsOpeningConversation() {
+        val chat = main(original)
+        val image =
+            chat.copy(
+                page = WorkspaceDetailPage.InlineArtifact("preview", chat.key, opensImage = true),
+            )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push, WorkspacePageMotion.ImageViewer),
+            workspaceDetailTransition(chat, image),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop, WorkspacePageMotion.ImageViewer),
+            workspaceDetailTransition(image, chat),
+        )
+        assertNull(workspaceDetailTransition(image, main(peer)))
+    }
+
+    @Test
     fun conversationUsesFadeThroughForFindAndSharedAxisForResources() {
         val conversation = main(original)
         val find = conversation.copy(page = WorkspaceDetailPage.Find(original.id))

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,11 @@ internal sealed interface WorkspaceDetailPage {
 
     data class Resources(val threadId: String) : WorkspaceDetailPage
 
-    data class InlineArtifact(val stateKey: String, val ownerKey: Any) : WorkspaceDetailPage
+    data class InlineArtifact(
+        val stateKey: String,
+        val ownerKey: Any,
+        val opensImage: Boolean = false,
+    ) : WorkspaceDetailPage
 
     data class FullCode(val threadId: String, val target: ConversationCodeTarget) :
         WorkspaceDetailPage
@@ -98,12 +103,18 @@ internal fun workspaceDetailTransition(
                 WorkspacePageDirection.Push
             to.linkGeneration == from.linkGeneration && to.linkDepth < from.linkDepth ->
                 WorkspacePageDirection.Pop
-            isConversationSubpage(source, destination) ||
-                isContextualDestination(source, destination, to.origin) ->
-                WorkspacePageDirection.Push
-            isConversationSubpage(destination, source) ||
-                isContextualDestination(destination, source, from.origin) ->
-                WorkspacePageDirection.Pop
+            isConversationSubpage(source, destination) ->
+                return artifactPreviewTransition(
+                    WorkspacePageDirection.Push,
+                    (destination as? WorkspaceDetailPage.InlineArtifact)?.opensImage == true,
+                )
+            isConversationSubpage(destination, source) ->
+                return artifactPreviewTransition(
+                    WorkspacePageDirection.Pop,
+                    (source as? WorkspaceDetailPage.InlineArtifact)?.opensImage == true,
+                )
+            isContextualDestination(source, destination, to.origin) -> WorkspacePageDirection.Push
+            isContextualDestination(destination, source, from.origin) -> WorkspacePageDirection.Pop
             else -> return null
         }
     return WorkspacePageTransition(direction)
