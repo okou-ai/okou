@@ -106,15 +106,23 @@ export function decodeUint32(payload: Uint8Array): number | null {
   ).getUint32(0, false);
 }
 
-/** Opens a stream to a TCP port on the other end's loopback interface. */
+/** Optional remote-service target multiplexed over an `okou pipe` stream. */
+export type PipeServiceKind = "exec" | "rsync";
+
+/** Opens a stream to a loopback TCP port or remote service on the host. */
 export interface OpenRequest {
   readonly v: number;
   readonly port: number;
+  readonly service?: PipeServiceKind;
+  readonly args?: readonly string[];
 }
 
 export function encodeOpenRequest(request: OpenRequest): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(request));
 }
+
+const MAX_OPEN_ARGS = 64;
+const MAX_OPEN_ARG_BYTES = 4096;
 
 export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   let parsed: unknown;
@@ -134,7 +142,35 @@ export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   ) {
     return null;
   }
-  return { v: record.v, port: record.port };
+  let service: PipeServiceKind | undefined;
+  if (record.service !== undefined) {
+    if (record.service !== "exec" && record.service !== "rsync") {
+      return null;
+    }
+    service = record.service;
+  }
+  let args: string[] | undefined;
+  if (record.args !== undefined) {
+    if (
+      !Array.isArray(record.args) ||
+      record.args.length > MAX_OPEN_ARGS ||
+      !record.args.every((item) => {
+        return (
+          typeof item === "string" &&
+          Buffer.byteLength(item, "utf8") <= MAX_OPEN_ARG_BYTES
+        );
+      })
+    ) {
+      return null;
+    }
+    args = record.args;
+  }
+  return {
+    v: record.v,
+    port: record.port,
+    ...(service !== undefined ? { service } : {}),
+    ...(args !== undefined ? { args } : {}),
+  };
 }
 
 export function encodeReset(message: string): Uint8Array {

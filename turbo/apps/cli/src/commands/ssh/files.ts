@@ -76,6 +76,53 @@ function printResult(result: FileOutcome, json: boolean) {
   process.exitCode = result.type === "completed" ? 0 : 1;
 }
 
+export async function executeSshFileTransfer(options: {
+  readonly direction: Direction;
+  readonly connectionId: string;
+  readonly localPath: string;
+  readonly remotePath: string;
+  readonly overwrite?: boolean;
+  readonly json?: boolean;
+}): Promise<void> {
+  const { direction, connectionId, localPath, remotePath } = options;
+  if (!uuid().safeParse(connectionId).success)
+    throw new Error(
+      "Invalid SSH connection ID. Use an exact ID from okou remote list or okou ssh host list.",
+    );
+  const source = direction === "upload" ? new UploadSource() : undefined;
+  const destination =
+    direction === "download"
+      ? new DownloadDestination(localPath, options.overwrite === true)
+      : undefined;
+  let result: FileOutcome;
+  try {
+    validateFilePath(remotePath);
+    await source?.init(localPath);
+    await destination?.init();
+    result = await transferFile({
+      direction,
+      connectionId,
+      remotePath,
+      overwrite: options.overwrite === true,
+      source,
+      destination,
+    });
+  } catch (error) {
+    result = failure(direction, connectionId, fileReason(error));
+    result.actual_bytes = source?.size ?? null;
+  }
+  // Cleanup is an owned part of the operation. A published file stays
+  // completed even if removing its private staging directory fails.
+  try {
+    await Promise.all([source?.close(), destination?.close()]);
+  } catch {
+    // Preserve the primary outcome. Destination cleanup keeps residue
+    // populated until its acknowledged removal; never hide that path.
+  }
+  if (destination) result.residue = destination.residue;
+  printResult(result, options.json === true);
+}
+
 export function createFileCommand(
   direction: Direction,
   requireCapability: () => void,
@@ -118,45 +165,16 @@ Success reports streamed-byte SHA-256, not a filesystem snapshot. On failure, in
           options: { overwrite?: boolean; json?: boolean },
         ) => {
           requireCapability();
-          if (!uuid().safeParse(connectionId).success)
-            throw new Error(
-              "Invalid SSH connection ID. Use an exact ID from okou ssh host list.",
-            );
           const localPath = direction === "upload" ? first : second;
           const remotePath = direction === "upload" ? second : first;
-          const source =
-            direction === "upload" ? new UploadSource() : undefined;
-          const destination =
-            direction === "download"
-              ? new DownloadDestination(localPath, options.overwrite === true)
-              : undefined;
-          let result: FileOutcome;
-          try {
-            validateFilePath(remotePath);
-            await source?.init(localPath);
-            await destination?.init();
-            result = await transferFile({
-              direction,
-              connectionId,
-              remotePath,
-              overwrite: options.overwrite === true,
-              source,
-              destination,
-            });
-          } catch (error) {
-            result = failure(direction, connectionId, fileReason(error));
-            result.actual_bytes = source?.size ?? null;
-          }
-          // Cleanup is an owned part of the operation. A published file stays
-          // completed even if removing its private staging directory fails.
-          try {
-            await Promise.all([source?.close(), destination?.close()]);
-          } catch {
-            // Preserve the primary outcome. Destination cleanup keeps residue
-            // populated until its acknowledged removal; never hide that path.
-          }
-          if (destination) result.residue = destination.residue;
-          printResult(result, options.json === true);
+          await executeSshFileTransfer({
+            direction,
+            connectionId,
+            localPath,
+            remotePath,
+            overwrite: options.overwrite,
+            json: options.json,
+          });
         },
       ),
     );

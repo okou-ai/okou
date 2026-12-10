@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { desktopShellResultSchema } from "@okouai/api-contracts/contracts/desktop-shell";
 import { createDesktopShellCommand } from "../../lib/api/domains/computer-use";
 import { isAllowedPipeRelayUrl } from "../../lib/pipe/client";
+import type { PipeHostMode } from "../../lib/pipe/host";
 import { waitForComputerUseCommand } from "../computer-use/wait-for-command";
 
 // Desktop Shell accepts commands up to 64,000 characters.
@@ -24,7 +25,7 @@ const DETACHED_LAUNCHER = [
   'const w=fs.openSync(tmp,"wx",0o600);fs.writeSync(w,url+"\\n");fs.closeSync(w)',
   'const r=fs.openSync(tmp,"r");fs.unlinkSync(tmp)',
   'const log=fs.openSync(process.argv[2],"a",0o600)',
-  'require("node:child_process").spawn(process.execPath,[process.argv[1]],{detached:true,stdio:[r,log,log]}).unref()',
+  'require("node:child_process").spawn(process.execPath,[process.argv[1],...process.argv.slice(3)],{detached:true,stdio:[r,log,log]}).unref()',
   "fs.closeSync(r);fs.closeSync(log)",
 ].join(";");
 
@@ -41,6 +42,7 @@ const DETACHED_LAUNCHER = [
 export function buildHostLaunchCommand(
   hostScript: string,
   pipeUrl: string,
+  mode: PipeHostMode = "forward",
 ): string {
   if (
     !/^wss?:\/\/[A-Za-z0-9.:/_?=&%-]+$/.test(pipeUrl) ||
@@ -56,15 +58,33 @@ export function buildHostLaunchCommand(
   const logFile = '"$HOME/.okou/pipe/host.log"';
   const script = `"$HOME/.okou/pipe/host-${digest}.mjs"`;
   const temp = `"$HOME/.okou/pipe/host-${digest}.mjs.$$"`;
-  const launch = [
-    `if [ -n "\${OKOU_GATEWAY_BIN:-}" ] && [ -x "$OKOU_GATEWAY_BIN" ]; then`,
-    `printf '%s\\n' '${pipeUrl}' | "$OKOU_GATEWAY_BIN" pipe-host --daemonize --log ${logFile};`,
-    `elif command -v okou-gateway >/dev/null 2>&1; then`,
-    `printf '%s\\n' '${pipeUrl}' | okou-gateway pipe-host --daemonize --log ${logFile};`,
-    `else`,
-    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && chmod 600 ${temp} && mv -f ${temp} ${script} && printf '%s\\n' '${pipeUrl}' | node -e '${DETACHED_LAUNCHER}' ${script} ${logFile};`,
-    `fi`,
-  ].join(" ");
+  const gatewayModeArgs = mode === "remote" ? " --mode remote" : "";
+  const nodeModeArgs = mode === "remote" ? " --mode remote" : "";
+  const gatewayCheck =
+    mode === "remote"
+      ? ` && "$GW" pipe-host --help 2>&1 | grep -q -- '--mode'`
+      : "";
+  const launch =
+    mode === "remote"
+      ? [
+          `GW="";`,
+          `if [ -n "\${OKOU_GATEWAY_BIN:-}" ] && [ -x "$OKOU_GATEWAY_BIN" ]; then GW="$OKOU_GATEWAY_BIN";`,
+          `elif command -v okou-gateway >/dev/null 2>&1; then GW="$(command -v okou-gateway)"; fi;`,
+          `if [ -n "$GW" ]${gatewayCheck}; then`,
+          `printf '%s\\n' '${pipeUrl}' | "$GW" pipe-host${gatewayModeArgs} --daemonize --log ${logFile};`,
+          `else`,
+          `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && chmod 600 ${temp} && mv -f ${temp} ${script} && printf '%s\\n' '${pipeUrl}' | node -e '${DETACHED_LAUNCHER}' ${script} ${logFile}${nodeModeArgs};`,
+          `fi`,
+        ].join(" ")
+      : [
+          `if [ -n "\${OKOU_GATEWAY_BIN:-}" ] && [ -x "$OKOU_GATEWAY_BIN" ]; then`,
+          `printf '%s\\n' '${pipeUrl}' | "$OKOU_GATEWAY_BIN" pipe-host --daemonize --log ${logFile};`,
+          `elif command -v okou-gateway >/dev/null 2>&1; then`,
+          `printf '%s\\n' '${pipeUrl}' | okou-gateway pipe-host --daemonize --log ${logFile};`,
+          `else`,
+          `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && chmod 600 ${temp} && mv -f ${temp} ${script} && printf '%s\\n' '${pipeUrl}' | node -e '${DETACHED_LAUNCHER}' ${script} ${logFile};`,
+          `fi`,
+        ].join(" ");
   const command = [
     `mkdir -p ${directory} && chmod 700 ${directory}`,
     launch,
@@ -101,10 +121,12 @@ export async function wakeDesktopHost(
   connectionId: string | undefined,
   pipeUrl: string,
   hostScript?: string,
+  mode: PipeHostMode = "forward",
 ): Promise<void> {
   const command = buildHostLaunchCommand(
     hostScript ?? (await readHostScript()),
     pipeUrl,
+    mode,
   );
   const created = await createDesktopShellCommand({
     kind: "shell.cmd",

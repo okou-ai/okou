@@ -20,10 +20,10 @@ use crate::config::{
 
 const PIPE_PROTOCOL_VERSION: u32 = 1;
 const FRAME_HEADER_BYTES: usize = 9;
-const MAX_FRAME_PAYLOAD_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_FRAME_PAYLOAD_BYTES: usize = 64 * 1024;
 const STREAM_WINDOW_BYTES: usize = 4 * 1024 * 1024;
-const WINDOW_UPDATE_THRESHOLD_BYTES: usize = 256 * 1024;
-const CONNECTION_WINDOW_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const WINDOW_UPDATE_THRESHOLD_BYTES: usize = 256 * 1024;
+pub(crate) const CONNECTION_WINDOW_BYTES: usize = 4 * 1024 * 1024;
 const ACK_THRESHOLD_BYTES: usize = 256 * 1024;
 const MAX_STREAMS: usize = 128;
 const STREAM_INBOUND_CHANNEL_CAPACITY: usize = 128;
@@ -54,10 +54,21 @@ pub struct DecodedFrame {
     pub payload: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PipeHostMode {
+    #[default]
+    Forward,
+    Remote,
+}
+
 #[derive(Debug, Deserialize)]
 struct OpenRequest {
     v: u32,
     port: u16,
+    #[serde(default)]
+    service: Option<String>,
+    #[serde(default)]
+    args: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -302,13 +313,13 @@ pub fn daemonize_before_runtime(log_path: Option<&Path>) -> io::Result<bool> {
     Ok(false)
 }
 
-enum StreamCommand {
+pub(crate) enum StreamCommand {
     Data(Vec<u8>),
     End,
     Reset,
 }
 
-enum OutboundEvent {
+pub(crate) enum OutboundEvent {
     Accept { stream_id: u32 },
     Data { stream_id: u32, payload: Vec<u8> },
     Window { stream_id: u32, increment: u32 },
@@ -347,6 +358,11 @@ struct ReplayEntry {
 /// Connect to the pipe relay as `role=host` and serve loopback TCP streams for
 /// the single port authorized by the signed pipe URL until the pipe closes.
 pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
+    run_pipe_host_with_mode(pipe_url, PipeHostMode::Forward).await
+}
+
+/// Connect to the pipe relay as `role=host` in either port-forward or remote-service mode.
+pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Result<String, String> {
     let mut target = validate_wss_or_loopback(pipe_url)?;
     let allowed_port = parse_allowed_port(&target)?;
     let has_role = target.query_pairs().any(|(k, _)| k == "role");
@@ -592,8 +608,67 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                     continue;
                                 }
                                 let request = serde_json::from_slice::<OpenRequest>(&frame.payload).ok();
-                                match request {
-                                    Some(req) if req.v == PIPE_PROTOCOL_VERSION && req.port == allowed_port => {
+                                match (mode, request) {
+                                    (PipeHostMode::Remote, Some(req)) if req.v == PIPE_PROTOCOL_VERSION => {
+                                        let service = req.service.as_deref();
+                                        if matches!(service, Some("exec") | Some("rsync")) {
+                                            let (to_local_tx, to_local_rx) =
+                                                mpsc::channel(STREAM_INBOUND_CHANNEL_CAPACITY);
+                                            let inbound_buffered =
+                                                std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                                            let credit = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(STREAM_WINDOW_BYTES));
+                                            let credit_notify = std::sync::Arc::new(Notify::new());
+                                            let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                            streams.insert(
+                                                frame.stream_id,
+                                                StreamSlot {
+                                                    to_local_tx,
+                                                    inbound_buffered: inbound_buffered.clone(),
+                                                    credit: credit.clone(),
+                                                    credit_notify: credit_notify.clone(),
+                                                    closed: closed.clone(),
+                                                },
+                                            );
+                                            if service == Some("exec") {
+                                                tokio::spawn(crate::remote_exec::serve_exec_stream(
+                                                    frame.stream_id,
+                                                    to_local_rx,
+                                                    inbound_buffered,
+                                                    outbound_tx.clone(),
+                                                    credit,
+                                                    credit_notify,
+                                                    closed,
+                                                    conn_replay_bytes.clone(),
+                                                    conn_window_notify.clone(),
+                                                    conn_closed.clone(),
+                                                ));
+                                            } else {
+                                                tokio::spawn(crate::remote_exec::serve_rsync_stream(
+                                                    frame.stream_id,
+                                                    req.args.unwrap_or_default(),
+                                                    to_local_rx,
+                                                    inbound_buffered,
+                                                    outbound_tx.clone(),
+                                                    credit,
+                                                    credit_notify,
+                                                    closed,
+                                                    conn_replay_bytes.clone(),
+                                                    conn_window_notify.clone(),
+                                                    conn_closed.clone(),
+                                                ));
+                                            }
+                                        } else {
+                                            let _ = outbound_tx.send(OutboundEvent::Reset {
+                                                stream_id: frame.stream_id,
+                                                message: "Unsupported remote service request".to_string(),
+                                            });
+                                        }
+                                    }
+                                    (PipeHostMode::Forward, Some(req))
+                                        if req.v == PIPE_PROTOCOL_VERSION
+                                            && req.service.is_none()
+                                            && req.port == allowed_port =>
+                                    {
                                         let (to_local_tx, to_local_rx) =
                                             mpsc::channel(STREAM_INBOUND_CHANNEL_CAPACITY);
                                         let inbound_buffered =
@@ -625,7 +700,15 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                             conn_closed.clone(),
                                         ));
                                     }
-                                    Some(req) if req.v == PIPE_PROTOCOL_VERSION => {
+                                    (PipeHostMode::Forward, Some(req))
+                                        if req.v == PIPE_PROTOCOL_VERSION && req.service.is_some() =>
+                                    {
+                                        let _ = outbound_tx.send(OutboundEvent::Reset {
+                                            stream_id: frame.stream_id,
+                                            message: "Remote services require a remote-mode pipe host".to_string(),
+                                        });
+                                    }
+                                    (PipeHostMode::Forward, Some(req)) if req.v == PIPE_PROTOCOL_VERSION => {
                                         let _ = outbound_tx.send(OutboundEvent::Reset {
                                             stream_id: frame.stream_id,
                                             message: "Port not authorized by pipe grant".to_string(),
@@ -1115,5 +1198,134 @@ mod tests {
         let _ = run_pipe_host(&url).await.unwrap();
         let rst = relay_task.await.unwrap();
         assert_eq!(rst.as_deref(), Some("Port not authorized by pipe grant"));
+    }
+
+    #[tokio::test]
+    async fn remote_mode_exec_streams_and_enforces_transfer_truncation() {
+        let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let relay_port = relay_listener.local_addr().unwrap().port();
+        let relay_task = tokio::spawn(async move {
+            let (tcp, _) = relay_listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(WsMessage::Text(r#"{"type":"paired"}"#.into()))
+                .await
+                .unwrap();
+            while let Some(Ok(msg)) = ws.next().await {
+                if let WsMessage::Binary(bin) = msg
+                    && let Some(frame) = decode_frame(&bin)
+                    && frame.frame_type == FRAME_RESUME
+                {
+                    break;
+                }
+            }
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_RESUME, 0, 0, &encode_u32(0)).into(),
+            ))
+            .await
+            .unwrap();
+
+            let open_payload = serde_json::json!({ "v": 1, "port": 1, "service": "exec" })
+                .to_string()
+                .into_bytes();
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_OPEN, 1, 0, &open_payload).into(),
+            ))
+            .await
+            .unwrap();
+
+            let req = format!(
+                "{}\n",
+                serde_json::json!({
+                    "jobId": "rust-test-job-1",
+                    "command": "printf '0123456789abcdef0123456789abcdef'",
+                    "maxTransferBytes": 16
+                })
+            );
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_DATA, 1, 1, req.as_bytes()).into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(WsMessage::Binary(encode_frame(FRAME_END, 1, 2, &[]).into()))
+                .await
+                .unwrap();
+
+            let mut received_bytes = Vec::new();
+            while let Some(Ok(msg)) = ws.next().await {
+                if let WsMessage::Binary(bin) = msg
+                    && let Some(frame) = decode_frame(&bin)
+                {
+                    match frame.frame_type {
+                        FRAME_DATA if frame.stream_id == 1 => {
+                            received_bytes.extend_from_slice(&frame.payload);
+                        }
+                        FRAME_END if frame.stream_id == 1 => break,
+                        _ => {}
+                    }
+                }
+            }
+            ws.send(WsMessage::Text(
+                r#"{"type":"closed","reason":"remote test done"}"#.into(),
+            ))
+            .await
+            .unwrap();
+            received_bytes
+        });
+
+        let url = format!(
+            "ws://127.0.0.1:{relay_port}/v1/pipes/test-remote?role=host&port=1&exp=9999999999&sig=abc"
+        );
+        let reason = run_pipe_host_with_mode(&url, PipeHostMode::Remote)
+            .await
+            .unwrap();
+        assert_eq!(reason, "remote test done");
+
+        let raw = relay_task.await.unwrap();
+        let mut offset = 0usize;
+        let mut stdout = Vec::new();
+        let mut saw_started = false;
+        let mut saw_truncated = false;
+        let mut remote_stdout_path: Option<String> = None;
+        let mut exit_code: Option<i64> = None;
+        while let Some(header) = raw.get(offset..offset + 5) {
+            let tag = header.first().copied().unwrap_or(0);
+            let len = u32::from_be_bytes([
+                header.get(1).copied().unwrap_or(0),
+                header.get(2).copied().unwrap_or(0),
+                header.get(3).copied().unwrap_or(0),
+                header.get(4).copied().unwrap_or(0),
+            ]) as usize;
+            let Some(payload) = raw.get(offset + 5..offset + 5 + len) else {
+                break;
+            };
+            offset += 5 + len;
+            match tag {
+                0x01 => saw_started = true,
+                0x02 => stdout.extend_from_slice(payload),
+                0x04 => {
+                    saw_truncated = true;
+                    let v: serde_json::Value = serde_json::from_slice(payload).unwrap();
+                    remote_stdout_path = v
+                        .get("remotePath")
+                        .and_then(|val| val.as_str())
+                        .map(ToOwned::to_owned);
+                }
+                0x05 => {
+                    let v: serde_json::Value = serde_json::from_slice(payload).unwrap();
+                    exit_code = v.get("exitCode").and_then(|val| val.as_i64());
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_started);
+        assert!(saw_truncated);
+        assert_eq!(stdout, b"0123456789abcdef");
+        assert_eq!(exit_code, Some(0));
+        let path = remote_stdout_path.expect("remoteStdoutPath must be set");
+        let full = fs::read_to_string(&path).unwrap();
+        assert_eq!(full, "0123456789abcdef0123456789abcdef");
+        if let Some(parent) = Path::new(&path).parent() {
+            let _ = fs::remove_dir_all(parent);
+        }
     }
 }

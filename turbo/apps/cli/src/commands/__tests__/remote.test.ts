@@ -1,11 +1,14 @@
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
 import { server } from "../../mocks/server";
+import { buildHostLaunchCommand } from "../pipe/wake";
 import { remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const deviceId = "b0000000-0000-4000-8000-000000000001";
 const connectionId = "c0000000-0000-4000-8000-000000000001";
+const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
+const iosConnectionId = "c0000000-0000-4000-8000-000000000003";
 const devices = [
   {
     id: deviceId,
@@ -17,6 +20,20 @@ const devices = [
         kind: "ssh",
         id: connectionId,
         displayName: "Build login",
+        lastSeenAt: null,
+        sshDependencyIds: [],
+      },
+      {
+        kind: "desktop",
+        id: desktopConnectionId,
+        displayName: "Work Mac Desktop",
+        lastSeenAt: null,
+        sshDependencyIds: [],
+      },
+      {
+        kind: "ios",
+        id: iosConnectionId,
+        displayName: "Work iPhone",
         lastSeenAt: null,
         sshDependencyIds: [],
       },
@@ -64,4 +81,88 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
+});
+
+it("exposes unified exec, upload, download, and pipe subcommands without shell", () => {
+  const visibleSubcommands = remoteCommand.commands
+    .filter((cmd) => {
+      return !(cmd as { _hidden?: boolean })._hidden;
+    })
+    .map((cmd) => {
+      return cmd.name();
+    });
+  expect(visibleSubcommands).toEqual([
+    "list",
+    "request-access",
+    "exec",
+    "upload",
+    "download",
+    "pipe",
+  ]);
+});
+
+it("guides unapproved device access and rejects unsupported connection kinds", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices });
+    }),
+  );
+
+  await expect(
+    remoteCommand.parseAsync(
+      ["exec", "--connection-id", desktopConnectionId, "echo hi"],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("process.exit called");
+  expect(error.mock.calls.flat().join("\n")).toContain(
+    `okou remote request-access ${deviceId}`,
+  );
+
+  error.mockClear();
+  const approvedDevices = devices.map((d) => {
+    return { ...d, accessAllowed: true };
+  });
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices: approvedDevices });
+    }),
+  );
+
+  await expect(
+    remoteCommand.parseAsync(
+      ["pipe", "--connection-id", connectionId, "3000"],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("process.exit called");
+  expect(error.mock.calls.flat().join("\n")).toContain(
+    "only supported for Desktop/Gateway connections",
+  );
+
+  error.mockClear();
+  await expect(
+    remoteCommand.parseAsync(
+      ["exec", "--connection-id", iosConnectionId, "echo hi"],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("process.exit called");
+  expect(error.mock.calls.flat().join("\n")).toContain(
+    "supported for Desktop and SSH connections",
+  );
+});
+
+it("builds a remote-mode wake command with gateway capability check and node fallback", () => {
+  const cmd = buildHostLaunchCommand(
+    "console.log('host');",
+    "wss://pipe.okou.site/v1/pipes/abc?role=host&sub=o:u&port=1&exp=9999999999&sig=sig",
+    "remote",
+  );
+  expect(cmd).toContain("--mode remote");
+  expect(cmd).toContain("pipe-host --help");
 });

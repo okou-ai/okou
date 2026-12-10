@@ -1,12 +1,37 @@
 import { randomUUID } from "node:crypto";
+import type { Server } from "node:net";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/remote-device-approval";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
+import { uuid } from "zod";
 import { getClientConfig, handleError } from "../lib/api/core/client-factory";
+import { createDesktopShellPipeGrant } from "../lib/api/domains/computer-use";
+import { decodeSandboxTokenPayload } from "../lib/api/sandbox-token";
 import { withErrorHandler } from "../lib/command/with-error-handler";
+import {
+  buildSignedPipeUrl,
+  connectPipe,
+  serveForward,
+} from "../lib/pipe/client";
+import {
+  DEFAULT_DISPLAY_MAX_BYTES,
+  DEFAULT_EXEC_WAIT_SECONDS,
+  DEFAULT_TRANSFER_MAX_BYTES,
+} from "../lib/pipe/remote-protocol";
 import { getPlatformOrigin } from "../lib/platform-url";
+import { runRemoteDaemonProcess } from "../lib/remote/daemon";
+import {
+  runDesktopRemoteExec,
+  runSshRemoteExec,
+} from "../lib/remote/exec-client";
+import {
+  runDesktopRemoteRsync,
+  runRemoteRshBridge,
+} from "../lib/remote/rsync-client";
 import { finalizeActionUrl } from "./connector/action-url";
+import { wakeDesktopHost } from "./pipe/wake";
+import { executeSshFileTransfer } from "./ssh/files";
 
 async function readDirectory() {
   const client = initClient(remoteDevicesContract, await getClientConfig());
@@ -22,8 +47,83 @@ async function readDirectory() {
   return remoteDevicesContract.listForRun.responses[200].parse(result.body);
 }
 
+interface ResolvedConnection {
+  readonly id: string;
+  readonly kind: "desktop" | "ios" | "ssh" | "vnc";
+  readonly displayName: string;
+  readonly deviceId: string;
+  readonly deviceDisplayName: string;
+  readonly accessAllowed: boolean;
+  readonly accessExpiresAt: string | null;
+}
+
+async function resolveConnection(
+  connectionId: string,
+): Promise<ResolvedConnection> {
+  if (!uuid().safeParse(connectionId).success) {
+    throw new Error(
+      "Invalid --connection-id. Use an exact connection UUID from `okou remote list --json`.",
+    );
+  }
+  const { devices } = await readDirectory();
+  for (const device of devices) {
+    for (const connection of device.connections) {
+      if (connection.id === connectionId) {
+        return {
+          id: connection.id,
+          kind: connection.kind,
+          displayName: connection.displayName,
+          deviceId: device.id,
+          deviceDisplayName: device.displayName,
+          accessAllowed: device.accessAllowed,
+          accessExpiresAt: device.accessExpiresAt,
+        };
+      }
+    }
+  }
+  throw new Error(
+    `Connection ${connectionId} is unavailable in this Run. Run \`okou remote list --json\` to inspect authorized connections.`,
+  );
+}
+
+function assertDeviceAccess(resolved: ResolvedConnection): void {
+  const expired =
+    resolved.accessExpiresAt !== null &&
+    Date.parse(resolved.accessExpiresAt) <= Date.now();
+  if (!resolved.accessAllowed || expired) {
+    throw new Error(
+      `Device "${resolved.deviceDisplayName}" (${resolved.deviceId}) requires approval. Request access with \`okou remote request-access ${resolved.deviceId} --reason "<purpose>"\`.`,
+    );
+  }
+}
+
+function assertCapability(capability: string, label: string): void {
+  const token = decodeSandboxTokenPayload();
+  if (token && !token.capabilities.includes(capability)) {
+    throw new Error(
+      `Missing required capability "${capability}" for ${label}. Start a new Run after enabling access.`,
+    );
+  }
+}
+
+function parsePositiveInt(value: string, label: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new InvalidArgumentError(`${label} must be a non-negative integer`);
+  }
+  return parsed;
+}
+
+function parsePort(value: string): number {
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new InvalidArgumentError("Expected a TCP port from 1 to 65535");
+  }
+  return port;
+}
+
 export const remoteCommand = new Command("remote").description(
-  "Find Remote Devices and request access to their connections in the current Chat",
+  "Run commands, transfer files, forward ports, and manage access on Remote Devices",
 );
 
 remoteCommand
@@ -63,7 +163,7 @@ remoteCommand
         }
       }
       console.log(
-        "Use the exact connection ID with its protocol command. Pass --connection-id to computer-use, computer-use shell, and phone-use actions. Request device access with okou remote request-access.",
+        "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Gateway). Request device access with `okou remote request-access`.",
       );
     }),
   );
@@ -141,3 +241,300 @@ remoteCommand
       },
     ),
   );
+
+remoteCommand
+  .command("exec")
+  .description(
+    "Execute a command on a Desktop/Gateway or SSH connection with live output streaming",
+  )
+  .requiredOption(
+    "--connection-id <id>",
+    "Exact Desktop or SSH connection ID from okou remote list --json",
+  )
+  .argument("<command>", "Command to run on the remote computer")
+  .option("--cwd <path>", "Working directory on the remote computer")
+  .option(
+    "--wait <seconds>",
+    `Seconds to wait before detaching to background file streaming (default: ${DEFAULT_EXEC_WAIT_SECONDS})`,
+    (value) => {
+      return parsePositiveInt(value, "--wait");
+    },
+  )
+  .option(
+    "--max-output <bytes>",
+    `Display preview byte limit before pointing to sandbox output files (default: ${DEFAULT_DISPLAY_MAX_BYTES})`,
+    (value) => {
+      return parsePositiveInt(value, "--max-output");
+    },
+  )
+  .option(
+    "--max-transfer <bytes>",
+    `Per-stream transfer byte limit before keeping full output on remote (default: ${DEFAULT_TRANSFER_MAX_BYTES})`,
+    (value) => {
+      return parsePositiveInt(value, "--max-transfer");
+    },
+  )
+  .option("--out <local-file>", "Copy completed stdout to a local file")
+  .addHelpText(
+    "after",
+    `
+Routes automatically by --connection-id (Desktop/Gateway over okou pipe, or SSH).
+Fast commands print raw stdout/stderr directly and exit with the remote exit code.
+Slow or large commands print a preview and continue streaming into:
+  /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}
+Output exceeding --max-transfer stays in a remote file; inspect it with \`okou remote exec\` (rg/sed/tail) or fetch it with \`okou remote download\`.`,
+  )
+  .action(
+    withErrorHandler(
+      async (
+        command: string,
+        options: {
+          readonly connectionId: string;
+          readonly cwd?: string;
+          readonly wait?: number;
+          readonly maxOutput?: number;
+          readonly maxTransfer?: number;
+          readonly out?: string;
+        },
+      ) => {
+        const resolved = await resolveConnection(options.connectionId);
+        assertDeviceAccess(resolved);
+        if (resolved.kind === "desktop") {
+          assertCapability("computer-use:shell:write", "Desktop remote exec");
+          const outcome = await runDesktopRemoteExec({
+            connectionId: resolved.id,
+            command,
+            cwd: options.cwd,
+            waitSeconds: options.wait,
+            maxOutputBytes: options.maxOutput,
+            maxTransferBytes: options.maxTransfer,
+            outFile: options.out,
+          });
+          process.exitCode = outcome.exitCode;
+          return;
+        }
+        if (resolved.kind === "ssh") {
+          assertCapability("ssh:write", "SSH remote exec");
+          const outcome = await runSshRemoteExec({
+            connectionId: resolved.id,
+            command,
+            cwd: options.cwd,
+            waitSeconds: options.wait,
+            maxOutputBytes: options.maxOutput,
+            maxTransferBytes: options.maxTransfer,
+            outFile: options.out,
+          });
+          process.exitCode = outcome.exitCode;
+          return;
+        }
+        throw new Error(
+          `\`okou remote exec\` is supported for Desktop and SSH connections, not "${resolved.kind}".`,
+        );
+      },
+    ),
+  );
+
+remoteCommand
+  .command("upload")
+  .description(
+    "Upload a file or directory to a Desktop/Gateway (rsync over pipe) or SSH (SFTP) connection",
+  )
+  .requiredOption(
+    "--connection-id <id>",
+    "Exact Desktop or SSH connection ID from okou remote list --json",
+  )
+  .argument("<local-path>", "Local source file (or directory for Desktop)")
+  .argument("<remote-path>", "Destination path on the remote computer")
+  .option("--overwrite", "Replace an existing destination file (SSH)")
+  .action(
+    withErrorHandler(
+      async (
+        localPath: string,
+        remotePath: string,
+        options: {
+          readonly connectionId: string;
+          readonly overwrite?: boolean;
+        },
+      ) => {
+        const resolved = await resolveConnection(options.connectionId);
+        assertDeviceAccess(resolved);
+        if (resolved.kind === "desktop") {
+          assertCapability("computer-use:shell:write", "Desktop remote upload");
+          await runDesktopRemoteRsync({
+            connectionId: resolved.id,
+            direction: "upload",
+            sourcePath: localPath,
+            destinationPath: remotePath,
+          });
+          console.log(`Uploaded ${localPath} -> ${remotePath}`);
+          return;
+        }
+        if (resolved.kind === "ssh") {
+          assertCapability("ssh:write", "SSH remote upload");
+          await executeSshFileTransfer({
+            direction: "upload",
+            connectionId: resolved.id,
+            localPath,
+            remotePath,
+            overwrite: options.overwrite,
+          });
+          return;
+        }
+        throw new Error(
+          `\`okou remote upload\` is supported for Desktop and SSH connections, not "${resolved.kind}".`,
+        );
+      },
+    ),
+  );
+
+remoteCommand
+  .command("download")
+  .description(
+    "Download a file or directory from a Desktop/Gateway (rsync over pipe) or SSH (SFTP) connection",
+  )
+  .requiredOption(
+    "--connection-id <id>",
+    "Exact Desktop or SSH connection ID from okou remote list --json",
+  )
+  .argument("<remote-path>", "Source path on the remote computer")
+  .argument("<local-path>", "Local destination path in the sandbox")
+  .option("--overwrite", "Replace an existing local file (SSH)")
+  .action(
+    withErrorHandler(
+      async (
+        remotePath: string,
+        localPath: string,
+        options: {
+          readonly connectionId: string;
+          readonly overwrite?: boolean;
+        },
+      ) => {
+        const resolved = await resolveConnection(options.connectionId);
+        assertDeviceAccess(resolved);
+        if (resolved.kind === "desktop") {
+          assertCapability(
+            "computer-use:shell:write",
+            "Desktop remote download",
+          );
+          await runDesktopRemoteRsync({
+            connectionId: resolved.id,
+            direction: "download",
+            sourcePath: remotePath,
+            destinationPath: localPath,
+          });
+          console.log(`Downloaded ${remotePath} -> ${localPath}`);
+          return;
+        }
+        if (resolved.kind === "ssh") {
+          assertCapability("ssh:write", "SSH remote download");
+          await executeSshFileTransfer({
+            direction: "download",
+            connectionId: resolved.id,
+            localPath,
+            remotePath,
+            overwrite: options.overwrite,
+          });
+          return;
+        }
+        throw new Error(
+          `\`okou remote download\` is supported for Desktop and SSH connections, not "${resolved.kind}".`,
+        );
+      },
+    ),
+  );
+
+remoteCommand
+  .command("pipe")
+  .description(
+    "Forward a sandbox loopback port to localhost on a Desktop/Gateway connection",
+  )
+  .requiredOption(
+    "--connection-id <id>",
+    "Exact Desktop connection ID from okou remote list --json",
+  )
+  .argument("<port>", "Sandbox port to listen on (127.0.0.1)", parsePort)
+  .option(
+    "--remote-port <port>",
+    "Port on the computer's localhost; defaults to <port>",
+    parsePort,
+  )
+  .action(
+    withErrorHandler(
+      async (
+        port: number,
+        options: {
+          readonly connectionId: string;
+          readonly remotePort?: number;
+        },
+      ) => {
+        const resolved = await resolveConnection(options.connectionId);
+        assertDeviceAccess(resolved);
+        if (resolved.kind !== "desktop") {
+          throw new Error(
+            `\`okou remote pipe\` is only supported for Desktop/Gateway connections, not "${resolved.kind}".`,
+          );
+        }
+        assertCapability("computer-use:shell:write", "Desktop remote pipe");
+        const remotePort = options.remotePort ?? port;
+        const log = (message: string) => {
+          console.error(`okou remote pipe: ${message}`);
+        };
+        const grant = await createDesktopShellPipeGrant({
+          hostId: resolved.id,
+          port: remotePort,
+        });
+        const clientUrl = buildSignedPipeUrl(grant, "client");
+        const hostUrl = buildSignedPipeUrl(grant, "host");
+        const connection = await connectPipe(
+          clientUrl,
+          () => {
+            return wakeDesktopHost(resolved.id, hostUrl);
+          },
+          { log },
+        );
+        let server: Server;
+        try {
+          server = await serveForward(connection, port, remotePort, log);
+        } catch (error) {
+          connection.close("Could not bind local forward port");
+          throw error;
+        }
+        log(
+          `forwarding 127.0.0.1:${port} -> computer localhost:${remotePort}; press Ctrl+C to stop`,
+        );
+        const stop = () => {
+          connection.close("Forward stopped");
+        };
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+        try {
+          const reason = await connection.waitForClose();
+          log(`pipe closed: ${reason}`);
+        } finally {
+          process.off("SIGINT", stop);
+          process.off("SIGTERM", stop);
+          server.close();
+        }
+      },
+    ),
+  );
+
+remoteCommand
+  .command("__daemon", { hidden: true })
+  .description("Internal detached relay daemon for a remote Desktop connection")
+  .argument("<connection-id>", "Desktop connection ID")
+  .action(
+    withErrorHandler(async (connectionId: string) => {
+      await runRemoteDaemonProcess(connectionId);
+    }),
+  );
+
+remoteCommand
+  .command("__rsh", { hidden: true })
+  .description("Internal rsync stdio transport bridge")
+  .allowUnknownOption(true)
+  .argument("[args...]", "Arguments supplied by local rsync")
+  .action(async (args: string[]) => {
+    const code = await runRemoteRshBridge(args);
+    process.exitCode = code;
+  });

@@ -1,0 +1,465 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import {
+  chmod as chmodAsync,
+  mkdtemp as mkdtempAsync,
+  readFile as readFileAsync,
+  rm as rmAsync,
+  writeFile as writeFileAsync,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ws } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
+import { server } from "../../../mocks/server";
+import { buildSignedPipeUrl, connectPipe } from "../../pipe/client";
+import type { PipeConnection } from "../../pipe/connection";
+import { PIPE_PROTOCOL_VERSION } from "../../pipe/frames";
+import { runPipeHost } from "../../pipe/host";
+import {
+  REMOTE_PIPE_PORT,
+  type RemoteJobStatus,
+} from "../../pipe/remote-protocol";
+import { serveRemoteDaemon, type RemoteDaemonHandle } from "../daemon";
+import { runDesktopRemoteExec } from "../exec-client";
+import { runDesktopRemoteRsync } from "../rsync-client";
+
+type Role = "client" | "host";
+
+interface TestRelay {
+  readonly url: string;
+  readonly createPipeUrls: (port?: number) => {
+    readonly clientUrl: string;
+    readonly hostUrl: string;
+  };
+  readonly close: () => Promise<void>;
+}
+
+const PAIRED = JSON.stringify({ type: "paired" });
+
+function startTestRelay(): Promise<TestRelay> {
+  const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const grants = new Map<
+    string,
+    {
+      readonly pipeId: string;
+      readonly sub: string;
+      readonly port: number;
+      readonly exp: number;
+      readonly clientSig: string;
+      readonly hostSig: string;
+    }
+  >();
+  const pipes = new Map<string, Map<Role, RelaySocket>>();
+
+  relayServer.on("connection", (socket, request) => {
+    const url = new URL(request.url ?? "/", "http://relay");
+    const role: Role =
+      url.searchParams.get("role") === "host" ? "host" : "client";
+    const grant = grants.get(url.pathname);
+    const expectedSig = role === "host" ? grant?.hostSig : grant?.clientSig;
+    if (
+      !grant ||
+      url.searchParams.get("sub") !== grant.sub ||
+      url.searchParams.get("port") !== String(grant.port) ||
+      url.searchParams.get("exp") !== String(grant.exp) ||
+      url.searchParams.get("sig") !== expectedSig
+    ) {
+      socket.close(4401, "Unauthorized");
+      return;
+    }
+    const peers = pipes.get(url.pathname) ?? new Map<Role, RelaySocket>();
+    pipes.set(url.pathname, peers);
+    peers.get(role)?.close(4409, "Replaced");
+    peers.set(role, socket);
+    const peerOf = () => {
+      return peers.get(role === "client" ? "host" : "client");
+    };
+    const peer = peerOf();
+    if (peer) {
+      socket.send(PAIRED);
+      peer.send(PAIRED);
+    }
+    socket.on("message", (data, isBinary) => {
+      if (peers.get(role) !== socket) return;
+      if (!isBinary) {
+        const text = String(data);
+        if (text === "ping") {
+          socket.send("pong");
+          return;
+        }
+        const msg = JSON.parse(text) as { type?: string; reason?: string };
+        if (msg.type === "close") {
+          const reason = msg.reason ?? "Pipe closed";
+          for (const other of peers.values()) {
+            other.send(JSON.stringify({ type: "closed", reason }));
+            other.close(1000, reason);
+          }
+          pipes.delete(url.pathname);
+        }
+        return;
+      }
+      const target = peerOf();
+      if (target && target.readyState === target.OPEN) {
+        target.send(data, { binary: true });
+      }
+    });
+  });
+
+  return new Promise((resolve) => {
+    relayServer.once("listening", () => {
+      const addr = relayServer.address();
+      if (!addr || typeof addr === "string") {
+        throw new Error("Expected TCP relay address");
+      }
+      const relayUrl = `ws://127.0.0.1:${addr.port}`;
+      resolve({
+        url: relayUrl,
+        createPipeUrls(port = REMOTE_PIPE_PORT) {
+          const grant = {
+            pipeId: randomBytes(24).toString("base64url"),
+            sub: "org_test:user_test",
+            port,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+            clientSig: randomBytes(24).toString("base64url"),
+            hostSig: randomBytes(24).toString("base64url"),
+          };
+          grants.set(`/v1/pipes/${grant.pipeId}`, grant);
+          return {
+            clientUrl: buildSignedPipeUrl(grant, "client", relayUrl),
+            hostUrl: buildSignedPipeUrl(grant, "host", relayUrl),
+          };
+        },
+        close() {
+          return new Promise<void>((done) => {
+            for (const peers of pipes.values()) {
+              for (const sock of peers.values()) sock.terminate();
+            }
+            relayServer.close(() => {
+              done();
+            });
+          });
+        },
+      });
+    });
+  });
+}
+
+async function waitForStatus(
+  statusPath: string,
+  predicate: (status: RemoteJobStatus) => boolean,
+  timeoutMs = 5_000,
+): Promise<RemoteJobStatus> {
+  return vi.waitFor(
+    async () => {
+      const raw = await readFileAsync(statusPath, "utf8");
+      const parsed = JSON.parse(raw) as RemoteJobStatus;
+      expect(predicate(parsed)).toBe(true);
+      return parsed;
+    },
+    { timeout: timeoutMs, interval: 25 },
+  );
+}
+
+describe("unified remote transport over okou pipe", () => {
+  let relay: TestRelay;
+  let workDir: string;
+  let connection: PipeConnection | null = null;
+  let daemon: RemoteDaemonHandle | null = null;
+  let hostRun: Promise<string> | null = null;
+  const connectionId = "11111111-1111-4111-8111-111111111111";
+
+  beforeEach(async () => {
+    relay = await startTestRelay();
+    server.use(
+      ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
+        return server.connect();
+      }),
+    );
+    workDir = await mkdtempAsync(join(tmpdir(), "okou-rem-"));
+    vi.stubEnv("TMPDIR", workDir);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    if (daemon) {
+      await daemon.close();
+      daemon = null;
+    }
+    if (connection && !connection.closed) {
+      connection.close("test cleanup");
+    }
+    connection = null;
+    if (hostRun) {
+      await hostRun.catch(() => {});
+      hostRun = null;
+    }
+    await relay.close();
+    await rmAsync(workDir, { recursive: true, force: true });
+  });
+
+  async function startPair(mode: "remote" | "forward" = "remote") {
+    const { clientUrl, hostUrl } = relay.createPipeUrls(REMOTE_PIPE_PORT);
+    hostRun = runPipeHost(
+      hostUrl,
+      () => {
+        // Silent in tests.
+      },
+      { mode },
+    );
+    connection = await connectPipe(clientUrl, async () => {
+      // Host already started in-process.
+    });
+    if (mode === "remote") {
+      daemon = await serveRemoteDaemon(connectionId, connection);
+    }
+  }
+
+  it("executes concurrent commands with raw output, exit codes, --cwd, and --out", async () => {
+    await startPair("remote");
+    const stdoutWrites: string[] = [];
+    const stderrWrites: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      stdoutWrites.push(String(chunk));
+      return true;
+    });
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      stderrWrites.push(String(chunk));
+      return true;
+    });
+
+    const subDir = join(workDir, "cwd-check");
+    mkdirSync(subDir, { recursive: true });
+    const outFile = join(workDir, "captured.txt");
+
+    const [a, b, c] = await Promise.all([
+      runDesktopRemoteExec({
+        connectionId,
+        command: "printf 'alpha\\n'; printf 'err-a\\n' >&2",
+        socketPath: daemon?.socketPath,
+      }),
+      runDesktopRemoteExec({
+        connectionId,
+        command: "pwd",
+        cwd: subDir,
+        outFile,
+        socketPath: daemon?.socketPath,
+      }),
+      runDesktopRemoteExec({
+        connectionId,
+        command: "exit 7",
+        socketPath: daemon?.socketPath,
+      }),
+    ]);
+
+    expect(a.exitCode).toBe(0);
+    expect(a.detached).toBe(false);
+    expect(b.exitCode).toBe(0);
+    expect(c.exitCode).toBe(7);
+
+    const combinedStdout = stdoutWrites.join("");
+    expect(combinedStdout).toContain("alpha\n");
+    expect(combinedStdout).toContain(subDir);
+    expect(combinedStdout).not.toContain('"outputBase64"');
+    expect(stderrWrites.join("")).toContain("err-a\n");
+    expect((await readFileAsync(outFile, "utf8")).trim()).toBe(subDir);
+  });
+
+  it("detaches when a command exceeds --wait and continues streaming into sandbox files", async () => {
+    await startPair("remote");
+    const stdoutWrites: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      stdoutWrites.push(String(chunk));
+      return true;
+    });
+    const stderrErrors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args) => {
+      stderrErrors.push(args.map(String).join(" "));
+    });
+
+    const outcome = await runDesktopRemoteExec({
+      connectionId,
+      command: "printf 'first-line\\n'; sleep 0.3; printf 'second-line\\n'",
+      waitSeconds: 0,
+      socketPath: daemon?.socketPath,
+    });
+
+    expect(outcome.detached).toBe(true);
+    expect(outcome.exitCode).toBe(0);
+    expect(stderrErrors.join("\n")).toContain(outcome.stdoutPath);
+    expect(stderrErrors.join("\n")).toContain(outcome.statusPath);
+
+    const finalStatus = await waitForStatus(outcome.statusPath, (s) => {
+      return s.state === "exited";
+    });
+    expect(finalStatus.exitCode).toBe(0);
+    const fullStdout = await readFileAsync(outcome.stdoutPath, "utf8");
+    expect(fullStdout).toBe("first-line\nsecond-line\n");
+  });
+
+  it("enforces two-tier truncation (display preview limit and remote transfer limit)", async () => {
+    await startPair("remote");
+    const stdoutWrites: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      stdoutWrites.push(String(chunk));
+      return true;
+    });
+    const stderrErrors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args) => {
+      stderrErrors.push(args.map(String).join(" "));
+    });
+
+    // Generate ~20 KiB of deterministic lines.
+    const outcome = await runDesktopRemoteExec({
+      connectionId,
+      command:
+        'node -e \'for (let i = 0; i < 2000; i++) process.stdout.write("line-" + i + "\\n")\'',
+      maxOutputBytes: 256,
+      maxTransferBytes: 2048,
+      socketPath: daemon?.socketPath,
+    });
+
+    expect(outcome.detached).toBe(true);
+    expect(
+      Buffer.byteLength(stdoutWrites.join(""), "utf8"),
+    ).toBeLessThanOrEqual(260);
+
+    const finalStatus = await waitForStatus(outcome.statusPath, (s) => {
+      return s.state === "exited";
+    });
+    expect(finalStatus.exitCode).toBe(0);
+    expect(finalStatus.stdoutTruncatedRemote).toBe(true);
+    expect(finalStatus.remoteStdoutPath).toBeTruthy();
+
+    const localStdout = await readFileAsync(outcome.stdoutPath);
+    expect(localStdout.byteLength).toBe(2048);
+
+    const remotePath = finalStatus.remoteStdoutPath;
+    if (!remotePath) throw new Error("Expected remoteStdoutPath");
+    const remoteFull = await readFileAsync(remotePath, "utf8");
+    expect(remoteFull).toContain("line-0\n");
+    expect(remoteFull).toContain("line-1999\n");
+    expect(Buffer.byteLength(remoteFull, "utf8")).toBe(finalStatus.stdoutBytes);
+    await rmAsync(remotePath, { force: true });
+  });
+
+  it("stops streaming on pipe disconnect while keeping the remote process alive", async () => {
+    await startPair("remote");
+    vi.spyOn(process.stdout, "write").mockImplementation(() => {
+      return true;
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const marker = join(workDir, "survived-disconnect.txt");
+    const outcome = await runDesktopRemoteExec({
+      connectionId,
+      command: `sleep 0.25 && printf 'alive' > '${marker}'`,
+      waitSeconds: 0,
+      socketPath: daemon?.socketPath,
+    });
+
+    // Wait until the remote process has started, then simulate sandbox shutdown.
+    await waitForStatus(outcome.statusPath, (s) => {
+      return s.pid !== null;
+    });
+    connection?.close("Sandbox destroyed");
+    await hostRun;
+    hostRun = null;
+
+    // Wait for the detached remote process to finish writing its marker file.
+    await vi.waitFor(
+      () => {
+        expect(existsSync(marker)).toBe(true);
+      },
+      { timeout: 3_000, interval: 30 },
+    );
+    expect(await readFileAsync(marker, "utf8")).toBe("alive");
+  });
+
+  it("uploads and downloads files with special characters over pipe via rsync", async () => {
+    await startPair("remote");
+    const srcDir = join(workDir, "src dir");
+    const dstDir = join(workDir, "dst dir");
+    mkdirSync(srcDir, { recursive: true });
+    mkdirSync(dstDir, { recursive: true });
+
+    const localFile = join(srcDir, "my 'note' $1.txt");
+    const remoteFile = join(dstDir, "my 'note' $1.txt");
+    const downloadedFile = join(srcDir, "downloaded.txt");
+    const content =
+      "hello rsync over okou pipe!\nline 2 with 'quotes' & $vars\n";
+    await writeFileAsync(localFile, content, "utf8");
+
+    // Write a standalone test shim invoking runRemoteRshBridge via tsx/node.
+    const rshScript = join(workDir, "test-rsh.mjs");
+    await writeFileAsync(
+      rshScript,
+      `#!/usr/bin/env node
+import { createConnection } from "node:net";
+const sockPath = process.env.OKOU_REMOTE_RSYNC_SOCK;
+const literalPath = process.env.OKOU_REMOTE_LITERAL_PATH;
+const args = process.argv.slice(2);
+const serverIdx = args.indexOf("--server");
+const serverArgs = args.slice(serverIdx);
+serverArgs[serverArgs.length - 1] = literalPath;
+const sock = createConnection({ path: sockPath, allowHalfOpen: true });
+let buf = Buffer.alloc(0);
+sock.once("connect", () => sock.write(JSON.stringify({ type: "rsync", args: serverArgs }) + "\\n"));
+const onHeader = (chunk) => {
+  buf = Buffer.concat([buf, chunk]);
+  const nl = buf.indexOf(10);
+  if (nl === -1) return;
+  sock.off("data", onHeader);
+  const res = JSON.parse(buf.subarray(0, nl).toString("utf8"));
+  if (!res.ok) process.exit(1);
+  const rest = buf.subarray(nl + 1);
+  if (rest.byteLength > 0) process.stdout.write(rest);
+  sock.once("end", () => {
+    sock.end();
+    process.stdout.write("", () => process.exit(0));
+  });
+  sock.pipe(process.stdout, { end: false });
+  process.stdin.pipe(sock);
+};
+sock.on("data", onHeader);
+sock.once("close", (err) => process.exit(err ? 1 : 0));
+`,
+      { mode: 0o700 },
+    );
+    await chmodAsync(rshScript, 0o700);
+
+    await runDesktopRemoteRsync({
+      connectionId,
+      direction: "upload",
+      sourcePath: localFile,
+      destinationPath: remoteFile,
+      socketPath: daemon?.socketPath,
+      rshProgram: rshScript,
+    });
+    expect(await readFileAsync(remoteFile, "utf8")).toBe(content);
+
+    await runDesktopRemoteRsync({
+      connectionId,
+      direction: "download",
+      sourcePath: remoteFile,
+      destinationPath: downloadedFile,
+      socketPath: daemon?.socketPath,
+      rshProgram: rshScript,
+    });
+    expect(await readFileAsync(downloadedFile, "utf8")).toBe(content);
+  });
+
+  it("rejects remote service streams on a forward-mode pipe host", async () => {
+    await startPair("forward");
+    if (!connection) throw new Error("Expected active connection");
+    await expect(
+      connection.openStream({
+        v: PIPE_PROTOCOL_VERSION,
+        port: REMOTE_PIPE_PORT,
+        service: "exec",
+      }),
+    ).rejects.toThrow("Remote services require a remote-mode pipe host");
+  });
+});

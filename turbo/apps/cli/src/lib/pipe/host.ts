@@ -10,7 +10,10 @@ import {
   PIPE_PROTOCOL_VERSION,
   type OpenRequest,
 } from "./frames";
+import { serveExecStream, serveRsyncStream } from "./remote-host";
 import { deliverTo, pumpToStream } from "./streams";
+
+export type PipeHostMode = "forward" | "remote";
 
 type Log = (message: string) => void;
 
@@ -95,9 +98,26 @@ export function serveOpenRequest(
   request: OpenRequest | null,
   log: Log,
   allowedPort?: number,
+  mode: PipeHostMode = "forward",
 ): void {
   if (!request || request.v !== PIPE_PROTOCOL_VERSION) {
     stream.reset("Unsupported okou pipe request");
+    return;
+  }
+  if (mode === "remote") {
+    if (request.service === "exec") {
+      serveExecStream(connection, stream, log);
+      return;
+    }
+    if (request.service === "rsync") {
+      serveRsyncStream(connection, stream, request.args, log);
+      return;
+    }
+    stream.reset("Unsupported remote service request");
+    return;
+  }
+  if (request.service !== undefined) {
+    stream.reset("Remote services require a remote-mode pipe host");
     return;
   }
   if (allowedPort !== undefined && request.port !== allowedPort) {
@@ -107,24 +127,29 @@ export function serveOpenRequest(
   startTcp(connection, stream, request.port, log);
 }
 
+export interface RunPipeHostOptions extends PipeConnectionOptions {
+  readonly mode?: PipeHostMode;
+}
+
 /** Serves one pipe as the host until either side closes it. */
 export async function runPipeHost(
   url: string,
   log: Log,
-  options: PipeConnectionOptions = {},
+  options: RunPipeHostOptions = {},
 ): Promise<string> {
   if (!isAllowedPipeRelayUrl(url)) {
     throw new Error(
       "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
     );
   }
+  const mode = options.mode ?? "forward";
   const allowedPort = parseAllowedPort(url);
   const connection = await PipeConnection.open(url, "host", {
     ...options,
     log,
   });
   connection.onOpenRequest = (stream, request) => {
-    serveOpenRequest(connection, stream, request, log, allowedPort);
+    serveOpenRequest(connection, stream, request, log, allowedPort, mode);
   };
   await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
   log("paired");
