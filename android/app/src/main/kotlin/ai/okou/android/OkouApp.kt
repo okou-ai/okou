@@ -46,6 +46,7 @@ import ai.okou.android.chat.ConversationModelControls
 import ai.okou.android.chat.ConversationQueueButton
 import ai.okou.android.chat.ConversationRoute
 import ai.okou.android.chat.ConversationShareActions
+import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.ConversationShareSelectAll
 import ai.okou.android.chat.ConversationShareSheet
 import ai.okou.android.chat.ConversationToolbarActions
@@ -2452,6 +2453,9 @@ internal fun OkouApp(
     val activeShare = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
     val shareVisit = activeShare?.takeIf { it.replyId == null }
     val replyShare = activeShare?.takeIf { it.replyId != null }
+    val shareChromeConversation = visibleConversationId?.takeIf {
+        workspaceReady && actionableThread?.id == it
+    }
     val shareCloseFocus = remember { FocusRequester() }
     var restoreShareFocus by rememberConversationShareFocus(visibleConversationId)
     fun finishShare() {
@@ -3094,44 +3098,51 @@ internal fun OkouApp(
         }
     }
     val detailBar: @Composable () -> Unit = {
-        WorkspaceDetailTopBar(
-            title =
-                if (shareVisit != null) stringResource(R.string.conversation_share_title)
-                else title,
-            subtitle = projectSubtitle,
-            titleStyle =
-                if (useConversationTitleStyle) conversationTitleStyle
-                else MaterialTheme.typography.titleLarge,
-            wrapTitle = licensesVisit != null,
-            onBack =
-                if (shareVisit != null) ::finishShare
-                else if (settings != null || showWorkspaceBack || findVisit?.target != null) {
-                    {
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        back()
-                    }
-                } else null,
-            backLabel =
-                stringResource(
-                    if (shareVisit != null) R.string.updates_close
-                    else if (
-                        (artifactSource != null || linkedFrom?.fromPreview == true) &&
-                            settings == null &&
-                            findVisit?.target == null
-                    )
-                        R.string.artifact_return_preview
-                    else R.string.back,
-                ),
-            backIcon = if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
-            backModifier =
-                if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
-            noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
-            actions =
-                if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
-                else if (settings == null) ({ detailActions() })
-                else ({ settingsActions(settings) }),
-        )
+        ConversationShareChrome(
+            shareChromeConversation,
+            shareVisit != null,
+            Alignment.TopStart,
+        ) {
+            WorkspaceDetailTopBar(
+                title =
+                    if (shareVisit != null) stringResource(R.string.conversation_share_title)
+                    else title,
+                subtitle = projectSubtitle,
+                titleStyle =
+                    if (useConversationTitleStyle) conversationTitleStyle
+                    else MaterialTheme.typography.titleLarge,
+                wrapTitle = licensesVisit != null,
+                onBack =
+                    if (shareVisit != null) ::finishShare
+                    else if (settings != null || showWorkspaceBack || findVisit?.target != null) {
+                        {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            back()
+                        }
+                    } else null,
+                backLabel =
+                    stringResource(
+                        if (shareVisit != null) R.string.updates_close
+                        else if (
+                            (artifactSource != null || linkedFrom?.fromPreview == true) &&
+                                settings == null &&
+                                findVisit?.target == null
+                        )
+                            R.string.artifact_return_preview
+                        else R.string.back,
+                    ),
+                backIcon =
+                    if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
+                backModifier =
+                    if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
+                noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                actions =
+                    if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
+                    else if (settings == null) ({ detailActions() })
+                    else ({ settingsActions(settings) }),
+            )
+        }
         LaunchedEffect(shareVisit) {
             if (shareVisit != null && restoreShareFocus) shareCloseFocus.requestFocus()
         }
@@ -3165,6 +3176,9 @@ internal fun OkouApp(
     val displayedWorkflowState = workflowInput?.value
     val isOpeningSearchImage = navigation.artifacts?.searchResultIsImage == true
     val isOpeningSearchVideo = navigation.artifacts?.searchResultIsVideo == true
+    val openingHubImage =
+        if (artifactsFromAllSearch) isOpeningSearchImage
+        else artifactPage.catalogOpening?.isImage == true
     val inlineArtifactThreadId = thread?.id ?: provisionalId
     val inlineArtifactVisit =
         chatArtifacts?.previewVisit?.takeIf {
@@ -3172,6 +3186,13 @@ internal fun OkouApp(
         }
     val inlineArtifactStateKey =
         remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
+    val openingInlineImage =
+        remember(chatArtifacts, inlineArtifactVisit, inlineArtifactLink, inlineArtifactThreadId) {
+            inlineArtifactVisit?.opensImage
+                ?: (inlineArtifactLink?.let {
+                    chatArtifacts?.knownArtifactKind(it, inlineArtifactThreadId)
+                } == ArtifactKind.Image)
+        }
     fun mainPage(destination: WorkspaceTarget, draft: ComposerTarget? = draftTarget(destination)) =
         WorkspaceDetailPage.Main(
             destination,
@@ -3189,6 +3210,7 @@ internal fun OkouApp(
                 WorkspaceDetailPage.InlineArtifact(
                     inlineArtifactStateKey,
                     mainDetailPage.key,
+                    openingInlineImage,
                 )
             resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
             showingFind -> WorkspaceDetailPage.Find(findVisit.threadId)
@@ -3406,6 +3428,7 @@ internal fun OkouApp(
                         (chats != null && listWidth != null && !managingChatConnectors),
                 contextualHub = managingChatConnectors,
                 hubDetail = phoneHubDetailVisible,
+                hubImagePreview = activeHubDetailKind == HubDetailKind.Artifact && openingHubImage,
                 animateNavigation = animateNavigation,
                 predictiveBack = phonePredictiveBack,
                 list = { listModifier ->
@@ -4023,12 +4046,6 @@ internal fun OkouApp(
                                     )
                                 }
                                 HubDetailKind.Artifact -> {
-                                    val openingIsImage =
-                                        if (artifactsFromAllSearch) {
-                                            isOpeningSearchImage
-                                        } else {
-                                            artifactPage.catalogOpening?.isImage == true
-                                        }
                                     val openingIsVideo =
                                         if (artifactsFromAllSearch) {
                                             isOpeningSearchVideo
@@ -4042,7 +4059,7 @@ internal fun OkouApp(
                                             page = artifactPage,
                                             selectedId = hubSelectedArtifactId,
                                             fromAllSearch = artifactsFromAllSearch,
-                                            openingIsImage = openingIsImage,
+                                            openingIsImage = openingHubImage,
                                             openingIsVideo = openingIsVideo,
                                             wide = listWidth != null,
                                             saveLauncher = artifactSaveLauncher,
@@ -4595,111 +4612,120 @@ internal fun OkouApp(
                                     onDone = ::finishShare,
                                 )
                             }
-                            if (shareVisit != null) {
-                                ConversationShareActions(
-                                    shareVisit,
-                                    workspaceName,
-                                    onDone = ::finishShare,
-                                )
-                            } else if (hasComposer) {
-                                val composerId = chatTarget?.id ?: composerTarget.key
-                                val conversationModel =
-                                    if (chats != null && actionableThread != null) {
-                                        val modelEdits by
-                                            remember(
-                                                listState,
-                                                actionableThread.id,
-                                            ) {
-                                                derivedStateOf {
-                                                    listState.value.conversationModelEdits[
-                                                            actionableThread.id]
-                                                }
-                                            }
-                                        ConversationModelControls(
-                                            chats,
-                                            actionableThread,
-                                            modelEdits,
-                                        )
-                                    } else null
-                                conversations.ComposerContent(composerId) {
-                                    ChatComposerField(
-                                        composer,
-                                        composerTarget,
-                                        modifier = contentWidth,
-                                        followup = followup,
-                                        onFollowupInserted = {
-                                            followup = null
-                                        },
-                                        beforeSend = {
-                                            if (wideWelcome)
-                                                startNewChat(
-                                                    null,
-                                                    resetDestination = false,
-                                                )
-                                        },
-                                        sendAvailable =
-                                            workspaceReady &&
-                                                (newTarget != null || confirmedTarget != null),
-                                        workspacePreparing = !workspaceReady,
-                                        connectorOptions = composerConnectorOptions,
-                                        manageConnectors = {
-                                            manageChatConnectors(
-                                                composerTarget,
-                                                it,
-                                            )
-                                        },
-                                        openConnectorPermissions = { slug ->
-                                            manageChatConnectors(
-                                                composerTarget,
-                                                ConnectorAccountTarget(slug, null),
-                                                openPermissions = true,
-                                            )
-                                        },
-                                        restoreConnectorPermissionFocus =
-                                            if (connectorPermissionsReturnKey == composerTarget.key)
-                                                ({ connectorPermissionsReturnKey = null })
-                                            else null,
-                                        defaultModel =
-                                            defaultModel.takeIf {
-                                                newTarget != null || confirmedTarget != null
-                                            },
-                                        conversationModel = conversationModel,
-                                        openModelFromRecovery =
-                                            recoveryModelPickerThread != null &&
-                                                recoveryModelPickerThread ==
-                                                    confirmedTarget?.threadId,
-                                        onRecoveryModelOpened = {
-                                            recoveryModelPickerThread = null
-                                        },
-                                        conversationSnackbar =
-                                            conversationSnackbar.takeIf {
-                                                firstSendFeedbackTarget != null ||
-                                                    chatTarget != null &&
-                                                        visibleConversationId == chatTarget.id
-                                            },
-                                        onOptionsFeedbackInOverlay = {
-                                            conversationFeedbackInOptions = it
-                                        },
-                                        onConnectorFeedbackInSheet = {
-                                            connectorFeedbackInSheet = it
-                                        },
-                                        attachmentPicker = attachmentPicker,
-                                        openUploadedAttachment = openComposerAttachment,
-                                        attachmentImages = chatArtifacts?.inlineImages,
-                                        workflowOverlay = workflowOverlay,
-                                        appBarHeight = appBarHeight,
-                                        sendProjects =
-                                            list.projects.takeIf {
-                                                newTarget != null
-                                            },
-                                        dismissOverlaysToken = composerOverlayDismiss,
-                                        dismissChatOptions =
-                                            composerTarget.key in dismissedComposerOptions,
-                                        onChatOptionsDismissed = {
-                                            dismissedComposerOptions -= composerTarget.key
-                                        },
-                                        editorKey = Unit,
+                            ConversationShareChrome(
+                                shareChromeConversation,
+                                shareVisit != null,
+                                Alignment.BottomCenter,
+                            ) {
+                                if (shareVisit != null) {
+                                    ConversationShareActions(
+                                        shareVisit,
+                                        workspaceName,
+                                        onDone = ::finishShare,
                                     )
+                                } else if (hasComposer) {
+                                    val composerId = chatTarget?.id ?: composerTarget.key
+                                    val conversationModel =
+                                        if (chats != null && actionableThread != null) {
+                                            val modelEdits by
+                                                remember(
+                                                    listState,
+                                                    actionableThread.id,
+                                                ) {
+                                                    derivedStateOf {
+                                                        listState.value.conversationModelEdits[
+                                                                actionableThread.id]
+                                                    }
+                                                }
+                                            ConversationModelControls(
+                                                chats,
+                                                actionableThread,
+                                                modelEdits,
+                                            )
+                                        } else null
+                                    conversations.ComposerContent(composerId) {
+                                        ChatComposerField(
+                                            composer,
+                                            composerTarget,
+                                            modifier = contentWidth,
+                                            followup = followup,
+                                            onFollowupInserted = {
+                                                followup = null
+                                            },
+                                            beforeSend = {
+                                                if (wideWelcome)
+                                                    startNewChat(
+                                                        null,
+                                                        resetDestination = false,
+                                                    )
+                                            },
+                                            sendAvailable =
+                                                workspaceReady &&
+                                                    (newTarget != null || confirmedTarget != null),
+                                            workspacePreparing = !workspaceReady,
+                                            connectorOptions = composerConnectorOptions,
+                                            manageConnectors = {
+                                                manageChatConnectors(
+                                                    composerTarget,
+                                                    it,
+                                                )
+                                            },
+                                            openConnectorPermissions = { slug ->
+                                                manageChatConnectors(
+                                                    composerTarget,
+                                                    ConnectorAccountTarget(slug, null),
+                                                    openPermissions = true,
+                                                )
+                                            },
+                                            restoreConnectorPermissionFocus =
+                                                if (
+                                                    connectorPermissionsReturnKey ==
+                                                        composerTarget.key
+                                                )
+                                                    ({ connectorPermissionsReturnKey = null })
+                                                else null,
+                                            defaultModel =
+                                                defaultModel.takeIf {
+                                                    newTarget != null || confirmedTarget != null
+                                                },
+                                            conversationModel = conversationModel,
+                                            openModelFromRecovery =
+                                                recoveryModelPickerThread != null &&
+                                                    recoveryModelPickerThread ==
+                                                        confirmedTarget?.threadId,
+                                            onRecoveryModelOpened = {
+                                                recoveryModelPickerThread = null
+                                            },
+                                            conversationSnackbar =
+                                                conversationSnackbar.takeIf {
+                                                    firstSendFeedbackTarget != null ||
+                                                        chatTarget != null &&
+                                                            visibleConversationId == chatTarget.id
+                                                },
+                                            onOptionsFeedbackInOverlay = {
+                                                conversationFeedbackInOptions = it
+                                            },
+                                            onConnectorFeedbackInSheet = {
+                                                connectorFeedbackInSheet = it
+                                            },
+                                            attachmentPicker = attachmentPicker,
+                                            openUploadedAttachment = openComposerAttachment,
+                                            attachmentImages = chatArtifacts?.inlineImages,
+                                            workflowOverlay = workflowOverlay,
+                                            appBarHeight = appBarHeight,
+                                            sendProjects =
+                                                list.projects.takeIf {
+                                                    newTarget != null
+                                                },
+                                            dismissOverlaysToken = composerOverlayDismiss,
+                                            dismissChatOptions =
+                                                composerTarget.key in dismissedComposerOptions,
+                                            onChatOptionsDismissed = {
+                                                dismissedComposerOptions -= composerTarget.key
+                                            },
+                                            editorKey = Unit,
+                                        )
+                                    }
                                 }
                             }
                         }

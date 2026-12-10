@@ -68,6 +68,7 @@ internal enum class WorkspacePageMotion(
     Standard(OkouMotion.Medium1, 30),
     Compact(OkouMotion.Short4, 20),
     FadeThrough(OkouMotion.Medium1, 0),
+    ImageViewer(OkouMotion.Short4, 0),
 }
 
 private val ExitFraction = WorkspacePageExitMillis.toFloat() / OkouMotion.Medium1
@@ -321,6 +322,17 @@ internal fun <T : Any> Modifier.workspacePageLayer(
             )
         } else this
     }
+    if (segment.motion == WorkspacePageMotion.ImageViewer) {
+        val opening = segment.direction == WorkspacePageDirection.Push
+        if (exits == opening) return this
+        return graphicsLayer {
+            val progress = segment.progress.value
+            val visible = OkouMotion.Standard.transform(if (opening) progress else 1f - progress)
+            alpha = visible
+            scaleX = 0.98f + 0.02f * visible
+            scaleY = scaleX
+        }
+    }
     return graphicsLayer {
         val progress = segment.progress.value
         val offset =
@@ -521,7 +533,7 @@ internal fun <T : Any> WorkspacePageHost(
         key(targetKey) {
             Box(
                 Modifier.fillMaxSize()
-                    .workspaceLivePageLayer(frame, gesture)
+                    .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
                     .then(snapshots.recordModifier),
                 contentAlignment = Alignment.Center,
             ) {
@@ -553,6 +565,7 @@ internal fun Modifier.workspaceBackUnderlay(
 internal fun <T : Any> Modifier.workspaceLivePageLayer(
     frame: WorkspacePageFrame<T>,
     gesture: WorkspacePredictiveBackState?,
+    hasOutgoingSnapshot: Boolean,
 ): Modifier {
     if (gesture?.previousKey != null) {
         val background = MaterialTheme.colorScheme.background
@@ -564,8 +577,13 @@ internal fun <T : Any> Modifier.workspaceLivePageLayer(
             )
             .drawBehind { if (gesture.progress() > 0f) drawRect(background) }
     }
-    val segment = frame.segment
-    val commit = segment?.predictiveCommit ?: return workspacePageLayer(frame, frame.target)
+    val segment = frame.segment ?: return this
+    val commit = segment.predictiveCommit
+    if (commit == null) {
+        // An image fades over the source. Show it directly when the source hasn't drawn.
+        if (segment.motion == WorkspacePageMotion.ImageViewer && !hasOutgoingSnapshot) return this
+        return workspacePageLayer(frame, frame.target)
+    }
     return drawWithContent {
         drawContent()
         drawRect(
@@ -583,10 +601,13 @@ internal fun <T : Any> WorkspacePageExit(
     val outgoing = frame.outgoing ?: return
     if (snapshot == null) return
     val predictive = frame.segment?.predictiveCommit != null
+    val viewerOnTop =
+        frame.segment?.motion == WorkspacePageMotion.ImageViewer &&
+            frame.direction == WorkspacePageDirection.Pop
     val background = MaterialTheme.colorScheme.background
     Box(
         Modifier.fillMaxSize()
-            .zIndex(if (predictive) 1f else 0f)
+            .zIndex(if (predictive || viewerOnTop) 1f else 0f)
             .workspacePageLayer(frame, outgoing)
             .drawBehind {
                 if (predictive) drawRect(background)
@@ -914,6 +935,7 @@ internal fun WorkspaceTransitionSnapshotHost(
     fillMaxSize: Boolean = true,
     liveState: Boolean = transition.targetState,
     retainInactiveSnapshot: Boolean = false,
+    enabled: Boolean = true,
     content: @Composable (Boolean) -> Unit,
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -938,7 +960,8 @@ internal fun WorkspaceTransitionSnapshotHost(
             if (it) 0f else 1f
         }
     val inFlight =
-        !reducedMotion &&
+        enabled &&
+            !reducedMotion &&
             (transition.isRunning ||
                 transition.currentState != transition.targetState ||
                 liveState != transition.currentState)
@@ -946,6 +969,7 @@ internal fun WorkspaceTransitionSnapshotHost(
         rememberWorkspaceSnapshots(
             liveState,
             if (inFlight) !liveState else null,
+            enabled = enabled,
             retainedKey = false.takeIf { retainInactiveSnapshot },
         )
     val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier

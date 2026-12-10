@@ -5,6 +5,9 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.WorkspacePageMotion
+import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
@@ -99,6 +102,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun artifactPreviewTransition(direction: WorkspacePageDirection, openingImage: Boolean) =
+    WorkspacePageTransition(
+        direction,
+        if (openingImage) WorkspacePageMotion.ImageViewer else WorkspacePageMotion.Standard,
+    )
 
 @Composable
 internal fun ArtifactImageViewer(

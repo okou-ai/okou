@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -10,6 +11,7 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
+import ai.okou.android.WorkspaceTransitionSnapshotHost
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.shareLinkScopeLabel
@@ -17,6 +19,7 @@ import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +58,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -268,6 +272,31 @@ internal fun ConversationShareActions(
         }
     }
     ConversationShareSheet(visit, workspaceName, onDone)
+}
+
+@Composable
+internal fun ConversationShareChrome(
+    conversationId: String?,
+    sharing: Boolean,
+    alignment: Alignment,
+    content: @Composable () -> Unit,
+) {
+    val viewport = LocalWindowInfo.current.containerSize
+    val transition =
+        key(conversationId, viewport) {
+            updateTransition(sharing, label = "Conversation share selection")
+        }
+    WorkspaceTransitionSnapshotHost(
+        transition,
+        enterMillis = OkouMotion.Short3,
+        enterDelayMillis = 0,
+        exitMillis = OkouMotion.Short3,
+        contentAlignment = alignment,
+        fillMaxSize = false,
+        enabled = conversationId != null,
+    ) {
+        content()
+    }
 }
 
 @Composable

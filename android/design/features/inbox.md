@@ -395,6 +395,12 @@ IME with `Enter a keyword to search`. Selecting any other category chip,
 opening a trailing filter menu, or beginning a user scroll inside the results
 list clears search-input focus and hides the IME.
 
+On a category change, give the new results viewport a
+[150ms fade-in](../shared/components.md#in-place-motion) from partial opacity.
+The search input and category controls stay at full opacity. Typing, clearing
+the query and changing a secondary filter update results in place. In two
+panes, ordinary chat and tool selection switches the detail pane immediately.
+
 Group results and loading placeholders into 16dp-inset Material 3 segmented
 [list rows](../shared/components.md#list-rows) per semantic section so card
 outer edges align with group headings and the leading chip at 16dp while row
@@ -495,7 +501,9 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   that blank `All` starts no remote catalog or search reads. At 320dp and
   200% font scale, verify that the entries stack and can be scrolled fully
   into view. In a wide window, select a directory entry and open a detail
-  alongside the directory.
+  alongside the directory. Switch categories rapidly and confirm only the
+  results fade. Type or clear the query during a fade and check that results
+  appear at full opacity. Repeat at zero animation scale.
 - Hold or retry deletion of Project A, then rename and delete Project B from
   its menu. Settle the requests in either order, including rejecting one;
   preserve the other Project's pending state, confirmed changes and children.

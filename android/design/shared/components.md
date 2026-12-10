@@ -554,6 +554,29 @@ fixed horizontal position at 100% scale with unclipped corners, fading from
 restores 100% opacity. Release fades from the current opacity to transparent
 over 120–250ms, proportional to the remaining distance.
 
+### In-place motion
+
+Use a 150ms (Short3) opacity transition for
+[share-selection chrome](../features/conversation.md#share-conversation),
+[workflow tab content](../features/workflows.md#catalog-and-detail) and
+[Workspace Search categories](../features/inbox.md#workspace-search). Keep
+the destination's layout stable during the animation. Share chrome uses
+decelerating entry and accelerating exit. Tab and category bodies use standard
+easing. A departing snapshot has no interactive content. Same-category
+keyword changes and Home list filters update directly.
+
+For [image viewer routes](../features/artifacts-and-sharing.md#image-viewer),
+use 200ms (Short4) with standard easing. Fade the viewer in over its stationary
+source while scaling from 98% to 100% about the center. On ordinary dismissal,
+reverse the same treatment over the restored source. Preserve the existing
+predictive Back treatment when a gesture owns the transition. Show the
+destination directly if its source pixels are unavailable.
+
+Apply these transitions to draw layers and settle directly on resize or at zero
+animation scale. Use immediate switching between wide detail peers. Fading a
+new live pane can expose the background during loading, and retaining the old
+pane's pixels can obscure the newly selected destination.
+
 ### Adaptive panel transitions
 
 Within a `SettingsSheet`, a child level and its parent use

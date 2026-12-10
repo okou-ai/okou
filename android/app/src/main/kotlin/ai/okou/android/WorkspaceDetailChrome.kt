@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -191,6 +192,7 @@ internal fun WorkspaceTwoPaneLayout(
     modifier: Modifier = Modifier,
     contextualHub: Boolean = false,
     hubDetail: Boolean = false,
+    hubImagePreview: Boolean = false,
     animateNavigation: Boolean = true,
     predictiveBack: WorkspacePredictiveBackSpec? = null,
     list: @Composable (Modifier) -> Unit,
@@ -200,6 +202,7 @@ internal fun WorkspaceTwoPaneLayout(
         when {
             showList && contextualHub -> WorkspacePhonePane.ContextualHub
             showList -> WorkspacePhonePane.Start
+            hubDetail && hubImagePreview -> WorkspacePhonePane.ImagePreview
             hubDetail -> WorkspacePhonePane.HubDetail
             else -> WorkspacePhonePane.Detail
         }
@@ -214,7 +217,15 @@ internal fun WorkspaceTwoPaneLayout(
             viewport,
             enabled = animateNavigation && listWidth == null,
             predictiveBack = gesture,
-            direction = ::workspacePhoneDirection,
+            transition = { from, to ->
+                workspacePhoneDirection(from, to)?.let { direction ->
+                    artifactPreviewTransition(
+                        direction,
+                        from == WorkspacePhonePane.ImagePreview ||
+                            to == WorkspacePhonePane.ImagePreview,
+                    )
+                }
+            },
         )
     val snapshots =
         rememberWorkspaceSnapshots(
@@ -234,7 +245,11 @@ internal fun WorkspaceTwoPaneLayout(
             val pane =
                 if (listWidth == null) Modifier.fillMaxSize()
                 else Modifier.width((listWidth - 1).dp).fillMaxHeight().align(Alignment.CenterStart)
-            Box(pane.workspaceLivePageLayer(frame, gesture).then(recordPhoneSnapshot)) {
+            Box(
+                pane
+                    .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
+                    .then(recordPhoneSnapshot),
+            ) {
                 list(Modifier.fillMaxSize())
             }
         }
@@ -248,7 +263,7 @@ internal fun WorkspaceTwoPaneLayout(
             Box(
                 Modifier.fillMaxSize()
                     .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp)
-                    .workspaceLivePageLayer(frame, gesture)
+                    .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
                     .then(recordPhoneSnapshot),
             ) {
                 detail(Modifier.fillMaxSize())
@@ -262,6 +277,7 @@ internal enum class WorkspacePhonePane(val start: Boolean) {
     ContextualHub(true),
     Detail(false),
     HubDetail(false),
+    ImagePreview(false),
 }
 
 private fun workspacePhoneDirection(
