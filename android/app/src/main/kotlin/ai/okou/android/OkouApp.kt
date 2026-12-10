@@ -319,6 +319,8 @@ internal fun OkouApp(
     settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     settingsActions: @Composable (SettingsDestination) -> Unit = {},
     settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
+    debugRunLinksEnabled: Boolean = false,
+    conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
     incomingShare: IncomingShare? = null,
@@ -2459,6 +2461,7 @@ internal fun OkouApp(
         recovery?.showConversation(visibleConversationId != null)
         onDispose { recovery?.showConversation(false) }
     }
+    conversationDebugVisibility(visibleConversationId != null)
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
     val conversationSnackbar =
@@ -4079,6 +4082,7 @@ internal fun OkouApp(
                                                 } else null,
                                             shareReplyId = replyShare?.replyId,
                                             usageAuthorized = workspaceReady,
+                                            debugRunLinksEnabled = debugRunLinksEnabled,
                                             onFollowup =
                                                 if (hasComposer && confirmedTarget != null) {
                                                     { prompt ->
@@ -4239,6 +4243,7 @@ internal fun OkouApp(
                                                     actionOrgId = actionOrgId,
                                                     actionUserId = actionUserId,
                                                     usageAuthorized = workspaceReady,
+                                                    debugRunLinksEnabled = debugRunLinksEnabled,
                                                     onBrowserUnavailable =
                                                         ::reportBrowserUnavailable,
                                                     onCopyFeedback = {

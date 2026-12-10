@@ -316,8 +316,9 @@ expression for stopped. At reduced motion use the matching static state.
 When a run fails or stops before the first reply, keep that same
 identity row and use the terminal avatar. Place the card or
 `Task stopped` 8dp below. Body, summary, Copy reply, and Share reply appear
-only for usable replies; Credit usage can still appear when that run has
-settled usage. Historical terminal turns keep their matching expression.
+only for usable replies; View run logs (when `_debug` is enabled and the turn
+has a run ID) and Credit usage can still appear. Historical terminal turns keep
+their matching expression.
 
 ### Activity and Stop
 
@@ -590,12 +591,14 @@ transient failure.
 Keep the identity row for the avatar and Okou name. Place available actions
 in a transparent `FlowRow` at the end of the display turn, after the reply,
 artifact cards, and any failure or stopped status. Keep the finish mark and
-follow-up below the actions. Present Copy reply, Share reply, and Credit usage
-in that order. Hide the action row during Share conversation selection.
+follow-up below the actions. Present View run logs (only when the active
+workspace enables `_debug` and the turn has a non-blank run ID), Copy reply,
+Share reply, and Credit usage in that order. Hide the action row during Share
+conversation selection.
 
-Use Material 3 Extra Small `IconButton` controls for `content_copy` and
-`share` (`32 × 32dp` circular visual containers, `20dp` glyphs,
-`OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
+Use Material 3 Extra Small `IconButton` controls for `monitoring`,
+`content_copy`, and `share` (`32 × 32dp` circular visual containers, `20dp`
+glyphs, `OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
 `paid` and the total for Credit usage (`32dp` minimum visual height,
 full-pill `ButtonDefaults.textShape`, `6dp` start, `10dp` end, and `6dp`
 vertical content padding, `20dp` glyph, `4dp` icon-to-label gap, and
@@ -617,6 +620,17 @@ plus the composer's `4dp` top inset and the button's `8dp` lower glyph inset).
 Wrap the actions with a `4dp` vertical row gap at constrained widths and font
 sizes. Android selection owns text long press. Links, cards, tables and text
 selection have independent interaction bounds.
+
+Show View run logs only when `_debug` is confirmed enabled for the active
+workspace and the display turn has a non-blank run ID, including streaming,
+steered, and textless failed or stopped turns. Restore and refresh `_debug`
+through the shared workspace-scoped
+[Developer options](settings.md#developer-options) state when a foreground
+conversation is visible so cached debug visibility appears without layout jumps
+and changes from Settings take effect immediately. Activating View run logs
+opens `https://debug.okou.ai/runs/<encodedRunId>` using the
+[external link rule](../shared/layout-and-navigation.md#external-links) and
+reports browser launch failure in the conversation Snackbar.
 
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image
@@ -677,6 +691,16 @@ focus to the usage action when the panel closes.
 - View the details in phone, wide, and short layouts, in light and dark themes,
   and at 320dp and 200% font scale. Verify focus return and that Share conversation
   selection hides the reply actions.
+- With `_debug` disabled, verify View run logs is hidden and reply action
+  geometry is unchanged. With `_debug` enabled, verify View run logs appears at
+  the start of the action row before Copy reply, Share reply, and Credit usage
+  on completed, streaming, steered, and textless failed or stopped turns with a
+  run ID, is omitted when no run ID exists, opens
+  `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs, shows
+  `Couldn’t open a browser.` in the conversation Snackbar if launching fails,
+  hides during Share conversation selection, and disappears immediately after
+  turning `_debug` off in Developer options or switching to a workspace without
+  `_debug`.
 
 ## Share conversation
 

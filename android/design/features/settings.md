@@ -450,10 +450,11 @@ notification instance observed for the initiating session.
 Show `Developer options` under `On this device` only when the active workspace
 enables the `_debug` feature switch (`GET /api/feature-switches/enabled`).
 Restore the last confirmed workspace-scoped visibility from settings cache on
-Settings open so reopening avoids layout jumps, and refresh once per foreground
-Settings visit when Overview, Personal Instructions, or Developer Options is
-visible. Do not read feature switches during app cold start or direct entries
-into unrelated Settings subpages such as Model Accounts from failure recovery.
+Settings or foreground conversation open so reopening avoids layout jumps, and
+refresh once per foreground visit when Overview, Personal Instructions,
+Developer Options, or a conversation is visible. Do not read feature switches
+during app cold start or direct entries into unrelated Settings subpages such as
+Model Accounts from failure recovery.
 
 Opening `Developer options` pushes its child page with shared `TopAppBar`
 title, scroll state, system Back, and return-focus restoration. If a refresh or

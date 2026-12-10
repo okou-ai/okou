@@ -153,6 +153,19 @@ internal fun WorkspaceSettingsVisibility(
 }
 
 @Composable
+internal fun ConversationDebugVisibility(
+    model: WorkspaceSettingsModel?,
+    visible: Boolean,
+) {
+    if (model == null) return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    SideEffect {
+        model.showConversation(visible && lifecycle.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(model) { onDispose { model.showConversation(false) } }
+}
+
+@Composable
 internal fun WorkspaceSettingsFeedback(
     model: WorkspaceSettingsModel,
     preferences: MemberPreferencesModel?,

@@ -266,6 +266,63 @@ class DeveloperOptionsSettingsModelTest {
         }
     }
 
+    @Test
+    fun conversationRestoresCachedDebugStateRefreshesOnceAndResetsOnLeave() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val firstStore = ViewModelStore()
+        val secondStore = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.enabledFeatureSwitches = listOf("_debug")
+                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
+                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+
+                val first = settings(firstStore, api, cache = cache)
+                first.showConversation(true)
+                assertEquals(
+                    true,
+                    first.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                )
+                assertEquals(1, fixture.featureSwitchReads.get())
+
+                // Direct ModelAccounts entry while transitioning from a conversation adds no read.
+                first.visible(SettingsDestination.ModelAccounts)
+                first.showConversation(false)
+                runCurrent()
+                assertEquals(1, fixture.featureSwitchReads.get())
+
+                // Leaving both Settings and conversation resets the per-visit refresh latch.
+                first.visible(null)
+                runCurrent()
+
+                val releaseReopenRead = CompletableDeferred<Unit>()
+                fixture.enabledFeatureSwitches = emptyList()
+                val blockedService =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                            releaseReopenRead.await()
+                            return api.service.featureSwitches()
+                        }
+                    }
+                val reopened = settings(secondStore, api, cache = cache, service = blockedService)
+                reopened.showConversation(true)
+                val restored = reopened.uiState.first { it.debugOptions.value == true }
+                assertEquals(true, restored.debugOptions.value)
+                assertFalse(restored.debugOptions.initialFailure)
+
+                releaseReopenRead.complete(Unit)
+                assertEquals(
+                    false,
+                    reopened.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                )
+                assertEquals(2, fixture.featureSwitchReads.get())
+            }
+        } finally {
+            closeOwners(firstStore, secondStore)
+        }
+    }
+
     private suspend fun closeOwners(vararg stores: ViewModelStore) {
         try {
             withContext(NonCancellable) {

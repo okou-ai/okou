@@ -35,6 +35,7 @@
     <string name="conversation_usage_image_recognition">画像認識</string>
     <string name="conversation_usage_translation">翻訳</string>
     <string name="conversation_usage_unspecified">使用量</string>
+    <string name="conversation_view_run_logs">実行ログを表示</string>
     <string name="conversation_copy_reply">返信をコピー</string>
     <string name="conversation_reply_copied">返信をコピーしました</string>
     <string name="conversation_reply_copy_failed">返信をコピーできませんでした。</string>

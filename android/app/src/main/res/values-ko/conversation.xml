@@ -35,6 +35,7 @@
     <string name="conversation_usage_image_recognition">이미지 인식</string>
     <string name="conversation_usage_translation">번역</string>
     <string name="conversation_usage_unspecified">사용량</string>
+    <string name="conversation_view_run_logs">실행 로그 보기</string>
     <string name="conversation_copy_reply">답변 복사</string>
     <string name="conversation_reply_copied">답변을 복사했어요</string>
     <string name="conversation_reply_copy_failed">답변을 복사하지 못했어요.</string>

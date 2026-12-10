@@ -32,6 +32,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.BuiltInToolsPage
+import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
 import ai.okou.android.settings.EmailSubscriptionSetting
@@ -174,6 +175,9 @@ internal fun SessionRoot(
                                 )
                             }
                         } else null
+                    val settingsModel = ready?.settings ?: entries?.settings
+                    val debugRunLinksEnabled =
+                        settingsModel?.debugEnabled?.collectAsStateWithLifecycle()?.value == true
                     OkouApp(
                         ready?.chats ?: opened?.chats,
                         ready?.composer
@@ -227,7 +231,7 @@ internal fun SessionRoot(
                         },
                         settingsVisibility = { destination ->
                             WorkspaceSettingsVisibility(
-                                ready?.settings ?: entries?.settings,
+                                settingsModel,
                                 destination,
                             )
                             LaunchedEffect(destination) {
@@ -237,6 +241,10 @@ internal fun SessionRoot(
                                     settingsReturn.featureSwitches = false
                                 }
                             }
+                        },
+                        debugRunLinksEnabled = debugRunLinksEnabled,
+                        conversationDebugVisibility = { visible ->
+                            ConversationDebugVisibility(settingsModel, visible)
                         },
                         settingsProgress = { destination ->
                             (ready?.settings ?: entries?.settings)?.let {
