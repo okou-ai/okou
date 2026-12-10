@@ -7412,8 +7412,7 @@
         "onlyMeHelp": "Only you can access",
         "ownerHelp": "Only you can change access or delete this workflow.",
         "sharedHelp": "Only the owner can change access or delete this workflow.",
-        "viewerHelp": "Members can use and copy",
-        "workspaceRole": "Workspace · {{role}}"
+        "viewerHelp": "Members can use and copy"
       },
       "delete": {
         "confirm": "{{title}} and all bound automations will be deleted.",

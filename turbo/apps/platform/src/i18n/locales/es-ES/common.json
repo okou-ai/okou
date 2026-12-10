@@ -7503,8 +7503,7 @@
         "onlyMeHelp": "Solo tú puedes acceder",
         "ownerHelp": "Solo tú puedes cambiar el acceso o eliminar este flujo de trabajo.",
         "sharedHelp": "Solo el propietario puede cambiar el acceso o eliminar este flujo de trabajo.",
-        "viewerHelp": "Los miembros pueden usar y copiar",
-        "workspaceRole": "Espacio de trabajo · {{role}}"
+        "viewerHelp": "Los miembros pueden usar y copiar"
       },
       "delete": {
         "confirm": "{{title}} y todas las automatizaciones vinculadas serán eliminadas.",

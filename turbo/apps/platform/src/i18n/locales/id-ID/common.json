@@ -7380,8 +7380,7 @@
         "onlyMeHelp": "Hanya Anda yang dapat mengakses",
         "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus alur kerja ini.",
         "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus alur kerja ini.",
-        "viewerHelp": "Anggota dapat menggunakan dan menyalin",
-        "workspaceRole": "Ruang kerja · {{role}}"
+        "viewerHelp": "Anggota dapat menggunakan dan menyalin"
       },
       "delete": {
         "confirm": "{{title}} dan semua otomatisasi yang terikat akan dihapus.",

@@ -18,19 +18,12 @@ import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
 
 const context = testContext();
 
-function findAccessChoice(label: string) {
-  return waitFor(() => {
-    const choice = queryAllByRoleFast("menuitemradio").find((item) => {
-      return item.textContent?.startsWith(label);
-    });
-    if (!choice) {
-      throw new Error(`Access choice not found: ${label}`);
-    }
-    return choice;
-  });
+function chooseOption(trigger: HTMLElement, name: string) {
+  click(trigger);
+  click(screen.getByRole("option", { name }));
 }
 
-test("an owner sets all three access levels with one selector and confirms withdrawing access", async () => {
+test("an owner sets scope and workspace role with paired selects and confirms withdrawing access", async () => {
   const work = salesWorkflow(context);
   serveWorkflows(context, () => {
     return [work];
@@ -58,39 +51,51 @@ test("an owner sets all three access levels with one selector and confirms withd
     path: `/workflows/${work.id}/info`,
     featureSwitches: { [FeatureSwitchKey.WorkflowSharingRoles]: true },
   });
-  const selector = await findAction("button", "Access");
-  expect(selector).toHaveTextContent("Only me");
-  click(selector);
-  click(await findAccessChoice("Workspace · Can edit"));
+  const audience = await screen.findByRole("combobox", { name: "Access" });
+  expect(audience).toHaveTextContent("Only me");
+  expect(screen.queryByRole("combobox", { name: "Workspace" })).toBeNull();
+
+  chooseOption(audience, "Default Org");
+  const role = await screen.findByRole("combobox", { name: "Workspace" });
+  expect(audience).toHaveTextContent("Default Org");
+  expect(role).toHaveTextContent("Can view");
+  expect(access).toMatchObject({
+    visibility: "organization",
+    organizationRole: "viewer",
+  });
+
+  chooseOption(role, "Can edit");
   await waitFor(() => {
-    return expect(selector).toHaveTextContent("Can edit");
+    return expect(role).toHaveTextContent("Can edit");
   });
   expect(access).toMatchObject({
     visibility: "organization",
     organizationRole: "editor",
   });
-  click(selector);
-  click(await findAccessChoice("Workspace · Can view"));
+
+  chooseOption(role, "Can view");
   await waitFor(() => {
-    return expect(selector).toHaveTextContent("Can view");
+    return expect(role).toHaveTextContent("Can view");
   });
-  click(selector);
-  click(await findAccessChoice("Only me"));
+
+  chooseOption(audience, "Only me");
   const cancelled = await screen.findByRole("dialog");
   click(await findAction("button", "Cancel", cancelled));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
-  expect(selector).toHaveTextContent("Can view");
-  click(selector);
-  click(await findAccessChoice("Only me"));
+  expect(audience).toHaveTextContent("Default Org");
+  expect(role).toHaveTextContent("Can view");
+
+  chooseOption(audience, "Only me");
   const confirm = await screen.findByRole("dialog");
   click(await findAction("button", "Make private", confirm));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
   expect(access.visibility).toBe("private");
-  expect(selector).toHaveTextContent("Only me");
+  expect(audience).toHaveTextContent("Only me");
+  expect(screen.queryByRole("combobox", { name: "Workspace" })).toBeNull();
 });
 
 test("a shared editor can save the original instructions while sharing and deletion remain owner-only", async () => {
@@ -133,9 +138,12 @@ test("a shared editor can save the original instructions while sharing and delet
   });
   expect(work.instruction).toBe("Shared revision");
   click(await findAction("tab", "Settings"));
-  const access = await findAction("button", "Access");
-  expect(access).toHaveTextContent("Can edit");
-  expect(access).toBeDisabled();
+  const audience = await screen.findByRole("combobox", { name: "Access" });
+  const role = await screen.findByRole("combobox", { name: "Workspace" });
+  expect(audience).toHaveTextContent("Default Org");
+  expect(audience).toBeDisabled();
+  expect(role).toHaveTextContent("Can edit");
+  expect(role).toBeDisabled();
   expect(
     queryAllByRoleFast("button").find((button) => {
       return button.textContent?.trim() === "Delete workflow";
