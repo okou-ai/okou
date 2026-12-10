@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.7.1](https://github.com/okou-ai/okou/compare/cli-v11.7.0...cli-v11.7.1) (2026-12-10)
+
+
+### Refactoring
+
+* **remote:** remove legacy okou pipe and dead computer-use cli paths ([#55548](https://github.com/okou-ai/okou/issues/55548)) ([ec0ce81](https://github.com/okou-ai/okou/commit/ec0ce812b34956da4dad5e995a788af49885eda6))
+
+
+### Performance Improvements
+
+* **api:** move per-turn prompt context out of system prompt ([#55444](https://github.com/okou-ai/okou/issues/55444)) ([02dcb5a](https://github.com/okou-ai/okou/commit/02dcb5afc54f6b8fa3e207fbf687a531b5cdf2a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.15.1
+    * @okouai/core bumped to 8.938.2
+    * @okouai/pi-agent-runtime bumped to 1.54.20
+
 ## [11.7.0](https://github.com/okou-ai/okou/compare/cli-v11.6.0...cli-v11.7.0) (2026-12-10)
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.264.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.263.6...runner-rs-v0.264.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** add ephemeral sandbox execution primitives ([#55544](https://github.com/okou-ai/okou/issues/55544)) ([6250b92](https://github.com/okou-ai/okou/commit/6250b92b6edb9de5eabd3e68e62210c9ba2352fe))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.263.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.263.5...runner-rs-v0.263.6) (2026-12-10)
 
 ### Release Dependencies

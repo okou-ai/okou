@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/okou-ai/okou/compare/runner-network-v0.8.6...runner-network-v0.9.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** add ephemeral sandbox execution primitives ([#55544](https://github.com/okou-ai/okou/issues/55544)) ([6250b92](https://github.com/okou-ai/okou/commit/6250b92b6edb9de5eabd3e68e62210c9ba2352fe))
+
 ## [0.8.6](https://github.com/okou-ai/okou/compare/runner-network-v0.8.5...runner-network-v0.8.6) (2026-12-10)
 
 ## [0.8.5](https://github.com/okou-ai/okou/compare/runner-network-v0.8.4...runner-network-v0.8.5) (2026-12-10)

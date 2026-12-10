@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1258.2](https://github.com/okou-ai/okou/compare/app-v0.1258.1...app-v0.1258.2) (2026-12-10)
+
+
+### Refactoring
+
+* **api:** decouple billing ledger from agent_runs ([#55487](https://github.com/okou-ai/okou/issues/55487)) ([8d559c7](https://github.com/okou-ai/okou/commit/8d559c769943306c4fd46ce61b5ee11f3e097e90))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.15.1
+    * @okouai/core bumped to 8.938.2
+    * @okouai/ui bumped to 1.28.6
+
 ## [0.1258.1](https://github.com/okou-ai/okou/compare/app-v0.1258.0...app-v0.1258.1) (2026-12-10)
 
 
