@@ -19,6 +19,7 @@ const route: RuntimeApiRouteSnapshot = {
   request: {},
   responses: { "200": { kind: "json-schema", schema: { type: "string" } } },
 };
+const newRoute = { ...route, id: "ios.new", path: "/api/new" };
 const submitted: RuntimeApiSchemaDocument = {
   schemaFormatVersion: 1,
   packageName: "@okouai/api-contracts",
@@ -38,6 +39,48 @@ const transform: ClientResponseTransform = {
   },
 };
 
+async function submissionLintArgs(
+  dir: string,
+  manifest: string,
+  candidateRoutes: RuntimeApiSchemaDocument["routes"],
+): Promise<string[]> {
+  const baseline = join(dir, "baseline.json");
+  const current = join(dir, "current.json");
+  const floor = join(dir, "floor.json");
+  await writeFile(
+    baseline,
+    JSON.stringify({ ...submitted, routes: [newRoute] }),
+  );
+  await writeFile(
+    current,
+    JSON.stringify({ ...submitted, routes: candidateRoutes }),
+  );
+  await writeFile(
+    floor,
+    JSON.stringify({
+      appStoreMinimumSupportedVersion: null,
+      testFlightMinimumSupportedVersion: "0.74.0",
+    }),
+  );
+  return [
+    "lint",
+    "--against",
+    baseline,
+    "--base-schema",
+    baseline,
+    "--current",
+    current,
+    "--block-owner",
+    "ios",
+    "--ios-floor",
+    floor,
+    "--ios-base-floor",
+    floor,
+    "--ios-submission",
+    manifest,
+  ];
+}
+
 describe("submitted iOS build compatibility", () => {
   let dir: string;
   let manifest: string;
@@ -54,44 +97,11 @@ describe("submitted iOS build compatibility", () => {
   });
 
   it("blocks a removed route even after both production and main have dropped it", async () => {
-    const current = join(dir, "current.json");
-    const floor = join(dir, "floor.json");
+    const args = await submissionLintArgs(dir, manifest, [newRoute]);
     const report = join(dir, "report.json");
-    const newRoute = { ...route, id: "ios.new", path: "/api/new" };
-    await writeFile(
-      current,
-      JSON.stringify({
-        ...submitted,
-        routes: [newRoute],
-      }),
-    );
-    await writeFile(
-      floor,
-      JSON.stringify({
-        appStoreMinimumSupportedVersion: null,
-        testFlightMinimumSupportedVersion: "0.74.0",
-      }),
-    );
-    const args = [
-      "lint",
-      "--against",
-      current,
-      "--base-schema",
-      current,
-      "--current",
-      current,
-      "--block-owner",
-      "ios",
-      "--ios-floor",
-      floor,
-      "--ios-base-floor",
-      floor,
-      "--ios-submission",
-      manifest,
-      "--report-out",
-      report,
-    ];
-    expect(await runRuntimeApiSchemaCli(args)).toBe(1);
+    expect(
+      await runRuntimeApiSchemaCli([...args, "--report-out", report]),
+    ).toBe(1);
     expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
       findings: [],
       errors: [
@@ -103,10 +113,10 @@ describe("submitted iOS build compatibility", () => {
         },
       ],
     });
-    await writeFile(
-      current,
-      JSON.stringify({ ...submitted, routes: [route, newRoute] }),
-    );
+  });
+
+  it("accepts a candidate that restores the submitted route", async () => {
+    const args = await submissionLintArgs(dir, manifest, [route, newRoute]);
     expect(await runRuntimeApiSchemaCli(args)).toBe(0);
   });
 
