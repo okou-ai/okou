@@ -143,6 +143,12 @@ export async function fetchAntigravitySubscriptionModelAccess(
   );
   const { models, agentModelSorts, tieredModelIds } =
     antigravityModelsSchema.parse(await response.json());
+  if (agentModelSorts === undefined && tieredModelIds === undefined) {
+    // The complete catalog does not establish this account's model access.
+    throw new Error(
+      "Google AI model catalog did not include account permissions",
+    );
+  }
   const visibleIds =
     agentModelSorts?.flatMap((sort) => {
       return (
@@ -151,16 +157,16 @@ export async function fetchAntigravitySubscriptionModelAccess(
         }) ?? []
       );
     }) ?? [];
-  const selectable =
-    agentModelSorts !== undefined || tieredModelIds !== undefined
-      ? new Set([...visibleIds, ...Object.values(tieredModelIds ?? {}).flat()])
-      : undefined;
+  const selectable = new Set([
+    ...visibleIds,
+    ...Object.values(tieredModelIds ?? {}).flat(),
+  ]);
   return {
     allowedModels: Object.entries(models).flatMap(([model, info]) => {
       // Remaining quota is deliberately not an entitlement signal.
       return info.selectable === false ||
         info.disabled === true ||
-        (selectable !== undefined && !selectable.has(model))
+        !selectable.has(model)
         ? []
         : [model];
     }),

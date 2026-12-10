@@ -192,10 +192,8 @@ export function resetDisconnectedMemberModelSelection(
 ) {
   const member$ = memberModelRouteContext(identity$);
   const remaining$ = computed(async (get) => {
-    const [catalog, member] = await Promise.all([
-      get(modelCatalog$),
-      get(member$),
-    ]);
+    const member = await get(member$);
+    const catalog = await get(modelCatalog$);
     return memberSubscriptionModelRoutesFromCatalog(catalog, member);
   });
   const selectedModel$ = computed(async (get) => {

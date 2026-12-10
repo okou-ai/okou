@@ -29,6 +29,19 @@ export const handlers: readonly HttpHandler[] = [
     /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:fetchAvailableModels$/,
     () => {
       return HttpResponse.json({
+        agentModelSorts: [
+          {
+            groups: [
+              {
+                modelIds: [
+                  "gemini-4-neon",
+                  "gemini-4-carbon",
+                  "gemini-4-hydrogen",
+                ],
+              },
+            ],
+          },
+        ],
         models: {
           "gemini-4-neon": { selectable: true },
           "gemini-4-carbon": { selectable: true },

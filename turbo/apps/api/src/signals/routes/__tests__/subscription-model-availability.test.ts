@@ -501,21 +501,24 @@ describe("subscription model availability", () => {
   });
 
   it.each([
-    { plan: "ultra", models: [] },
-    { plan: "free", models: ["gemini-4-hydrogen"] },
-    { plan: "plus", models: ["gemini-4-hydrogen"] },
-    { plan: "pro", models: ["gemini-4-hydrogen"] },
+    { plan: "ultra", models: [], picker: true },
+    { plan: "free", models: ["gemini-4-hydrogen"], picker: true },
+    { plan: "plus", models: ["gemini-4-hydrogen"], picker: true },
+    { plan: "pro", models: ["gemini-4-hydrogen"], picker: true },
+    { plan: "pro", models: ["gemini-4-hydrogen"], picker: false },
     {
       plan: "pro",
       models: ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"],
+      picker: true,
     },
     {
       plan: "ultra",
       models: ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"],
+      picker: true,
     },
   ])(
-    "lists Google $plan models according to paid or trial account permissions: $models",
-    async ({ plan, models }) => {
+    "lists Google $plan models according to account permissions (picker: $picker): $models",
+    async ({ plan, models, picker }) => {
       const actor = member();
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.GeminiAntigravity]: true,
@@ -557,17 +560,21 @@ describe("subscription model availability", () => {
           () => {
             return HttpResponse.json({
               // The account picker is narrower than Google's full model catalog.
-              agentModelSorts: [
-                {
-                  groups: [
-                    {
-                      modelIds: models.map((model) => {
-                        return `${model}-high`;
-                      }),
-                    },
-                  ],
-                },
-              ],
+              ...(picker
+                ? {
+                    agentModelSorts: [
+                      {
+                        groups: [
+                          {
+                            modelIds: models.map((model) => {
+                              return `${model}-high`;
+                            }),
+                          },
+                        ],
+                      },
+                    ],
+                  }
+                : {}),
               models: Object.fromEntries(
                 ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"].map(
                   (model) => {
