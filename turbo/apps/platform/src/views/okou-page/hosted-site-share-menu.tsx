@@ -82,7 +82,7 @@ function HostedSiteBannerSetting({
   const saving = operation.state === "loading";
   const failed = banner.state === "hasError";
   return (
-    <div className="-mx-4 mt-4 border-t border-border px-4 pt-2.5">
+    <div>
       <div
         className={cn(
           "flex items-center justify-between gap-2",

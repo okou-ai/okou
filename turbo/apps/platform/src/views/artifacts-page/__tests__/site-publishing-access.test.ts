@@ -532,9 +532,9 @@ test("people controls stay available in every audience and keep drafts and invit
   // controls stay in the accessibility tree instead of collapsing.
   chooseAudience("Workspace");
   await expectPermission("Workspace");
-  expect(
-    within(menu).getByText("Default Org members and invited people"),
-  ).toBeInTheDocument();
+  expect(audienceControl()).toHaveAccessibleDescription(
+    "Default Org members and invited people",
+  );
   expect(
     within(menu).getByRole("combobox", { name: "Share with people" }),
   ).toHaveValue("draft@example.com");
@@ -544,7 +544,7 @@ test("people controls stay available in every audience and keep drafts and invit
 
   chooseAudience("Anyone");
   await expectPermission("Anyone");
-  expect(within(menu).getByText("Anyone with the link")).toBeInTheDocument();
+  expect(audienceControl()).toHaveAccessibleDescription("Anyone with the link");
   expect(
     within(menu).getByRole("list", { name: "People with access" }),
   ).toHaveTextContent("invited@example.com");

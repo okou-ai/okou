@@ -3,11 +3,13 @@ import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact
 import type { ReactNode } from "react";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
 import {
+  MENU_ROW_HEIGHT_CLASS,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cn,
 } from "@okouai/ui";
 import { Building2, Globe, Loader2, LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -61,12 +63,14 @@ type AudienceOption = ReturnType<typeof useAudienceOptions>[number];
 function ShareAudienceSelect({
   options,
   selected,
+  description,
   saving,
   unavailable,
   onChange,
 }: {
   readonly options: readonly AudienceOption[];
   readonly selected: HostedSiteVisibility | undefined;
+  readonly description: string | undefined;
   readonly saving: boolean;
   readonly unavailable: boolean;
   readonly onChange: (visibility: HostedSiteVisibility) => void;
@@ -91,20 +95,21 @@ function ShareAudienceSelect({
         aria-label={t(($) => {
           return $.artifacts.sharing.accessLabel;
         })}
+        aria-description={description}
         aria-busy={saving}
-        className="-ml-1.5 inline-flex h-6 w-auto max-w-full gap-1 rounded-md border-0 bg-transparent px-1.5 py-0 text-sm font-medium text-foreground shadow-none hover:bg-state-hover"
+        className="-ml-1.5 inline-flex h-7 w-auto max-w-full gap-1 rounded-md border-0 bg-transparent px-1.5 py-0 text-sm font-normal text-foreground shadow-none hover:bg-state-hover"
       >
         <SelectValue className="w-auto" />
       </SelectTrigger>
       <SelectContent align="start" className="w-72">
-        {options.map(({ value, Icon, label, description }) => {
+        {options.map(({ value, Icon, label, description: itemDescription }) => {
           return (
             <SelectItem
               key={value}
               value={value}
               label={label}
               aria-label={label}
-              aria-description={description}
+              aria-description={itemDescription}
               className="items-start"
             >
               <span className="flex items-start gap-2.5">
@@ -116,7 +121,7 @@ function ShareAudienceSelect({
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm leading-5">{label}</span>
                   <span className="block text-xs leading-4 text-muted-foreground">
-                    {description}
+                    {itemDescription}
                   </span>
                 </span>
               </span>
@@ -130,8 +135,8 @@ function ShareAudienceSelect({
 
 /**
  * Audience selection is a data-input setting rather than view navigation, so it
- * pairs an inline DS `Select` (icon + audience + description) with the shared
- * `ShareRoleSelect` when an audience-wide role applies.
+ * uses a standard DS `Select` aligned on the same 16px-icon row rail as the
+ * settings below it (`Show Okou banner`, `Customize URL`).
  */
 export function ShareAudienceChoices({
   selected: saved,
@@ -156,7 +161,6 @@ export function ShareAudienceChoices({
   ) => void;
   readonly children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const options = useAudienceOptions(organizationName);
   // Keep the submitted choice selected while it saves rather than clearing
   // the control; a failed save falls back to the saved value.
@@ -165,41 +169,43 @@ export function ShareAudienceChoices({
     return option.value === selected;
   });
   const CurrentIcon = current?.Icon ?? LockKeyhole;
+  const showPeople = !role || selected !== "public";
   return (
     <>
-      <h3 className="mb-2 text-sm font-medium">
-        {t(($) => {
-          return $.artifacts.people.scope;
-        })}
-      </h3>
-      <div className="flex items-center gap-3">
-        <span
+      {showPeople && (
+        <>
+          {children}
+          <div className="-mx-4 my-3 border-t border-border" />
+        </>
+      )}
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2",
+          MENU_ROW_HEIGHT_CLASS,
+        )}
+      >
+        <CurrentIcon
+          size={16}
           aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-gray-50 text-muted-foreground"
-        >
-          <CurrentIcon size={16} />
-        </span>
-        <div className="min-w-0 flex-1">
+          className="shrink-0 text-muted-foreground"
+        />
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <ShareAudienceSelect
             options={options}
             selected={selected}
+            description={current?.description}
             saving={saving}
             unavailable={unavailable}
             onChange={(visibility) => {
               onChange(visibility);
             }}
           />
-          {current && (
-            <p className="flex items-center gap-1.5 text-xs leading-4 text-muted-foreground">
-              <span className="min-w-0 truncate">{current.description}</span>
-              {saving && (
-                <Loader2
-                  size={12}
-                  aria-hidden="true"
-                  className="shrink-0 animate-spin"
-                />
-              )}
-            </p>
+          {saving && (
+            <Loader2
+              size={12}
+              aria-hidden="true"
+              className="shrink-0 animate-spin text-muted-foreground"
+            />
           )}
         </div>
         {role && selected && selected !== "private" && (
@@ -214,18 +220,6 @@ export function ShareAudienceChoices({
           />
         )}
       </div>
-      {(!role || selected !== "public") && (
-        <div className="mt-4">
-          {role && (
-            <h3 className="mb-2 text-sm font-medium">
-              {t(($) => {
-                return $.artifacts.people.invitePeople;
-              })}
-            </h3>
-          )}
-          {children}
-        </div>
-      )}
     </>
   );
 }
