@@ -12,6 +12,8 @@ import ai.okou.android.normalizedRenameName
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -21,6 +23,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+
+internal const val ComposerProjectNameInputLimit = 256
+
+private val ComposerProjectNameInput =
+    InputTransformation.maxLengthReject(ComposerProjectNameInputLimit)
 
 internal enum class RenameStatus {
     Editing,
@@ -187,6 +194,7 @@ internal fun CreateProjectSheet(
             notice = notice,
             noticeIsError = failed,
             submit = ::submit,
+            inputTransformation = ComposerProjectNameInput.takeIf { useNameOnly },
         )
     }
 }
@@ -209,6 +217,7 @@ private fun WorkspaceNameFormBody(
     @StringRes notice: Int?,
     noticeIsError: Boolean,
     submit: (() -> Unit)? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     val requiredMessage = stringResource(R.string.chat_rename_required)
     val lengthMessage =
@@ -231,6 +240,7 @@ private fun WorkspaceNameFormBody(
         hasError = validationMessage != null || noticeIsError,
         supportReferences = listOfNotNull(requiredMessage, lengthMessage),
         submit = submit,
+        inputTransformation = inputTransformation,
     )
     if (field.overlongSubmission != null) {
         LaunchedEffect(field) {

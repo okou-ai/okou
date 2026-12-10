@@ -46,7 +46,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
@@ -155,7 +154,6 @@ internal fun ChatListScreen(
     renameProject: (String, Boolean) -> Unit,
     setProjectArchived: (String, Boolean) -> Boolean,
     stepProject: (String, Boolean) -> Boolean,
-    renamingProjectId: String?,
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     requestDeleteProject: (String) -> Unit,
@@ -173,7 +171,6 @@ internal fun ChatListScreen(
     startupSyncPending: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
-    dismissProjectRenameRejection: (ProjectRenameRejection) -> Unit,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit,
@@ -305,9 +302,6 @@ internal fun ChatListScreen(
             )
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
-    val renameRejection =
-        state.projectRenameRejection?.takeUnless { it.projectId == renamingProjectId }
-    val projectNoticeIds = setOfNotNull(renameRejection?.projectId)
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
     val expandedProjectIds =
@@ -470,7 +464,7 @@ internal fun ChatListScreen(
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
-            sections.findScrollAnchor(key, offset, projectNoticeIds)
+            sections.findScrollAnchor(key, offset)
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
@@ -478,7 +472,7 @@ internal fun ChatListScreen(
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
                     if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
-                        sections.findScrollAnchor(key, 0, projectNoticeIds)?.let {
+                        sections.findScrollAnchor(key, 0)?.let {
                             listState.requestScrollToItem(it.index)
                         }
                     }
@@ -488,12 +482,11 @@ internal fun ChatListScreen(
             }
         }
         if (renameFocus != null && renameFocusKey != null) {
-            LaunchedEffect(renameFocus, sections, projectNoticeIds) {
+            LaunchedEffect(renameFocus, sections) {
                 val anchor =
                     sections.findScrollAnchor(
                         renameFocusKey,
                         0,
-                        projectNoticeIds,
                         allowCollapsedChat = false,
                     )
                 if (anchor == null) onRenameFocusFinished(renameFocus)
@@ -551,7 +544,7 @@ internal fun ChatListScreen(
                 val size = undoFocus.revealItemSize
                 val anchor =
                     if (chatActionsEnabled && size != null)
-                        sections.findScrollAnchor(undoFocus.rowKey, 0, projectNoticeIds)
+                        sections.findScrollAnchor(undoFocus.rowKey, 0)
                     else null
                 if (anchor == null || size == null) {
                     LaunchedEffect(undoFocus) {
@@ -621,14 +614,6 @@ internal fun ChatListScreen(
                                 showInbox()
                             }
                         }
-                        // A concurrent removal can leave no Project row to attach the failure to.
-                        if (
-                            renameRejection != null && renameRejection.projectId !in knownProjects
-                        ) {
-                            ProjectRenameRejectionNotice(Modifier.padding(start = 12.dp)) {
-                                dismissProjectRenameRejection(renameRejection)
-                            }
-                        }
                         if (!hasUsableList && skeletonVisible) ChatListSkeleton()
                     },
                 ) {
@@ -664,10 +649,11 @@ internal fun ChatListScreen(
                     val pending = section.provisionalChats
                     if (project != null) {
                         val key = projectRowKey(project.id)
+                        val archived = project.archived == true
+                        val canStartChat = newChatEnabled && !archived
                         item(key = key) {
                             val canOrganize =
                                 chatActionsEnabled && state.projectList.canOrganize(project.id)
-                            val archived = project.archived == true
                             val organizationActions = buildList {
                                 if (state.filter == ChatListFilter.Inbox && chatActionsEnabled) {
                                     val index = inboxProjects.indexOfFirst { it.id == project.id }
@@ -745,7 +731,7 @@ internal fun ChatListScreen(
                                 runningFrame = runningFrame,
                                 row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
-                                newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
+                                newChat = if (canStartChat) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
                                 canRename =
                                     chatActionsEnabled && state.canRenameProject(project.id),
@@ -766,16 +752,6 @@ internal fun ChatListScreen(
                                 onMoveFocusFinished = onMoveFocusFinished,
                             )
                         }
-                        if (renameRejection != null && renameRejection.projectId == project.id) {
-                            item(key = "project_rename_${project.id}") {
-                                ProjectRenameRejectionNotice(
-                                    Modifier.animateItem(null, placement, null)
-                                        .projectChildIndent(outline),
-                                ) {
-                                    dismissProjectRenameRejection(renameRejection)
-                                }
-                            }
-                        }
                         if (section.showsEmptyProjectAction) {
                             item(key = "project_actions_${project.id}") {
                                 Column(
@@ -789,24 +765,27 @@ internal fun ChatListScreen(
                                         )
                                         .projectChildIndent(outline),
                                 ) {
-                                    if (!newChatEnabled) {
+                                    if (!canStartChat) {
                                         ChatNotice(R.string.chat_project_empty)
                                     }
-                                    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                                        TextButton(
-                                            onClick = { newChat(project.id) },
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                            enabled = newChatEnabled,
+                                    if (!archived)
+                                        WithButtonFocusOutline(
+                                            MaterialTheme.colorScheme.onSurface,
                                         ) {
-                                            Icon(
-                                                painterResource(R.drawable.ic_add),
-                                                null,
-                                                Modifier.size(ButtonDefaults.IconSize),
-                                            )
-                                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                            Text(stringResource(R.string.composer_new_project))
+                                            TextButton(
+                                                onClick = { newChat(project.id) },
+                                                modifier = Modifier.heightIn(min = 48.dp),
+                                                enabled = canStartChat,
+                                            ) {
+                                                Icon(
+                                                    painterResource(R.drawable.ic_add),
+                                                    null,
+                                                    Modifier.size(ButtonDefaults.IconSize),
+                                                )
+                                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                                Text(stringResource(R.string.composer_new_project))
+                                            }
                                         }
-                                    }
                                 }
                             }
                         }
@@ -1109,7 +1088,6 @@ private fun KeepChatListProjectAnchor(
 private fun List<ChatListSection>.findScrollAnchor(
     key: Any,
     offset: Int,
-    projectNoticeIds: Set<String>,
     allowCollapsedChat: Boolean = true,
 ): ChatListScrollAnchor? {
     var row = 1 // The stable list header occupies the first lazy item.
@@ -1118,7 +1096,7 @@ private fun List<ChatListSection>.findScrollAnchor(
         val header = row
         if (project != null) {
             if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
-            row += if (project.id in projectNoticeIds) 2 else 1
+            row++
         }
         val threads = section.group.threads
         val pending = section.provisionalChats
@@ -1326,8 +1304,7 @@ private fun ProjectRow(
     }
     val shapes = chatRowShapes()
     ListRowSwipe(
-        startAction =
-            Unit.takeIf { newChat != null && !archived && !menuOpen && !deleteDialogOpen },
+        startAction = Unit.takeIf { newChat != null && !menuOpen && !deleteDialogOpen },
         endAction = null,
         performAction = { newChat?.invoke() },
         label = { R.string.composer_new },
@@ -1720,19 +1697,6 @@ internal fun ContentReadFeedback(@StringRes message: Int, modifier: Modifier = M
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )
-}
-
-@Composable
-private fun ProjectRenameRejectionNotice(modifier: Modifier = Modifier, dismiss: () -> Unit) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        ChatNotice(R.string.chat_project_rename_rejected, Modifier.weight(1f))
-        IconButton(onClick = dismiss) {
-            Icon(
-                painterResource(R.drawable.ic_close),
-                stringResource(R.string.chat_feedback_dismiss),
-            )
-        }
-    }
 }
 
 @Composable

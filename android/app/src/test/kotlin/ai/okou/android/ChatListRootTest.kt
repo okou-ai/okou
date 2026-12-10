@@ -72,6 +72,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -5023,7 +5024,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun rejectedProjectRenameShowsFailureAtTheProjectWithoutDisplacingUndo() {
+    fun rejectedProjectRenameLeavesTheListAndUndoInPlace() {
         val app = compose.activity.application as ChatListApplication
         val events = app.fixture.rowEventTail()
         val renameStarted = AtomicBoolean()
@@ -5050,6 +5051,9 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         awaitListAndNames()
         val rowTag = "chat_$CHAT_PERSONAL"
         val chat = compose.onNodeWithTag(rowTag)
+        compose.onNodeWithText("Research").performClick()
+        val projectChild = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+        val positionBeforeRejection: Dp
         try {
             compose.runOnIdle {
                 checkNotNull(
@@ -5069,23 +5073,17 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Chat archived").fetchSemanticsNodes().isNotEmpty()
             }
+            positionBeforeRejection =
+                projectChild.assertIsDisplayed().getUnclippedBoundsInRoot().top
         } finally {
             releaseRename.countDown()
         }
-        val failure = "Couldn’t rename the Project."
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
+            currentList()?.projectRenameRejection?.projectId == CHAT_PROJECT
         }
-        val project = compose.onNodeWithText("Research").assertIsDisplayed()
-        val inList = hasAnyAncestor(hasTestTag("chat_list"))
-        val notice = compose.onNode(hasText(failure).and(inList)).assertIsDisplayed()
-        assertTrue(
-            notice.getUnclippedBoundsInRoot().top >= project.getUnclippedBoundsInRoot().bottom,
-        )
-        compose.onNodeWithText("Try again").assertDoesNotExist()
+        compose.onNodeWithText("Research").assertIsDisplayed()
+        assertEquals(positionBeforeRejection, projectChild.getUnclippedBoundsInRoot().top)
         val undo = compose.onNodeWithText("Undo").assertIsDisplayed().assertIsEnabled()
-        compose.onNode(hasContentDescription("Dismiss").and(inList)).performClick()
-        compose.onNodeWithText(failure).assertDoesNotExist()
 
         undo.performClick()
         awaitRowActionSettled(CHAT_PERSONAL)

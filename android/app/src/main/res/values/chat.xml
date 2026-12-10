@@ -69,7 +69,6 @@
     <string name="chat_project_create_failed">Couldn’t create the Project. Your name is kept.</string>
     <!-- The formatted value is the fixed 120-character Project limit. -->
     <string name="chat_project_name_too_long" tools:ignore="PluralsCandidate">Project name must be %1$d characters or fewer.</string>
-    <string name="chat_project_rename_rejected">Couldn’t rename the Project.</string>
     <string name="chat_project_rename_save">Save</string>
     <string name="chat_project_rename_pending">Renaming Project…</string>
     <string name="chat_move_project">Move chat</string>

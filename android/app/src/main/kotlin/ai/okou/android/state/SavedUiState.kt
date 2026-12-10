@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
+import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
@@ -16,6 +17,7 @@ import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
@@ -143,6 +145,67 @@ internal fun rememberForYouCardPositions() =
 @Composable
 internal fun rememberForYouEditorState() =
     rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
+
+internal sealed interface ComposerDestinationPanel {
+    data object Picker : ComposerDestinationPanel
+
+    data class NewProject(val editor: ProjectCreationEditor) : ComposerDestinationPanel
+}
+
+private val ComposerDestinationPanelSaver =
+    listSaver<ComposerDestinationPanel?, Any>(
+        save = { panel ->
+            when (panel) {
+                null -> emptyList()
+                ComposerDestinationPanel.Picker -> listOf(true)
+                is ComposerDestinationPanel.NewProject -> {
+                    val field = panel.editor.field
+                    val name = field.input.text.toString()
+                    if (name.length > ComposerProjectNameInputLimit) emptyList()
+                    else {
+                        val selection = field.focusedSelection
+                        listOf(
+                            name,
+                            selection.start.coerceIn(0, name.length),
+                            selection.end.coerceIn(0, name.length),
+                            field.overlongSubmission == name.trim(),
+                        )
+                    }
+                }
+            }
+        },
+        restore = { saved ->
+            when (val name = saved.firstOrNull()) {
+                true -> ComposerDestinationPanel.Picker
+                is String ->
+                    if (name.length > ComposerProjectNameInputLimit) null
+                    else {
+                        val start =
+                            (saved.getOrNull(1) as? Int ?: name.length).coerceIn(0, name.length)
+                        val end = (saved.getOrNull(2) as? Int ?: start).coerceIn(0, name.length)
+                        val editor =
+                            ProjectCreationEditor(
+                                restoreFocus = false,
+                                initialName = name,
+                                initialSelection = TextRange(start, end),
+                            )
+                        if (saved.getOrNull(3) == true) editor.field.submitProjectName()
+                        ComposerDestinationPanel.NewProject(editor)
+                    }
+                else -> null
+            }
+        },
+    )
+
+@Composable
+internal fun rememberComposerDestinationPanel(
+    targetKey: String,
+): MutableState<ComposerDestinationPanel?> =
+    key(targetKey) {
+        rememberSaveable(stateSaver = ComposerDestinationPanelSaver) {
+            mutableStateOf<ComposerDestinationPanel?>(null)
+        }
+    }
 
 internal data class UploadedAttachmentReturn(
     val selection: TextRange,
