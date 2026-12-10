@@ -244,6 +244,9 @@ jobs:
        (needs.resolve-release.result == 'success' && needs.resolve-release.outputs.reuse == 'false'))
     runs-on: xcode-27
     timeout-minutes: 15
+    outputs:
+      # A partial rerun keeps this job's success and outputs from its original attempt.
+      producer-attempt: ${{ github.run_attempt }}
     env:
       IOS_PARALLEL_APP_TESTS: ${{ needs.detect.outputs.parallel-tests == 'true' && needs.detect.outputs.attempt == github.run_attempt && 'true' || 'false' }}
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -339,6 +342,9 @@ jobs:
     if: "!cancelled() && needs.prepare-package-sources.result == 'success'"
     runs-on: xcode-27
     timeout-minutes: 30
+    outputs:
+      # A partial rerun keeps this job's success and outputs from its original attempt.
+      producer-attempt: ${{ github.run_attempt }}
     env:
       IOS_PARALLEL_APP_TESTS: ${{ needs.detect.outputs.parallel-tests == 'true' && needs.detect.outputs.attempt == github.run_attempt && 'true' || 'false' }}
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -506,6 +512,9 @@ jobs:
        (needs.resolve-release.result == 'success' && needs.resolve-release.outputs.reuse == 'false'))
     runs-on: xcode-27
     timeout-minutes: 15
+    outputs:
+      # A partial rerun keeps this job's success and outputs from its original attempt.
+      producer-attempt: ${{ github.run_attempt }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
@@ -571,17 +580,19 @@ jobs:
         with:
           # Keep queue ancestry; older evidence commits are fetched by exact SHA.
           fetch-depth: 32
+      # Re-running only failed jobs gives this job a newer run_attempt than the
+      # producers that already passed; each upload is named by its producer's attempt.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-promotion-${{ github.sha }}-${{ github.run_attempt }}
+          name: ios-promotion-${{ github.sha }}-${{ needs.build-archive.outputs.producer-attempt }}
           path: ${{ runner.temp }}/okou-ios-promotion
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-tests-${{ github.sha }}-${{ github.run_attempt }}
+          name: ios-tests-${{ github.sha }}-${{ needs.build-test.outputs.producer-attempt }}
           path: ${{ runner.temp }}/okou-ios-promotion
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-package-tests-${{ github.sha }}-${{ github.run_attempt }}
+          name: ios-package-tests-${{ github.sha }}-${{ needs.test-packages.outputs.producer-attempt }}
           path: ${{ runner.temp }}/okou-ios-promotion
       - name: Publish immutable archive and readiness
         run: |
