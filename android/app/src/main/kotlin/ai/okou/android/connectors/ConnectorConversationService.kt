@@ -36,8 +36,7 @@ internal class ConnectorPermissionReview(
 
     fun supports(permission: String): Boolean = catalog.supports(permission)
 
-    fun description(permission: String): String? =
-        catalog.permissions.firstOrNull { it.name == permission }?.description
+    fun description(permission: String): String? = catalog.description(permission)
 
     fun defaultDecision(permission: String): Boolean? =
         when (catalog.defaultPolicy(permission)) {

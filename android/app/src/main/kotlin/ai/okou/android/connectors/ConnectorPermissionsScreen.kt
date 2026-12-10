@@ -112,103 +112,101 @@ internal fun ConnectorPermissionsScreen(
     }
 
     BackHandler(onBack = ::close)
-    Box(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
-        Column(Modifier.fillMaxSize()) {
-            WorkspaceDetailTopBar(
-                stringResource(R.string.connector_permissions),
-                onBack = ::close,
-                backEnabled = !saving,
-                wrapTitle = true,
-                actions =
-                    if (!editable) null
-                    else
-                        ({
-                            SettingsTrigger(
-                                enabled = !saving,
-                                content = { dismiss ->
-                                    WorkspaceMenu(
-                                        listOf(
-                                            WorkspaceMenuItem(
-                                                stringResource(
-                                                    R.string.connector_permissions_reset,
-                                                ),
-                                                enabled = canReset,
-                                            ) {
-                                                dismiss()
-                                                model?.resetPermissions()
-                                            },
-                                        ),
-                                        close = dismiss,
-                                    )
-                                },
-                            ) { trigger, open ->
-                                IconButton(open, modifier = trigger, enabled = !saving) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_more_horiz),
-                                        stringResource(R.string.chat_more_actions),
-                                    )
-                                }
+    Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
+        WorkspaceDetailTopBar(
+            stringResource(R.string.connector_permissions),
+            onBack = ::close,
+            backEnabled = !saving,
+            wrapTitle = true,
+            actions =
+                if (!editable) null
+                else
+                    ({
+                        SettingsTrigger(
+                            enabled = !saving,
+                            content = { dismiss ->
+                                WorkspaceMenu(
+                                    listOf(
+                                        WorkspaceMenuItem(
+                                            stringResource(
+                                                R.string.connector_permissions_reset,
+                                            ),
+                                            enabled = canReset,
+                                        ) {
+                                            dismiss()
+                                            model?.resetPermissions()
+                                        },
+                                    ),
+                                    close = dismiss,
+                                )
+                            },
+                        ) { trigger, open ->
+                            IconButton(open, modifier = trigger, enabled = !saving) {
+                                Icon(
+                                    painterResource(R.drawable.ic_more_horiz),
+                                    stringResource(R.string.chat_more_actions),
+                                )
                             }
-                        }),
-            )
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                if (ready && catalog != null) {
-                    ConnectorPermissionList(
-                        catalog,
-                        draft,
-                        if (readOnly) emptyMap() else confirmed.orEmpty(),
-                        now,
-                        readOnly,
-                        grantAccessLost =
-                            state.permissionGrants.failure == ConnectorReadFailure.Unavailable,
-                        editingEnabled = editable && !saving,
-                        change = { permissions, choice ->
-                            model?.editPermissions(permissions, choice)
-                        },
-                        readFeedback = { ConnectorReadFeedbackHost(notices, announcements) },
-                        footer =
-                            if (!editable) null
-                            else
-                                ({
-                                    ConnectorPermissionFooter(
-                                        state.permissionSave,
-                                        canApply,
-                                        ::close,
-                                        { model?.savePermissions() },
-                                    )
-                                }),
-                    )
-                } else {
-                    val read =
-                        when {
-                            catalog == null -> state.permissions
-                            !accountsKnown -> state.accounts
-                            else -> state.permissionGrants
                         }
-                    Column(
-                        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        val failure = read.failure
-                        if (failure != null) {
-                            ConnectorReadFailureContent(
-                                failure,
-                                R.string.connector_permissions_failed,
-                                Modifier.fillMaxWidth(),
-                                failureLayout = ContentIllustrationLayout.Section,
-                            )
-                            if (failure != ConnectorReadFailure.Unavailable && model != null) {
-                                TextButton(onClick = model::retryPermissions) {
-                                    Text(stringResource(R.string.retry))
-                                }
+                    }),
+        )
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            if (ready && catalog != null) {
+                ConnectorPermissionList(
+                    catalog,
+                    draft,
+                    if (readOnly) emptyMap() else confirmed.orEmpty(),
+                    now,
+                    readOnly,
+                    grantAccessLost =
+                        state.permissionGrants.failure == ConnectorReadFailure.Unavailable,
+                    editingEnabled = editable && !saving,
+                    change = { permissions, choice ->
+                        model?.editPermissions(permissions, choice)
+                    },
+                    readFeedback = { ConnectorReadFeedbackHost(notices, announcements) },
+                    footer =
+                        if (!editable) null
+                        else
+                            ({
+                                ConnectorPermissionFooter(
+                                    state.permissionSave,
+                                    canApply,
+                                    ::close,
+                                    { model?.savePermissions() },
+                                )
+                            }),
+                )
+            } else {
+                val read =
+                    when {
+                        catalog == null -> state.permissions
+                        !accountsKnown -> state.accounts
+                        else -> state.permissionGrants
+                    }
+                Column(
+                    Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val failure = read.failure
+                    if (failure != null) {
+                        ConnectorReadFailureContent(
+                            failure,
+                            R.string.connector_permissions_failed,
+                            Modifier.fillMaxWidth(),
+                            failureLayout = ContentIllustrationLayout.Section,
+                        )
+                        if (failure != ConnectorReadFailure.Unavailable && model != null) {
+                            TextButton(onClick = model::retryPermissions) {
+                                Text(stringResource(R.string.retry))
                             }
-                        } else {
-                            ConnectorSkeleton(
-                                stringResource(R.string.connector_loading_permissions),
-                                rows = 3,
-                                visible = rememberContentReadSkeleton(read.startedAt),
-                            )
                         }
+                    } else {
+                        ConnectorSkeleton(
+                            stringResource(R.string.connector_loading_permissions),
+                            rows = 3,
+                            visible = rememberContentReadSkeleton(read.startedAt),
+                        )
                     }
                 }
             }

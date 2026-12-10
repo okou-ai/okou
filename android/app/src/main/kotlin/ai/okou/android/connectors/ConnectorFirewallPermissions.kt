@@ -37,39 +37,44 @@ internal class ConnectorPermissionCatalog(
     private val unknownPolicy: ConnectorFirewallPolicy,
     private val overrides: Map<String, ConnectorFirewallPolicy>,
 ) {
-    val permissions =
-        permissions
-            .filterNot { it.name == OTHER_CONNECTOR_ENDPOINTS }
-            .sortedWith(
-                compareBy(
-                    { it.name.take(permissionSuffixStart(it.name)) },
-                    {
-                        !it.name
-                            .drop(permissionSuffixStart(it.name) + 1)
-                            .equals("read", ignoreCase = true)
-                    },
-                    { it.name },
-                ),
-            )
-    private val names = this.permissions.mapTo(mutableSetOf()) { it.name }
+    private val permissionsByName =
+        permissions.filterNot { it.name == OTHER_CONNECTOR_ENDPOINTS }.associateBy { it.name }
 
-    val groups: List<ConnectorFirewallGroup>? = categories?.let {
-        val grouped = this.permissions.groupBy { categories[it.name] }
-        val ordered = displayOrder.distinct()
-        buildList {
-            for (category in ordered) {
-                grouped[category]?.let { add(ConnectorFirewallGroup(category, it)) }
-            }
-            val other =
-                this@ConnectorPermissionCatalog.permissions.filter {
-                    categories[it.name] !in ordered
+    val permissions by lazy {
+        permissionsByName.values.sortedWith(
+            compareBy(
+                { it.name.take(permissionSuffixStart(it.name)) },
+                {
+                    !it.name
+                        .drop(permissionSuffixStart(it.name) + 1)
+                        .equals("read", ignoreCase = true)
+                },
+                { it.name },
+            ),
+        )
+    }
+
+    val groups: List<ConnectorFirewallGroup>? by lazy {
+        categories?.let { mapping ->
+            val grouped = this.permissions.groupBy { mapping[it.name] }
+            val ordered = displayOrder.distinct()
+            buildList {
+                for (category in ordered) {
+                    grouped[category]?.let { add(ConnectorFirewallGroup(category, it)) }
                 }
-            if (other.isNotEmpty()) add(ConnectorFirewallGroup(null, other))
+                val other =
+                    this@ConnectorPermissionCatalog.permissions.filter {
+                        mapping[it.name] !in ordered
+                    }
+                if (other.isNotEmpty()) add(ConnectorFirewallGroup(null, other))
+            }
         }
     }
 
     fun supports(permission: String): Boolean =
-        permission == OTHER_CONNECTOR_ENDPOINTS || permission in names
+        permission == OTHER_CONNECTOR_ENDPOINTS || permission in permissionsByName
+
+    fun description(permission: String): String? = permissionsByName[permission]?.description
 
     fun defaultPolicy(permission: String): ConnectorFirewallPolicy =
         if (permission == OTHER_CONNECTOR_ENDPOINTS) unknownPolicy

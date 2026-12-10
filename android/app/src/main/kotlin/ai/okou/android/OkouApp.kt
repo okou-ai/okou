@@ -1098,8 +1098,9 @@ internal fun OkouApp(
     }
 
     fun guardHubEdit(action: () -> Unit): Boolean {
-        if (connectorState.permissionSave == ConnectorPermissionSave.Saving) return false
-        if (connectorState.permissionSavePlan(Clock.System.now()) != null) {
+        val currentConnector = connectors?.uiState?.value
+        if (currentConnector?.permissionSave == ConnectorPermissionSave.Saving) return false
+        if (currentConnector?.permissionSavePlan(Clock.System.now()) != null) {
             pendingPermissionExit = action
             return false
         }
