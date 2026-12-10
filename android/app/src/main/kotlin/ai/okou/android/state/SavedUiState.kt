@@ -386,7 +386,6 @@ internal data class ComposerOptionsPresentation(
     val returnAccount: String? = null,
     val connectorSlug: String? = null,
     val fromRecovery: Boolean = false,
-    val returnPermissions: Boolean = false,
 )
 
 @Composable
@@ -403,7 +402,6 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.returnAccount ?: "-",
                         value.connectorSlug.orEmpty(),
                         value.fromRecovery,
-                        value.returnPermissions,
                     )
                 },
                 restore = { values ->
@@ -414,7 +412,6 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         (values[3] as String).takeIf { it != "-" },
                         (values.getOrNull(4) as? String)?.takeIf { it.isNotEmpty() },
                         values.getOrNull(5) == true,
-                        values.getOrNull(6) == true,
                     )
                 },
             ),

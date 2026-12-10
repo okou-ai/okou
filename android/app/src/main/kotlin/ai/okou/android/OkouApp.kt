@@ -381,6 +381,7 @@ internal fun OkouApp(
     var linkPosition by rememberConversationLinkPosition()
     var linkFocusKey by remember(chats) { mutableStateOf<String?>(null) }
     var chatConnectorVisit by rememberChatConnectorVisit()
+    var connectorPermissionsReturnKey by remember { mutableStateOf<String?>(null) }
     var dismissedComposerOptions by rememberDismissedComposerOptions()
     fun dismissComposerOptionsFor(composerKey: String?) {
         if (composerKey == null) return
@@ -2134,6 +2135,11 @@ internal fun OkouApp(
         }
     val activeComposerKey =
         (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" } ?: newTarget?.key
+    LaunchedEffect(activeComposerKey) {
+        if (connectorPermissionsReturnKey != activeComposerKey) {
+            connectorPermissionsReturnKey = null
+        }
+    }
     LaunchedEffect(chatConnectorVisit, activeComposerKey, workspaceReady) {
         val visit = chatConnectorVisit
         if (workspaceReady && visit != null && visit.composerKey != activeComposerKey) {
@@ -2153,6 +2159,7 @@ internal fun OkouApp(
         openPermissions: Boolean = false,
     ) {
         cancelNotificationRouting()
+        connectorPermissionsReturnKey = null
         if (wideWelcome) navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         dismissedComposerOptions = dismissedComposerOptions - origin.key
         if (account == null) {
@@ -2680,6 +2687,8 @@ internal fun OkouApp(
                 workflowConnectionReturn = workflowConnectorVisit
                 workflowConnectorVisit = null
             } else {
+                connectorPermissionsReturnKey =
+                    chatConnectorVisit?.composerKey.takeIf { page.openPermissions }
                 chatConnectorVisit = null
             }
         }
@@ -4488,6 +4497,10 @@ internal fun OkouApp(
                                                 openPermissions = true,
                                             )
                                         },
+                                        restoreConnectorPermissionFocus =
+                                            if (connectorPermissionsReturnKey == composerTarget.key)
+                                                ({ connectorPermissionsReturnKey = null })
+                                            else null,
                                         defaultModel =
                                             defaultModel.takeIf {
                                                 newTarget != null || confirmedTarget != null

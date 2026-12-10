@@ -173,6 +173,7 @@ internal fun ChatComposerField(
     openModelFromRecovery: Boolean = false,
     onRecoveryModelOpened: () -> Unit = {},
     openConnectorPermissions: ((String) -> Unit)? = null,
+    restoreConnectorPermissionFocus: (() -> Unit)? = null,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
@@ -795,6 +796,7 @@ internal fun ChatComposerField(
                         conversationModel,
                         conversationSnackbar = conversationSnackbar,
                         openConnectorPermissions = openConnectorPermissions,
+                        restoreConnectorPermissionFocus = restoreConnectorPermissionFocus,
                         onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                         onConnectorFeedbackInSheet = onConnectorFeedbackInSheet,
                         buttonFocus = attachmentOptionsFocus,

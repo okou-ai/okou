@@ -132,6 +132,7 @@ internal fun ChatConnectorOptionsButton(
     openModelFromRecovery: Boolean = false,
     onRecoveryModelOpened: () -> Unit = {},
     openConnectorPermissions: ((String) -> Unit)? = null,
+    restoreConnectorPermissionFocus: (() -> Unit)? = null,
 ) {
     var presentation by rememberComposerOptions(target.key)
     val entryFocus = remember { FocusRequester() }
@@ -351,23 +352,23 @@ internal fun ChatConnectorOptionsButton(
     }
 
     fun returnToConnectorOverview() {
+        restoreConnectorPermissionFocus?.invoke()
         restoreEntry = ComposerOptionsPage.ConnectorAccounts
         presentation =
             presentation.copy(
                 page = ComposerOptionsPage.Connectors,
                 returnAccount = null,
-                returnPermissions = false,
             )
     }
 
     fun close() {
+        restoreConnectorPermissionFocus?.invoke()
         restoreEntry = null
         restoreTrigger = !presentation.fromRecovery
         presentation =
             presentation.copy(
                 page = ComposerOptionsPage.Closed,
                 returnAccount = null,
-                returnPermissions = false,
                 connectorSlug = null,
                 fromRecovery = false,
             )
@@ -410,13 +411,6 @@ internal fun ChatConnectorOptionsButton(
             if (focusAccount != null) accountFocus.requestFocus()
             restoredAccount = returnAccount
             presentation = presentation.copy(returnAccount = null)
-        }
-    }
-    LaunchedEffect(showingAccounts, showPermissions, rows, presentation.returnPermissions) {
-        if (showingAccounts && rows != null && presentation.returnPermissions) {
-            withFrameNanos {}
-            if (showPermissions) permissionsFocus.requestFocus()
-            presentation = presentation.copy(returnPermissions = false)
         }
     }
     LaunchedEffect(showingAccounts, overviewData, slug) {
@@ -778,13 +772,17 @@ internal fun ChatConnectorOptionsButton(
                 ConnectorOptionFeedback(R.string.chat_connector_policies_failed)
             if (showPermissions) {
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                val returnFocus =
+                    if (restoreConnectorPermissionFocus != null) {
+                        Modifier.onGloballyPositioned {
+                            if (permissionsFocus.requestFocus()) restoreConnectorPermissionFocus()
+                        }
+                    } else Modifier
                 ConnectorNavigationRow(
-                    onClick = {
-                        presentation = presentation.copy(returnPermissions = true)
-                        openConnectorPermissions?.invoke(serviceSlug)
-                    },
+                    onClick = { openConnectorPermissions?.invoke(serviceSlug) },
                     modifier =
                         Modifier.focusRequester(permissionsFocus)
+                            .then(returnFocus)
                             .testTag("chat-connector-permissions"),
                 ) {
                     Text(stringResource(R.string.connector_permissions))

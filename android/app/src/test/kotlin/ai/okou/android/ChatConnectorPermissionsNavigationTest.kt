@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -8,9 +9,10 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,20 +35,24 @@ class ChatConnectorPermissionsNavigationTest : ChatConnectorOptionsTestFixture()
             openNewChat()
             openPicker()
             val permissions = compose.onNodeWithTag("chat-connector-permissions")
-            permissions.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-            permissions.performClick()
+            permissions.performScrollTo()
+            instrumentation.setInTouchMode(false)
+            permissions.performSemanticsAction(SemanticsActions.RequestFocus)
+            permissions.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
 
             val screen = hasTestTag("connector-permissions-screen")
             waitTag("connector-permissions-screen")
             waitText("Apply")
             permissions.assertDoesNotExist()
-            compose.onNode(hasAnyAncestor(screen) and hasContentDescription("Back")).performClick()
+            compose
+                .onNode(hasAnyAncestor(screen) and hasContentDescription("Back"))
+                .performSemanticsAction(SemanticsActions.OnClick)
 
             waitTag("chat-connector-permissions")
             permissions.assertIsDisplayed().assertIsFocused()
             compose.onNodeWithTag(repairTag).assertExists()
         } finally {
-            instrumentation.setInTouchMode(true)
+            instrumentation.resetInTouchMode()
         }
     }
 }
