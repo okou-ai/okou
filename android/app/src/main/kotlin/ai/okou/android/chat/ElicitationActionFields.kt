@@ -55,6 +55,7 @@ internal fun ElicitationActionField(
     enabled: Boolean,
     issue: ElicitationIssue?,
     change: (JsonElement?) -> Unit,
+    toggleOption: (String, Boolean) -> Unit,
 ) {
     val title = field.title ?: key
     val label =
@@ -82,11 +83,7 @@ internal fun ElicitationActionField(
                     val optionValue = JsonPrimitive(option.value)
                     ConversationFieldCheckbox(option.label, optionValue in selected, enabled) {
                         checked ->
-                        change(
-                            JsonArray(
-                                if (checked) selected + optionValue else selected - optionValue,
-                            ),
-                        )
+                        toggleOption(option.value, checked)
                     }
                 }
             }
@@ -175,7 +172,11 @@ private fun ElicitationSingleChoice(
     LaunchedEffect(expanded, enabled) {
         if (!enabled) expanded = false
         if (!expanded && returnFocus) {
-            if (enabled && keyboard.inputMode == InputMode.Keyboard) focus.requestFocus()
+            if (enabled && keyboard.inputMode == InputMode.Keyboard) {
+                try {
+                    focus.requestFocus()
+                } catch (_: IllegalStateException) {}
+            }
             returnFocus = false
         }
     }

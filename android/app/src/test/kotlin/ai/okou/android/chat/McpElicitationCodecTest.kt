@@ -118,5 +118,9 @@ class McpElicitationCodecTest {
         assertTrue(
             classifyConversationActionUrl(tooDeep, context) is ConversationActionBlock.Unavailable,
         )
+        assertTrue(
+            classifyConversationActionUrl(elicitationLink("{not-json"), context)
+                is ConversationActionBlock.Unavailable,
+        )
     }
 }

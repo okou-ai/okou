@@ -123,6 +123,9 @@ internal fun ElicitationActionSheet(
                     enabled = entry.receipt == ElicitationReceipt.Pending && !locked,
                     issue = issues[name],
                     change = { model.edit(request, source, name, it) },
+                    toggleOption = { option, checked ->
+                        model.toggleOption(request, source, name, option, checked)
+                    },
                 )
             }
         }

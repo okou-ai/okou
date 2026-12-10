@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
@@ -286,6 +287,110 @@ class ElicitationActionModelTest {
         }
     }
 
+    @Test
+    fun unauthorizedSendClearsRecoveryWhileUnconfirmedReadbackRetainsIt() = runTest {
+        val failures = mutableListOf<ApiFailure>()
+        withModel(onSessionFailure = { failures += it }) { api, model, _, _, _ ->
+            show(model, confirmation)
+            api.send = { throw ApiFailure.Http(401, null, null, null) }
+            model.decline(confirmation)
+            runCurrent()
+            assertEquals(1, failures.size)
+            assertTrue(model.recoverRequests().isEmpty())
+        }
+        val reconcileFailures = mutableListOf<ApiFailure>()
+        withModel(onSessionFailure = { reconcileFailures += it }) { api, model, _, _, _ ->
+            show(model, confirmation)
+            api.send = {
+                api.read = { throw ApiFailure.Http(401, null, null, null) }
+                throw ApiFailure.Network(IOException("Response lost"))
+            }
+            model.decline(confirmation)
+            runCurrent()
+            assertEquals(1, reconcileFailures.size)
+            assertEquals(setOf(confirmation.receiptKey), model.recoverRequests())
+        }
+    }
+
+    @Test
+    fun atomicMultiSelectTogglePreservesRapidSelectionsWithoutDuplicates() = runTest {
+        val multi = elicitationFixtureRequest(ElicitationFixtureFields)
+        withModel { _, model, _, _, _ ->
+            show(model, multi)
+            assertTrue(model.open(multi, "sheet"))
+            model.toggleOption(multi, "sheet", "tags", "work", checked = true)
+            model.toggleOption(multi, "sheet", "tags", "work", checked = true)
+            model.toggleOption(multi, "sheet", "tags", "home", checked = true)
+            assertEquals(
+                JsonArray(listOf(JsonPrimitive("work"), JsonPrimitive("home"))),
+                model.observe(multi).first().editor?.draft?.get("tags"),
+            )
+            model.toggleOption(multi, "sheet", "tags", "work", checked = false)
+            assertEquals(
+                JsonArray(listOf(JsonPrimitive("home"))),
+                model.observe(multi).first().editor?.draft?.get("tags"),
+            )
+        }
+    }
+
+    @Test
+    fun transcriptAnswerRecoversLoadingReadFailureAndRealtimeMatchesCaseInsensitively() = runTest {
+        withModel { api, model, history, _, _ ->
+            api.read = { throw ApiFailure.Http(503, null, null, null) }
+            show(model, confirmation)
+            advanceUntilIdle()
+            assertEquals(
+                ElicitationProblem.ReadFailed,
+                model.observe(confirmation).first().entry.problem,
+            )
+            val thread =
+                ConfirmedChat(
+                    id = CHAT_PERSONAL.uppercase(),
+                    title = "Test",
+                    sortAt = CHAT_DATE,
+                    createdAt = CHAT_DATE,
+                    updatedAt = CHAT_DATE,
+                    pinnedAt = null,
+                    archived = false,
+                    renamedAt = null,
+                )
+            history.value =
+                ConversationUiState(
+                    thread = thread,
+                    transcript =
+                        HistoryTranscript(
+                            messages = emptyList(),
+                            execution = HistoryExecution.Idle,
+                            workSteps = 0,
+                            answeredInputIds = setOf(confirmation.requestId),
+                        ),
+                )
+            runCurrent()
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+        }
+        withModel { api, model, _, changes, accepted ->
+            show(model, confirmation)
+            api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+            model.decline(confirmation)
+            runCurrent()
+            assertEquals(
+                ElicitationReceipt.Unconfirmed,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            api.read = { TextDisposition.Queued }
+            changes.emit(ChatChanges(messageThreads = setOf(CHAT_PERSONAL.uppercase())))
+            runCurrent()
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertEquals(listOf(confirmation.threadId), accepted)
+        }
+    }
+
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
         model.mount(request)
         model.resume(request)
@@ -295,6 +400,7 @@ class ElicitationActionModelTest {
     private suspend fun TestScope.withModel(
         enabled: suspend () -> Boolean = { true },
         recovered: Set<ElicitationReceiptKey> = emptySet(),
+        onSessionFailure: (ApiFailure) -> Unit = { throw it },
         block:
             suspend (
                 ElicitationTestComposer,
@@ -316,7 +422,7 @@ class ElicitationActionModelTest {
                 enabled,
                 history,
                 { accepted.add(it) },
-                { throw it },
+                onSessionFailure,
                 changes,
                 recovered,
             )

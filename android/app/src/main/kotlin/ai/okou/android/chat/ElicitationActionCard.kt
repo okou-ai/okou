@@ -51,17 +51,28 @@ internal fun ElicitationActionCard(
             .collectAsStateWithLifecycle(ElicitationCardState(ElicitationEntry(), null))
     val entry = state.entry
     val editor = state.editor?.takeIf { it.source == source }
-    val focus = remember(request, source) { FocusRequester() }
+    val focus = remember(model, request, source) { FocusRequester() }
     val inputMode = LocalInputModeManager.current
-    var returnFocus by remember(request, source) { mutableStateOf(false) }
+    var returnFocus by remember(model, request, source) { mutableStateOf(false) }
     val canRestore =
         state.editor == null &&
             (entry.canRespond ||
                 entry.receipt == ElicitationReceipt.Unconfirmed && entry.operation == null)
-    LaunchedEffect(editor != null, canRestore) {
-        if (editor == null && canRestore && returnFocus) {
-            if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
-            returnFocus = false
+    val terminal =
+        entry.receipt == ElicitationReceipt.Answered ||
+            entry.receipt == ElicitationReceipt.Unavailable
+    LaunchedEffect(editor != null, canRestore, terminal) {
+        if (editor == null && returnFocus) {
+            if (canRestore) {
+                if (inputMode.inputMode == InputMode.Keyboard) {
+                    try {
+                        focus.requestFocus()
+                    } catch (_: IllegalStateException) {}
+                }
+                returnFocus = false
+            } else if (terminal) {
+                returnFocus = false
+            }
         }
     }
     if (entry.receipt == ElicitationReceipt.Unavailable) {
