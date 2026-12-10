@@ -374,6 +374,8 @@ class ConversationUrlScannerTest {
                 url.replace(threadId, otherThreadId),
                 "$url#fragment",
                 "$url&threadId=$threadId",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%ZZ",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%FF",
             )) {
             assertEquals(
                 ConversationActionBlock.Unavailable(invalid),

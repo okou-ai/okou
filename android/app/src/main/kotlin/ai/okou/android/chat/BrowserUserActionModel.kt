@@ -320,6 +320,7 @@ internal constructor(
         val action = entry.action ?: return
         if (
             entry.problem != null ||
+                entry.pendingWrite != null ||
                 entry.followup != BrowserFollowup.Ready ||
                 callback(action) == null
         )
@@ -431,7 +432,10 @@ internal constructor(
         action: BrowserUserActionResponse,
         settlePending: Boolean = false,
     ): BrowserActionWrite? {
-        val write = current(request)?.pendingWrite
+        val previous = current(request)
+        val write = previous?.pendingWrite
+        val settleFollowup =
+            action.state == ActionState.SUCCEEDED || action.state == ActionState.CANCELLED
         update(request) {
             it.copy(
                 action = action,
@@ -443,8 +447,19 @@ internal constructor(
                             action.state == ActionState.PENDING && !settlePending
                     },
                 followup =
-                    if (action.callbackDelivered == true) BrowserFollowup.Sent else it.followup,
+                    when {
+                        !settleFollowup -> BrowserFollowup.Ready
+                        action.callbackDelivered == true -> BrowserFollowup.Sent
+                        else -> it.followup
+                    },
             )
+        }
+        if (
+            settleFollowup &&
+                action.callbackDelivered == true &&
+                (write != null || previous?.followup == BrowserFollowup.NeedsProof)
+        ) {
+            onAccepted(request.threadId)
         }
         return write
     }
@@ -480,8 +495,16 @@ internal constructor(
                         update(request) {
                             it.copy(pendingWrite = null, problem = BrowserActionProblem.WriteFailed)
                         }
-                    } else {
-                        surfaceAccessFailure(request, error)
+                    } else if (!surfaceAccessFailure(request, error)) {
+                        if (error is ApiFailure.Http && error.status == 409) {
+                            update(request) {
+                                it.copy(
+                                    pendingWrite = null,
+                                    problem = BrowserActionProblem.WriteFailed,
+                                )
+                            }
+                            invalidated += request.token
+                        }
                     }
                 }
                 return
@@ -568,7 +591,14 @@ internal constructor(
                 false
             } else checked.callbackDelivered != true
         } catch (error: ApiFailure) {
-            surfaceAccessFailure(request, error)
+            if (!surfaceAccessFailure(request, error)) {
+                update(request) {
+                    it.copy(
+                        followup = BrowserFollowup.Ready,
+                        problem = BrowserActionProblem.ReadFailed,
+                    )
+                }
+            }
             false
         } catch (_: BrowserActionMismatch) {
             unavailable(request)
@@ -595,6 +625,7 @@ internal constructor(
                     it.copy(
                         editor = null,
                         pendingWrite = null,
+                        followup = BrowserFollowup.Ready,
                         problem = BrowserActionProblem.Expired,
                     )
                 }

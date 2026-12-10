@@ -187,8 +187,50 @@ class BrowserUserActionModelTest {
         }
     }
 
+    @Test
+    fun callbackDeliveredProofNotifiesAcceptedAndNonInvalidConflictReconcilesState() = runTest {
+        val accepted = mutableListOf<String>()
+        withModel(
+            recovered = mapOf(request.token to BrowserActionRecovery(followupUnconfirmed = true)),
+            initialState = ActionState.SUCCEEDED,
+            onAccepted = { accepted += it },
+        ) { api, model, _ ->
+            api.response =
+                api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
+            model.check(request)
+            model.settled { it.followup == BrowserFollowup.Sent }
+            assertEquals(listOf(request.threadId), accepted)
+        }
+        withModel { api, model, _ ->
+            api.apply = {
+                api.response = api.response.copy(state = ActionState.STALE)
+                jsonResponse(
+                        """{"error":{"code":"BROWSER_USER_ACTION_CONFLICT","message":"Claimed"}}""",
+                    )
+                    .setResponseCode(409)
+            }
+            model.open(request, "card")
+            model.settled { it.editor?.form != null }
+            model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
+            model.submit(request)
+            val reconciled = model.settled { it.action?.state == ActionState.STALE }
+            assertNull(reconciled.editor)
+            assertNull(reconciled.pendingWrite)
+            assertNull(reconciled.problem)
+        }
+        withModel(initialState = ActionState.SUCCEEDED) { api, model, _ ->
+            api.readFailure = MockResponse().setResponseCode(503)
+            model.continueRequest(request)
+            val failed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
+            assertEquals(BrowserFollowup.Ready, failed.followup)
+            assertTrue(model.recoverEntries().isEmpty())
+        }
+    }
+
     private suspend fun TestScope.withModel(
         recovered: Map<String, BrowserActionRecovery> = emptyMap(),
+        initialState: ActionState = ActionState.PENDING,
+        onAccepted: (String) -> Unit = {},
         test:
             suspend (
                 BrowserUserActionFixture,
@@ -200,14 +242,14 @@ class BrowserUserActionModelTest {
         val store = ViewModelStore()
         try {
             BrowserUserActionFixture().use { api ->
-                api.response = browserInputResponse(fields = listOf(password))
+                api.response = browserInputResponse(state = initialState, fields = listOf(password))
                 val changes = MutableSharedFlow<ChatChanges>()
                 val model =
                     BrowserUserActionModel(
                         api.service,
                         api.composer.service,
                         changes,
-                        {},
+                        onAccepted,
                         { throw it },
                         recovered,
                     )

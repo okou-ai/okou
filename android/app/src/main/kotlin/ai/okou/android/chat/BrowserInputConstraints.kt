@@ -34,7 +34,9 @@ internal fun BrowserUserActionResponseFieldsItemControl.validBrowserNumber(value
     if (minimum != null && number < minimum || maximum != null && number > maximum) return false
     // Without min, HTML may use an unseen value attribute as its step base.
     val increment = decimal(step)?.takeIf { it.signum() > 0 } ?: BigDecimal.ONE
-    return minimum == null || step == "any" || number.onStep(minimum, increment)
+    return minimum == null ||
+        step.equals("any", ignoreCase = true) ||
+        number.onStep(minimum, increment)
 }
 
 internal fun BrowserUserActionResponseFieldsItemControl.validBrowserText(value: String): Boolean {
@@ -57,14 +59,13 @@ private fun browserCalendar(): GregorianCalendar =
         clear()
     }
 
+private const val MaxBrowserYear = 275_760
+
 internal fun browserDateMillis(value: String): Long? {
     val parts = browserDate.matchEntire(value)?.groupValues ?: return null
+    val year = parts[1].toInt().takeIf { it in 1..MaxBrowserYear } ?: return null
     return try {
-        browserCalendar()
-            .apply {
-                set(parts[1].toInt(), parts[2].toInt() - 1, parts[3].toInt())
-            }
-            .timeInMillis
+        browserCalendar().apply { set(year, parts[2].toInt() - 1, parts[3].toInt()) }.timeInMillis
     } catch (_: IllegalArgumentException) {
         null
     }
@@ -110,7 +111,7 @@ internal fun browserLocalTime(value: String): BrowserClockTime? {
 
 private fun browserWeekStart(value: String): Long? {
     val parts = browserWeek.matchEntire(value)?.groupValues ?: return null
-    val year = parts[1].toInt().takeIf { it > 0 } ?: return null
+    val year = parts[1].toInt().takeIf { it in 1..MaxBrowserYear } ?: return null
     val week = parts[2].toInt().takeIf { it in 1..53 } ?: return null
     return try {
         browserCalendar().apply { setWeekDate(year, week, Calendar.MONDAY) }.timeInMillis
@@ -134,7 +135,9 @@ private fun browserTemporalValue(type: InputType, value: String): BigDecimal? {
             browserMonth.matchEntire(value)?.groupValues?.let { parts ->
                 val year = parts[1].toLong()
                 val month = parts[2].toInt()
-                (year * 12 + month - 1).toBigDecimal().takeIf { year > 0 && month in 1..12 }
+                (year * 12 + month - 1).toBigDecimal().takeIf {
+                    year in 1L..MaxBrowserYear.toLong() && month in 1..12
+                }
             }
         InputType.WEEK -> browserWeekStart(value)?.div(MillisPerDay)?.toBigDecimal()
         else -> null
@@ -152,7 +155,7 @@ internal fun BrowserUserActionResponseFieldsItemControl.validBrowserDateTime(
     } else if (minimum != null && time < minimum || maximum != null && time > maximum) {
         return false
     }
-    if (minimum == null || step == "any") return true
+    if (minimum == null || step.equals("any", ignoreCase = true)) return true
     val increment = decimal(step)?.takeIf { it.signum() > 0 }
     val duration =
         when (inputType) {
@@ -167,9 +170,15 @@ internal fun BrowserUserActionResponseFieldsItemControl.validBrowserDateTime(
 internal fun BrowserUserActionResponseFieldsItemControl.browserDateTimeWireValue(
     value: String,
 ): String {
-    if (inputType != InputType.DATETIME_LOCAL || value.isEmpty()) return value
-    val time = browserLocalTime(value.substringAfter('T')) ?: return value
-    return value.substringBefore('T') + "T" + time.canonical()
+    if (value.isEmpty()) return value
+    return when (inputType) {
+        InputType.TIME -> browserLocalTime(value)?.canonical() ?: value
+        InputType.DATETIME_LOCAL -> {
+            val time = browserLocalTime(value.substringAfter('T', "")) ?: return value
+            value.substringBefore('T') + "T" + time.canonical()
+        }
+        else -> value
+    }
 }
 
 internal class BrowserRange(control: BrowserUserActionResponseFieldsItemControl) {
@@ -177,14 +186,19 @@ internal class BrowserRange(control: BrowserUserActionResponseFieldsItemControl)
     private val maximum = (decimal(control.max) ?: BigDecimal(100)).max(minimum)
     private val span = maximum - minimum
     private val step =
-        if (control.step == "any") null
+        if (control.step.equals("any", ignoreCase = true)) null
         else decimal(control.step)?.takeIf { it.signum() > 0 } ?: BigDecimal.ONE
     // A range without min can use its original value attribute as the step base.
     private val base = decimal(control.min) ?: decimal(control.rangeValue) ?: minimum
 
-    fun accepts(value: String): Boolean {
-        val parsed = decimal(value.takeIf { it.length <= 128 }) ?: return false
-        return parsed >= minimum && parsed <= maximum && (step == null || parsed.onStep(base, step))
+    fun accepts(value: String): Boolean = canonical(value) != null
+
+    fun canonical(value: String): String? {
+        val parsed = decimal(value.takeIf { it.length <= 128 }) ?: return null
+        if (parsed < minimum || parsed > maximum || (step != null && !parsed.onStep(base, step))) {
+            return null
+        }
+        return format(parsed)
     }
 
     fun fraction(value: String): Float {
@@ -206,9 +220,14 @@ internal class BrowserRange(control: BrowserUserActionResponseFieldsItemControl)
                     base + step * index.coerceIn(minimumIndex, maximumIndex)
                 else minimum
             }
-        val number = snapped.round(java.math.MathContext.DECIMAL64).stripTrailingZeros()
+        return format(snapped)
+    }
+
+    private fun format(value: BigDecimal): String {
+        val number = value.round(java.math.MathContext.DECIMAL64).stripTrailingZeros()
+        if (number.signum() == 0) return "0"
         val magnitude = number.precision() - number.scale() - 1
-        return if (magnitude in -6..20 || number.signum() == 0) number.toPlainString()
+        return if (magnitude in -6..20) number.toPlainString()
         else number.toString().replace('E', 'e')
     }
 }

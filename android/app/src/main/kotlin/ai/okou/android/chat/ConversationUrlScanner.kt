@@ -826,6 +826,7 @@ internal fun classifyConversationActionUrl(
         val prompt = prompts.singleOrNull().orEmpty()
         val valid =
             url.fragment == null &&
+                hasValidPercentEncoding(value) &&
                 browserUserActionTokenPattern.matches(token) &&
                 queryNames == setOf("threadId", "callbackPrompt") &&
                 threadIds.size == 1 &&

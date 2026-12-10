@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -11,6 +12,7 @@ import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -120,10 +122,37 @@ class BrowserUserActionServiceTest {
         assertThrows(BrowserFileRejected::class.java) {
             copyExactBrowserBytes(ByteArrayInputStream(ByteArray(3)), 2) { _, _ -> }
         }
+        assertThrows(InterruptedIOException::class.java) {
+            copyExactBrowserBytes(ByteArrayInputStream(ByteArray(2)), 2, isActive = { false }) {
+                _,
+                _ ->
+            }
+        }
         assertArrayEquals(
             arrayOf("image/png", "text/*"),
-            browserPickerMimeTypes("image/png, text/*"),
+            browserPickerMimeTypes("image/png, text/*, "),
         )
         assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes("image/png, .pdf"))
+        assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes(""))
+    }
+
+    @Test
+    fun rejectsDisallowedUploadUrlsAndDuplicateResponseKeys() = runTest {
+        BrowserUserActionFixture().use { api ->
+            api.prepareUrl = "http://storage.example.test/upload"
+            val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
+            try {
+                api.service.uploadFiles(browserInputRequest, "file", listOf(picked))
+                fail("Expected IncompatibleResponse for non-HTTPS upload URL")
+            } catch (_: ApiFailure.IncompatibleResponse) {}
+            api.response =
+                browserInputResponse(
+                    fields = listOf(browserInputField("dup"), browserInputField("dup")),
+                )
+            try {
+                api.service.read(browserInputRequest)
+                fail("Expected IncompatibleResponse for duplicate field keys")
+            } catch (_: ApiFailure.IncompatibleResponse) {}
+        }
     }
 }

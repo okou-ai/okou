@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 @Composable
 internal fun BrowserInputField(
@@ -446,7 +447,7 @@ private fun BrowserColorControls(
     change: (BrowserFieldEdit) -> Unit,
 ) {
     val current = field.control.colorValue ?: return
-    val value = state.text.toString()
+    val value = state.text.toString().lowercase(Locale.ROOT)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (swatch in browserSwatches) {
             val description = stringResource(R.string.browser_input_color_choice, swatch)

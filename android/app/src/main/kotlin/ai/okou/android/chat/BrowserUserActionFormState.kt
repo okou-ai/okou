@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.BrowserUserActionResponse
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlColorMode as ColorMode
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import java.util.Locale
 
 internal const val BrowserFileByteLimit = 10_485_760L
 internal const val BrowserFileCountLimit = 3
@@ -165,9 +166,11 @@ private fun Field.scalarValue(value: String?): SubmissionValue {
 private fun Field.rangeValue(value: String?): SubmissionValue {
     val observed = control.rangeValue ?: return SubmissionValue.Invalid
     if (value == null) return if (isRequired) SubmissionValue.Invalid else SubmissionValue.Unchanged
-    if (value != observed && !BrowserRange(control).accepts(value)) return SubmissionValue.Invalid
+    val wireValue =
+        if (value == observed) observed
+        else BrowserRange(control).canonical(value) ?: return SubmissionValue.Invalid
     return SubmissionValue.Send(
-        RangeValue(key, observed, control.min, control.max, control.step, value),
+        RangeValue(key, observed, control.min, control.max, control.step, wireValue),
     )
 }
 
@@ -175,8 +178,9 @@ private fun Field.colorValue(value: String?): SubmissionValue {
     val observed = control.colorValue ?: return SubmissionValue.Invalid
     if (control.colorMode != ColorMode.OPAQUE_SRGB) return SubmissionValue.Invalid
     if (value == null) return if (isRequired) SubmissionValue.Invalid else SubmissionValue.Unchanged
-    if (!browserColor.matches(value)) return SubmissionValue.Invalid
-    return SubmissionValue.Send(ColorValue(key, observed, value))
+    val normalized = value.lowercase(Locale.ROOT)
+    if (!browserColor.matches(normalized)) return SubmissionValue.Invalid
+    return SubmissionValue.Send(ColorValue(key, observed, normalized))
 }
 
 private fun Field.selectValue(edit: BrowserFieldEdit.Select?): SubmissionValue {

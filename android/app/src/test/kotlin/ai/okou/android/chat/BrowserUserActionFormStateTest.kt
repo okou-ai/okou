@@ -96,6 +96,19 @@ class BrowserUserActionFormStateTest {
             constraints(InputType.DATETIME_LOCAL)
                 .browserDateTimeWireValue("2028-02-29T09:03:00.000"),
         )
+        assertEquals("09:03", constraints(InputType.TIME).browserDateTimeWireValue("09:03:00.000"))
+        assertEquals(
+            "09:03:04.5",
+            constraints(InputType.TIME).browserDateTimeWireValue("09:03:04.500"),
+        )
+        assertTrue(
+            constraints(InputType.TIME)
+                .copy(min = "09:00", step = "ANY")
+                .validBrowserDateTime("09:01:02.5"),
+        )
+        assertFalse(constraints(InputType.DATE).validBrowserDateTime("999999999-01-01"))
+        assertFalse(constraints(InputType.DATE).validBrowserDateTime("275761-01-01"))
+        assertFalse(constraints(InputType.WEEK).validBrowserDateTime("999999999-W01"))
         val number =
             browserInputField("number", FieldKind.NUMBER, InputType.NUMBER)
                 .control
@@ -105,6 +118,7 @@ class BrowserUserActionFormStateTest {
                     step = "0.5",
                 )
         assertTrue(number.validBrowserNumber("2e0"))
+        assertTrue(number.copy(step = "ANY").validBrowserNumber("1.1"))
         assertFalse(number.validBrowserNumber("1.1"))
         assertFalse(number.validBrowserNumber("1e9999"))
     }
@@ -240,6 +254,29 @@ class BrowserUserActionFormStateTest {
                 .invalid,
         )
         assertEquals("8", BrowserRange(fields[0].control).at(0.73f))
+        assertEquals("8", BrowserRange(fields[0].control).canonical("08.0"))
+        assertEquals("0", BrowserRange(fields[0].control).canonical("-0.0"))
+        assertEquals(
+            "7.25",
+            BrowserRange(fields[0].control.copy(step = "ANY")).canonical("7.250"),
+        )
+        val normalized =
+            BrowserInputForm(
+                    action,
+                    edits +
+                        ("level" to BrowserFieldEdit.Text("8.0")) +
+                        ("paint" to BrowserFieldEdit.Text("#FFFFFF")),
+                )
+                .submission()
+        assertTrue(normalized.invalid.isEmpty())
+        assertEquals(
+            BrowserUserActionApplyRequestValuesItemVariant2("level", "6", "0", "10", "2", "8"),
+            normalized.body.values[0],
+        )
+        assertEquals(
+            BrowserUserActionApplyRequestValuesItemVariant3("paint", "#220000", "#ffffff"),
+            normalized.body.values[1],
+        )
     }
 
     @Test

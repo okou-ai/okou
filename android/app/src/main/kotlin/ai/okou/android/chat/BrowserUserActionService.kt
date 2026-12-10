@@ -7,17 +7,19 @@ import ai.okou.android.api.generated.BrowserUserActionApplyRequest
 import ai.okou.android.api.generated.BrowserUserActionEmptyRequest
 import ai.okou.android.api.generated.BrowserUserActionFileUploadPrepareRequest
 import ai.okou.android.api.generated.BrowserUserActionResponse
+import ai.okou.android.api.isAllowedTransportUrl
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runInterruptible
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -80,9 +82,8 @@ internal constructor(
                 )
             }
             val url =
-                prepared.uploadUrl.toHttpUrlOrNull()?.takeIf {
-                    it.username.isEmpty() && it.password.isEmpty()
-                } ?: throw ApiFailure.IncompatibleResponse()
+                prepared.uploadUrl.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl)
+                    ?: throw ApiFailure.IncompatibleResponse()
             transfers.upload(url, files.uploadBody(file), streamingBody = true)
         }
     }
@@ -94,13 +95,15 @@ internal constructor(
         if (!request.matches(action)) throw BrowserActionMismatch()
         val ids = action.callbackIds
         if (
-            listOf(
-                    ids.success.clientEventId,
-                    ids.success.chatThreadSortEventId,
-                    ids.cancellation.clientEventId,
-                    ids.cancellation.chatThreadSortEventId,
-                )
-                .any { !isChatId(it) }
+            action.fields.isEmpty() ||
+                action.fields.distinctBy { it.key }.size != action.fields.size ||
+                listOf(
+                        ids.success.clientEventId,
+                        ids.success.chatThreadSortEventId,
+                        ids.cancellation.clientEventId,
+                        ids.cancellation.chatThreadSortEventId,
+                    )
+                    .any { !isChatId(it) }
         )
             throw ApiFailure.IncompatibleResponse()
         return action
@@ -188,10 +191,14 @@ internal class BrowserInputFileSource(
             override fun isOneShot() = true
 
             override fun writeTo(sink: BufferedSink) {
-                owner.ensureActive()
+                // OkHttp runs RequestBody on its executor and expects an IO failure.
+                if (!owner.isActive) throw InterruptedIOException("Browser file upload cancelled")
                 open(resolver(), file.uri.toUri()).use { input ->
-                    copyExactBrowserBytes(input, file.size) { bytes, length ->
-                        owner.ensureActive()
+                    copyExactBrowserBytes(input, file.size, isActive = { owner.isActive }) {
+                        bytes,
+                        length ->
+                        if (!owner.isActive)
+                            throw InterruptedIOException("Browser file upload cancelled")
                         sink.write(bytes, 0, length)
                     }
                 }
@@ -225,22 +232,34 @@ internal fun countBrowserBytes(input: InputStream, maximum: Long): Long {
 internal fun copyExactBrowserBytes(
     input: InputStream,
     expected: Long,
+    isActive: () -> Boolean = { true },
     write: (ByteArray, Int) -> Unit,
 ) {
     val buffer = ByteArray(BrowserFileBufferSize)
     var remaining = expected
     while (remaining > 0) {
+        if (!isActive() || Thread.currentThread().isInterrupted)
+            throw InterruptedIOException("Browser file upload cancelled")
         val count = input.read(buffer, 0, remaining.coerceAtMost(buffer.size.toLong()).toInt())
         if (count < 0) throw BrowserFileRejected()
         write(buffer, count)
         remaining -= count
     }
+    if (!isActive() || Thread.currentThread().isInterrupted)
+        throw InterruptedIOException("Browser file upload cancelled")
     if (input.read() != -1) throw BrowserFileRejected()
 }
 
 private val safMimeType = Regex("[a-z0-9!#$&^_.+-]+/(?:[a-z0-9!#$&^_.+-]+|\\*)")
 
 internal fun browserPickerMimeTypes(accept: String?): Array<String> {
-    val types = accept.orEmpty().split(',').map { it.trim().lowercase(Locale.ROOT) }.distinct()
-    return if (types.all { safMimeType.matches(it) }) types.toTypedArray() else arrayOf("*/*")
+    val types =
+        accept
+            .orEmpty()
+            .split(',')
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    return if (types.isNotEmpty() && types.all { safMimeType.matches(it) }) types.toTypedArray()
+    else arrayOf("*/*")
 }

@@ -25,6 +25,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import java.util.Locale
 
 private enum class BrowserPicker {
     Date,
@@ -56,6 +58,7 @@ internal fun BrowserDateTimeActions(
     val combined = type == InputType.DATETIME_LOCAL
     val current = text.text.toString()
     var picker by remember { mutableStateOf<BrowserPicker?>(null) }
+    LaunchedEffect(enabled) { if (!enabled) picker = null }
     fun update(value: String) {
         text.setTextAndPlaceCursorAtEnd(value)
         change(value)
@@ -81,7 +84,8 @@ internal fun BrowserDateTimeActions(
     when (picker.takeIf { enabled }) {
         BrowserPicker.Date -> {
             val initialDate = current.substringBefore('T')
-            val locale = LocalConfiguration.current.locales[0]
+            val locales = LocalConfiguration.current.locales
+            val locale = if (locales.isEmpty) Locale.getDefault() else locales[0]
             val dateState =
                 remember(locale) {
                     DatePickerState(
@@ -137,7 +141,12 @@ internal fun BrowserDateTimeActions(
                     BrowserPickerConfirm(timeState.isInputValid) {
                         val time =
                             BrowserClockTime(timeState.hour, timeState.minute, 0, 0).canonical()
-                        update(if (combined) current.substringBefore('T') + "T" + time else time)
+                        val datePrefix =
+                            current
+                                .substringBefore('T')
+                                .takeIf { browserDateMillis(it) != null }
+                                .orEmpty()
+                        update(if (combined) datePrefix + "T" + time else time)
                     }
                 },
                 dismissButton = { BrowserPickerCancel { picker = null } },
