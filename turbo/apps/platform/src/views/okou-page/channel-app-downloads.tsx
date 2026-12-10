@@ -160,75 +160,75 @@ export function ChannelAppDownloads() {
       )}
       className={surfaceVariants({
         className:
-          "relative grid grid-cols-1 gap-x-10 gap-y-5 bg-gray-50 p-5 lg:grid-cols-2 lg:gap-y-1",
+          "flex flex-col justify-between overflow-hidden bg-gray-50 lg:flex-row",
       })}
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-5 left-1/2 hidden border-l border-border lg:block"
-      />
-      <article className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-border pb-5 lg:row-span-3 lg:grid-rows-subgrid lg:border-b-0 lg:pb-0">
+      <article className="flex min-w-0 items-center gap-4 border-b border-border p-5 lg:w-1/2 lg:border-b-0 lg:border-r">
         <img
           src={channelIosAppIllustrationImg}
           alt=""
           width={80}
           height={80}
-          className="row-span-3 size-20 self-center object-contain"
+          className="size-20 shrink-0 object-contain"
         />
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="text-sm font-medium">
-            {t(
-              ($) => {
-                return $.works.apps.ios.title;
-              },
-              { brandName },
-            )}
-          </h2>
-          <Badge className="text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
+          <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="text-sm font-medium">
+              {t(
+                ($) => {
+                  return $.works.apps.ios.title;
+                },
+                { brandName },
+              )}
+            </h2>
+            <Badge className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.works.apps.ios.beta;
+              })}
+            </Badge>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
             {t(($) => {
-              return $.works.apps.ios.beta;
+              return $.works.apps.ios.description;
             })}
-          </Badge>
-        </div>
-        <p className="text-xs leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.works.apps.ios.description;
-          })}
-        </p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
-          <IosDownload />
+          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
+            <IosDownload />
+          </div>
         </div>
       </article>
-      <article className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] gap-x-4 gap-y-1 lg:row-span-3 lg:grid-rows-subgrid">
+      <article className="flex min-w-0 items-center gap-4 p-5 lg:w-1/2 lg:justify-end">
         <img
           src={channelDesktopAppIllustrationImg}
           alt=""
           width={80}
           height={80}
-          className="row-span-3 size-20 self-center object-contain"
+          className="size-20 shrink-0 object-contain"
         />
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="text-sm font-medium">
-            {t(
-              ($) => {
-                return $.works.apps.desktop.title;
-              },
-              { brandName },
-            )}
-          </h2>
-          <span className="text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
+          <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="text-sm font-medium">
+              {t(
+                ($) => {
+                  return $.works.apps.desktop.title;
+                },
+                { brandName },
+              )}
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.works.apps.desktop.requirement;
+              })}
+            </span>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
             {t(($) => {
-              return $.works.apps.desktop.requirement;
+              return $.works.apps.desktop.description;
             })}
-          </span>
-        </div>
-        <p className="text-xs leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.works.apps.desktop.description;
-          })}
-        </p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
-          <DesktopDownload />
+          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
+            <DesktopDownload />
+          </div>
         </div>
       </article>
     </section>
