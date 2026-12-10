@@ -5,7 +5,7 @@
   "turbo/packages/core": "8.932.2",
   "turbo/apps/cli": "11.3.4",
   "turbo/apps/api": "3.10.1",
-  "turbo/apps/platform": "0.1252.1",
+  "turbo/apps/platform": "0.1252.2",
   "turbo/apps/app-worker": "1.15.65",
   "turbo/apps/host-worker": "1.11.61",
   "turbo/apps/pipe-worker": "1.0.0",
@@ -58,7 +58,7 @@
   "crates/linux-mountinfo": "0.2.0",
   "crates/kerberos-worker": "0.3.11",
   "crates/rfb-client": "0.25.12",
-  "ios": "0.92.2",
+  "ios": "0.92.3",
   "crates/kerberos-credentials": "0.2.0",
   "crates/okou-gateway": "1.1.0",
   "desktop": "1.2.0"

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.3](https://github.com/okou-ai/okou/compare/ios-v0.92.2...ios-v0.92.3) (2026-12-10)
+
+
+### Refactoring
+
+* **ios:** play voice clips through a replaceable output ([#55350](https://github.com/okou-ai/okou/issues/55350)) ([fa98bac](https://github.com/okou-ai/okou/commit/fa98bac5941692fccda01b2338779df53b477b30))
+
 ## [0.92.2](https://github.com/okou-ai/okou/compare/ios-v0.92.1...ios-v0.92.2) (2026-12-09)
 
 
