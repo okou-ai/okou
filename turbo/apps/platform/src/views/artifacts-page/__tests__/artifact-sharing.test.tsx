@@ -237,6 +237,7 @@ test("public links have one role and switching back restores the invitation cont
     },
   );
   const trigger = await openOwnerMenu("private");
+  const dialog = within(screen.getByRole("dialog", { name: "Share" }));
   const inviteRole = await screen.findByLabelText("Invitation role");
   const recipient = screen.getByLabelText("Share with people");
   expect(recipient).toBeVisible();
@@ -248,7 +249,7 @@ test("public links have one role and switching back restores the invitation cont
   ).resolves.toHaveTextContent("Can edit");
   chooseAudience(trigger, "Workspace");
   await expect(
-    screen.findByText("Acme members and invited people"),
+    dialog.findByText("Acme members and invited people"),
   ).resolves.toBeVisible();
   expect(getButtonByName("Workspace")).toHaveTextContent("Can view");
   expect(inviteRole).toBeVisible();
@@ -258,7 +259,7 @@ test("public links have one role and switching back restores the invitation cont
   });
   expect(publicRole).toHaveTextContent("Can view");
   expect(screen.queryByLabelText("Invitation role")).toBeNull();
-  expect(screen.queryByText("Acme members and invited people")).toBeNull();
+  expect(dialog.queryByText("Acme members and invited people")).toBeNull();
   expect(screen.queryByText("invitee@example.test")).toBeNull();
   click(publicRole);
   const publicMenu = within(
