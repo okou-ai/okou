@@ -23,7 +23,6 @@ export enum FeatureSwitchKey {
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   ChatThreadFork = "chatThreadFork",
-  DailyCheckins = "dailyCheckins",
   ChatResponseFeedback = "chatResponseFeedback",
   HideEmptyForYou = "hideEmptyForYou",
   ChatListAllFilter = "chatListAllFilter",

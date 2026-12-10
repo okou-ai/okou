@@ -174,12 +174,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.DailyCheckins]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Record daily check-ins in the app and process rewards asynchronously.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
     description:
