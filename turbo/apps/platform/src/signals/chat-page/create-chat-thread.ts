@@ -135,6 +135,7 @@ import { createBrowserPresenceSignals } from "./browser-presence.ts";
 import {
   messageDocumentToPrompt,
   textToMessageDocument,
+  trimUserMessageForSend,
 } from "../okou-page/user-message-document-codec.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
@@ -3150,10 +3151,13 @@ function userMessageForSend({
         attachments,
       })
     : textToMessageDocument(prompt, undefined, attachments);
-  if (!userMessage) {
+  const trimmedUserMessage = userMessage
+    ? trimUserMessageForSend(userMessage)
+    : null;
+  if (!trimmedUserMessage) {
     throw new Error("Failed to serialize user message");
   }
-  return userMessage;
+  return trimmedUserMessage;
 }
 
 function queueUserMessage(

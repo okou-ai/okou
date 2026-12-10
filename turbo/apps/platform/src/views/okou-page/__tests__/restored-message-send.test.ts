@@ -311,6 +311,65 @@ test("user-message-document-012 Saving a restored multiline draft keeps its hard
   await draft.saveAgain();
 });
 
+test("Sending a draft trims outer whitespace and trailing blank lines while keeping internal breaks and mention spacing", async () => {
+  const file = continuityAttachment(797, 1, "notes.txt", "text/plain");
+  const filePart = {
+    type: "file",
+    fileId: file.id,
+    filenameSnapshot: file.filename,
+    contentType: file.contentType,
+  } as const;
+  const artifact = {
+    type: "artifact",
+    artifactId: "9f5e6f8c-5d90-4a8e-9b2a-229df91df7c1",
+    titleSnapshot: "Release checklist",
+  } as const;
+  const draft = await openDraft(
+    797,
+    [
+      filePart,
+      { type: "text", text: "\n  Review " },
+      artifact,
+      { type: "text", text: " before rollout\n\nConfirm metrics  \n\n" },
+    ],
+    [file],
+  );
+  await expect(findEnabledButton("Remove notes.txt")).resolves.toBeVisible();
+  await draft.saveAgain();
+  const sent = await draft.send();
+  expect(sent.userMessage?.parts).toStrictEqual([
+    filePart,
+    { type: "text", text: "Review " },
+    artifact,
+    { type: "text", text: " before rollout\n\nConfirm metrics" },
+    expect.objectContaining({ type: "model" }),
+  ]);
+  expect(sent.prompt).toBe(
+    "Review Release checklist before rollout\n\nConfirm metrics",
+  );
+});
+
+test("Sending an attachment draft with only whitespace text omits the blank text part", async () => {
+  const file = continuityAttachment(796, 1, "capture.png", "image/png");
+  const filePart = {
+    type: "file",
+    fileId: file.id,
+    filenameSnapshot: file.filename,
+    contentType: file.contentType,
+  } as const;
+  const draft = await openDraft(
+    796,
+    [filePart, { type: "text", text: "  \n\n" }],
+    [file],
+  );
+  await expect(findEnabledButton("Remove capture.png")).resolves.toBeVisible();
+  const sent = await draft.send();
+  expect(sent.userMessage?.parts).toStrictEqual([
+    filePart,
+    expect.objectContaining({ type: "model" }),
+  ]);
+});
+
 test("user-message-document-016 A restored suggestion keeps its feedback while the linked message shows its title", async () => {
   const suggestion = suggestionContextPart({
     suggestionId: "1163d0a5-ddcf-4039-89e8-ff57b6978069",

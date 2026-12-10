@@ -842,6 +842,116 @@ export function textToMessageDocument(
   return parsed.success ? parsed.data : null;
 }
 
+type UserMessageInputPart = UserMessageInputDocument["parts"][number];
+
+function isNonBodyMessagePart(part: UserMessageInputPart): boolean {
+  return (
+    part.type === "file" ||
+    part.type === "voice" ||
+    part.type === "additional_info" ||
+    part.type === "source" ||
+    part.type === "automation" ||
+    isChatRunReference(part)
+  );
+}
+
+function trimBoundaryTextParts<T extends UserMessageInputPart>(
+  parts: readonly T[],
+  isBodyPart: (part: T) => boolean,
+  createTextPart: (text: string) => T,
+): T[] {
+  const afterLeading: T[] = [];
+  let seenLeadingBody = false;
+  for (const part of parts) {
+    if (!isBodyPart(part)) {
+      afterLeading.push(part);
+      continue;
+    }
+    if (!seenLeadingBody && part.type === "text") {
+      const trimmed = part.text.trimStart();
+      if (trimmed.length === 0) {
+        continue;
+      }
+      seenLeadingBody = true;
+      afterLeading.push(trimmed === part.text ? part : createTextPart(trimmed));
+      continue;
+    }
+    seenLeadingBody = true;
+    afterLeading.push(part);
+  }
+
+  const afterTrailingReversed: T[] = [];
+  let seenTrailingBody = false;
+  for (let index = afterLeading.length - 1; index >= 0; index--) {
+    const part = afterLeading[index];
+    if (!part) {
+      continue;
+    }
+    if (!isBodyPart(part)) {
+      afterTrailingReversed.push(part);
+      continue;
+    }
+    if (!seenTrailingBody && part.type === "text") {
+      const trimmed = part.text.trimEnd();
+      if (trimmed.length === 0) {
+        continue;
+      }
+      seenTrailingBody = true;
+      afterTrailingReversed.push(
+        trimmed === part.text ? part : createTextPart(trimmed),
+      );
+      continue;
+    }
+    seenTrailingBody = true;
+    afterTrailingReversed.push(part);
+  }
+  afterTrailingReversed.reverse();
+  return afterTrailingReversed;
+}
+
+/**
+ * Trims leading and trailing whitespace from visible body text parts when a
+ * draft is sent, while preserving internal whitespace and saved drafts.
+ */
+export function trimUserMessageForSend(
+  document: UserMessageInputDocument,
+): UserMessageInputDocument | null {
+  const createInputTextPart = (text: string): UserMessageInputPart => {
+    return { type: "text", text };
+  };
+  const createFeedbackTextPart = (text: string): FeedbackNotePart => {
+    return { type: "text", text };
+  };
+  const trimmedParts = trimBoundaryTextParts(
+    document.parts.map((part): UserMessageInputPart => {
+      if (part.type !== "feedback") {
+        return part;
+      }
+      return {
+        ...part,
+        note: trimBoundaryTextParts(
+          part.note,
+          () => {
+            return true;
+          },
+          createFeedbackTextPart,
+        ),
+      };
+    }),
+    (part) => {
+      return !isNonBodyMessagePart(part);
+    },
+    createInputTextPart,
+  );
+  if (trimmedParts.length === 0) {
+    return null;
+  }
+  return {
+    ...document,
+    parts: trimmedParts,
+  };
+}
+
 function templateAttachmentType(template: GenerationTemplateRequest): string {
   return template.type;
 }
