@@ -15,6 +15,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
@@ -131,9 +132,15 @@ internal class WorkspaceSearchMotionTest {
     fun rtlKeepsTheRightEdgeFixedAndExpandsTowardTheLeft() {
         render(direction = LayoutDirection.Rtl)
         val closed = compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
+        val startMarker = centerOf("entry marker")
+        assertEquals(Color.Blue, pixel(frame(), startMarker))
         compose.mainClock.autoAdvance = false
         moveTo(searching = true)
-        compose.mainClock.advanceTimeBy(96)
+        compose.mainClock.advanceTimeBy(32)
+        val leavingMarker = pixel(frame(), startMarker)
+        assertFading(leavingMarker)
+        assertEquals(1f, leavingMarker.blue, 0.02f)
+        compose.mainClock.advanceTimeBy(64)
         val field = compose.onNodeWithTag("input")
         val midway = field.getUnclippedBoundsInRoot()
         compose.mainClock.advanceTimeBy(256)
@@ -143,6 +150,14 @@ internal class WorkspaceSearchMotionTest {
         assertEquals(closed.top, open.top)
         assertEquals(closed.bottom, open.bottom)
         assertTrue(open.left < midway.left && midway.left < closed.left)
+
+        val openMarker = centerOf("input marker")
+        assertEquals(Color.Red, pixel(frame(), openMarker))
+        moveTo(searching = false)
+        compose.mainClock.advanceTimeBy(32)
+        val closingMarker = pixel(frame(), openMarker)
+        assertFading(closingMarker)
+        assertEquals(1f, closingMarker.red, 0.02f)
     }
 
     private fun render(
@@ -169,7 +184,19 @@ internal class WorkspaceSearchMotionTest {
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag(if (searching) "input" else "entry"),
-                                    )
+                                    ) {
+                                        Box(
+                                            Modifier.align(Alignment.CenterStart)
+                                                .size(16.dp)
+                                                .background(
+                                                    if (searching) Color.Red else Color.Blue,
+                                                )
+                                                .testTag(
+                                                    if (searching) "input marker"
+                                                    else "entry marker",
+                                                ),
+                                        )
+                                    }
                                 },
                                 actions = {
                                     Swatch(Color.Magenta, "first action")

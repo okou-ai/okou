@@ -345,15 +345,21 @@ internal fun SettingsSheet(
                                 scrollHeader,
                             ),
                             window,
-                            motion = WorkspacePageMotion.Compact,
-                        ) { from, to ->
-                            when {
-                                from.scrollHeader || to.scrollHeader -> null
-                                from.depth < to.depth -> WorkspacePageDirection.Push
-                                from.depth > to.depth -> WorkspacePageDirection.Pop
-                                else -> null
-                            }
-                        }
+                            enabled = !scrollHeader,
+                            pageKey = { it.key to it.depth },
+                            transition = { from, to ->
+                                val direction =
+                                    when {
+                                        from.scrollHeader || to.scrollHeader -> null
+                                        from.depth < to.depth -> WorkspacePageDirection.Push
+                                        from.depth > to.depth -> WorkspacePageDirection.Pop
+                                        else -> null
+                                    }
+                                direction?.let {
+                                    WorkspacePageTransition(it, WorkspacePageMotion.Compact)
+                                }
+                            },
+                        )
                     } else null
                 val headerScrollState =
                     if (scrollHeader && scroll != SettingsSheetScroll.None) {
@@ -630,7 +636,8 @@ private fun SettingsSheetPageBody(
     val target = frame.target
     val outgoing = frame.outgoing
     val snapshots = rememberWorkspaceSnapshotState()
-    val (liveSnapshot, outgoingSnapshot) = snapshots.sync(target, outgoing)
+    val (liveSnapshot, outgoingSnapshot) =
+        snapshots.sync(target.key to target.depth, outgoing?.let { it.key to it.depth })
     SideEffect { snapshots.drainReleases() }
     Box(modifier.clipToBounds()) {
         if (outgoing != null && outgoingSnapshot != null) {

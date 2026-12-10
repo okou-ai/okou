@@ -384,7 +384,9 @@ internal fun WorkflowDetailHost(
                 else -> null
             }
         },
-        contentKey = { it.editorKey?.let { key -> "editor:${it.workflowId}:$key" } ?: "detail" },
+        contentKey = {
+            it.editorKey?.let { key -> "editor:${it.workflowId}:$key" } ?: "detail:${it.workflowId}"
+        },
         content = pageContent(),
     )
 }

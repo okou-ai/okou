@@ -270,8 +270,9 @@ internal fun WorkspaceListSearchToolbar(
                 modifier =
                     modifier
                         .height(workspaceSearchControlHeight())
+                        .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.CenterStart,
                 fillMaxSize = false,
             ) { search ->
                 field(Modifier.fillMaxWidth(), search)

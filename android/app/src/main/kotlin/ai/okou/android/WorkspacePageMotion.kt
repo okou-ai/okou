@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -327,8 +329,20 @@ internal class WorkspacePageSnapshot(
         }
     }
 
-    fun draw(scope: DrawScope) {
+    fun draw(scope: DrawScope, alignment: Alignment = Alignment.TopStart) {
         if (!hasContent) return
+        val targetSize = IntSize(scope.size.width.roundToInt(), scope.size.height.roundToInt())
+        val offset =
+            if (recordedSize == targetSize || recordedSize == IntSize.Zero) IntOffset.Zero
+            else alignment.align(recordedSize, targetSize, scope.layoutDirection)
+        if (offset == IntOffset.Zero) {
+            drawAtOrigin(scope)
+        } else {
+            scope.translate(offset.x.toFloat(), offset.y.toFloat()) { drawAtOrigin(this) }
+        }
+    }
+
+    private fun drawAtOrigin(scope: DrawScope) {
         val nativeCanvas = scope.drawContext.canvas.nativeCanvas
         val layer = hardwareLayer
         if (nativeCanvas.isHardwareAccelerated && layer != null && !layer.isReleased) {
@@ -483,7 +497,7 @@ internal fun WorkspaceTransitionSnapshotHost(
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer { alpha = if (target) falseAlpha else trueAlpha }
-                    .drawBehind { outgoingSnapshot.draw(this) },
+                    .drawBehind { outgoingSnapshot.draw(this, contentAlignment) },
             )
         }
         key(target) {
