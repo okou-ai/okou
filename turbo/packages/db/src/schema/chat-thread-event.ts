@@ -91,10 +91,6 @@ export const chatThreadEvents = pgTable(
     }).$type<ChatThreadServiceTier | "ultrafast">(),
     /** Desktop workspace metadata for created and workspace_updated events. */
     workspace: jsonb("workspace").$type<ChatThreadWorkspaceColumn>(),
-    computerUseHostId: uuid("computer_use_host_id"),
-    cloudBrowserEnabled: boolean("cloud_browser_enabled")
-      .default(false)
-      .notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => {
@@ -112,10 +108,6 @@ export const chatThreadEvents = pgTable(
       check(
         "chat_thread_events_workspace_check",
         sql`${table.workspace} IS NULL OR (jsonb_typeof(${table.workspace}) = 'object' AND jsonb_typeof(${table.workspace} -> 'connectionId') = 'string' AND jsonb_typeof(${table.workspace} -> 'path') = 'string' AND char_length(${table.workspace} ->> 'path') > 0)`,
-      ),
-      check(
-        "chat_thread_events_computer_access_check",
-        sql`NOT (${table.cloudBrowserEnabled} AND ${table.computerUseHostId} IS NOT NULL)`,
       ),
       index("idx_chat_thread_events_user_org_created").on(
         table.userId,
