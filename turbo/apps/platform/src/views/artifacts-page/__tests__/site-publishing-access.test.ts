@@ -264,7 +264,9 @@ test("hosted-site-sharing-015 The dialog allows copying while banner preferences
 const invitedSiteId = "a9100000-0000-4000-8000-000000000054";
 
 function audienceControl() {
-  return screen.getByRole("combobox", { name: "Who can access" });
+  return screen.getByLabelText("Who can access", {
+    selector: '[role="combobox"]',
+  });
 }
 
 function chooseAudience(name: string) {
