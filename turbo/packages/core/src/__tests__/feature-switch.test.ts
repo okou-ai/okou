@@ -122,17 +122,6 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables Marketing prefill by default before and after workspace selection", () => {
-    const key = FeatureSwitchKey.MarketingPrefill;
-    for (const identity of [
-      { userId: "new-user" },
-      { userId: "existing-user", orgId: "external-org" },
-    ]) {
-      expect(isFeatureEnabled(key, identity)).toBe(true);
-      expect(getAllFeatureStates(identity)[key]).toBe(true);
-    }
-  });
-
   it.each([FeatureSwitchKey.RemoteDevices, FeatureSwitchKey.ChatFollowupV2])(
     "enables %s for everyone and honors Lab overrides",
     (key) => {
