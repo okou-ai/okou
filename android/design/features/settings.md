@@ -503,7 +503,8 @@ server description as wrapping bodyMedium supporting text, and the default
 Material 3 Switch. The whole row owns one toggle action; do not repeat icons.
 Retain ordinary Settings surfaces, spacing, focus and 320dp/200% text wrapping.
 
-Use the shared ten-minute catalog memory cache on entry. Fresh reads refresh
+Use the shared [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+on entry. Fresh reads refresh
 silently; expired reentry uses first-read feedback. Foreground return retains
 current content, showing refresh progress only when stale. Do not load
 the catalog during startup. Each toggle submits
