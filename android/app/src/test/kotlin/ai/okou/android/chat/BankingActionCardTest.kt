@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -183,6 +184,8 @@ class BankingActionCardTest {
                 compose.waitUntilAtLeastOneExists(hasText("Connect bank"), 5_000)
                 compose.onNodeWithText("Connect bank").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Waiting for bank connection…"), 5_000)
+                compose.onNodeWithText("Connect bank").assertIsEnabled()
+                compose.onNodeWithText("Select accounts").assertDoesNotExist()
                 assertEquals(
                     "https://connect.finicity.com/fixture",
                     shadowOf(compose.activity).nextStartedActivity.dataString,
@@ -245,7 +248,13 @@ class BankingActionCardTest {
 
     @Test
     fun accountSelectionDurationAndExplicitContinueUseTheRealTransport() {
+        val enteredSave = CountDownLatch(1)
+        val releaseSave = CountDownLatch(1)
         BankingApiFixture().use { api ->
+            api.beforeWrite = {
+                enteredSave.countDown()
+                assertTrue(releaseSave.await(10, TimeUnit.SECONDS))
+            }
             val store = ViewModelStore()
             try {
                 render(api, store)
@@ -255,6 +264,10 @@ class BankingActionCardTest {
                 compose.onNodeWithText("7 days").performClick()
                 compose.onNodeWithText("24 hours").performClick()
                 compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntil(5_000) { enteredSave.count == 0L }
+                compose.onNodeWithText("Saving…").assertIsNotEnabled()
+                compose.onNodeWithText("Cancel").assertIsNotEnabled()
+                releaseSave.countDown()
                 compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
                 assertTrue(api.composer.inputs.isEmpty())
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
@@ -266,6 +279,7 @@ class BankingActionCardTest {
                     .performClick()
                 compose.waitForIdle()
                 compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+                assertTrue(compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isEmpty())
                 assertEquals(1, api.composer.inputs.size)
                 assertTrue(
                     api.requests
@@ -276,6 +290,7 @@ class BankingActionCardTest {
                         .contains("\"24h\""),
                 )
             } finally {
+                releaseSave.countDown()
                 compose.runOnIdle { store.clear() }
             }
         }

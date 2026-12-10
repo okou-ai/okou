@@ -99,7 +99,7 @@ internal fun BankingActionCard(
             val sent = state.continuations[key.clientEventId] == BankingContinuation.Sent
             val hasPrimary = state.unconfirmed != null || state.status != null
             val showManage =
-                state.status?.connection != null &&
+                state.hasManageableAccounts &&
                     (state.matches(block.request) || state.unconfirmed != null)
             if (hasPrimary || showManage) {
                 ConversationActionButtons {
@@ -135,7 +135,7 @@ internal fun BankingActionCard(
                                     ),
                                 )
                             }
-                        state.status?.connection == null ->
+                        !state.hasManageableAccounts ->
                             Button(
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,

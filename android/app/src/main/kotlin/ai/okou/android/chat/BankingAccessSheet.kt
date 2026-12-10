@@ -10,7 +10,6 @@ import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -25,10 +24,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun BankingAccessSheet(
@@ -68,21 +68,22 @@ internal fun BankingAccessSheet(
         title = stringResource(R.string.banking_title),
         onDismiss = dismiss,
         contentKey = key,
+        dismissible = !state.busy,
         pinActions = true,
         fullScreenInShortWindow = true,
         actions = {
             OkouFormActions(
                 cancelLabel = stringResource(R.string.settings_cancel),
                 confirmLabel =
-                    stringResource(
-                        when {
-                            continuation == BankingContinuation.Sending -> R.string.composer_sending
-                            state.busy -> R.string.settings_saving
-                            needsCheck -> R.string.banking_check
-                            showEditor -> R.string.banking_allow
-                            else -> R.string.banking_continue
-                        },
-                    ),
+                    when {
+                        continuation == BankingContinuation.Sending ->
+                            stringResource(R.string.composer_sending)
+                        state.busy -> stringResource(R.string.settings_saving)
+                        needsCheck -> stringResource(R.string.banking_check)
+                        showEditor -> stringResource(R.string.banking_allow)
+                        continuation == BankingContinuation.Sent -> null
+                        else -> stringResource(R.string.banking_continue)
+                    },
                 cancel = dismiss,
                 confirm = {
                     when {
@@ -100,6 +101,7 @@ internal fun BankingAccessSheet(
                         (if (needsCheck) !state.reading
                         else if (showEditor) ids.isNotEmpty()
                         else state.matches(request) && continuation != BankingContinuation.Sent),
+                cancelEnabled = !state.busy,
                 confirmLayoutLabels =
                     listOf(
                         stringResource(R.string.banking_allow),
@@ -116,8 +118,12 @@ internal fun BankingAccessSheet(
             ListItemDefaults.colors(
                 containerColor = Color.Transparent,
                 disabledContainerColor = Color.Transparent,
+                selectedContainerColor = Color.Transparent,
+                selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        val rowShape = workspaceToolListItemShapes().focusedShape
+        val rowShapes = workspaceToolListItemShapes()
         val focusColor = MaterialTheme.colorScheme.onSurface
         ConversationActionText(request.reason)
         ConversationActionText(stringResource(R.string.banking_scope))
@@ -168,13 +174,20 @@ internal fun BankingAccessSheet(
                         )
                         .joinToString(" · ")
                 ListItem(
+                    checked = checked,
+                    onCheckedChange = { next ->
+                        selected = if (next) ids + account.id else ids - account.id
+                    },
                     modifier =
                         Modifier.fillMaxWidth()
-                            .clip(rowShape)
-                            .updateFocusOutline(rowShape, focusColor, keyboardOnly = true)
-                            .toggleable(checked, enabled = enabled, role = Role.Checkbox) {
-                                selected = if (checked) ids - account.id else ids + account.id
-                            },
+                            .semantics { role = Role.Checkbox }
+                            .updateFocusOutline(
+                                rowShapes.focusedShape,
+                                focusColor,
+                                keyboardOnly = true,
+                            ),
+                    enabled = enabled,
+                    shapes = rowShapes,
                     colors = rowColors,
                     supportingContent = details.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
                     trailingContent = {

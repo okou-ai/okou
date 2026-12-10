@@ -115,6 +115,11 @@ internal data class BankingState(
     val healthyAccounts
         get() = status?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
 
+    val hasManageableAccounts: Boolean
+        get() =
+            healthyAccounts.isNotEmpty() ||
+                status?.connection?.repairInstitutions?.isNotEmpty() == true
+
     val activeGrant
         get() = status?.grant?.takeIf { it.status == BankingWorkspaceStatusGrantStatus.ACTIVE }
 

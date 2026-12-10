@@ -144,7 +144,18 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                             )
                     }
                     path.endsWith("/connect-sessions") ->
-                        status = status.copy(session = bankingStatusFixture(pending = true).session)
+                        status =
+                            status.copy(
+                                connection =
+                                    status.connection
+                                        ?: BankingWorkspaceStatusConnection(
+                                            BANK_CONNECTION,
+                                            BankingWorkspaceStatusConnectionStatus.ACTIVE,
+                                            emptyList(),
+                                            emptyList(),
+                                        ),
+                                session = bankingStatusFixture(pending = true).session,
+                            )
                 }
             }
             if (mutationStatus != 200)
