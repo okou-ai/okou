@@ -5,6 +5,9 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKin
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -277,6 +280,79 @@ class BrowserUserActionModelTest {
             val stale = model.settled { it.action?.state == ActionState.STALE }
             assertNull(stale.editor)
             assertNull(stale.problem)
+        }
+    }
+
+    @Test
+    fun dismissCancelsPreflightPauseCancelsReadAndQueuedCheckKeepsExplicitFlag() = runTest {
+        withModel { api, model, _ ->
+            val firstEntered = CompletableDeferred<Unit>()
+            val releaseFirst = CountDownLatch(1)
+            var call = 0
+            api.preflight = {
+                call++
+                if (call == 1) {
+                    firstEntered.complete(Unit)
+                    releaseFirst.await(5, TimeUnit.SECONDS)
+                    jsonResponse("""{"error":{"code":"BAD","message":"Stale"}}""")
+                        .setResponseCode(500)
+                } else {
+                    jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
+                }
+            }
+            try {
+                model.open(request, "card")
+                firstEntered.await()
+                model.dismiss(request)
+                val dismissed = model.settled { it.editor == null }
+                assertTrue(dismissed.canStart)
+                model.open(request, "card")
+                val reopened = model.settled { it.editor?.form != null }
+                assertNull(reopened.editor?.problem)
+                releaseFirst.countDown()
+                assertNull(model.settled { it.editor?.form != null }.editor?.problem)
+            } finally {
+                releaseFirst.countDown()
+            }
+        }
+        withModel(
+            recovered = mapOf(request.token to BrowserActionRecovery(BrowserActionWrite.Apply)),
+        ) { api, model, changes ->
+            val readEntered = CompletableDeferred<Unit>()
+            val releaseRead = CountDownLatch(1)
+            var blocked = true
+            api.beforeRead = {
+                if (blocked) {
+                    blocked = false
+                    readEntered.complete(Unit)
+                    releaseRead.await(5, TimeUnit.SECONDS)
+                }
+            }
+            try {
+                changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
+                readEntered.await()
+                model.check(request)
+                releaseRead.countDown()
+                assertTrue(model.settled { it.canStart }.canStart)
+            } finally {
+                releaseRead.countDown()
+            }
+        }
+        withModel { api, model, changes ->
+            val readEntered = CompletableDeferred<Unit>()
+            val releaseRead = CountDownLatch(1)
+            api.beforeRead = {
+                readEntered.complete(Unit)
+                releaseRead.await(5, TimeUnit.SECONDS)
+            }
+            try {
+                changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
+                readEntered.await()
+                model.pause(request)
+                assertNull(model.settled { it.operation == null }.operation)
+            } finally {
+                releaseRead.countDown()
+            }
         }
     }
 

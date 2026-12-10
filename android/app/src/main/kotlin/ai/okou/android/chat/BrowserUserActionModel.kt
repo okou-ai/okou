@@ -13,6 +13,8 @@ import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -110,7 +112,7 @@ internal constructor(
     private val visible = VisibleConversationCards<BrowserUserActionRequest>()
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
     private val jobs = mutableMapOf<String, Job>()
-    private val invalidated = mutableSetOf<String>()
+    private val invalidated = mutableMapOf<String, Boolean>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
     private val recovery = recovered.toMutableMap()
     private var retired = false
@@ -143,10 +145,16 @@ internal constructor(
     internal fun unmount(request: BrowserUserActionRequest, source: String, recreating: Boolean) {
         mounted.leave(request)
         if (!recreating && current(request)?.editor?.source == source) {
-            update(request) { it.copy(editor = null) }
             returnedFiles.remove(request.token)
+            val cancelled = cancelEditorJob(request)
+            update(request) {
+                it.copy(editor = null, operation = if (cancelled) null else it.operation)
+            }
+            prune(request)
+            if (cancelled) drainInvalidation(request)
+        } else {
+            prune(request)
         }
-        prune(request)
     }
 
     internal fun resume(request: BrowserUserActionRequest) {
@@ -155,6 +163,15 @@ internal constructor(
 
     internal fun pause(request: BrowserUserActionRequest) {
         visible.leave(request)
+        if (
+            request !in visible.keys &&
+                current(request)?.operation == BrowserActionOperation.Reading
+        ) {
+            jobs.remove(request.token)?.cancel()
+            invalidated.remove(request.token)
+            update(request) { it.copy(operation = null) }
+            prune(request)
+        }
     }
 
     internal fun check(request: BrowserUserActionRequest) {
@@ -163,9 +180,17 @@ internal constructor(
 
     internal fun open(request: BrowserUserActionRequest, source: String) {
         if (current(request)?.canStart != true) return
+        if (
+            entries.value.values.any {
+                it.editor != null &&
+                    (it.operation == BrowserActionOperation.Uploading ||
+                        it.operation == BrowserActionOperation.Applying)
+            }
+        )
+            return
         // A URL can appear twice; only the card which opened the editor presents it.
         for (entry in entries.value.values) {
-            if (entry.editor != null) update(entry.request) { it.copy(editor = null) }
+            if (entry.editor != null) dismiss(entry.request)
         }
         update(request) { it.copy(editor = BrowserActionEditor(source)) }
         preflight(request)
@@ -179,7 +204,12 @@ internal constructor(
         )
             return
         returnedFiles.remove(request.token)
-        update(request) { it.copy(editor = null) }
+        val cancelled = cancelEditorJob(request)
+        update(request) {
+            it.copy(editor = null, operation = if (cancelled) null else it.operation)
+        }
+        prune(request)
+        if (cancelled) drainInvalidation(request)
     }
 
     internal fun preflight(request: BrowserUserActionRequest) {
@@ -188,6 +218,7 @@ internal constructor(
             updateEditor(request) { it.copy(problem = null) }
             try {
                 val checked = service.preflight(request)
+                currentCoroutineContext().ensureActive()
                 if (checked.state == ActionState.PENDING) {
                     update(request) { it.copy(action = checked, problem = null) }
                     updateEditor(request) {
@@ -197,10 +228,12 @@ internal constructor(
                     publishAction(request, checked)
                 }
             } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
                 if (surfaceAccessFailure(request, error)) return@run
                 updateEditor(request) { it.copy(problem = BrowserEditorProblem.CheckFailed) }
-                if (error is ApiFailure.Http && error.status == 409) invalidated += request.token
+                if (error is ApiFailure.Http && error.status == 409) markInvalidated(request.token)
             } catch (_: BrowserActionMismatch) {
+                currentCoroutineContext().ensureActive()
                 unavailable(request)
             }
         }
@@ -239,6 +272,7 @@ internal constructor(
         run(request, BrowserActionOperation.PickingFiles) {
             try {
                 val files = service.inspectFiles(uris, field.control.multiple == true)
+                currentCoroutineContext().ensureActive()
                 updateEditor(request) { editor ->
                     editor.copy(
                         form =
@@ -259,6 +293,7 @@ internal constructor(
                     )
                 }
             } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
                 pickerUnavailable(request)
             }
         }
@@ -296,10 +331,11 @@ internal constructor(
                     if (!surfaceAccessFailure(request, error)) {
                         pickerUnavailable(request)
                         if (error is ApiFailure.Http && error.status == 409)
-                            invalidated += request.token
+                            markInvalidated(request.token)
                     }
                     return@run
                 } catch (_: IOException) {
+                    currentCoroutineContext().ensureActive()
                     pickerUnavailable(request)
                     return@run
                 }
@@ -362,6 +398,26 @@ internal constructor(
         }
     }
 
+    private fun markInvalidated(token: String, explicit: Boolean = false) {
+        invalidated[token] = (invalidated[token] == true) || explicit
+    }
+
+    private fun cancelEditorJob(request: BrowserUserActionRequest): Boolean {
+        val operation = current(request)?.operation
+        if (
+            operation != BrowserActionOperation.Preflight &&
+                operation != BrowserActionOperation.PickingFiles
+        )
+            return false
+        jobs.remove(request.token)?.cancel()
+        return true
+    }
+
+    private fun drainInvalidation(request: BrowserUserActionRequest) {
+        val explicit = invalidated.remove(request.token) ?: return
+        if (request in visible.keys) refresh(request, explicit = explicit)
+    }
+
     private fun run(
         request: BrowserUserActionRequest,
         operation: BrowserActionOperation,
@@ -369,19 +425,21 @@ internal constructor(
     ) {
         if (retired || current(request) == null || request.token in jobs) return
         update(request) { it.copy(operation = operation) }
-        val job =
+        lateinit var job: Job
+        job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     action()
                 } finally {
-                    jobs.remove(request.token)
-                    update(request) { it.copy(operation = null) }
-                    returnedFiles.remove(request.token)?.let { (key, uris) ->
-                        pickFiles(request, key, uris)
+                    if (jobs[request.token] === job) {
+                        jobs.remove(request.token)
+                        update(request) { it.copy(operation = null) }
+                        returnedFiles.remove(request.token)?.let { (key, uris) ->
+                            pickFiles(request, key, uris)
+                        }
+                        prune(request)
+                        drainInvalidation(request)
                     }
-                    prune(request)
-                    if (invalidated.remove(request.token) && request in visible.keys)
-                        refresh(request)
                 }
             }
         jobs[request.token] = job
@@ -407,21 +465,24 @@ internal constructor(
             return
         }
         if (request.token in jobs) {
-            invalidated += request.token
+            markInvalidated(request.token, explicit)
             return
         }
         run(request, BrowserActionOperation.Reading) {
             try {
                 val action =
                     readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
+                currentCoroutineContext().ensureActive()
                 val write = publishAction(request, action, settlePending = explicit)
                 val proofNeeded = current(request)?.followup == BrowserFollowup.NeedsProof
                 if (write?.settled == action.state && !proofNeeded) deliver(request, action)
                 else if (proofNeeded) checkFollowup(request, action, explicit)
             } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
                 if (!surfaceAccessFailure(request, error))
                     update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
             } catch (_: BrowserActionMismatch) {
+                currentCoroutineContext().ensureActive()
                 unavailable(request)
             }
         }
@@ -503,7 +564,7 @@ internal constructor(
                                     problem = BrowserActionProblem.WriteFailed,
                                 )
                             }
-                            invalidated += request.token
+                            markInvalidated(request.token)
                         }
                     }
                 }
