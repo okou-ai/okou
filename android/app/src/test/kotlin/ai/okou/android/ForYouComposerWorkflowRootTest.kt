@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -48,13 +49,21 @@ class ForYouComposerWorkflowRootTest : ForYouRootFixture() {
     @Test
     fun acceptedDirectionRecordsItsWorkflowInRecentHistory() {
         val workflows = ComposerWorkflowApiFixture(feed.composer)
-        workflows.recent = listOf(ComposerWorkflowApiFixture.ReviewId)
         openDirection()
-        compose.onNodeWithTag("message_input").performTextInput("/release-check ")
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextInput("/release-c")
+        awaitText("/release-check")
+        compose.onNodeWithText("/release-check").performClick()
+        input.assertTextContains("/release-check ")
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(
+            "/release-check ",
+            feed.composer.inputs.values.single().getValue("prompt").jsonPrimitive.content,
+        )
         compose.waitUntil(5_000) {
-            workflows.recent.first() == ComposerWorkflowApiFixture.ReleaseId
+            shadowOf(Looper.getMainLooper()).idle()
+            workflows.recentWrites.isNotEmpty()
         }
         assertEquals(listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)), workflows.recentWrites)
     }
