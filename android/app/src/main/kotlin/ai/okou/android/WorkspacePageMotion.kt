@@ -299,12 +299,12 @@ internal class WorkspacePageSnapshot(
                         }
                     }
                 }
+                scope.drawLayer(layer)
+                recordedSize = IntSize(width, height)
+                hasContent = true
             } finally {
                 recording = false
             }
-            recordedSize = IntSize(width, height)
-            hasContent = true
-            scope.drawLayer(layer)
         } else {
             releaseHardwareLayer()
             val picture = Picture()
