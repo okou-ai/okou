@@ -1,0 +1,37 @@
+ALTER TABLE "run_model_catalog" ADD COLUMN "short_name" varchar(128);--> statement-breakpoint
+UPDATE "run_model_catalog"
+SET "short_name" = CASE "model"
+  WHEN 'auto' THEN 'Okou'
+  WHEN 'okou-1.0' THEN 'Okou'
+  WHEN 'claude-fable-5-2' THEN 'Fable 5.2'
+  WHEN 'claude-fable-5-1' THEN 'Fable 5.1'
+  WHEN 'claude-fable-5' THEN 'Fable 5'
+  WHEN 'claude-opus-5-5' THEN 'Opus 5.5'
+  WHEN 'claude-opus-5' THEN 'Opus 5'
+  WHEN 'claude-opus-4-8' THEN 'Opus 4.8'
+  WHEN 'claude-sonnet-5-5' THEN 'Sonnet 5.5'
+  WHEN 'claude-sonnet-5' THEN 'Sonnet 5'
+  WHEN 'claude-haiku-5-5' THEN 'Haiku 5.5'
+  WHEN 'claude-sonnet-4-6' THEN 'Sonnet 4.6'
+  WHEN 'gpt-6.2-astra' THEN '6.2 Astra'
+  WHEN 'gpt-6.2-sol' THEN '6.2 Sol'
+  WHEN 'gpt-6-astra' THEN '6 Astra'
+  WHEN 'gpt-6.1-sol' THEN '6.1 Sol'
+  WHEN 'gpt-6.1-terra' THEN '6.1 Terra'
+  WHEN 'gpt-6-sol' THEN '6 Sol'
+  WHEN 'gpt-6-luna' THEN '6 Luna'
+  WHEN 'gpt-5.6-sol' THEN '5.6 Sol'
+  WHEN 'gpt-5.6-luna' THEN '5.6 Luna'
+  WHEN 'gpt-5.5' THEN '5.5'
+  WHEN 'deepseek-v4.1-flash' THEN 'V4.1 Flash'
+  WHEN 'deepseek-v4-pro' THEN 'V4 Pro'
+  WHEN 'deepseek-v4-flash' THEN 'V4 Flash'
+  WHEN 'gpt-5.6-terra' THEN '5.6 Terra'
+  WHEN 'okou-1.0-pro' THEN 'Okou Pro'
+  WHEN 'okou-1.0-max' THEN 'Okou Max'
+  WHEN 'gemini-4-neon' THEN 'Neon'
+  WHEN 'gemini-4-carbon' THEN 'Carbon'
+  WHEN 'gemini-4-hydrogen' THEN 'Hydrogen'
+  ELSE "display_name"
+END;--> statement-breakpoint
+ALTER TABLE "run_model_catalog" ALTER COLUMN "short_name" SET NOT NULL;

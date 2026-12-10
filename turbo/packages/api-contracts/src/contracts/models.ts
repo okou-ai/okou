@@ -40,6 +40,13 @@ export const v2ModelItemSchema = object({
   id: runModelIdSchema,
   name: string(),
   provider: v2ModelProviderSchema,
+  /**
+   * Short display label for compact controls such as the composer trigger.
+   * Rollout fallback (surface: new web/app -> old API): optional only while an
+   * API build predating `shortName` may still serve or remain a rollback target;
+   * make required after that API is no longer serving or retained for rollback.
+   */
+  shortName: string().optional(),
   /** Defaults to "available" when omitted. */
   availability: v2ModelAvailabilitySchema.optional(),
   /** Final selectable reasoning efforts for the caller's execution route. */

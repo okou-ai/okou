@@ -6,6 +6,7 @@ import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 interface CatalogRow {
   model: string;
   display_name: string;
+  short_name: string;
   sort_order: number;
   replaced_by: string | null;
   built_in_on_restricted_plans: boolean | null;
@@ -74,6 +75,7 @@ function assertCatalogRows(rows: readonly CatalogRow[]): void {
   );
   for (const row of rows) {
     assert.ok(row.display_name.length > 0, row.model);
+    assert.ok(row.short_name.length > 0, `${row.model}: short_name`);
     // Each replacement chain ends at an active model without cycles.
     const seen = new Set<string>();
     let current: CatalogRow | undefined = row;
@@ -213,7 +215,7 @@ export async function validateModelCatalogSeed(
   await client.connect();
   try {
     const catalog = await client.query<CatalogRow>(
-      `SELECT model, display_name, sort_order, replaced_by,
+      `SELECT model, display_name, short_name, sort_order, replaced_by,
          built_in_on_restricted_plans
        FROM run_model_catalog ORDER BY sort_order, model`,
     );

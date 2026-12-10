@@ -59,13 +59,13 @@ test("The Image picker keeps the chat model available as an icon until Image is 
   configureChatModel();
   await openHome();
   const trigger = await composerModelTrigger(chatModel);
-  expect(trigger).toHaveTextContent("GPT 5.6 Sol");
+  expect(trigger).toHaveTextContent("5.6 Sol");
   expect(
     screen.queryByRole("combobox", { name: "Image generation" }),
   ).toBeNull();
   click(await findFastControl("button", "Image"));
   await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
-  expect(trigger).not.toHaveTextContent("GPT 5.6 Sol");
+  expect(trigger).not.toHaveTextContent("5.6 Sol");
   click(trigger);
   await screen.findByRole("dialog", { name: "Chat models" });
   await closeModelPanel();
@@ -74,7 +74,7 @@ test("The Image picker keeps the chat model available as an icon until Image is 
     screen.queryByRole("combobox", { name: "Image generation" }),
   ).toBeNull();
   await expect(composerModelTrigger(chatModel)).resolves.toHaveTextContent(
-    "GPT 5.6 Sol",
+    "5.6 Sol",
   );
 });
 
@@ -87,7 +87,7 @@ test("The composer retains its chat model label in Image mode when the switch is
     screen.queryByRole("combobox", { name: "Image generation" }),
   ).toBeNull();
   await expect(composerModelTrigger(chatModel)).resolves.toHaveTextContent(
-    "GPT 5.6 Sol",
+    "5.6 Sol",
   );
 });
 

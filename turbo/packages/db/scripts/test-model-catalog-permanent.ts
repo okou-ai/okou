@@ -37,10 +37,10 @@ export async function validatePermanentModelCatalogConstraints(
   ) {
     await client.query(
       `INSERT INTO run_model_catalog (
-         model, display_name, sort_order, lineage_rank,
+         model, display_name, short_name, sort_order, lineage_rank,
          replaced_by, replaced_by_lineage_rank
        )
-       SELECT $1, $1, 1, $2, target.model, target.lineage_rank
+       SELECT $1, $1, $1, 1, $2, target.model, target.lineage_rank
        FROM (SELECT 1) AS one
        LEFT JOIN run_model_catalog AS target ON target.model = $3`,
       [
@@ -52,9 +52,9 @@ export async function validatePermanentModelCatalogConstraints(
   }
 
   const insertReplaced = `INSERT INTO run_model_catalog (
-      model, display_name, sort_order, lineage_rank, replaced_by,
+      model, display_name, short_name, sort_order, lineage_rank, replaced_by,
       replaced_by_lineage_rank
-    ) VALUES ($1, $1, 1, $2, $3, $4)`;
+    ) VALUES ($1, $1, $1, 1, $2, $3, $4)`;
   const retire =
     "UPDATE run_model_catalog SET replaced_by = $2, replaced_by_lineage_rank = $3 WHERE model = $1";
   const replacementFk = {

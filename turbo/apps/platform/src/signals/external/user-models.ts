@@ -263,6 +263,23 @@ export function userModelDisplayName(
   return findUserModel(data, model)?.name ?? model;
 }
 
+export function userModelShortName(
+  data: V2ModelsResponse | null | undefined,
+  model: string | null | undefined,
+): string {
+  if (model === null || model === undefined || isAutoSelectedModel(model)) {
+    return i18n.t(($) => {
+      return $.settings.models.picker.auto;
+    });
+  }
+  const entry = findUserModel(data, model);
+  // Rollout fallback (surface: new web/app -> old API): an older API build
+  // predating `shortName` omits it. Remove the `entry?.shortName ??` fallback
+  // once that API is neither serving nor retained as a production rollback
+  // target.
+  return entry?.shortName ?? entry?.name ?? model;
+}
+
 export function v2ModelProviderIconType(
   provider: V2ModelProvider,
 ): ModelProviderType {

@@ -1,3 +1,4 @@
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -136,4 +137,48 @@ test("chat-composer-model-panel-003 the model panel groups linked models and lis
   expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
   expect(ui.getByText("Connect")).toBeInTheDocument();
   expect(ui.getByText("Manage plans")).toBeInTheDocument();
+});
+
+test("the composer trigger displays shortName while the panel list keeps the full model name", async () => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+    return respond(200, {
+      preference: {
+        selectedModel: "gemini-4-neon",
+        serviceTier: null,
+        modelSettings: { "gemini-4-neon": { effort: "high" } },
+        selectedImageModel: null,
+      },
+      models: [
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
+        {
+          id: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          shortName: "Neon",
+          provider: "antigravity",
+          efforts: ["low", "medium", "high", "xhigh"],
+          defaultEffort: "medium",
+        },
+        {
+          id: "gemini-4-carbon",
+          name: "Gemini 4 Carbon",
+          provider: "antigravity",
+          efforts: ["low", "medium", "high"],
+          defaultEffort: "medium",
+        },
+      ],
+    });
+  });
+  await setupPage({ context, path: "/" });
+  const trigger = await composerModelTrigger("Gemini 4 Neon, High");
+  expect(trigger).toHaveTextContent("Neon");
+  expect(trigger).toHaveTextContent("· High");
+  expect(trigger).not.toHaveTextContent("Gemini 4 Neon");
+  const panel = await openModelPanel("Gemini 4 Neon, High");
+  await expect(findModelOption("Gemini 4 Neon", panel)).resolves.toBeChecked();
+  // Rollout fallback (surface: new web/app -> old API): falls back to full
+  // name when an older API omits shortName. Remove with the fallback once
+  // pre-shortName API builds are no longer serving or retained for rollback.
+  click(await findModelOption("Gemini 4 Carbon", panel));
+  const carbonTrigger = await composerModelTrigger("Gemini 4 Carbon, Medium");
+  expect(carbonTrigger).toHaveTextContent("Gemini 4 Carbon");
 });

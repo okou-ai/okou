@@ -40,6 +40,7 @@ export const runModelCatalog = pgTable(
   {
     model: varchar("model", { length: 255 }).primaryKey(),
     displayName: varchar("display_name", { length: 128 }).notNull(),
+    shortName: varchar("short_name", { length: 128 }).notNull(),
     sortOrder: integer("sort_order").notNull(),
     replacedBy: varchar("replaced_by", { length: 255 }),
     /** Acyclicity rank: every replacement hop strictly increases it. */

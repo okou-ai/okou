@@ -14788,6 +14788,7 @@ data class UserModelsModelsItem(
     val `id`: String,
     val `name`: String,
     val `provider`: UserModelsModelsItemProvider,
+    val `shortName`: String? = null,
     val `availability`: UserModelsModelsItemAvailability? = null,
     val `efforts`: List<UserModelsModelsItemEffortsItem>? = null,
     val `defaultEffort`: UserModelsModelsItemDefaultEffort? = null,
