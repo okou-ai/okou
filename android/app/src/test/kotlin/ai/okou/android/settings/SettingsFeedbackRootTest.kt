@@ -13,6 +13,7 @@ import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
 import android.content.Intent
+import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -344,12 +345,28 @@ class SettingsFeedbackRootTest {
             compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
             compose.onNodeWithText("Personal chat").performClick()
             compose.waitUntilExactlyOneExists(hasText("Open Model accounts"), 10_000)
+            val settingsModel = compose.runOnIdle {
+                checkNotNull(
+                        ViewModelProvider(compose.activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready,
+                    )
+                    .settings
+            }
+            compose.waitUntil("Conversation debug switch read settles", 10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                app.settings.featureSwitchReads.get() > 0 &&
+                    settingsModel.uiState.value.debugOptions.value == false
+            }
+            val readsBeforeModelAccounts = app.settings.featureSwitchReads.get()
             compose.onNodeWithTag("message_input").performTextInput("Draft to preserve")
 
             compose.onNodeWithText("Open Model accounts").performClick()
             compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
             compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
             compose.onNodeWithText("Google AI").assertIsDisplayed()
+            assertEquals(readsBeforeModelAccounts, app.settings.featureSwitchReads.get())
 
             compose.onNodeWithContentDescription("Back").performClick()
             val openAction =
@@ -359,7 +376,6 @@ class SettingsFeedbackRootTest {
                     .assertIsNotFocused()
             compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
             compose.onNodeWithText("Default model").assertDoesNotExist()
-            assertEquals(0, app.settings.featureSwitchReads.get())
 
             openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             openAction.assertIsFocused().performKeyInput { pressKey(Key.Enter) }

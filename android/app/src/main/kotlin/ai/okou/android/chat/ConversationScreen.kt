@@ -163,6 +163,7 @@ internal fun ConversationRoute(
     onShareReply: ((String) -> Boolean)? = null,
     shareReplyId: String? = null,
     usageAuthorized: Boolean = true,
+    debugRunLinksEnabled: Boolean = false,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -610,6 +611,11 @@ internal fun ConversationRoute(
                 return null
             return { open(reply.message.id) }
         }
+        fun debugRunId(entry: ConversationMessage): String? =
+            if (!debugRunLinksEnabled || shareVisit != null || !entry.turnEnd) null
+            else
+                entry.message.runId?.takeIf { it.isNotBlank() }
+                    ?: entry.replyTarget?.message?.runId?.takeIf { it.isNotBlank() }
         fun entryHasReplyActions(entry: ConversationMessage): Boolean {
             if (shareVisit != null) return false
             val usageRun = usageAnchors[entry.key]
@@ -618,6 +624,7 @@ internal fun ConversationRoute(
                 canShare = shareReplyAction(entry) != null,
                 usageHint = usageHints[usageRun],
                 usageResult = usageResults[usageRun],
+                debugRunId = debugRunId(entry),
             )
         }
         val tail = timeline.firstOrNull()
@@ -1177,6 +1184,7 @@ internal fun ConversationRoute(
                                     ) {
                                         val shareAction = shareReplyAction(entry)
                                         val usageRun = usageAnchors[entry.key]
+                                        val entryDebugRunId = debugRunId(entry)
                                         val hasReplyActions =
                                             shareVisit == null &&
                                                 hasVisibleReplyActions(
@@ -1184,6 +1192,7 @@ internal fun ConversationRoute(
                                                     canShare = shareAction != null,
                                                     usageHint = usageHints[usageRun],
                                                     usageResult = usageResults[usageRun],
+                                                    debugRunId = entryDebugRunId,
                                                 )
                                         val spaceFinalFrame =
                                             hasReplyActions ||
@@ -1239,7 +1248,11 @@ internal fun ConversationRoute(
                                         }
                                         if (shareVisit == null) {
                                             val reply = entry.replyTarget
-                                            if (reply != null || usageRun != null) {
+                                            if (
+                                                reply != null ||
+                                                    usageRun != null ||
+                                                    entryDebugRunId != null
+                                            ) {
                                                 ConversationReplyActions(
                                                     reply?.message,
                                                     visibleArtifacts,
@@ -1255,6 +1268,7 @@ internal fun ConversationRoute(
                                                         usageRun != null &&
                                                             usageRun == usageSelection,
                                                     active = visible,
+                                                    debugRunId = entryDebugRunId,
                                                 )
                                             }
                                         }

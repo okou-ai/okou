@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -42,6 +43,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -56,6 +58,13 @@ import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+private const val RUN_DEBUG_BASE_URL = "https://debug.okou.ai/runs"
+
+internal fun runDebugUrl(runId: String): HttpUrl =
+    RUN_DEBUG_BASE_URL.toHttpUrl().newBuilder().addPathSegment(runId).build()
 
 private val ReplyActionStartInset =
     (IconButtonDefaults.extraSmallContainerSize().width - IconButtonDefaults.extraSmallIconSize) / 2
@@ -89,10 +98,16 @@ internal fun hasVisibleReplyActions(
     canShare: Boolean,
     usageHint: String?,
     usageResult: RunUsageResult?,
+    debugRunId: String? = null,
 ): Boolean {
+    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
-    return reply?.hasCopyableReplyText() == true || canShare || credits != null || waiting
+    return debugRun != null ||
+        reply?.hasCopyableReplyText() == true ||
+        canShare ||
+        credits != null ||
+        waiting
 }
 
 @Composable
@@ -107,11 +122,13 @@ internal fun ConversationReplyActions(
     onUsage: () -> Unit,
     usageOpened: Boolean,
     active: Boolean = true,
+    debugRunId: String? = null,
 ) {
+    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
-    if (copy == null && onShare == null && credits == null && !waiting) return
+    if (debugRun == null && copy == null && onShare == null && credits == null && !waiting) return
 
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
@@ -151,6 +168,17 @@ internal fun ConversationReplyActions(
             verticalArrangement = Arrangement.spacedBy(ReplyActionWrappedRowGap),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
+            if (debugRun != null) {
+                val context = LocalContext.current
+                val currentDebugRunId by rememberUpdatedState(debugRun)
+                val currentBrowserUnavailable by
+                    rememberUpdatedState(LocalConversationBrowserUnavailable.current)
+                ReplyIconButton(R.drawable.ic_monitoring, R.string.conversation_view_run_logs) {
+                    if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
+                        currentBrowserUnavailable?.invoke()
+                    }
+                }
+            }
             if (copy != null) {
                 val scope = rememberCoroutineScope()
                 val clipboard = LocalClipboard.current

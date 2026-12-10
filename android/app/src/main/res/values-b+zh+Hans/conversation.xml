@@ -35,6 +35,7 @@
     <string name="conversation_usage_image_recognition">图像识别</string>
     <string name="conversation_usage_translation">翻译</string>
     <string name="conversation_usage_unspecified">用量</string>
+    <string name="conversation_view_run_logs">查看运行日志</string>
     <string name="conversation_copy_reply">复制回复</string>
     <string name="conversation_reply_copied">已复制回复</string>
     <string name="conversation_reply_copy_failed">无法复制回复。</string>

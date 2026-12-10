@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -265,6 +266,159 @@ class DeveloperOptionsSettingsModelTest {
             closeOwners(firstStore, secondStore)
         }
     }
+
+    @Test
+    fun conversationRestoresCachedDebugStateRefreshesOnceAndResetsOnLeave() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val firstStore = ViewModelStore()
+        val secondStore = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.enabledFeatureSwitches = listOf("_debug")
+                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
+                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+
+                val first = settings(firstStore, api, cache = cache)
+                first.showConversation(true)
+                assertEquals(
+                    true,
+                    first.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                )
+                assertEquals(1, fixture.featureSwitchReads.get())
+
+                // Direct ModelAccounts entry while transitioning from a conversation adds no read.
+                first.visible(SettingsDestination.ModelAccounts)
+                first.showConversation(false)
+                runCurrent()
+                assertEquals(1, fixture.featureSwitchReads.get())
+
+                // Leaving both Settings and conversation resets the per-visit refresh latch.
+                first.visible(null)
+                runCurrent()
+
+                val releaseReopenRead = CompletableDeferred<Unit>()
+                fixture.enabledFeatureSwitches = emptyList()
+                val blockedService =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                            releaseReopenRead.await()
+                            return api.service.featureSwitches()
+                        }
+                    }
+                val reopened = settings(secondStore, api, cache = cache, service = blockedService)
+                reopened.showConversation(true)
+                val restored = reopened.uiState.first { it.debugOptions.value == true }
+                assertEquals(true, restored.debugOptions.value)
+                assertFalse(restored.debugOptions.initialFailure)
+
+                releaseReopenRead.complete(Unit)
+                assertEquals(
+                    false,
+                    reopened.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                )
+                assertEquals(2, fixture.featureSwitchReads.get())
+            }
+        } finally {
+            closeOwners(firstStore, secondStore)
+        }
+    }
+
+    @Test
+    fun directConversationToSettingsOverviewTransitionRefreshesDebugState() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.enabledFeatureSwitches = emptyList()
+                val model = settings(store, api)
+
+                model.showConversation(true)
+                assertEquals(
+                    false,
+                    model.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                )
+                assertFalse(model.debugEnabled.first { !it })
+                assertEquals(1, fixture.featureSwitchReads.get())
+
+                // OkouApp updates Settings visibility before conversation visibility on direct
+                // wide-screen transitions from an open conversation into Settings Overview.
+                fixture.enabledFeatureSwitches = listOf("_debug")
+                model.visible(SettingsDestination.Overview)
+                model.showConversation(false)
+                assertEquals(
+                    true,
+                    model.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                )
+                assertTrue(model.debugEnabled.first { it })
+                assertEquals(2, fixture.featureSwitchReads.get())
+
+                model.visible(SettingsDestination.DeveloperOptions)
+                runCurrent()
+                model.visible(SettingsDestination.Overview)
+                runCurrent()
+                assertEquals(2, fixture.featureSwitchReads.get())
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun directConversationToModelAccountsCancelsInFlightDebugReadWithoutLatchingSettings() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val fixture = SettingsApiFixture(api)
+                    fixture.enabledFeatureSwitches = listOf("_debug")
+                    val readStarted = CompletableDeferred<Unit>()
+                    val releaseRead = CompletableDeferred<Unit>()
+                    val readCancelled = CompletableDeferred<Unit>()
+                    val blockedService =
+                        object : WorkspaceSession by api.service {
+                            override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                                if (!readStarted.isCompleted) {
+                                    readStarted.complete(Unit)
+                                    try {
+                                        releaseRead.await()
+                                    } catch (cancelled: CancellationException) {
+                                        readCancelled.complete(Unit)
+                                        throw cancelled
+                                    }
+                                }
+                                return api.service.featureSwitches()
+                            }
+                        }
+                    val model = settings(store, api, service = blockedService)
+
+                    model.showConversation(true)
+                    readStarted.await()
+
+                    model.visible(SettingsDestination.ModelAccounts)
+                    model.showConversation(false)
+                    readCancelled.await()
+                    runCurrent()
+                    assertNull(model.uiState.value.debugOptions.value)
+                    assertFalse(model.debugEnabled.value)
+                    assertEquals(0, fixture.featureSwitchReads.get())
+
+                    // Navigating from ModelAccounts to Overview still refreshes once for Settings.
+                    releaseRead.complete(Unit)
+                    model.visible(SettingsDestination.Overview)
+                    assertEquals(
+                        true,
+                        model.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                    )
+                    assertTrue(model.debugEnabled.first { it })
+                    assertEquals(1, fixture.featureSwitchReads.get())
+                }
+            } finally {
+                closeOwners(store)
+            }
+        }
 
     private suspend fun closeOwners(vararg stores: ViewModelStore) {
         try {

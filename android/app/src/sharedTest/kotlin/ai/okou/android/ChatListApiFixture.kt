@@ -294,6 +294,7 @@ class ChatListApiFixture : Closeable {
                             jsonResponse(
                                 """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
                             )
+                        "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
                         "/api/indicators" -> indicators()
                         "/api/projects/snapshot" -> projects()
                         "/api/projects/events" -> projectEvents(request)
