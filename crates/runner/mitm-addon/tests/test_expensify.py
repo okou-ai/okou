@@ -76,6 +76,7 @@ def test_validates_job_before_attaching_credentials(route, job, allowed):
             expensify.prepare_request(**args)
         return
     headers, body = expensify.prepare_request(**args)
+    assert body is not None
     parsed = json.loads(parse_qs(body.decode())["requestJobDescription"][0])
     assert parsed["credentials"] == {"authToken": "host-only-token"}
     assert all(key.lower() != expensify.HEADER_NAME.lower() for key, _ in headers)

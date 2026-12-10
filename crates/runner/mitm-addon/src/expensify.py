@@ -137,7 +137,9 @@ def prepare_request(
         not isinstance(settings, dict) or settings.get("type") != operation[1]
     ):
         raise ValueError("Expensify input type does not match the authorized route")
-    if operation[0] == "get" and settings.keys() - _READ_FIELDS[operation[1]]:
+    if operation[0] == "get" and (
+        not isinstance(settings, dict) or settings.keys() - _READ_FIELDS[operation[1]]
+    ):
         raise ValueError("Unexpected Expensify read settings")
     # Replace the whole credentials object, including any caller-supplied keys.
     job["credentials"] = {"authToken": tokens[0]}
