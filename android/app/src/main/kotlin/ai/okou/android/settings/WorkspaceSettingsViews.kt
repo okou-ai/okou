@@ -9,6 +9,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMotion
+import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -339,7 +340,7 @@ internal fun githubCommitUrl(commitSha: String): HttpUrl =
 @Composable
 internal fun DeveloperOptionsPage(
     snackbar: SnackbarHostState,
-    commitSha: String = BuildConfig.GIT_COMMIT_SHA,
+    commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
     pushDiagnostics: @Composable (() -> Unit)? = null,
     featureSwitches: @Composable (() -> Unit)? = null,
 ) {
