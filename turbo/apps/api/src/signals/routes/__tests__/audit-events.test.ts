@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -309,6 +311,126 @@ describe("member audit history", () => {
           expiresAt,
         },
       }),
+    ]);
+  });
+
+  it("audits quick device approvals only when they grant or extend access", async () => {
+    const owner = actor();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+    await signIn(owner);
+    mockNow(new Date("2026-12-10T08:00:00.000Z"));
+    const thread = await accept(
+      setupApp({ context, routes: chatThreadCreateRoutes })(
+        chatThreadsContract,
+      ).create({ headers, body: { model: null } }),
+      [201],
+    );
+    const deviceId = randomUUID();
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    await accept(
+      devices.create({
+        headers,
+        body: { id: deviceId, displayName: "Approval device" },
+      }),
+      [201],
+    );
+    const approve = async () => {
+      return (
+        await accept(
+          devices.approve({
+            headers,
+            params: { threadId: thread.body.id },
+            body: { deviceId },
+          }),
+          [200],
+        )
+      ).body;
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(approve()).resolves.toMatchObject({
+        accessAllowed: true,
+        accessExpiresAt: "2026-12-10T09:00:00.000Z",
+      });
+    }
+    mockNow(new Date("2026-12-10T08:30:00.000Z"));
+    await expect(approve()).resolves.toMatchObject({
+      accessAllowed: true,
+      accessExpiresAt: "2026-12-10T09:30:00.000Z",
+    });
+    await accept(
+      devices.setAccess({
+        headers,
+        params: { deviceId },
+        body: { mode: "until", expiresAt: "2026-12-10T10:00:00.000Z" },
+      }),
+      [200],
+    );
+    await expect(approve()).resolves.toMatchObject({
+      accessAllowed: true,
+      accessExpiresAt: "2026-12-10T10:00:00.000Z",
+    });
+    await accept(
+      devices.setAccess({
+        headers,
+        params: { deviceId },
+        body: { mode: "always" },
+      }),
+      [200],
+    );
+    await expect(approve()).resolves.toMatchObject({
+      accessAllowed: true,
+      accessExpiresAt: null,
+    });
+    await accept(
+      devices.approve({
+        headers,
+        params: { threadId: randomUUID() },
+        body: { deviceId },
+      }),
+      [404],
+    );
+    const result = await accept(
+      history().list({ headers, query: { deviceId } }),
+      [200],
+    );
+    expect(
+      result.body.events.map((event) => {
+        return {
+          action: event.action,
+          allowed: event.details.allowed,
+          expiresAt: event.details.expiresAt,
+          threadId: event.threadId,
+        };
+      }),
+    ).toStrictEqual([
+      {
+        action: "device.access_changed",
+        allowed: true,
+        expiresAt: undefined,
+        threadId: null,
+      },
+      {
+        action: "device.access_changed",
+        allowed: true,
+        expiresAt: "2026-12-10T10:00:00.000Z",
+        threadId: null,
+      },
+      {
+        action: "device.access_changed",
+        allowed: true,
+        expiresAt: "2026-12-10T09:30:00.000Z",
+        threadId: thread.body.id,
+      },
+      {
+        action: "device.access_changed",
+        allowed: true,
+        expiresAt: "2026-12-10T09:00:00.000Z",
+        threadId: thread.body.id,
+      },
     ]);
   });
 
