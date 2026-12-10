@@ -1,9 +1,10 @@
 import type { ApiTestMocks } from "../../../../__tests__/mocks";
 
 /** One Ably publish paired with the channel it was actually routed to. */
-interface PublishedChannelTopic {
+interface PublishedChannelMessage {
   readonly channel: string;
   readonly topic: unknown;
+  readonly payload: unknown;
 }
 
 /**
@@ -17,9 +18,9 @@ interface PublishedChannelTopic {
  * `publish(...)` in one synchronous step with no await between them, so no
  * other `get` can interleave and the pairing is exact rather than assumed.
  */
-function publishedChannelTopics(
+function allPublishedChannelMessages(
   mocks: ApiTestMocks,
-): readonly PublishedChannelTopic[] {
+): readonly PublishedChannelMessage[] {
   const gets = mocks.ably.channelGet.mock;
   const publishes = mocks.ably.publish.mock;
   return publishes.calls.map((call, index) => {
@@ -30,8 +31,18 @@ function publishedChannelTopics(
         channel = String(gets.calls[getIndex]?.[0] ?? "");
       }
     }
-    return { channel, topic: call[0] };
+    return { channel, topic: call[0], payload: call[1] };
   });
+}
+
+export function publishedChannelMessages(mocks: ApiTestMocks, topic: string) {
+  return allPublishedChannelMessages(mocks)
+    .filter((published) => {
+      return published.topic === topic;
+    })
+    .map(({ channel, payload }) => {
+      return { channel, payload };
+    });
 }
 
 /** Count one topic delivered to the exact channel the caller observes. */
@@ -39,7 +50,7 @@ export function countPublishedTo(
   mocks: ApiTestMocks,
   target: { readonly channel: string; readonly topic: string },
 ): number {
-  return publishedChannelTopics(mocks).filter((published) => {
+  return allPublishedChannelMessages(mocks).filter((published) => {
     return (
       published.channel === target.channel && published.topic === target.topic
     );
@@ -52,7 +63,7 @@ export function channelsPublishedTo(
   mocks: ApiTestMocks,
   topic: string,
 ): readonly string[] {
-  return publishedChannelTopics(mocks)
+  return allPublishedChannelMessages(mocks)
     .filter((published) => {
       return published.topic === topic;
     })

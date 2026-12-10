@@ -17,7 +17,7 @@ import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { logger } from "../../lib/log";
 import { publishCancelToRunnerGroup } from "../external/realtime";
-import { tapError } from "../utils";
+import { joinAll, tapError } from "../utils";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { memberRunRevocationSql } from "./org-member-run-revocation";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -26,6 +26,7 @@ import { eraseVncOwnerData$ } from "./vnc-owner-lifecycle.service";
 import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
 import { deleteDiscordOrgMemberData$ } from "./discord-owner-cleanup.service";
 import { eraseMailNotifications$ } from "./mail-notification.service";
+import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
 
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
@@ -305,8 +306,9 @@ async function notifyRevokedOrgMemberRuns(
 ): Promise<void> {
   onSlotsReleased(releasedMemberRunSlots(cancelled));
   signal.throwIfAborted();
-  await Promise.all(
-    cancelled.map(async (run) => {
+  await joinAll([
+    publishBrowserInvalidationsForRuns(cancelled, null, signal),
+    ...cancelled.map(async (run) => {
       if (!run.runnerGroup) {
         return;
       }
@@ -320,6 +322,6 @@ async function notifyRevokedOrgMemberRuns(
         },
       );
     }),
-  );
+  ]);
   signal.throwIfAborted();
 }

@@ -58,6 +58,7 @@ import {
   browserLifetime,
   browserSnapshotPublication,
 } from "./browser-snapshot.service";
+import { publishBrowserRunnerInvalidation$ } from "./remote-runtime-wakeup.service";
 
 const BATCH_SIZE = 20;
 const L = logger("BrowserReconcile");
@@ -453,6 +454,13 @@ const claimBrowserWindowRetirement$ = command(
       // False means absence was not confirmed, not that native health passed.
       nativeMissing,
     });
+    if (!closing.threadDeleted) {
+      await set(
+        publishBrowserRunnerInvalidation$,
+        { ...owner, instanceId: profile.instanceId },
+        signal,
+      );
+    }
     return browserChatWindow(closing);
   },
 );
@@ -463,7 +471,7 @@ const markBrowserProviderGone$ = command(
     profile: Profile,
     providerStatus: "missing" | "stopped",
     signal: AbortSignal,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     // Preserve accepted snapshots; the provider confirms no live native state.
     const affected = await set(writeDb$)
       .update(windows)
@@ -492,8 +500,23 @@ const markBrowserProviderGone$ = command(
         providerStatus,
       });
     }
+    if (affected.length === 0) {
+      return false;
+    }
+    await set(
+      publishBrowserRunnerInvalidation$,
+      {
+        orgId: profile.orgId,
+        userId: profile.userId,
+        instanceId: profile.instanceId,
+      },
+      signal,
+    );
+    return true;
   },
 );
+
+type WindowReconciliation = "released" | "provider-gone" | "unchanged";
 
 const retireBrowserWindow$ = command(
   async (
@@ -502,12 +525,13 @@ const retireBrowserWindow$ = command(
     observation: WindowObservation,
     progress: RetirementProgress,
     signal: AbortSignal,
-  ): Promise<string | null> => {
+  ): Promise<WindowReconciliation> => {
     const { profile } = target;
     const owner = {
       orgId: profile.orgId,
       userId: profile.userId,
       chatThreadId: target.window.chatThreadId,
+      instanceId: profile.instanceId,
     };
     const identity = browserLifetime(owner, profile, target.window);
     progress.phase = "read-window";
@@ -525,7 +549,7 @@ const retireBrowserWindow$ = command(
     signal.throwIfAborted();
     let current = currentRow ? browserChatWindow(currentRow) : null;
     if (!current) {
-      return null;
+      return "unchanged";
     }
     const observed = observeBrowserWindow(
       { ...target, window: current },
@@ -533,28 +557,27 @@ const retireBrowserWindow$ = command(
       progress,
     );
     if (observed.kind === "unobserved") {
-      return null;
+      return "unchanged";
     }
     if (observed.kind === "gone") {
       progress.phase = "mark-provider-gone";
-      await set(
+      const changed = await set(
         markBrowserProviderGone$,
         profile,
         observed.providerStatus,
         signal,
       );
-      return null;
+      return changed ? "provider-gone" : "unchanged";
     }
-    const db = set(writeDb$);
     if (observed.kind === "healthy") {
       // Rotate healthy observations as well as failures in the bounded sweep.
       progress.phase = "record-healthy-window";
-      await db
+      await set(writeDb$)
         .update(windows)
         .set({ updatedAt: observed.observedAt })
         .where(identity);
       signal.throwIfAborted();
-      return null;
+      return "unchanged";
     }
     const { connection, nativeMissing } = observed;
     if (current.state === "active") {
@@ -566,7 +589,7 @@ const retireBrowserWindow$ = command(
       );
       signal.throwIfAborted();
       if (!closing) {
-        return null;
+        return "unchanged";
       }
       current = closing;
     } else {
@@ -577,6 +600,10 @@ const retireBrowserWindow$ = command(
         primaryWindowId: current.primaryWindowId,
         nativeMissing,
       });
+      // Notify before release so a replacement window on the same instance cannot race it.
+      if (target.threadId !== null) {
+        await set(publishBrowserRunnerInvalidation$, owner, signal);
+      }
     }
     if (connection && !nativeMissing) {
       progress.phase = "close-native-window";
@@ -594,7 +621,7 @@ const retireBrowserWindow$ = command(
     }
     // Recovery uses only an accepted snapshot, even if fresh capture failed.
     progress.phase = "release-window";
-    const [closed] = await db
+    const [closed] = await set(writeDb$)
       .update(windows)
       .set({
         instanceId: null,
@@ -607,7 +634,7 @@ const retireBrowserWindow$ = command(
       .returning({ id: windows.chatThreadId });
     signal.throwIfAborted();
     if (!closed) {
-      return null;
+      return "unchanged";
     }
     recordBrowserLifecycleFact({
       lifecycleEvent: "binding-released",
@@ -622,14 +649,20 @@ const retireBrowserWindow$ = command(
       });
       signal.throwIfAborted();
     }
-    return profile.instanceId;
+    return "released";
   },
 );
 
 const stopEmptyBrowser$ = command(
   async (
     { set },
-    candidate: Profile,
+    {
+      candidate,
+      skipActiveClaimInvalidation,
+    }: {
+      readonly candidate: Profile;
+      readonly skipActiveClaimInvalidation?: boolean;
+    },
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
@@ -658,6 +691,17 @@ const stopEmptyBrowser$ = command(
       }
       if (claim.value.length === 0) {
         return false;
+      }
+      if (!skipActiveClaimInvalidation) {
+        await set(
+          publishBrowserRunnerInvalidation$,
+          {
+            orgId: candidate.orgId,
+            userId: candidate.userId,
+            instanceId: candidate.instanceId,
+          },
+          signal,
+        );
       }
     }
     if (!candidate.providerSessionId) {
@@ -798,8 +842,13 @@ export const stopBrowserForRestart$ = command(
     if (!first) {
       return false;
     }
+    await set(
+      publishBrowserRunnerInvalidation$,
+      { orgId: owner.orgId, userId: owner.userId, instanceId },
+      signal,
+    );
     const [stopped] = await joinAll([
-      set(stopEmptyBrowser$, first.restart_stopping, signal),
+      set(stopEmptyBrowser$, { candidate: first.restart_stopping }, signal),
       joinAll(
         claim.value.flatMap(({ restart_closing: window }) => {
           return window
@@ -858,7 +907,13 @@ const recoverBrowserCreations$ = command(
           .returning();
         signal.throwIfAborted();
         if (bound) {
-          stopped += (await set(stopEmptyBrowser$, bound, signal)) ? 1 : 0;
+          stopped += (await set(
+            stopEmptyBrowser$,
+            { candidate: bound },
+            signal,
+          ))
+            ? 1
+            : 0;
         }
       })();
       const recovered = await settleIncludingAbort(recoveryWork);
@@ -927,7 +982,7 @@ const reconcileBrowserWindow$ = command(
     );
     signal.throwIfAborted();
     if (result.ok) {
-      return { closedInstance: result.value, failed: false };
+      return result.value;
     }
     // Preserve the original failure even if timestamp rotation also fails.
     L.warn("Browser window reconciliation failed", {
@@ -954,24 +1009,37 @@ const reconcileBrowserWindow$ = command(
         ),
       );
     signal.throwIfAborted();
-    return { closedInstance: null, failed: true };
+    return "failed" as const;
   },
 );
 
 const reconcileBrowserCandidates$ = command(
   async ({ set }, rows: readonly Candidate[], signal: AbortSignal) => {
     const closedInstances = new Set<string>();
+    const invalidatedInstances = new Set<string>();
     let errors = 0;
+    async function reconcile(row: Candidate, observation: WindowObservation) {
+      const outcome = await set(
+        reconcileBrowserWindow$,
+        row,
+        observation,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (outcome === "released") {
+        closedInstances.add(row.profile.instanceId);
+      } else if (outcome === "provider-gone") {
+        invalidatedInstances.add(row.profile.instanceId);
+      } else if (outcome === "failed") {
+        errors += 1;
+      }
+    }
     const groups = new Map<string, Candidate[]>();
     for (const row of rows) {
       const group = groups.get(row.profile.instanceId) ?? [];
       group.push(row);
       groups.set(row.profile.instanceId, group);
     }
-    const results: {
-      readonly closedInstance: string | null;
-      readonly failed: boolean;
-    }[] = [];
     const observations: {
       readonly live: readonly Candidate[];
       readonly found: ProviderObservation;
@@ -1007,10 +1075,7 @@ const reconcileBrowserCandidates$ = command(
       }
       // Independent expiry gets its own cleanup before any live health wait.
       for (const row of due) {
-        results.push(
-          await set(reconcileBrowserWindow$, row, { provider: found }, signal),
-        );
-        signal.throwIfAborted();
+        await reconcile(row, { provider: found });
       }
       observations.push({ live, found });
     }
@@ -1029,27 +1094,17 @@ const reconcileBrowserCandidates$ = command(
       signal.throwIfAborted();
       // The shared health wire has closed before snapshot/retirement IO begins.
       for (const row of live) {
-        results.push(
-          await set(
-            reconcileBrowserWindow$,
-            row,
-            {
-              provider: found,
-              health: checks.get(row.window.primaryWindowId),
-            },
-            signal,
-          ),
-        );
-        signal.throwIfAborted();
+        await reconcile(row, {
+          provider: found,
+          health: checks.get(row.window.primaryWindowId),
+        });
       }
     }
-    for (const result of results) {
-      if (result.closedInstance) {
-        closedInstances.add(result.closedInstance);
-      }
-      errors += result.failed ? 1 : 0;
-    }
-    return { closedInstances: [...closedInstances], errors };
+    return {
+      closedInstances: [...closedInstances],
+      invalidatedInstances,
+      errors,
+    };
   },
 );
 
@@ -1120,7 +1175,16 @@ const reconcileBrowserWindows$ = command(
     let stopped = 0;
     for (const candidate of empty) {
       const result = await settleIncludingAbort(
-        set(stopEmptyBrowser$, candidate, signal),
+        set(
+          stopEmptyBrowser$,
+          {
+            candidate,
+            skipActiveClaimInvalidation: reconciled.invalidatedInstances.has(
+              candidate.instanceId,
+            ),
+          },
+          signal,
+        ),
       );
       signal.throwIfAborted();
       if (result.ok) {
