@@ -423,14 +423,24 @@ describe("chat-events-identity", () => {
       }
       const secondChildRunId = secondLaunched.runId;
       const secondChildExecution = await owner.executionInput(secondChildRunId);
-      expect(firstChildExecution).toMatchObject({
-        runId: firstChildRunId,
-        prompt: firstPrompt,
-      });
-      expect(secondChildExecution).toMatchObject({
-        runId: secondChildRunId,
-        prompt: secondPrompt,
-      });
+      expect(firstChildExecution.runId).toBe(firstChildRunId);
+      expect(firstChildExecution.prompt).toContain(firstPrompt);
+      expect(firstChildExecution.prompt).toContain("# This Run's Trigger");
+      expect(firstChildExecution.appendSystemPrompt ?? "").not.toContain(
+        "# This Run's Trigger",
+      );
+      expect(secondChildExecution.runId).toBe(secondChildRunId);
+      expect(secondChildExecution.prompt).toContain(secondPrompt);
+      expect(secondChildExecution.prompt).toContain("# This Run's Trigger");
+      expect(secondChildExecution.prompt).toContain(
+        "# Incomplete Rounds Context",
+      );
+      expect(secondChildExecution.appendSystemPrompt ?? "").not.toContain(
+        "# This Run's Trigger",
+      );
+      expect(secondChildExecution.appendSystemPrompt ?? "").not.toContain(
+        "# Incomplete Rounds Context",
+      );
 
       const expectedAnnotation = expect.objectContaining({
         type: "chat_thread",

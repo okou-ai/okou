@@ -332,12 +332,12 @@ test(
     const launched = await scene.next();
     expect(sameThread(launched)).toBe(request.body.chatThreadId);
     expect(launched.runId).not.toBe(source.runId);
-    expect(launched.prompt).toBe(`/${workflow.name}`);
-    expect(launched.appendSystemPrompt).toContain(
-      `SOURCE_RUN_ID: ${source.runId}`,
-    );
-    expect(launched.appendSystemPrompt).toContain(
-      `SOURCE_THREAD_ID: ${sent.threadId}`,
+    expect(launched.prompt).toContain(`/${workflow.name}`);
+    expect(launched.prompt).toContain("# This Run's Trigger");
+    expect(launched.prompt).toContain(`SOURCE_RUN_ID: ${source.runId}`);
+    expect(launched.prompt).toContain(`SOURCE_THREAD_ID: ${sent.threadId}`);
+    expect(launched.appendSystemPrompt ?? "").not.toContain(
+      "# This Run's Trigger",
     );
   },
 );

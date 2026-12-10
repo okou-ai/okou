@@ -217,7 +217,7 @@ describe("okou generate presentation command", () => {
       '- For HTML delivery, host the finished deck: okou host <output-dir> --site team-plan --title "<presentation title>" --artifact-kind presentation-html --visibility org --preview ./generated/previews/cover.png --json',
     ]);
     expect(stdout).toContain(
-      "the current message's explicit format (including its selected template format) wins, then this input's frozen presentation default, then HTML",
+      "the current message's explicit format (including its selected template format) wins, then this input's frozen presentation default (unset when no Presentation Output Preference block accompanies this input), then HTML",
     );
     expect(stdout).toContain(
       "An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion",

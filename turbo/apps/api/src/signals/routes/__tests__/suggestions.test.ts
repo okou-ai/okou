@@ -147,6 +147,7 @@ describe("Agent suggestions", () => {
       expect(execution.appendSystemPrompt ?? "").not.toContain(
         "# Suggestions feedback context",
       );
+      expect(execution.prompt).not.toContain("# Suggestions feedback context");
 
       await accept(
         feedClient.create({

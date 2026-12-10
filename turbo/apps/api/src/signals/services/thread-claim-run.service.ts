@@ -1266,7 +1266,7 @@ export function createThreadClaimRunObjects(
             userId: head.userId,
             orgId: args.orgId,
             threadId: args.threadId,
-            prompt: runPrompt.userPrompt,
+            prompt: runPrompt.titlePrompt,
             voiceClipFileIds,
             triggerSource,
             discordDelivery: delivery.discordDelivery,

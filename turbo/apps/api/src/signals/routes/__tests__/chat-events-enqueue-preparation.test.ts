@@ -115,11 +115,14 @@ describe("chat enqueue preparation receipts", () => {
     expect(followUpExecution.execution.prompt).toContain(
       "continue after cancelled turn",
     );
-    expect(followUpExecution.execution.appendSystemPrompt ?? "").toContain(
+    expect(followUpExecution.execution.prompt).toContain(
       "# Incomplete Rounds Context",
     );
-    expect(followUpExecution.execution.appendSystemPrompt ?? "").toContain(
+    expect(followUpExecution.execution.prompt).toContain(
       "unfinished turn before cancellation",
+    );
+    expect(followUpExecution.execution.appendSystemPrompt).toBe(
+      cancelledExecution.execution.appendSystemPrompt,
     );
 
     await cancelChatRun(
@@ -179,16 +182,16 @@ describe("chat enqueue preparation receipts", () => {
       prompt: "follow-up after completed and failed turns",
     });
     const followUpExecution = await runExecution(followUp.runId);
-    const followUpSystemPrompt =
-      followUpExecution.execution.appendSystemPrompt ?? "";
-    expect(followUpSystemPrompt).toContain("# Incomplete Rounds Context");
-    expect(followUpSystemPrompt).toContain("(cancelled or failed)");
-    expect(followUpSystemPrompt).toContain("- RUN_STATUS: failed");
-    expect(followUpSystemPrompt).toContain(
-      "failed turn after completed boundary",
-    );
-    expect(followUpSystemPrompt).not.toContain(
+    const followUpPrompt = followUpExecution.execution.prompt;
+    expect(followUpPrompt).toContain("# Incomplete Rounds Context");
+    expect(followUpPrompt).toContain("(cancelled or failed)");
+    expect(followUpPrompt).toContain("- RUN_STATUS: failed");
+    expect(followUpPrompt).toContain("failed turn after completed boundary");
+    expect(followUpPrompt).not.toContain(
       "cancelled turn before completed boundary",
+    );
+    expect(followUpExecution.execution.appendSystemPrompt).toBe(
+      completedExecution.execution.appendSystemPrompt,
     );
 
     await completeRunWithReply(
@@ -203,9 +206,12 @@ describe("chat enqueue preparation receipts", () => {
       prompt: "follow-up after recovery completed",
     });
     const afterRecoveryExecution = await runExecution(afterRecovery.runId);
-    expect(
-      afterRecoveryExecution.execution.appendSystemPrompt ?? "",
-    ).not.toContain("# Incomplete Rounds Context");
+    expect(afterRecoveryExecution.execution.prompt).not.toContain(
+      "# Incomplete Rounds Context",
+    );
+    expect(afterRecoveryExecution.execution.appendSystemPrompt).toBe(
+      followUpExecution.execution.appendSystemPrompt,
+    );
 
     await cancelChatRun(
       actor,

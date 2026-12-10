@@ -420,10 +420,13 @@ describe("project reference admission through chat send", () => {
       expect(promotedExecution.appendSystemPrompt).toContain(
         `Current Project: "Bound at pick" (PROJECT_ID=${projects.bound.id})`,
       );
-      expect(promotedExecution.appendSystemPrompt).toContain(
+      expect(promotedExecution.appendSystemPrompt ?? "").not.toContain(
+        "# Mentioned Projects",
+      );
+      expect(promotedExecution.prompt).toContain(
         `current name="Linked at pick"`,
       );
-      expect(promotedExecution.appendSystemPrompt).toContain(
+      expect(promotedExecution.prompt).toContain(
         `Mentioned Project "Deleted link" (${projects.deleted.id}) is unavailable.`,
       );
     },
@@ -570,11 +573,15 @@ describe("project reference admission through chat send", () => {
         ],
       });
 
-      expect(execution.prompt).toBe(
+      expect(execution.prompt).toContain(
         [
           `Compare [Research](/projects/${projects.research.id}) with [Research](/projects/${researchUpperId}) and [Launch](/projects/${launchUpperId})`,
           `The user quoted this part of your reply:\n\n> Prior summary\n\nKeep [Launch](/projects/${projects.launch.id}) aligned with [Research](/projects/${researchUpperId})`,
         ].join("\n\n"),
+      );
+      expect(execution.prompt).toContain("# Mentioned Projects");
+      expect(execution.appendSystemPrompt ?? "").not.toContain(
+        "# Mentioned Projects",
       );
     },
   );

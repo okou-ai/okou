@@ -339,10 +339,14 @@ test(
     ).toMatchObject({ status: "failed" });
     await flushWaitUntilForTest();
     const next = await start("Finish the checklist", first.threadId);
-    expect(next.execution.appendSystemPrompt).toContain(firstText);
-    expect(next.execution.appendSystemPrompt).toContain(firstInfo);
-    expect(next.execution.appendSystemPrompt).toContain(secondText);
-    expect(next.execution.appendSystemPrompt).toContain(secondInfo);
+    expect(next.execution.prompt).toContain("# Incomplete Rounds Context");
+    expect(next.execution.prompt).toContain(firstText);
+    expect(next.execution.prompt).toContain(firstInfo);
+    expect(next.execution.prompt).toContain(secondText);
+    expect(next.execution.prompt).toContain(secondInfo);
+    expect(next.execution.appendSystemPrompt).toBe(
+      execution.appendSystemPrompt,
+    );
     expect(
       (await complete(next.execution, `recovered-${next.runId}`)).body,
     ).toStrictEqual(completed);

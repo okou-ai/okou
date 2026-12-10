@@ -287,12 +287,15 @@ async function importedHtml(format: "pptx" | "html") {
     format: "html",
   });
   expect(execution.prompt).toContain(prompt);
-  expect(execution.appendSystemPrompt).toContain("semantic HTML, CSS, and SVG");
-  expect(execution.appendSystemPrompt).toContain("HTML-only");
-  expect(execution.appendSystemPrompt).toContain(
+  expect(execution.prompt).toContain("semantic HTML, CSS, and SVG");
+  expect(execution.prompt).toContain("HTML-only");
+  expect(execution.prompt).toContain(
     "platform's available conversion instructions",
   );
-  expect(execution.appendSystemPrompt).toContain("okou host");
+  expect(execution.prompt).toContain("okou host");
+  expect(execution.appendSystemPrompt ?? "").not.toContain(
+    "semantic HTML, CSS, and SVG",
+  );
   expect(namesAndGuidance(archived(fixture.store, execution))).toStrictEqual({
     "SKILL.md": "# Release deck guidance",
     "design-system.md": "Keep charts aligned to the baseline.",

@@ -42,6 +42,7 @@ export interface PreparedRunPrompt {
   readonly systemPromptVariables: SystemPromptVariables;
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
+  readonly titlePrompt: string;
   readonly userTimezone: string | undefined;
   readonly selectedImageModel: ImageModel | null;
 }
@@ -395,6 +396,7 @@ export function createPromptAndPackageSignals(
       systemPromptVariables: combined.systemPromptVariables,
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
+      titlePrompt: combined.userPromptVariables.message ?? "",
       // createUserPrompt already consumed this memoized member observation.
       userTimezone:
         (await get(memberMetadata$)).preferences?.timezone ?? undefined,

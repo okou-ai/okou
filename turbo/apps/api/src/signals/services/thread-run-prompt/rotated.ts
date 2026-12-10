@@ -7,10 +7,10 @@ export function createRotatedPrompt(
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get) => {
     return {
-      systemPromptVariables: {
+      systemPromptVariables: {},
+      userPromptVariables: {
         continuationContext: await get(incompleteContext$),
       },
-      userPromptVariables: {},
     };
   });
 }

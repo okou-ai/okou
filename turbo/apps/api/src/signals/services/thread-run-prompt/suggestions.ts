@@ -27,7 +27,8 @@ export function createSuggestionsPrompt(
     }
     const result = await settle(get(feedback$));
     return {
-      systemPromptVariables: {
+      systemPromptVariables: {},
+      userPromptVariables: {
         suggestionFeedback: [
           "# Suggestions feedback context",
           SUGGESTION_FEEDBACK_INSTRUCTION,
@@ -36,7 +37,6 @@ export function createSuggestionsPrompt(
             : "Feedback context is unavailable. Skip Suggestions maintenance and feedback-based profile updates in this Run; continue other authorized work.",
         ].join("\n\n"),
       },
-      userPromptVariables: {},
     };
   });
 }

@@ -1470,7 +1470,8 @@ describe("run lifecycle and context", () => {
           expect(secondSystemPrompt).toContain(
             `Current Project: "Latest launch" (PROJECT_ID=${latestLaunchId})`,
           );
-          expect(secondSystemPrompt).toContain(
+          expect(secondSystemPrompt).not.toContain("# Mentioned Projects");
+          expect(secondExecution.prompt).toContain(
             `Mentioned Project "Original research": PROJECT_ID=${researchId}; current name="Current research"`,
           );
           expect(secondSystemPrompt).toContain(

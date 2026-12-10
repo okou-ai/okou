@@ -685,7 +685,10 @@ describe("CHAT-02: shared user message queue", () => {
       expect(execution.prompt).toContain(
         `[${referencedTitle}](/chats/${referencedThreadId})`,
       );
-      expect(execution.appendSystemPrompt ?? "").toContain(
+      expect(execution.prompt).toContain(
+        `CHAT_THREAD_ID=${referencedThreadId}`,
+      );
+      expect(execution.appendSystemPrompt ?? "").not.toContain(
         `CHAT_THREAD_ID=${referencedThreadId}`,
       );
     },
@@ -774,21 +777,24 @@ describe("CHAT-02: shared user message queue", () => {
         titleSnapshot: sourceTitle,
       });
 
-      const targetGuidance = delegatedRun.execution.appendSystemPrompt ?? "";
-      expect(targetGuidance).toContain("# This Run's Trigger");
-      expect(targetGuidance).toContain(
+      const targetPrompt = delegatedRun.execution.prompt;
+      expect(delegatedRun.execution.appendSystemPrompt ?? "").not.toContain(
+        "# This Run's Trigger",
+      );
+      expect(targetPrompt).toContain("# This Run's Trigger");
+      expect(targetPrompt).toContain(
         "sent by an agent run in another chat thread. A person did not type it here.",
       );
-      expect(targetGuidance).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
-      expect(targetGuidance).toContain(`- SOURCE_THREAD_ID: ${sourceThreadId}`);
-      expect(targetGuidance).toContain(`- SOURCE_THREAD_TITLE: ${sourceTitle}`);
-      expect(targetGuidance).toContain(
+      expect(targetPrompt).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
+      expect(targetPrompt).toContain(`- SOURCE_THREAD_ID: ${sourceThreadId}`);
+      expect(targetPrompt).toContain(`- SOURCE_THREAD_TITLE: ${sourceTitle}`);
+      expect(targetPrompt).toContain(
         `okou chat messages --thread-id ${sourceThreadId} --output-dir /tmp/okou-chat-history`,
       );
-      expect(targetGuidance).toContain(
+      expect(targetPrompt).toContain(
         `okou chat get --thread-id ${sourceThreadId}`,
       );
-      expect(targetGuidance).toContain(
+      expect(targetPrompt).toContain(
         `\`okou search "${sourceRun.runId}" --source agent-session\` prints the local Claude Code, Codex, and Antigravity session-file locations in this sandbox (without searching files automatically or fetching remote history)`,
       );
     },
@@ -914,13 +920,14 @@ describe("CHAT-02: shared user message queue", () => {
         titleSnapshot: renamedTitle,
       });
 
-      const queuedGuidance = queuedExec.appendSystemPrompt ?? "";
-      expect(queuedGuidance).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
-      expect(queuedGuidance).toContain(`- SOURCE_THREAD_ID: ${sourceThreadId}`);
-      expect(queuedGuidance).toContain(
-        `- SOURCE_THREAD_TITLE: ${renamedTitle}`,
+      const queuedPrompt = queuedExec.prompt;
+      expect(queuedExec.appendSystemPrompt ?? "").not.toContain(
+        "# This Run's Trigger",
       );
-      expect(queuedGuidance).toContain(
+      expect(queuedPrompt).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
+      expect(queuedPrompt).toContain(`- SOURCE_THREAD_ID: ${sourceThreadId}`);
+      expect(queuedPrompt).toContain(`- SOURCE_THREAD_TITLE: ${renamedTitle}`);
+      expect(queuedPrompt).toContain(
         `okou chat messages --thread-id ${sourceThreadId} --output-dir /tmp/okou-chat-history`,
       );
     },
@@ -1285,13 +1292,19 @@ describe("CHAT-02: shared user message queue", () => {
       });
 
       const systemGuidance = forwardedRun.execution.appendSystemPrompt ?? "";
-      expect(systemGuidance).toContain("# This Run's Trigger");
-      expect(systemGuidance).toContain(
+      const forwardedPrompt = forwardedRun.execution.prompt;
+      expect(systemGuidance).not.toContain("# This Run's Trigger");
+      expect(forwardedPrompt).toContain("# This Run's Trigger");
+      expect(forwardedPrompt).toContain(
         "sent by a person who forwarded selected content from an agent run in another chat thread.",
       );
-      expect(systemGuidance).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
-      expect(systemGuidance).toContain(`- SOURCE_THREAD_ID: ${sourceThreadId}`);
-      expect(systemGuidance).toContain(`- SOURCE_THREAD_TITLE: ${sourceTitle}`);
+      expect(forwardedPrompt).toContain(`- SOURCE_RUN_ID: ${sourceRun.runId}`);
+      expect(forwardedPrompt).toContain(
+        `- SOURCE_THREAD_ID: ${sourceThreadId}`,
+      );
+      expect(forwardedPrompt).toContain(
+        `- SOURCE_THREAD_TITLE: ${sourceTitle}`,
+      );
       expect(systemGuidance.split("# Current User Info")).toHaveLength(2);
       expect(systemGuidance).toContain(`Email: ${envActor.actor.email}`);
       expect(forwardedRun.execution.prompt).toContain(

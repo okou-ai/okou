@@ -78,10 +78,10 @@ export function createRunTemplates(
     const templates = {
       templateUsageIdentities: prepared.templateUsageIdentities,
       templateGuidanceBundles: prepared.templateGuidanceBundles,
-      systemPromptVariables: {
+      systemPromptVariables: {},
+      userPromptVariables: {
         generationTemplatePrompt: prepared.renderPrompt(),
       },
-      userPromptVariables: {},
     };
     get(dispatchTiming$).recordDuration(
       "api_dispatch_prepare_prompt_templates",

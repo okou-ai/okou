@@ -114,7 +114,8 @@ test(
       format: "pptx",
     });
     const execution = await scene.owner.executionInput(run.runId);
-    expect(execution.appendSystemPrompt).toContain(pptx);
+    expect(execution.prompt).toContain(pptx);
+    expect(execution.appendSystemPrompt ?? "").not.toContain(pptx);
     await finish(execution);
   },
 );
@@ -147,7 +148,7 @@ test(
         format: "pptx",
       });
       const execution = await scene.owner.executionInput(run.runId);
-      expect(execution.appendSystemPrompt).toContain(pptx);
+      expect(execution.prompt).toContain(pptx);
       expect(execution.appendSystemPrompt).toContain(
         "the current message's explicit format (including its selected template format) wins",
       );
@@ -173,7 +174,8 @@ test(
         await scene.input(launched.threadId, launched.runId),
       ),
     ).toStrictEqual({ format: "html" });
-    expect(dispatched.appendSystemPrompt).toContain(html);
+    expect(dispatched.prompt).toContain(html);
+    expect(dispatched.appendSystemPrompt ?? "").not.toContain(html);
     await finish(dispatched);
   },
 );
@@ -188,7 +190,7 @@ test(
       prompt: "Initial outline",
     });
     const priorExecution = await scene.owner.executionInput(prior.runId);
-    expect(priorExecution.appendSystemPrompt).toContain(html);
+    expect(priorExecution.prompt).toContain(html);
     await finish(priorExecution);
     await scene.update("pptx");
     const later = await scene.owner.sendChatRun(scene.actor, {
@@ -201,7 +203,10 @@ test(
         await scene.input(later.threadId, later.runId),
       ),
     ).toStrictEqual({ format: "pptx" });
-    expect(laterExecution.appendSystemPrompt).toContain(pptx);
+    expect(laterExecution.prompt).toContain(pptx);
+    expect(laterExecution.appendSystemPrompt).toBe(
+      priorExecution.appendSystemPrompt,
+    );
     await finish(laterExecution);
   },
 );
@@ -241,14 +246,11 @@ test(
       prompt: "Continue the draft",
     });
     const nextExecution = await scene.owner.executionInput(next.runId);
-    expect(nextExecution.appendSystemPrompt).toContain(pptx);
-    expect(nextExecution.appendSystemPrompt).toContain(html);
-    expect(nextExecution.appendSystemPrompt).toContain(
-      "Prepare the initial release deck",
-    );
-    expect(nextExecution.appendSystemPrompt).toContain(
-      "Add a troubleshooting slide",
-    );
+    expect(nextExecution.prompt).toContain(pptx);
+    expect(nextExecution.prompt).toContain(html);
+    expect(nextExecution.prompt).toContain("Prepare the initial release deck");
+    expect(nextExecution.prompt).toContain("Add a troubleshooting slide");
+    expect(nextExecution.appendSystemPrompt).toBe(execution.appendSystemPrompt);
     await finish(nextExecution);
   },
 );
@@ -287,8 +289,10 @@ test(
       text: task,
     });
     const execution = await scene.owner.executionInput(run.runId);
-    expect(execution.appendSystemPrompt).toContain(pptx);
-    expect(execution.appendSystemPrompt).not.toContain(html);
+    expect(execution.prompt).toContain(pptx);
+    expect(execution.prompt).not.toContain(html);
+    expect(execution.appendSystemPrompt ?? "").not.toContain(pptx);
+    expect(execution.appendSystemPrompt ?? "").not.toContain(html);
     await finish(execution);
   },
 );

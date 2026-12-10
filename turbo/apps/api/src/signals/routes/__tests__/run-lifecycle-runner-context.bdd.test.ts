@@ -1286,7 +1286,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         [200],
       );
 
-      for (const content of [systemPrompt, activeInput.prompt]) {
+      for (const content of [launched.execution.prompt, activeInput.prompt]) {
         expect(content).toContain("Package output format: PPTX");
         expect(content).toContain(
           "okou resource pull template:pptx-schoolhouse-runbook",
@@ -1302,6 +1302,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         );
       }
 
+      expect(systemPrompt).not.toContain(
+        "okou resource pull template:pptx-schoolhouse-runbook",
+      );
       expect(systemPrompt).toContain(PRESENTATION_DELIVERY_INSTRUCTION);
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
@@ -1375,7 +1378,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         [200],
       );
 
-      for (const content of [systemPrompt, activeInput.prompt]) {
+      for (const content of [launched.execution.prompt, activeInput.prompt]) {
         expect(content).toContain("Package output format: HTML");
         expect(content).toContain(
           "okou resource pull template:html-ppt-schoolhouse-runbook",
@@ -1391,6 +1394,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         );
       }
 
+      expect(systemPrompt).not.toContain(
+        "okou resource pull template:html-ppt-schoolhouse-runbook",
+      );
       expect(systemPrompt).toContain(PRESENTATION_DELIVERY_INSTRUCTION);
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,

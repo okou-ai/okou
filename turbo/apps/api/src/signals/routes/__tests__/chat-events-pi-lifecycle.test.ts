@@ -1949,21 +1949,22 @@ describe("chat-events-pi-lifecycle", () => {
           prompt: retryPrompt,
         });
         const exec4 = await chatActor.runExecution(run4.runId);
-        const retrySystemPrompt = exec4.execution.appendSystemPrompt ?? "";
+        const retryRunPrompt = exec4.execution.prompt;
 
-        expect(exec4.execution.prompt).toBe(retryPrompt);
-        expect(retrySystemPrompt).toContain("# Incomplete Rounds Context");
-        const firstIndex = retrySystemPrompt.indexOf(
-          "First failed turn prefix",
+        expect(retryRunPrompt).toContain(retryPrompt);
+        expect(exec4.execution.appendSystemPrompt).toBe(
+          exec2.execution.appendSystemPrompt,
         );
-        const secondIndex = retrySystemPrompt.indexOf(secondFailedPrompt);
+        expect(retryRunPrompt).toContain("# Incomplete Rounds Context");
+        const firstIndex = retryRunPrompt.indexOf("First failed turn prefix");
+        const secondIndex = retryRunPrompt.indexOf(secondFailedPrompt);
         expect(firstIndex).toBeGreaterThan(-1);
         expect(secondIndex).toBeGreaterThan(firstIndex);
-        expect(retrySystemPrompt).toContain("- RELATIVE_INDEX: -1");
-        expect(retrySystemPrompt).toContain("- RELATIVE_INDEX: 0");
-        expect(retrySystemPrompt).toContain("- RUN_STATUS: failed");
-        expect(retrySystemPrompt).toContain("...[truncated]");
-        expect(retrySystemPrompt).not.toContain(longTailMarker);
+        expect(retryRunPrompt).toContain("- RELATIVE_INDEX: -1");
+        expect(retryRunPrompt).toContain("- RELATIVE_INDEX: 0");
+        expect(retryRunPrompt).toContain("- RUN_STATUS: failed");
+        expect(retryRunPrompt).toContain("...[truncated]");
+        expect(retryRunPrompt).not.toContain(longTailMarker);
 
         expect(exec4.execution.nativeContinuation.sessionId).toBeNull();
         expect(exec4.execution.nativeContinuation.generationRunId).toBeNull();
