@@ -608,7 +608,7 @@ private fun ChatResourcesList(
                         stringResource(
                             R.string.artifact_metadata,
                             stringResource(item.kind.label()),
-                            dates.timestamp(checkNotNull(item.createdAt), showDay = true),
+                            dates.timestamp(checkNotNull(item.createdAt)),
                         ),
                         item.kind.icon(),
                         SegmentedRowPosition(index, artifactSegmentCount),

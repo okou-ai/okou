@@ -12,18 +12,18 @@ the category strip in order: `All`, `Files`, `Websites`, `Images`, and
 `OnSecondaryContainer` whenever a type other than `All` is selected. Show
 authorized artifacts in 16dp-inset segmented
 [list rows](../shared/components.md#list-rows) grouped by local generation
-date, with Today, Yesterday, and Earlier groups, most recent first. Today and
-Yesterday rows show a time, older ones a date. Use only nonempty groups.
+day, most recent first, in both browse and name search. Show Today and
+Yesterday, then localized month and day for other dates in the current year
+and include the year for dates in other years. Omit weekdays and empty groups.
+Rows show only the local clock time, following the device's hour cycle.
 Headers use `titleSmall` (14/20sp, weight 500) supporting color aligned with
 the 16dp card edge, with 8dp bottom padding before segmented cards, 8dp top
-padding on the first heading, and 12dp above subsequent headings. Name search
-uses one unheaded segmented result list starting 8dp below the filter strip,
-ordered descending with date or relative time. Initial loading placeholders use
-a 4-row segmented skeleton starting 8dp below the filter strip; a trailing
-paging placeholder continues the last segmented group `SegmentedGap` (2dp)
-below the last loaded card. Clearing search restores date groups for the
-selected filter without resetting the type filter. Show available thumbnails or
-type symbols in the same slot. Back restores query, type filter, position and
+padding on the first heading, and 12dp above subsequent headings. Initial
+loading placeholders use a 4-row segmented skeleton starting 8dp below the
+filter strip. A trailing paging placeholder continues the last segmented
+group `SegmentedGap` (2dp) below the last loaded card. Clearing search returns
+to browse with the current type filter. Show available thumbnails or type
+symbols in the same slot. Back restores query, type filter, position and
 source focus.
 
 `All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and

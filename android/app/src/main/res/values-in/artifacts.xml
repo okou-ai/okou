@@ -22,7 +22,6 @@
     <string name="artifact_shared_chat">Percakapan bersama</string>
     <string name="artifact_today">Hari ini</string>
     <string name="artifact_yesterday">Kemarin</string>
-    <string name="artifact_earlier">Sebelumnya</string>
     <string name="artifact_select_prompt">Pilih artefak untuk melihat pratinjau</string>
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">Belum ada artefak</string>

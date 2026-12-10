@@ -8,7 +8,6 @@ import android.icu.util.Calendar
 import android.icu.util.GregorianCalendar
 import android.icu.util.TimeZone as IcuTimeZone
 import android.text.format.DateFormat
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,11 +22,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
 
-internal enum class LocalActivityDay(@param:StringRes val label: Int) {
-    Today(R.string.artifact_today),
-    Yesterday(R.string.artifact_yesterday),
-    Earlier(R.string.artifact_earlier),
-}
+internal data class LocalCalendarDay(val julianDay: Int)
 
 internal class LocalActivityDates(
     nowMillis: Long,
@@ -38,48 +33,65 @@ internal class LocalActivityDates(
     private val todayLabel: String,
     private val yesterdayLabel: String,
 ) {
-    val today: Long
-    val yesterday: Long
-    private val startOfYear: Long
+    private val calendarZone = IcuTimeZone.getTimeZone(zone.id)
+    private val today: LocalCalendarDay
+    private val yesterday: LocalCalendarDay
+    private val currentYearDays: IntRange
 
     init {
-        val calendar =
-            GregorianCalendar(IcuTimeZone.getTimeZone(zone.id)).apply {
-                timeInMillis = nowMillis
-                // A local date begins at its first valid instant, even when midnight repeats or is
-                // skipped.
-                repeatedWallTimeOption = Calendar.WALLTIME_FIRST
-                skippedWallTimeOption = Calendar.WALLTIME_NEXT_VALID
-            }
-        val localDay = calendar.get(Calendar.JULIAN_DAY)
-        val firstDayOfYear = localDay - (calendar.get(Calendar.DAY_OF_YEAR) - 1)
-        today = calendar.startOfDayMillis(localDay)
-        yesterday = calendar.startOfDayMillis(localDay - 1)
-        startOfYear = calendar.startOfDayMillis(firstDayOfYear)
+        val calendar = GregorianCalendar(calendarZone)
+        today = calendar.dayAt(nowMillis)
+        yesterday = LocalCalendarDay(today.julianDay - 1)
+        val firstDayOfYear = today.julianDay - calendar.get(Calendar.DAY_OF_YEAR) + 1
+        currentYearDays =
+            firstDayOfYear until firstDayOfYear + calendar.getActualMaximum(Calendar.DAY_OF_YEAR)
         formatTime.timeZone = zone
         formatDate.timeZone = zone
         formatMonthDay.timeZone = zone
     }
 
-    fun group(time: Long): LocalActivityDay =
-        when {
-            time >= today -> LocalActivityDay.Today
-            time >= yesterday -> LocalActivityDay.Yesterday
-            else -> LocalActivityDay.Earlier
+    fun dayOf(time: Long): LocalCalendarDay = GregorianCalendar(calendarZone).dayAt(time)
+
+    // Both lists supply newest-first rows, including any undated rows at the end.
+    fun <T> groupByDay(items: List<T>, timeOf: (T) -> Long?): Map<LocalCalendarDay?, List<T>> {
+        if (items.isEmpty()) return emptyMap()
+        val calendar = GregorianCalendar(calendarZone)
+        return items.groupBy { item -> timeOf(item)?.let(calendar::dayAt) }
+    }
+
+    fun dayLabel(day: LocalCalendarDay): String =
+        when (day) {
+            today -> todayLabel
+            yesterday -> yesterdayLabel
+            else -> {
+                val calendar =
+                    GregorianCalendar(calendarZone).apply {
+                        // Format the first valid instant when local midnight repeats or is skipped.
+                        repeatedWallTimeOption = Calendar.WALLTIME_FIRST
+                        skippedWallTimeOption = Calendar.WALLTIME_NEXT_VALID
+                        clear()
+                        set(Calendar.JULIAN_DAY, day.julianDay)
+                        set(Calendar.MILLISECONDS_IN_DAY, 0)
+                    }
+                dateLabel(Date(calendar.timeInMillis), day)
+            }
         }
 
-    fun timestamp(time: Long, showDay: Boolean): String {
+    fun clockTime(time: Long): String = formatTime.format(Date(time))
+
+    fun timestamp(time: Long): String {
+        val day = dayOf(time)
         val value = Date(time)
-        val day = group(time)
-        if (day == LocalActivityDay.Earlier) {
-            return if (time >= startOfYear) formatMonthDay.format(value)
-            else formatDate.format(value)
+        return when (day) {
+            today -> "$todayLabel ${formatTime.format(value)}"
+            yesterday -> "$yesterdayLabel ${formatTime.format(value)}"
+            else -> dateLabel(value, day)
         }
-        val clock = formatTime.format(value)
-        return if (showDay)
-            "${if (day == LocalActivityDay.Today) todayLabel else yesterdayLabel} $clock"
-        else clock
     }
+
+    private fun dateLabel(value: Date, day: LocalCalendarDay): String =
+        if (day.julianDay in currentYearDays) formatMonthDay.format(value)
+        else formatDate.format(value)
 }
 
 @Composable
@@ -115,7 +127,8 @@ internal fun rememberLocalActivityDates(): LocalActivityDates {
             nowMillis = System.currentTimeMillis(),
             zone = TimeZone.getDefault(),
             formatTime = DateFormat.getTimeFormat(context),
-            formatDate = DateFormat.getMediumDateFormat(context),
+            formatDate =
+                SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "yMMMd"), locale),
             formatMonthDay =
                 SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale),
             todayLabel = todayLabel,
@@ -124,9 +137,7 @@ internal fun rememberLocalActivityDates(): LocalActivityDates {
     }
 }
 
-private fun Calendar.startOfDayMillis(localDay: Int): Long {
-    clear()
-    set(Calendar.JULIAN_DAY, localDay)
-    set(Calendar.MILLISECONDS_IN_DAY, 0)
-    return timeInMillis
+private fun Calendar.dayAt(time: Long): LocalCalendarDay {
+    timeInMillis = time
+    return LocalCalendarDay(get(Calendar.JULIAN_DAY))
 }

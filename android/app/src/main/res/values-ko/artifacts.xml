@@ -22,7 +22,6 @@
     <string name="artifact_shared_chat">공유 대화</string>
     <string name="artifact_today">오늘</string>
     <string name="artifact_yesterday">어제</string>
-    <string name="artifact_earlier">이전</string>
     <string name="artifact_select_prompt">미리 볼 결과물을 선택하세요</string>
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">아직 결과물이 없습니다</string>

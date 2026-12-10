@@ -22,7 +22,6 @@
     <string name="artifact_shared_chat">Conversazione condivisa</string>
     <string name="artifact_today">Oggi</string>
     <string name="artifact_yesterday">Ieri</string>
-    <string name="artifact_earlier">Precedenti</string>
     <string name="artifact_select_prompt">Seleziona un artefatto per vedere l’anteprima</string>
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">Non ci sono ancora artefatti</string>

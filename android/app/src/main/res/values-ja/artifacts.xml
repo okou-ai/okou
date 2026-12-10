@@ -22,7 +22,6 @@
     <string name="artifact_shared_chat">共有した会話</string>
     <string name="artifact_today">今日</string>
     <string name="artifact_yesterday">昨日</string>
-    <string name="artifact_earlier">それ以前</string>
     <string name="artifact_select_prompt">成果物を選択してプレビューを表示</string>
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">成果物はまだありません</string>
