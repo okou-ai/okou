@@ -81,6 +81,9 @@ internal class ConnectorApiFixture(
     @Volatile var failPermissionReads = false
     @Volatile var denyPermissionReads = false
     @Volatile var firewallPermissionCategories: JsonObject? = null
+    @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
+    @Volatile var firewallCatalogGate: CountDownLatch? = null
+    @Volatile var firewallCatalogStarted: CountDownLatch? = null
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var firewallWriteStatusForSlug: ((String) -> Int?)? = null
     @Volatile var firewallWriteGate: CountDownLatch? = null
@@ -266,6 +269,15 @@ internal class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-accounts/connections")
                         accountsReplyGate?.await()
+                    if (
+                        request.method == "GET" &&
+                            url.pathSegments.getOrNull(1) == "connector-catalog" &&
+                            url.pathSegments.getOrNull(3) == "permissions"
+                    ) {
+                        val gate = firewallCatalogGate
+                        firewallCatalogStarted?.countDown()
+                        gate?.await()
+                    }
                     if (
                         request.method == "PUT" && url.encodedPath == "/api/connector-permissions"
                     ) {
@@ -604,11 +616,21 @@ internal class ConnectorApiFixture(
                 if (parts.getOrNull(3) == "permissions") {
                     if (denyPermissionReads) return rejected(403)
                     if (failPermissionReads) return rejected(503).setHeader("Retry-After", 0)
-                    val (read, write) =
-                        if (slug == "gmail") "读取邮件" to "起草与发送邮件" else "读取日历与日程" to "创建和更新日程"
+                    val customNames = firewallCatalogNamesForSlug?.invoke(slug)
+                    val items =
+                        if (customNames != null) {
+                            customNames.joinToString(",") {
+                                """{"name":"$it","description":"Permission $it"}"""
+                            }
+                        } else {
+                            val (read, write) =
+                                if (slug == "gmail") "读取邮件" to "起草与发送邮件" else "读取日历与日程" to "创建和更新日程"
+                            """{"name":"$read","description":"Read saved items"},{"name":"$write","description":"Manage saved items"}"""
+                        }
+                    val count = customNames?.size ?: 2
                     val categories = firewallPermissionCategories ?: JsonNull
                     jsonResponse(
-                        """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":2,"permissions":[{"name":"$read","description":"Read saved items"},{"name":"$write","description":"Manage saved items"}],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
+                        """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
                     )
                 } else if (denyCatalogDetail) rejected(403)
                 else {
@@ -940,6 +962,7 @@ internal class ConnectorApiFixture(
     }
 
     override fun close() {
+        firewallCatalogGate?.countDown()
         firewallWriteGate?.countDown()
         discoveryGate?.countDown()
         detailReplyGate?.countDown()

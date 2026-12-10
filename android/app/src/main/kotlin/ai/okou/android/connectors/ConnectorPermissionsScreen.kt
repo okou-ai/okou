@@ -432,8 +432,9 @@ private fun ConnectorPermissionList(
                     }
                     Box(
                         Modifier.align(
-                            if (inlineFooter) Alignment.TopCenter else Alignment.BottomCenter,
-                        ),
+                                if (inlineFooter) Alignment.TopCenter else Alignment.BottomCenter,
+                            )
+                            .padding(vertical = 8.dp),
                     ) {
                         readFeedback()
                     }

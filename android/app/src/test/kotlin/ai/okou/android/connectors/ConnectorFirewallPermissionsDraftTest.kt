@@ -168,4 +168,39 @@ class ConnectorFirewallPermissionsDraftTest {
                 .prune(catalog, grants, now)
         assertEquals(ConnectorFirewallDraft(), draft)
     }
+
+    @Test
+    fun colonDelimiterTakesPrecedenceOverUnderscoreWhenSortingPermissions() {
+        val mixed =
+            ConnectorPermissionCatalog(
+                label = "Mixed",
+                icon = null,
+                permissions =
+                    listOf(
+                            "activity:write",
+                            "activity:read_all",
+                            "activity:read",
+                            "issues:write",
+                            "issues:delete_comment",
+                            "issues:read",
+                        )
+                        .map { ConnectorPermission(it, null) },
+                categories = null,
+                displayOrder = emptyList(),
+                permissionDefault = ConnectorFirewallPolicy.Ask,
+                unknownPolicy = ConnectorFirewallPolicy.Deny,
+                overrides = emptyMap(),
+            )
+        assertEquals(
+            listOf(
+                "activity:read",
+                "activity:read_all",
+                "activity:write",
+                "issues:read",
+                "issues:delete_comment",
+                "issues:write",
+            ),
+            mixed.permissions.map { it.name },
+        )
+    }
 }

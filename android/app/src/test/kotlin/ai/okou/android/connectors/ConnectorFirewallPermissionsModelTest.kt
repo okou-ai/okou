@@ -280,4 +280,34 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             assertNull(editable.permissionGrants.failure)
         }
     }
+
+    @Test
+    fun staleCatalogRefreshIsReplacedAfter400Rejection() {
+        val gate = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.firewallCatalogStarted = started
+            fixture.firewallCatalogGate = gate
+            model.pause()
+            model.resume()
+            try {
+                withContext(Dispatchers.IO) { assertTrue(started.await(10, TimeUnit.SECONDS)) }
+                fixture.firewallCatalogGate = null
+                fixture.firewallCatalogStarted = null
+                fixture.firewallCatalogNamesForSlug = { listOf(CALENDAR_READ) }
+                fixture.firewallWriteStatus = 400
+                model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+                model.savePermissions()
+                val updated = model.await {
+                    it.permissionSave == ConnectorPermissionSave.CatalogChanged &&
+                        it.permissions.data?.supports(CALENDAR_WRITE) == false
+                }
+                assertTrue(updated.permissionDraft.edits.isEmpty())
+            } finally {
+                gate.countDown()
+            }
+        }
+    }
 }

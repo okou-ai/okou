@@ -49,6 +49,7 @@ internal class ConnectorPermissionCatalog(
                         .drop(permissionSuffixStart(it.name) + 1)
                         .equals("read", ignoreCase = true)
                 },
+                { it.name.drop(permissionSuffixStart(it.name) + 1) },
                 { it.name },
             ),
         )
@@ -82,7 +83,9 @@ internal class ConnectorPermissionCatalog(
 }
 
 private fun permissionSuffixStart(name: String): Int =
-    maxOf(name.lastIndexOf(':'), name.lastIndexOf('_')).takeIf { it >= 0 } ?: name.length
+    name.lastIndexOf(':').takeIf { it > 0 }
+        ?: name.lastIndexOf('_').takeIf { it > 0 }
+        ?: name.length
 
 internal data class ConnectorPermissionGrant(
     val policy: ConnectorFirewallPolicy,

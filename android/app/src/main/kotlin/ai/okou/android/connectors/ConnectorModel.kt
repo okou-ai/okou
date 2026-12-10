@@ -764,7 +764,7 @@ internal constructor(
         refreshPermissionGrants(slug)
     }
 
-    private fun refreshPermissionCatalog(slug: String) {
+    private fun refreshPermissionCatalog(slug: String, force: Boolean = false) {
         val state = mutableState.value
         if (
             !permissionsRequested ||
@@ -772,9 +772,13 @@ internal constructor(
                 state.slug != slug ||
                 state.detail.failure == ConnectorReadFailure.Unavailable ||
                 state.detail.data?.hasPermissions == false ||
-                permissionJob?.isActive == true
+                (!force && permissionJob?.isActive == true)
         )
             return
+        if (force) {
+            permissionJob?.cancel()
+            permissionJob = null
+        }
         clearColdReadFailure(state.permissions) {
             it.copy(permissions = it.permissions.confirmed())
         }
@@ -1113,7 +1117,7 @@ internal constructor(
                         current
                     else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                 }
-                if (refreshCatalog) refreshPermissionCatalog(slug)
+                if (refreshCatalog) refreshPermissionCatalog(slug, force = true)
                 val current = mutableState.value
                 val needsInitialGrants =
                     current.slug == slug &&
