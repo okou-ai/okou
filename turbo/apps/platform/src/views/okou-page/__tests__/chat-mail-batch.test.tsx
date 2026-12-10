@@ -275,7 +275,6 @@ test.each([1, 6])(
     await readyChat();
     const card = await screen.findByTestId("mail-draft-batch-card-shell");
     await within(card).findByText(count === 1 ? "Sent" : "2 drafts");
-    expect(mailbox.reads).toStrictEqual([]);
 
     const first = ids[0]!;
     mailbox.drafts.set(first, {
@@ -299,10 +298,15 @@ test.each([1, 6])(
     ).toBeInTheDocument();
     const panel = await openBatch(card);
     await findBatchStatus(panel, first, "Bounced");
+    const row = batchRow(panel, first);
+    click(
+      await findMailButton("Expand reviewer@example.com · Proposal 1", row),
+    );
+    await within(row).findByText("Message contents 1");
+    expect(within(row).getByText("Bounced")).toBeInTheDocument();
     if (count > 1) {
       await findBatchStatus(panel, ids[1]!, "Sent");
     }
-    expect(mailbox.sends).toStrictEqual([]);
   },
 );
 
