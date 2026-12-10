@@ -137,7 +137,7 @@ test("capability-home-page-031 Without capability tabs, Workflow's cover offers 
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerTrayKindTabs]: true },
+    featureSwitches: { [FeatureSwitchKey.ComposerTrayCategories]: true },
   });
   await screen.findByRole("region", { name: "Find people" });
   await cover("Workflow");

@@ -18,6 +18,7 @@ import { getNamedButton } from "./chat-attachment-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
+  openCreateTab,
   openTemplateRecommendations,
   createTemplateGalleryHelpers,
   expectInlineTemplate,
@@ -160,21 +161,13 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(
-  text: string,
-  switches: {
-    readonly categories?: boolean;
-    readonly kindTabs?: boolean;
-  } = {},
-) {
+async function draft(text: string, trayCategories = false) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.ComposerTemplateCategories]:
-        switches.categories ?? false,
-      [FeatureSwitchKey.ComposerTrayKindTabs]: switches.kindTabs ?? false,
+      [FeatureSwitchKey.ComposerTrayCategories]: trayCategories,
     },
   });
   const editor = await findComposerEditor();
@@ -182,14 +175,10 @@ async function draft(
   return { chat, editor };
 }
 
-async function documentPicker() {
-  return within(await openTemplateRecommendations("Document"));
-}
-
 test("chat-composer-document-templates-002 sends Sidebar report with the existing brief only after submission", async () => {
   const brief = "Explain this proposal to my client.";
-  const { chat, editor } = await draft(brief, { categories: true });
-  const picker = await documentPicker();
+  const { chat, editor } = await draft(brief, true);
+  const picker = within(await openCreateTab("Document"));
   const categories = within(
     await picker.findByRole("tablist", { name: "Filter by category" }),
   );
@@ -247,7 +236,7 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
 });
 
 test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
-  await draft("Keep this draft", { categories: true, kindTabs: true });
+  await draft("Keep this draft", true);
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("tablist", { name: "Create" });
   expect(

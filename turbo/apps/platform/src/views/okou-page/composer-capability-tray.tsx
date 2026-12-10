@@ -294,11 +294,11 @@ function CapabilityTabs({
  * in Dark, where the ink is light.
  */
 export function CapabilityTray(props: CapabilityTrayProps) {
-  const kindTabs =
+  const categories =
     useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ComposerTrayKindTabs
+      FeatureSwitchKey.ComposerTrayCategories
     ] === true;
-  return kindTabs ? (
+  return categories ? (
     <KindTabsTray {...props} />
   ) : (
     <CapabilityTabsTray {...props} />
@@ -416,7 +416,8 @@ function CapabilityTabsTray({
  * slash search found, has the tray to itself. Either way the panel holds only
  * that kind's choices, without a name over them, and the close control ends
  * the top row whether or not tabs share it. With no header row, the panel
- * gives that row's height to its window.
+ * gives that row's height to its window. Document and Website narrow their
+ * choices from a line of their own categories.
  */
 function KindTabsTray({
   signals,
@@ -438,6 +439,10 @@ function KindTabsTray({
   const choices =
     selected === "search" || selected === "research" ? (
       <HomeExploreSuggestions signals={signals} kind={selected} />
+    ) : selected === "document" ? (
+      <ComposerDocumentTemplateCategories signals={signals} />
+    ) : selected === "website" ? (
+      <ComposerWebsiteExamples signals={signals} />
     ) : (
       <>
         {selected === "quickActions" && (
@@ -584,10 +589,8 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
 }
 
 /**
- * The open kind's choices under the tray's header. With the template
- * categories switch, Document and Website narrow theirs from a line of
- * categories; every other kind is its covers in the tray's window, keyed so
- * each opens at its top.
+ * The open kind's covers in the tray's window, keyed so each opens at its
+ * top. Report has no covers, only its prompt.
  */
 function CapabilityChoices({
   signals,
@@ -599,10 +602,6 @@ function CapabilityChoices({
   readonly quickActions: ReturnType<typeof useQuickActions>;
 }) {
   const { t } = useTranslation();
-  const categories =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ComposerTemplateCategories
-    ] === true;
   if (selected === "report") {
     return (
       <p className="text-sm text-muted-foreground">
@@ -611,12 +610,6 @@ function CapabilityChoices({
         })}
       </p>
     );
-  }
-  if (categories && selected === "document") {
-    return <ComposerDocumentTemplateCategories signals={signals} />;
-  }
-  if (categories && selected === "website") {
-    return <ComposerWebsiteExamples signals={signals} />;
   }
   return (
     <CapabilityTrayBody

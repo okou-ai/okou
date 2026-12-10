@@ -22,10 +22,7 @@ async function setupWebsitePage() {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerTemplateCategories]: true,
-      [FeatureSwitchKey.ComposerTrayKindTabs]: true,
-    },
+    featureSwitches: { [FeatureSwitchKey.ComposerTrayCategories]: true },
   });
 }
 

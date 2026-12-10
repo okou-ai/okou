@@ -20,6 +20,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createTemplateGalleryHelpers,
   THREAD_ID,
+  openCreateTab,
   openTemplateRecommendations,
   expectInlineTemplate,
   sendComposerMessage,
@@ -59,7 +60,7 @@ async function library(
   category: Category,
   options: {
     entries?: UserTemplateCatalogEntry[];
-    documentCategories?: boolean;
+    trayCategories?: boolean;
     fail?: "list" | "edit" | (() => boolean);
   } = {},
 ) {
@@ -114,12 +115,14 @@ async function library(
     context,
     path: "/chats/" + THREAD_ID,
     featureSwitches: {
-      [FeatureSwitchKey.ComposerTemplateCategories]:
-        options.documentCategories ?? false,
+      [FeatureSwitchKey.ComposerTrayCategories]:
+        options.trayCategories ?? false,
     },
   });
   const user = userEvent.setup({ delay: null });
-  const picker = await openTemplateRecommendations(category);
+  const picker = options.trayCategories
+    ? await openCreateTab(category)
+    : await openTemplateRecommendations(category);
   return { picker, user, chat };
 }
 const button = (root: HTMLElement, name: string | RegExp) => {
@@ -148,7 +151,7 @@ test("Custom shows only my documents and returns to All after I delete the last 
     canManage: false,
   };
   const { picker } = await library("Document", {
-    documentCategories: true,
+    trayCategories: true,
     entries: [{ ...brand, visibility: "organization" }, shared, board],
   });
   const shelf = within(picker);
