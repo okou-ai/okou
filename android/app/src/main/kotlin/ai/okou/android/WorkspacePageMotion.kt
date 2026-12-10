@@ -1,18 +1,24 @@
 package ai.okou.android
 
 import android.graphics.Picture
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +30,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -32,13 +39,24 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
+import androidx.core.os.ConfigurationCompat
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -54,6 +72,7 @@ internal enum class WorkspacePageMotion(
 }
 
 private val ExitFraction = WorkspacePageExitMillis.toFloat() / OkouMotion.Medium1
+private const val PredictiveBackScrim = 0.10f
 
 internal enum class WorkspacePageDirection(val sign: Float) {
     Push(1f),
@@ -65,11 +84,206 @@ internal data class WorkspacePageTransition(
     val motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
 )
 
+internal data class WorkspacePredictiveBackSpec(
+    val previousKey: Any,
+    val fadeOnly: Boolean = false,
+    val onBack: () -> Unit,
+)
+
+internal data class WorkspacePredictiveBackCommit(
+    val fromKey: Any,
+    val toKey: Any,
+    val startProgress: Float,
+    val swipeEdge: Int,
+    val fadeOnly: Boolean,
+)
+
+private class WorkspaceBackRebound(val release: WorkspacePredictiveBackCommit) {
+    val progress = Animatable(release.startProgress)
+}
+
+internal class WorkspacePredictiveBackState(
+    val previousKey: Any?,
+    val dragging: Boolean,
+    val fadeOnly: Boolean,
+    val commit: WorkspacePredictiveBackCommit?,
+    val progress: () -> Float,
+    val swipeEdge: () -> Int,
+)
+
+internal fun NavigationEventTransitionState.workspaceBackEvent(): NavigationEvent? =
+    (this as? NavigationEventTransitionState.InProgress)
+        ?.takeIf { it.direction == NavigationEventTransitionState.TRANSITIONING_BACK }
+        ?.latestEvent
+
+@Composable
+internal fun rememberWorkspacePredictiveBack(
+    currentKey: Any,
+    enabled: Boolean,
+    spec: WorkspacePredictiveBackSpec?,
+    durationMillis: Int = OkouMotion.Medium1,
+): WorkspacePredictiveBackState {
+    val navigation = rememberNavigationEventState(NavigationEventInfo.None)
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val imeVisible = WindowInsets.isImeVisible
+    val keyboard = LocalSoftwareKeyboardController.current
+    val seek = spec != null && enabled && !rememberReducedMotion() && !imeVisible
+    val dragging by
+        remember(navigation, seek) {
+            derivedStateOf { seek && navigation.transitionState.workspaceBackEvent() != null }
+        }
+    var pending by remember { mutableStateOf<WorkspacePredictiveBackCommit?>(null) }
+    var rebound by remember { mutableStateOf<WorkspaceBackRebound?>(null) }
+
+    fun release(): WorkspacePredictiveBackCommit? {
+        if (spec == null) return null
+        // The Compose handler publishes Idle before calling us. The dispatcher still holds
+        // the last event during its callback, even if it arrived between rendered frames.
+        val event = if (seek) dispatcher?.transitionState?.value?.workspaceBackEvent() else null
+        return WorkspacePredictiveBackCommit(
+            currentKey,
+            spec.previousKey,
+            event?.progress?.coerceIn(0f, 1f) ?: 0f,
+            event?.swipeEdge ?: NavigationEvent.EDGE_NONE,
+            spec.fadeOnly,
+        )
+    }
+
+    NavigationBackHandler(
+        navigation,
+        isBackEnabled = spec != null,
+        onBackCancelled = {
+            rebound = release()?.takeIf { it.startProgress > 0f }?.let(::WorkspaceBackRebound)
+        },
+        onBackCompleted = {
+            if (imeVisible) {
+                keyboard?.hide()
+                rebound = null
+            } else if (spec != null && pending == null) {
+                pending = release()
+                rebound = null
+                spec.onBack()
+            }
+        },
+    )
+
+    val completion = pending
+    if (completion != null) {
+        SideEffect {
+            if (seek && currentKey == completion.fromKey && completion.startProgress > 0f) {
+                rebound = WorkspaceBackRebound(completion)
+            }
+            pending = null
+        }
+    }
+
+    val returning = rebound
+    if (returning != null) {
+        if (
+            !seek ||
+                dragging ||
+                returning.release.fromKey != currentKey ||
+                returning.release.toKey != spec.previousKey
+        ) {
+            SideEffect { if (rebound === returning) rebound = null }
+        } else {
+            LaunchedEffect(returning) {
+                returning.progress.animateTo(
+                    0f,
+                    tween(
+                        (durationMillis * returning.release.startProgress).roundToInt(),
+                        easing = OkouMotion.Standard,
+                    ),
+                )
+                if (rebound === returning) rebound = null
+            }
+        }
+    }
+
+    fun WorkspacePredictiveBackCommit.matchesPage(): Boolean =
+        seek && fromKey == currentKey && toKey == spec.previousKey
+
+    fun returningOnPage() = rebound?.takeIf { it.release.matchesPage() }
+    fun completedOnPage() = pending?.takeIf { it.matchesPage() }
+    val drawingPreview = dragging || returningOnPage() != null || completedOnPage() != null
+    return WorkspacePredictiveBackState(
+        previousKey = spec?.previousKey?.takeIf { drawingPreview },
+        dragging = dragging,
+        fadeOnly = spec?.fadeOnly == true,
+        commit = completion,
+        // Read the current handoff inside the draw phase. Idle can invalidate a layer
+        // before recomposition has installed a modifier for the rebound or the pop.
+        progress = {
+            navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
+                ?: completedOnPage()?.startProgress
+                ?: returningOnPage()?.progress?.value
+                ?: 0f
+        },
+        swipeEdge = {
+            navigation.transitionState.workspaceBackEvent()?.swipeEdge
+                ?: completedOnPage()?.swipeEdge
+                ?: returningOnPage()?.release?.swipeEdge
+                ?: NavigationEvent.EDGE_NONE
+        },
+    )
+}
+
+private fun predictiveShift(
+    width: Float,
+    scale: Float,
+    gap: Float,
+    edge: Int,
+    rtl: Boolean,
+): Float {
+    val sign =
+        when (edge) {
+            NavigationEvent.EDGE_LEFT -> 1f
+            NavigationEvent.EDGE_RIGHT -> -1f
+            else -> if (rtl) -1f else 1f
+        }
+    return sign * (width * (1f - scale) / 2f - gap).coerceAtLeast(0f)
+}
+
+private fun Modifier.workspacePredictiveBackLayer(
+    rtl: Boolean,
+    fadeOnly: Boolean,
+    start: () -> Float,
+    edge: () -> Int,
+    exit: (() -> Float)? = null,
+): Modifier = graphicsLayer {
+    val drag = OkouMotion.Standard.transform(start())
+    val finishing = exit?.let { OkouMotion.Exit.transform(it()) } ?: 0f
+    val draggedScale = lerp(1f, if (fadeOnly) 0.96f else 0.9f, drag)
+    val exitScale = if (fadeOnly) 0.94f else 0.86f
+    scaleX = lerp(draggedScale, exitScale, finishing)
+    scaleY = scaleX
+    if (!fadeOnly) {
+        val gap = 8.dp.toPx()
+        val swipeEdge = edge()
+        translationX =
+            lerp(
+                predictiveShift(size.width, draggedScale, gap, swipeEdge, rtl) * drag,
+                predictiveShift(size.width, exitScale, gap, swipeEdge, rtl),
+                finishing,
+            )
+    }
+    alpha = lerp(if (fadeOnly) lerp(1f, 0.55f, drag) else 1f, 0f, finishing)
+    clip = drag > 0f || finishing > 0f
+    if (clip) {
+        val round = lerp((drag * 2f).coerceAtMost(1f), 1f, finishing)
+        shape = RoundedCornerShape(24.dp * round)
+    }
+}
+
+private fun predictiveScrim(progress: Float) =
+    PredictiveBackScrim * (1f - OkouMotion.Standard.transform(progress))
+
 internal class WorkspacePageSegment<T : Any>(
     val from: T,
     val to: T,
     val direction: WorkspacePageDirection,
     val motion: WorkspacePageMotion,
+    val predictiveCommit: WorkspacePredictiveBackCommit? = null,
 ) {
     val progress = Animatable(0f)
 }
@@ -81,6 +295,13 @@ internal class WorkspacePageFrame<T : Any>(
     val pageKey: (T) -> Any = { it },
 ) {
     val outgoing: T? = segment?.let { if (pageKey(target) == pageKey(it.to)) it.from else it.to }
+
+    val direction: WorkspacePageDirection?
+        get() = segment?.let {
+            if (pageKey(target) == pageKey(it.to)) it.direction
+            else if (it.direction == WorkspacePageDirection.Push) WorkspacePageDirection.Pop
+            else WorkspacePageDirection.Push
+        }
 }
 
 @Composable
@@ -91,6 +312,18 @@ internal fun <T : Any> Modifier.workspacePageLayer(
     val segment = frame.segment ?: return this
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val exits = frame.pageKey(page) == frame.pageKey(segment.from)
+    val commit = segment.predictiveCommit
+    if (commit != null) {
+        return if (exits) {
+            workspacePredictiveBackLayer(
+                rtl,
+                commit.fadeOnly,
+                { commit.startProgress },
+                { commit.swipeEdge },
+                exit = { segment.progress.value },
+            )
+        } else this
+    }
     return graphicsLayer {
         val progress = segment.progress.value
         val offset =
@@ -119,12 +352,14 @@ internal fun <T : Any> rememberWorkspacePageFrame(
     viewport: IntSize,
     enabled: Boolean = true,
     motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
+    predictiveBack: WorkspacePredictiveBackState? = null,
     direction: (from: T, to: T) -> WorkspacePageDirection?,
 ): WorkspacePageFrame<T> =
     rememberWorkspacePageFrame(
         target,
         viewport,
         enabled = enabled,
+        predictiveBack = predictiveBack,
         transition = { from, to ->
             direction(from, to)?.let { WorkspacePageTransition(it, motion) }
         },
@@ -136,6 +371,7 @@ internal fun <T : Any> rememberWorkspacePageFrame(
     viewport: IntSize,
     enabled: Boolean = true,
     pageKey: (T) -> Any = { it },
+    predictiveBack: WorkspacePredictiveBackState? = null,
     transition: (from: T, to: T) -> WorkspacePageTransition?,
 ): WorkspacePageFrame<T> {
     val animate = enabled && !rememberReducedMotion()
@@ -143,25 +379,35 @@ internal fun <T : Any> rememberWorkspacePageFrame(
     var committed by remember {
         mutableStateOf(WorkspacePageFrame(target, viewport, pageKey = pageKey))
     }
+    val dragging = predictiveBack?.dragging == true
+    val release = predictiveBack?.commit
     val frame =
-        remember(committed, target, targetKey, viewport, animate) {
+        remember(committed, target, targetKey, viewport, animate, dragging, release) {
             val current = committed
             val inFlight = current.segment
             when {
                 current.viewport == viewport &&
                     current.target == target &&
-                    (animate || inFlight == null) -> current
-                current.viewport != viewport || !animate ->
+                    (inFlight == null || animate && !dragging) -> current
+                current.viewport != viewport || !animate || dragging ->
                     WorkspacePageFrame(target, viewport, pageKey = pageKey)
                 // Keep the current segment when route inputs change within the same page.
                 targetKey == pageKey(current.target) ->
                     WorkspacePageFrame(target, viewport, inFlight, pageKey)
                 else -> {
                     val next = transition(current.target, target)
+                    val commit = release?.takeIf {
+                        next?.direction == WorkspacePageDirection.Pop &&
+                            it.fromKey == pageKey(current.target) &&
+                            it.toKey == targetKey &&
+                            it.startProgress > 0f
+                    }
                     val segment =
                         when {
                             next == null -> null
-                            inFlight != null &&
+                            commit == null &&
+                                inFlight != null &&
+                                inFlight.predictiveCommit == null &&
                                 targetKey == current.outgoing?.let(pageKey) &&
                                 next.motion == inFlight.motion &&
                                 (next.motion == WorkspacePageMotion.FadeThrough ||
@@ -173,6 +419,7 @@ internal fun <T : Any> rememberWorkspacePageFrame(
                                     target,
                                     next.direction,
                                     next.motion,
+                                    commit,
                                 )
                         }
                     WorkspacePageFrame(target, viewport, segment, pageKey)
@@ -185,10 +432,16 @@ internal fun <T : Any> rememberWorkspacePageFrame(
         LaunchedEffect(segment, targetKey) {
             val end = if (targetKey == pageKey(segment.to)) 1f else 0f
             val remaining = abs(end - segment.progress.value)
+            val duration = segment.motion.durationMillis
+            val commit = segment.predictiveCommit
             segment.progress.animateTo(
                 end,
                 tween(
-                    (segment.motion.durationMillis * remaining).roundToInt(),
+                    if (commit == null) (duration * remaining).roundToInt()
+                    else
+                        ((1f - commit.startProgress) * duration)
+                            .roundToInt()
+                            .coerceIn(120, duration),
                     easing = LinearEasing,
                 ),
             )
@@ -209,6 +462,9 @@ internal fun <T : Any> WorkspacePageHost(
     direction: (from: T, to: T) -> WorkspacePageDirection?,
     contentKey: (T) -> Any = { it },
     enabled: Boolean = true,
+    retainBackPreviews: Boolean = false,
+    captureBackPreview: Boolean = true,
+    predictiveBack: WorkspacePredictiveBackSpec? = null,
     content: @Composable () -> Unit,
 ) {
     WorkspacePageHost(
@@ -218,6 +474,9 @@ internal fun <T : Any> WorkspacePageHost(
         transition = { from, to -> direction(from, to)?.let { WorkspacePageTransition(it) } },
         contentKey = contentKey,
         enabled = enabled,
+        retainBackPreviews = retainBackPreviews,
+        captureBackPreview = captureBackPreview,
+        predictiveBack = predictiveBack,
         content = content,
     )
 }
@@ -229,34 +488,43 @@ internal fun <T : Any> WorkspacePageHost(
     modifier: Modifier,
     contentKey: (T) -> Any = { it },
     enabled: Boolean = true,
+    retainBackPreviews: Boolean = false,
+    captureBackPreview: Boolean = true,
+    predictiveBack: WorkspacePredictiveBackSpec? = null,
     transition: (from: T, to: T) -> WorkspacePageTransition?,
     content: @Composable () -> Unit,
 ) {
+    val targetKey = contentKey(target)
+    val gesture =
+        if (retainBackPreviews || predictiveBack != null) {
+            rememberWorkspacePredictiveBack(targetKey, enabled, predictiveBack)
+        } else null
     val frame =
         rememberWorkspacePageFrame(
             target,
             viewport,
             enabled,
             pageKey = contentKey,
+            predictiveBack = gesture,
             transition = transition,
         )
-    val targetKey = contentKey(target)
-    val outgoing = frame.outgoing
     val snapshots =
-        rememberWorkspaceSnapshots(targetKey, outgoing?.let(contentKey), enabled = enabled)
-    Box(modifier.clipToBounds()) {
-        val outgoingSnapshot = snapshots.outgoing
-        if (outgoing != null && outgoingSnapshot != null) {
-            Box(
-                Modifier.fillMaxSize().workspacePageLayer(frame, outgoing).drawBehind {
-                    outgoingSnapshot.draw(this)
-                },
-            )
-        }
+        rememberWorkspaceSnapshots(
+            targetKey,
+            frame.outgoing?.let(contentKey),
+            enabled = enabled,
+            viewport = viewport,
+            retainBackPreviews = retainBackPreviews,
+            captureBackPreview = captureBackPreview,
+            direction = frame.direction,
+            underlayKey = gesture?.previousKey,
+        )
+    Box(modifier.clipToBounds().workspaceBackUnderlay(gesture, snapshots.underlay)) {
+        WorkspacePageExit(frame, snapshots.outgoing)
         key(targetKey) {
             Box(
                 Modifier.fillMaxSize()
-                    .workspacePageLayer(frame, target)
+                    .workspaceLivePageLayer(frame, gesture)
                     .then(snapshots.recordModifier),
                 contentAlignment = Alignment.Center,
             ) {
@@ -266,11 +534,79 @@ internal fun <T : Any> WorkspacePageHost(
     }
 }
 
+@Composable
+internal fun Modifier.workspaceBackUnderlay(
+    gesture: WorkspacePredictiveBackState?,
+    underlay: WorkspacePageSnapshot?,
+): Modifier {
+    if (gesture?.previousKey == null) return this
+    val background = MaterialTheme.colorScheme.background
+    return drawBehind {
+        val progress = gesture.progress()
+        if (progress > 0f) {
+            drawRect(background)
+            val viewport = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            if (underlay?.recordedSize == viewport) underlay.draw(this)
+            drawRect(Color.Black, alpha = predictiveScrim(progress))
+        }
+    }
+}
+
+@Composable
+internal fun <T : Any> Modifier.workspaceLivePageLayer(
+    frame: WorkspacePageFrame<T>,
+    gesture: WorkspacePredictiveBackState?,
+): Modifier {
+    if (gesture?.previousKey != null) {
+        val background = MaterialTheme.colorScheme.background
+        return workspacePredictiveBackLayer(
+                LocalLayoutDirection.current == LayoutDirection.Rtl,
+                gesture.fadeOnly,
+                gesture.progress,
+                gesture.swipeEdge,
+            )
+            .drawBehind { if (gesture.progress() > 0f) drawRect(background) }
+    }
+    val segment = frame.segment
+    val commit = segment?.predictiveCommit ?: return workspacePageLayer(frame, frame.target)
+    return drawWithContent {
+        drawContent()
+        drawRect(
+            Color.Black,
+            alpha = predictiveScrim(commit.startProgress) * (1f - segment.progress.value),
+        )
+    }
+}
+
+@Composable
+internal fun <T : Any> WorkspacePageExit(
+    frame: WorkspacePageFrame<T>,
+    snapshot: WorkspacePageSnapshot?,
+) {
+    val outgoing = frame.outgoing ?: return
+    if (snapshot == null) return
+    val predictive = frame.segment?.predictiveCommit != null
+    val background = MaterialTheme.colorScheme.background
+    Box(
+        Modifier.fillMaxSize()
+            .zIndex(if (predictive) 1f else 0f)
+            .workspacePageLayer(frame, outgoing)
+            .drawBehind {
+                if (predictive) drawRect(background)
+                snapshot.draw(this)
+            },
+    )
+}
+
 internal class WorkspacePageSnapshot(
     private val graphicsContext: GraphicsContext,
+    val captureBackPreview: Boolean = false,
 ) {
     private var hardwareLayer: GraphicsLayer? = null
     private var softwarePicture: Picture? = null
+    val hasBackPreview: Boolean
+        get() = softwarePicture != null
+
     private var recording = false
     var hasContent: Boolean = false
         private set
@@ -289,7 +625,7 @@ internal class WorkspacePageSnapshot(
             return
         }
         val nativeCanvas = scope.drawContext.canvas.nativeCanvas
-        if (nativeCanvas.isHardwareAccelerated) {
+        if (nativeCanvas.isHardwareAccelerated && !captureBackPreview) {
             softwarePicture = null
             val layer =
                 hardwareLayer?.takeUnless { it.isReleased }
@@ -370,103 +706,126 @@ internal class WorkspacePageSnapshot(
 }
 
 private data class WorkspaceSnapshotPlan(
-    val liveKey: Any?,
-    val live: WorkspacePageSnapshot?,
-    val outgoingKey: Any?,
-    val outgoing: WorkspacePageSnapshot?,
+    val liveKey: Any? = null,
+    val live: WorkspacePageSnapshot? = null,
+    val outgoingKey: Any? = null,
+    val outgoing: WorkspacePageSnapshot? = null,
+    val underlays: Map<Any, WorkspacePageSnapshot> = emptyMap(),
+) {
+    // Each layer has identity equality, including a Push's shared exit and underlay layer.
+    fun layers(): Set<WorkspacePageSnapshot> = buildSet {
+        live?.let(::add)
+        outgoing?.let(::add)
+        addAll(underlays.values)
+    }
+}
+
+private const val MaxUnderlaySnapshots = 4
+
+private data class WorkspaceSnapshotConfig(
+    val viewport: IntSize,
+    val density: Float,
+    val fontScale: Float,
+    val layoutDirection: LayoutDirection,
+    val background: Color,
+    val primary: Color,
+    val locales: String,
 )
+
+@Composable
+private fun workspaceSnapshotConfig(viewport: IntSize): WorkspaceSnapshotConfig {
+    val density = LocalDensity.current
+    val colors = MaterialTheme.colorScheme
+    return WorkspaceSnapshotConfig(
+        viewport,
+        density.density,
+        density.fontScale,
+        LocalLayoutDirection.current,
+        colors.background,
+        colors.primary,
+        ConfigurationCompat.getLocales(LocalConfiguration.current).toLanguageTags(),
+    )
+}
 
 private class WorkspaceSnapshotState(
     private val graphicsContext: GraphicsContext,
 ) {
-    private var liveKey: Any? = null
-    private var live: WorkspacePageSnapshot? = null
-    private var outgoingKey: Any? = null
-    private var outgoing: WorkspacePageSnapshot? = null
+    private var current = WorkspaceSnapshotPlan()
 
     fun plan(
-        record: Boolean,
         targetKey: Any,
         expectedOutgoingKey: Any?,
+        retainBackPreviews: Boolean,
+        direction: WorkspacePageDirection?,
+        retainedKey: Any?,
+        captureBackPreview: Boolean,
     ): WorkspaceSnapshotPlan {
-        if (!record) return WorkspaceSnapshotPlan(null, null, null, null)
-        val currentLive = live
-        if (currentLive != null && liveKey == targetKey) {
-            val keptOutgoing = outgoing.takeIf {
-                expectedOutgoingKey != null && outgoingKey == expectedOutgoingKey
+        val previousKey = current.liveKey
+        val samePage = targetKey == previousKey
+        val previous = current.live?.takeIf { it.hasContent }
+        val previousPreview = previous?.takeIf { it.hasBackPreview }
+        val underlays =
+            when {
+                !retainBackPreviews && retainedKey == null -> emptyMap()
+                samePage -> current.underlays
+                retainedKey != null ->
+                    when {
+                        retainedKey == targetKey -> emptyMap()
+                        previousKey == retainedKey && previousPreview != null ->
+                            mapOf(retainedKey to previousPreview)
+                        else -> current.underlays
+                    }
+                direction == WorkspacePageDirection.Push && previousKey != null -> {
+                    val retained = LinkedHashMap(current.underlays)
+                    retained.remove(targetKey)
+                    retained.remove(previousKey)
+                    if (previousPreview != null) retained[previousKey] = previousPreview
+                    if (retained.size > MaxUnderlaySnapshots) retained.remove(retained.keys.first())
+                    retained
+                }
+                direction == WorkspacePageDirection.Pop && targetKey in current.underlays ->
+                    current.underlays.entries
+                        .takeWhile { it.key != targetKey }
+                        .associate { it.key to it.value }
+                else -> emptyMap()
             }
-            return WorkspaceSnapshotPlan(
-                liveKey = targetKey,
-                live = currentLive,
-                outgoingKey = if (keptOutgoing != null) outgoingKey else null,
-                outgoing = keptOutgoing,
-            )
-        }
-        val previousLive = live
-        val previousOutgoing = outgoing
-        val nextOutgoingKey: Any?
-        val nextOutgoing: WorkspacePageSnapshot?
-        if (
-            expectedOutgoingKey != null &&
-                previousLive != null &&
-                liveKey == expectedOutgoingKey &&
-                previousLive.hasContent
-        ) {
-            nextOutgoingKey = liveKey
-            nextOutgoing = previousLive
-        } else if (
-            expectedOutgoingKey != null &&
-                previousOutgoing != null &&
-                outgoingKey == expectedOutgoingKey &&
-                previousOutgoing.hasContent
-        ) {
-            nextOutgoingKey = outgoingKey
-            nextOutgoing = previousOutgoing
-        } else {
-            nextOutgoingKey = null
-            nextOutgoing = null
+        val nextOutgoing = expectedOutgoingKey?.let { key ->
+            when {
+                !samePage && key == previousKey -> previous
+                key == current.outgoingKey -> current.outgoing
+                retainedKey != null -> underlays[key]
+                else -> null
+            }
         }
         return WorkspaceSnapshotPlan(
             liveKey = targetKey,
-            live = WorkspacePageSnapshot(graphicsContext),
-            outgoingKey = nextOutgoingKey,
+            // Detached RenderNodes can lose their display lists. A Picture can play back
+            // without the source page's layout nodes or a full-screen bitmap readback.
+            live =
+                current.live?.takeIf { samePage && it.captureBackPreview == captureBackPreview }
+                    ?: WorkspacePageSnapshot(graphicsContext, captureBackPreview),
+            outgoingKey = expectedOutgoingKey.takeIf { nextOutgoing != null },
             outgoing = nextOutgoing,
+            underlays = underlays,
         )
     }
 
     fun commit(plan: WorkspaceSnapshotPlan) {
-        val oldLive = live
-        val oldOutgoing = outgoing
-        if (oldLive != null && oldLive !== plan.live && oldLive !== plan.outgoing) {
-            oldLive.release()
-        }
-        if (
-            oldOutgoing != null &&
-                oldOutgoing !== oldLive &&
-                oldOutgoing !== plan.live &&
-                oldOutgoing !== plan.outgoing
-        ) {
-            oldOutgoing.release()
-        }
-        liveKey = plan.liveKey
-        live = plan.live
-        outgoingKey = plan.outgoingKey
-        outgoing = plan.outgoing
+        if (current === plan) return
+        val retained = plan.layers()
+        current.layers().forEach { if (it !in retained) it.release() }
+        current = plan
     }
 
     fun releaseAll() {
-        live?.release()
-        live = null
-        liveKey = null
-        outgoing?.release()
-        outgoing = null
-        outgoingKey = null
+        commit(WorkspaceSnapshotPlan())
     }
 }
 
 internal data class WorkspaceSnapshots(
     val live: WorkspacePageSnapshot?,
     val outgoing: WorkspacePageSnapshot?,
+    val underlay: WorkspacePageSnapshot? = null,
 ) {
     val recordModifier: Modifier
         get() = live?.recordModifier ?: Modifier
@@ -477,17 +836,43 @@ internal fun rememberWorkspaceSnapshots(
     targetKey: Any,
     outgoingKey: Any?,
     enabled: Boolean = true,
+    viewport: IntSize? = null,
+    retainBackPreviews: Boolean = false,
+    captureBackPreview: Boolean = true,
+    direction: WorkspacePageDirection? = null,
+    underlayKey: Any? = null,
+    retainedKey: Any? = null,
 ): WorkspaceSnapshots {
-    val record = enabled && !rememberReducedMotion()
+    if (!enabled || rememberReducedMotion()) return WorkspaceSnapshots(null, null)
+    val config = workspaceSnapshotConfig(viewport ?: currentWindowSizeDp())
+    val canPreview = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val retainStack = canPreview && retainBackPreviews
+    val retainKey = retainedKey.takeIf { canPreview }
+    val recordPreview = captureBackPreview && (retainStack || targetKey == retainKey)
     val graphicsContext = LocalGraphicsContext.current
-    val state = remember(graphicsContext) { WorkspaceSnapshotState(graphicsContext) }
+    val state = remember(graphicsContext, config) { WorkspaceSnapshotState(graphicsContext) }
     DisposableEffect(state) { onDispose { state.releaseAll() } }
     val plan =
-        remember(state, record, targetKey, outgoingKey) {
-            state.plan(record, targetKey, outgoingKey)
+        remember(
+            state,
+            targetKey,
+            outgoingKey,
+            retainStack,
+            direction,
+            retainKey,
+            recordPreview,
+        ) {
+            state.plan(
+                targetKey,
+                outgoingKey,
+                retainStack,
+                direction,
+                retainKey,
+                recordPreview,
+            )
         }
     SideEffect { state.commit(plan) }
-    return WorkspaceSnapshots(plan.live, plan.outgoing)
+    return WorkspaceSnapshots(plan.live, plan.outgoing, plan.underlays[underlayKey])
 }
 
 @Composable
@@ -499,9 +884,11 @@ internal fun WorkspaceTransitionSnapshotHost(
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
     fillMaxSize: Boolean = true,
+    liveState: Boolean = transition.targetState,
+    retainInactiveSnapshot: Boolean = false,
     content: @Composable (Boolean) -> Unit,
 ) {
-    val target = transition.targetState
+    val reducedMotion = rememberReducedMotion()
     val trueAlpha by
         transition.animateFloat(
             transitionSpec = {
@@ -522,26 +909,37 @@ internal fun WorkspaceTransitionSnapshotHost(
         ) {
             if (it) 0f else 1f
         }
-    val inFlight = transition.isRunning || transition.currentState != target
-    val snapshots = rememberWorkspaceSnapshots(target, if (inFlight) !target else null)
+    val inFlight =
+        !reducedMotion &&
+            (transition.isRunning ||
+                transition.currentState != transition.targetState ||
+                liveState != transition.currentState)
+    val snapshots =
+        rememberWorkspaceSnapshots(
+            liveState,
+            if (inFlight) !liveState else null,
+            retainedKey = false.takeIf { retainInactiveSnapshot },
+        )
     val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
     Box(modifier.clipToBounds(), contentAlignment = contentAlignment) {
         val outgoingSnapshot = snapshots.outgoing
         if (inFlight && outgoingSnapshot != null) {
             Box(
                 Modifier.matchParentSize()
-                    .graphicsLayer { alpha = if (target) falseAlpha else trueAlpha }
+                    .graphicsLayer { alpha = if (liveState) falseAlpha else trueAlpha }
                     .drawBehind { outgoingSnapshot.draw(this, contentAlignment) },
             )
         }
-        key(target) {
+        key(liveState) {
             Box(
                 sizeModifier
-                    .graphicsLayer { alpha = if (target) trueAlpha else falseAlpha }
+                    .graphicsLayer {
+                        alpha = if (!inFlight) 1f else if (liveState) trueAlpha else falseAlpha
+                    }
                     .then(snapshots.recordModifier),
                 contentAlignment = contentAlignment,
             ) {
-                content(target)
+                content(liveState)
             }
         }
     }
@@ -556,9 +954,11 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
     exitMillis: Int,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.Center,
+    liveVisible: Boolean = visible(transition.targetState),
+    retainInactiveSnapshot: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val targetVisible = visible(transition.targetState)
+    val reducedMotion = rememberReducedMotion()
     val visibilityAlpha by
         transition.animateFloat(
             transitionSpec = {
@@ -569,18 +969,23 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
         ) {
             if (visible(it)) 1f else 0f
         }
-    val inFlight = transition.isRunning || transition.currentState != transition.targetState
+    val inFlight =
+        !reducedMotion &&
+            (transition.isRunning ||
+                transition.currentState != transition.targetState ||
+                liveVisible != visible(transition.currentState))
     val snapshots =
         rememberWorkspaceSnapshots(
-            targetVisible,
-            if (inFlight && !targetVisible) true else null,
-            enabled = targetVisible || inFlight,
+            liveVisible,
+            if (inFlight && !liveVisible) true else null,
+            enabled = liveVisible || inFlight || retainInactiveSnapshot,
+            retainedKey = true.takeIf { retainInactiveSnapshot },
         )
     val outgoingSnapshot = snapshots.outgoing
-    if (!targetVisible && (!inFlight || outgoingSnapshot == null)) return
+    if (!liveVisible && (!inFlight || outgoingSnapshot == null)) return
     val density = LocalDensity.current
     Box(modifier, contentAlignment = contentAlignment) {
-        if (!targetVisible && outgoingSnapshot != null) {
+        if (!liveVisible && outgoingSnapshot != null) {
             val snapshotSize = outgoingSnapshot.recordedSize
             Box(
                 with(density) {
@@ -589,9 +994,10 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
                     .graphicsLayer { alpha = visibilityAlpha }
                     .drawBehind { outgoingSnapshot.draw(this) },
             )
-        } else if (targetVisible) {
+        } else if (liveVisible) {
             Box(
-                Modifier.graphicsLayer { alpha = visibilityAlpha }.then(snapshots.recordModifier),
+                Modifier.graphicsLayer { alpha = if (inFlight) visibilityAlpha else 1f }
+                    .then(snapshots.recordModifier),
                 contentAlignment = contentAlignment,
             ) {
                 content()

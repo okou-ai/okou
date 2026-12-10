@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -193,6 +192,7 @@ internal fun WorkspaceTwoPaneLayout(
     contextualHub: Boolean = false,
     hubDetail: Boolean = false,
     animateNavigation: Boolean = true,
+    predictiveBack: WorkspacePredictiveBackSpec? = null,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
@@ -203,35 +203,38 @@ internal fun WorkspaceTwoPaneLayout(
             hubDetail -> WorkspacePhonePane.HubDetail
             else -> WorkspacePhonePane.Detail
         }
+    val viewport = currentWindowSizeDp()
+    val gesture =
+        if (listWidth == null) {
+            rememberWorkspacePredictiveBack(target, animateNavigation, predictiveBack)
+        } else null
     val frame =
         rememberWorkspacePageFrame(
             target,
-            currentWindowSizeDp(),
+            viewport,
             enabled = animateNavigation && listWidth == null,
+            predictiveBack = gesture,
             direction = ::workspacePhoneDirection,
         )
-    val outgoing = frame.outgoing
     val snapshots =
         rememberWorkspaceSnapshots(
             target,
-            outgoing,
+            frame.outgoing,
             enabled = animateNavigation && listWidth == null,
+            viewport = viewport,
+            retainBackPreviews = listWidth == null,
+            captureBackPreview = target.start,
+            direction = frame.direction,
+            underlayKey = gesture?.previousKey,
         )
     val recordPhoneSnapshot = snapshots.recordModifier
-    Box(modifier.fillMaxSize().clipToBounds()) {
-        val outgoingSnapshot = snapshots.outgoing
-        if (listWidth == null && outgoing != null && outgoingSnapshot != null) {
-            Box(
-                Modifier.fillMaxSize().workspacePageLayer(frame, outgoing).drawBehind {
-                    outgoingSnapshot.draw(this)
-                },
-            )
-        }
+    Box(modifier.fillMaxSize().clipToBounds().workspaceBackUnderlay(gesture, snapshots.underlay)) {
+        WorkspacePageExit(frame, snapshots.outgoing)
         if (showList) {
             val pane =
                 if (listWidth == null) Modifier.fillMaxSize()
                 else Modifier.width((listWidth - 1).dp).fillMaxHeight().align(Alignment.CenterStart)
-            Box(pane.workspacePageLayer(frame, target).then(recordPhoneSnapshot)) {
+            Box(pane.workspaceLivePageLayer(frame, gesture).then(recordPhoneSnapshot)) {
                 list(Modifier.fillMaxSize())
             }
         }
@@ -245,7 +248,7 @@ internal fun WorkspaceTwoPaneLayout(
             Box(
                 Modifier.fillMaxSize()
                     .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp)
-                    .workspacePageLayer(frame, target)
+                    .workspaceLivePageLayer(frame, gesture)
                     .then(recordPhoneSnapshot),
             ) {
                 detail(Modifier.fillMaxSize())
@@ -254,7 +257,7 @@ internal fun WorkspaceTwoPaneLayout(
     }
 }
 
-private enum class WorkspacePhonePane(val start: Boolean) {
+internal enum class WorkspacePhonePane(val start: Boolean) {
     Start(true),
     ContextualHub(true),
     Detail(false),
