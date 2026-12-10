@@ -348,7 +348,10 @@ impl GuestControlClient {
             };
             let next_idx = current_idx + 1;
 
-            if prefetched.is_none()
+            let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
+            let mut gate_stop: Option<StorageManifestPipelineContinuation> = None;
+
+            let (outcome, received_wire_reply) = if prefetched.is_none()
                 && let Some(mut active_gate) =
                     gate.take_if(|active_gate| active_gate.batch_index == next_idx)
             {
@@ -427,8 +430,6 @@ impl GuestControlClient {
                         continue;
                     }
                     GateRace::GateResolved(gate_result) => {
-                        let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
-                        let mut gate_stop: Option<StorageManifestPipelineContinuation> = None;
                         match gate_result {
                             Ok(true) => {
                                 match send_pipeline_batch(
@@ -453,7 +454,7 @@ impl GuestControlClient {
                         }
 
                         let response = current_response.await;
-                        let (outcome, received_wire_reply) = decode_pipeline_response(
+                        let finished = decode_pipeline_response(
                             response,
                             current_req.run_id,
                             current_write_started,
@@ -461,67 +462,39 @@ impl GuestControlClient {
                             timings.get_mut(current_idx),
                         );
                         drop(_pending_guard);
-                        let succeeded = pipeline_outcome_succeeded(&outcome);
-                        outcomes.push(outcome);
-
-                        if !succeeded {
-                            drain_aborted_prefetch(received_wire_reply, prefetched.take()).await;
-                            break;
-                        }
-                        if let Some(stop) = gate_stop {
-                            continuation = stop;
-                            break;
-                        }
-                        if let Some((error, duration)) = prefetch_write_error {
-                            outcomes.push(GuestStorageManifestPipelineOutcome {
-                                result: Err(error),
-                                duration,
-                            });
-                            break;
-                        }
-                        if let Some(next) = prefetched.take() {
-                            match promote_prefetched_batch(next) {
-                                Ok(promoted) => active = Some(promoted),
-                                Err((error, duration)) => {
-                                    outcomes.push(GuestStorageManifestPipelineOutcome {
-                                        result: Err(error),
-                                        duration,
-                                    });
-                                    break;
-                                }
-                            }
-                        }
-                        continue;
+                        finished
                     }
                 }
-            }
-
-            let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
-            if prefetched.is_none()
-                && let Some(next_req) = requests.get(next_idx)
-            {
-                match send_pipeline_batch(
-                    &self.shared,
-                    next_idx,
-                    next_req,
-                    Some(current.seq),
-                    timings.get_mut(next_idx),
-                )
-                .await
+            } else {
+                if prefetched.is_none()
+                    && let Some(next_req) = requests.get(next_idx)
                 {
-                    Ok(next_inflight) => prefetched = Some(next_inflight),
-                    Err(error) => prefetch_write_error = Some(error),
+                    match send_pipeline_batch(
+                        &self.shared,
+                        next_idx,
+                        next_req,
+                        Some(current.seq),
+                        timings.get_mut(next_idx),
+                    )
+                    .await
+                    {
+                        Ok(next_inflight) => prefetched = Some(next_inflight),
+                        Err(error) => prefetch_write_error = Some(error),
+                    }
                 }
-            }
-
-            let (outcome, received_wire_reply) =
                 finish_pipeline_batch(current, current_req.run_id, timings.get_mut(current_idx))
-                    .await;
+                    .await
+            };
+
             let succeeded = pipeline_outcome_succeeded(&outcome);
             outcomes.push(outcome);
 
             if !succeeded {
                 drain_aborted_prefetch(received_wire_reply, prefetched.take()).await;
+                break;
+            }
+            if let Some(stop) = gate_stop {
+                continuation = stop;
                 break;
             }
 

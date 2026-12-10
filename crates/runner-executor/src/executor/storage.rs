@@ -312,6 +312,9 @@ pub(super) async fn download_prepared_storage(
         )
         .await?;
         await_population_ready(wait_population).await?;
+        if cancel.is_cancelled() {
+            return Err(RunnerError::Cancelled);
+        }
         return download_storages_sequential(
             sandbox,
             context,
@@ -599,7 +602,10 @@ async fn download_storages_with_files_inner(
         context,
         partitioned,
         telemetry,
-        cancel,
+        BatchControl {
+            cancel,
+            continuation_gate,
+        },
         pending_archives,
         InlineDeliveryPolicy {
             has_cleanup,
@@ -653,10 +659,14 @@ async fn apply_partitioned_with_archives<'a>(
     context: &ExecutionContext,
     partitioned: PartitionedManifest<'a>,
     telemetry: &mut JobTelemetry,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    control: BatchControl<'_>,
     pending_archives: PendingGuestArchives,
     policy: InlineDeliveryPolicy,
 ) -> RunnerResult<()> {
+    let BatchControl {
+        cancel,
+        continuation_gate,
+    } = control;
     let PartitionedManifest { ordinary, decoded } = partitioned;
     let Some(ordinary) = ordinary else {
         pending_archives.stage(sandbox, telemetry).await?;
@@ -664,7 +674,15 @@ async fn apply_partitioned_with_archives<'a>(
             .into_iter()
             .map(PreparedStorageInput::Files)
             .collect();
-        return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel, None).await;
+        return apply_ordinary_batches(
+            sandbox,
+            context,
+            inputs,
+            telemetry,
+            cancel,
+            continuation_gate,
+        )
+        .await;
     };
     let ordinary_json = match manifest_json(&ordinary) {
         Ok(json) => json,
@@ -710,6 +728,7 @@ async fn apply_partitioned_with_archives<'a>(
                         ordinary_json,
                         decoded,
                         batch_started,
+                        continuation_gate,
                     )
                     .await;
                 }
@@ -733,10 +752,9 @@ async fn apply_partitioned_with_archives<'a>(
         // 2. Try single-batch archive head + remaining decoded batches.
         if let Some(vectored) = pending_archives.inline_input(&ordinary_json) {
             let total_batches = 1 + decoded.len();
-            if policy.allow_direct_inline
-                && !policy.has_cleanup
-                && cancel.is_none()
+            if !policy.has_cleanup
                 && !decoded.is_empty()
+                && ((policy.allow_direct_inline && cancel.is_none()) || continuation_gate.is_some())
             {
                 let (result, succeeded_batches) = {
                     let mut target = StorageApplyTarget {
@@ -754,7 +772,13 @@ async fn apply_partitioned_with_archives<'a>(
                         input: binary_storage_input(decoded_batch.into_vectored()),
                         ordered_pair_encoding: None,
                     }));
-                    apply_batch_sequence(&mut target, batches, (0, total_batches)).await
+                    apply_batch_sequence_with_gate(
+                        &mut target,
+                        batches,
+                        (0, total_batches),
+                        continuation_gate,
+                    )
+                    .await
                 };
                 let source_count = pending_archives.source_count();
                 let fresh_count = pending_archives.fresh_source_count();
@@ -789,6 +813,7 @@ async fn apply_partitioned_with_archives<'a>(
                     ordinary_json,
                     decoded,
                     batch_started,
+                    continuation_gate,
                 )
                 .await;
             }
@@ -800,6 +825,20 @@ async fn apply_partitioned_with_archives<'a>(
             }
             record_storage_batch_count(telemetry, total_batches);
             result?;
+            let tail_gate = match continuation_gate {
+                Some(gate) if !decoded.is_empty() && gate.batch_index <= 1 => {
+                    await_population_ready(gate.ready).await?;
+                    if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+                        return Err(RunnerError::Cancelled);
+                    }
+                    None
+                }
+                Some(gate) if !decoded.is_empty() => Some(StorageManifestPipelineGate {
+                    batch_index: gate.batch_index - 1,
+                    ready: gate.ready,
+                }),
+                _ => None,
+            };
             let mut target = StorageApplyTarget {
                 sandbox,
                 context,
@@ -814,15 +853,20 @@ async fn apply_partitioned_with_archives<'a>(
                         ordered_pair_encoding: None,
                     })
                     .collect();
-                return apply_batch_sequence(&mut target, batches, (1, total_batches))
-                    .await
-                    .0;
+                return apply_batch_sequence_with_gate(
+                    &mut target,
+                    batches,
+                    (1, total_batches),
+                    tail_gate,
+                )
+                .await
+                .0;
             }
             return apply_prepared_batches(
                 target,
                 decoded.into_iter().map(PreparedStorageInput::Files),
                 (1, total_batches),
-                None,
+                tail_gate,
             )
             .await;
         }
@@ -858,7 +902,15 @@ async fn apply_partitioned_with_archives<'a>(
 
     pending_archives.stage(sandbox, telemetry).await?;
     let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-    apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel, None).await
+    apply_ordinary_batches(
+        sandbox,
+        context,
+        inputs,
+        telemetry,
+        cancel,
+        continuation_gate,
+    )
+    .await
 }
 
 async fn stage_and_replay_partitioned<'a>(
@@ -867,6 +919,7 @@ async fn stage_and_replay_partitioned<'a>(
     ordinary_json: Vec<u8>,
     decoded: Vec<storage_files::PreparedInput<'a>>,
     declined_started: Instant,
+    continuation_gate: Option<StorageManifestPipelineGate>,
 ) -> RunnerResult<()> {
     target.telemetry.record(
         "runner_storage_mixed_inline_declined",
@@ -891,7 +944,7 @@ async fn stage_and_replay_partitioned<'a>(
         inputs,
         target.telemetry,
         target.cancel,
-        None,
+        continuation_gate,
     )
     .await
 }
@@ -949,6 +1002,7 @@ async fn apply_multi_batch_archives<'a>(
                 ordinary_json,
                 decoded,
                 batch_started,
+                None,
             )
             .await;
         }

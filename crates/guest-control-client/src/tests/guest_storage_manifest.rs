@@ -1985,4 +1985,119 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
         release_tx.send(()).unwrap();
         guest.await.unwrap();
     }
+
+    // 3. Gate at batch_index == 2 pipelines batch 0 -> batch 1 ungated, then gates batch 2.
+    {
+        use std::future::Future;
+        use std::task::Poll;
+
+        let (host_stream, guest_stream) = make_pair();
+        let (req1_active_tx, mut req1_active_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+
+            // Batch 0 and batch 1 pipeline ungated before batch 0 replies.
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+            let dec1 =
+                guest_control_proto::decode_guest_storage_manifest_next_request(&req1.payload)
+                    .unwrap();
+            assert_eq!(dec1.after_seq, req0.seq);
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"b0"),
+                )
+                .await;
+            req1_active_tx.send(()).unwrap();
+
+            // Batch 2 arrives via 0x2A behind req1 only after gate opens.
+            let req2 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+            let dec2 =
+                guest_control_proto::decode_guest_storage_manifest_next_request(&req2.payload)
+                    .unwrap();
+            assert_eq!(dec2.after_seq, req1.seq);
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req1.seq,
+                    &exit_payload(0, b"b1"),
+                )
+                .await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req2.seq,
+                    &exit_payload(0, b"b2"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":1}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":2}"),
+                run_id: "run-2",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 3];
+        let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 2,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        tokio::pin!(pipeline);
+        tokio::select! {
+            res = &mut pipeline => panic!("finished before gate: {}", res.outcomes.len()),
+            active = &mut req1_active_rx => active.unwrap(),
+        }
+        wait_for_pending_request_count(&host, 1).await;
+        std::future::poll_fn(|cx| {
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(pending_request_count(&host), 1);
+
+        gate_tx.send(true).unwrap();
+        let result = pipeline.await;
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Completed
+        );
+        assert_eq!(result.outcomes.len(), 3);
+        assert_eq!(result.outcomes[0].result.as_ref().unwrap().stdout, b"b0");
+        assert_eq!(result.outcomes[1].result.as_ref().unwrap().stdout, b"b1");
+        assert_eq!(result.outcomes[2].result.as_ref().unwrap().stdout, b"b2");
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
 }

@@ -794,11 +794,42 @@ async fn prepared_storage_pipelines_early_split_late_handoff_and_respects_cleanu
     }
 
     // 4. Early-handoff non-split partitioned (archive_readiness = Some, decoded_tail = None) ->
-    //    gates batch[1..] on wait_population via gated pipeline.
-    {
-        let fixture = DeliveryFixture::new(3, 2, 604).await;
+    //    gates batch[1..] on wait_population via gated pipeline, both with and without
+    //    retained warm archives.
+    for (with_warm_archives, admit_gate) in [(false, true), (true, true), (true, false)] {
+        let mut fixture = DeliveryFixture::new(3, 2, 604).await;
+        for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
+            entry.mount_path = format!("/home/user/early-partitioned-{index}");
+        }
         let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("early-partitioned-pipe"));
-        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (mut manifest, files, pending_archives) = if with_warm_archives {
+            let warm_entry = &fixture.manifest.storages[2];
+            let warm_dir = fixture
+                .config
+                .home
+                .storage_cache_dir(&warm_entry.vas_storage_name, &warm_entry.vas_version_id);
+            std::fs::create_dir_all(&warm_dir).unwrap();
+            std::fs::write(warm_dir.join("archive.tar.gz"), vec![0x66u8; 64 * 1024]).unwrap();
+            let mut plan = build_storage_plan(&fixture.manifest, None).unwrap();
+            let (deferred, pending) = populate_cache_retaining_warm_archives(
+                &mut plan,
+                &sandbox,
+                &fixture.config.home,
+                &mut telemetry,
+                None,
+                &fixture.config.decoded_cache,
+            )
+            .await
+            .unwrap();
+            drop(deferred);
+            let files = plan.take_decoded();
+            (plan.into_guest_manifest(), files, pending)
+        } else {
+            let (manifest, files) = fixture.prepare(&sandbox.inner).await;
+            (manifest, files, PendingGuestArchives::default())
+        };
         for entry in &mut manifest.storages {
             if files.iter().any(|(mount, _)| mount == &entry.mount_path) {
                 entry.vas_version_id = Some("v".repeat(35_000));
@@ -810,12 +841,105 @@ async fn prepared_storage_pipelines_early_split_late_handoff_and_respects_cleanu
             wait_timeout_ms: Some(5_000),
             check_only: false,
         });
-        let context = minimal_context();
-        let mut telemetry = test_telemetry(&fixture.config, &context);
         let input = GuestStorageInput {
             initial: GuestStorageBatch { manifest, files },
             decoded_tail: None,
-            pending_archives: PendingGuestArchives::default(),
+            pending_archives,
+        };
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (pop_tx, pop_rx) = tokio::sync::oneshot::channel();
+        pop_tx.send(admit_gate).unwrap();
+
+        let result =
+            download_prepared_storage(&sandbox, &context, input, &mut telemetry, &cancel, pop_rx)
+                .await;
+
+        assert_eq!(sandbox.gated_pipeline_calls(), vec![(3, Some(1))]);
+        assert!(sandbox.single_calls().is_empty());
+        assert!(sandbox.pipeline_calls().is_empty());
+        if admit_gate {
+            result.unwrap();
+            assert_eq!(sandbox.inner.storage_manifest_calls().len(), 3);
+        } else {
+            assert!(matches!(result, Err(RunnerError::Cancelled)));
+            assert_eq!(sandbox.inner.storage_manifest_calls().len(), 1);
+        }
+        fixture.shutdown().await;
+    }
+
+    // 5. Early-handoff split with retained warm archives exceeding the 15 MiB single-frame
+    //    inline cap (2 x 8 MiB = 16 MiB <= 30 MiB retention cap) stages once and still
+    //    pipelines [initial_json, decoded_tail...] under the readiness gate.
+    {
+        let mut fixture = DeliveryFixture::new(4, 2, 604).await;
+        for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
+            entry.mount_path = format!("/home/user/early-oversized-{index}");
+        }
+        let archive_len = 8 * 1024 * 1024;
+        for (offset, warm_entry) in fixture.manifest.storages[2..].iter().enumerate() {
+            let warm_dir = fixture
+                .config
+                .home
+                .storage_cache_dir(&warm_entry.vas_storage_name, &warm_entry.vas_version_id);
+            std::fs::create_dir_all(&warm_dir).unwrap();
+            std::fs::write(
+                warm_dir.join("archive.tar.gz"),
+                vec![(0x70 + offset) as u8; archive_len],
+            )
+            .unwrap();
+        }
+
+        let mut plan = build_storage_plan(&fixture.manifest, None).unwrap();
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("early-oversized-pipe"));
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert_eq!(pending.source_count(), 2);
+
+        let files = plan.take_decoded();
+        let mut manifest = plan.into_guest_manifest();
+        let selected: std::collections::HashSet<&str> =
+            files.iter().map(|(mount, _)| mount.as_str()).collect();
+        let (mut decoded_storages, ordinary_storages): (Vec<_>, Vec<_>) = manifest
+            .storages
+            .into_iter()
+            .partition(|entry| selected.contains(entry.mount_path.as_str()));
+        for entry in &mut decoded_storages {
+            entry.vas_version_id = Some("v".repeat(35_000));
+        }
+        manifest.storages = ordinary_storages;
+        manifest.archive_readiness = Some(guest_contracts::storage_manifest::ArchiveReadiness {
+            id: uuid::Uuid::new_v4(),
+            sources: vec!["file:///tmp/vm0-storage-cache/pending.tar.gz".into()],
+            wait_timeout_ms: Some(5_000),
+            check_only: false,
+        });
+
+        let input = GuestStorageInput {
+            initial: GuestStorageBatch {
+                manifest,
+                files: Vec::new(),
+            },
+            decoded_tail: Some(GuestStorageBatch {
+                manifest: Manifest {
+                    storages: decoded_storages,
+                    artifacts: Vec::new(),
+                    cleanup_paths: Vec::new(),
+                    archive_readiness: None,
+                },
+                files,
+            }),
+            pending_archives: pending,
         };
         let cancel = tokio_util::sync::CancellationToken::new();
         let (pop_tx, pop_rx) = tokio::sync::oneshot::channel();
@@ -828,6 +952,12 @@ async fn prepared_storage_pipelines_early_split_late_handoff_and_respects_cleanu
         assert_eq!(sandbox.gated_pipeline_calls(), vec![(3, Some(1))]);
         assert!(sandbox.single_calls().is_empty());
         assert!(sandbox.pipeline_calls().is_empty());
+        assert_eq!(sandbox.inner.write_files_calls().len(), 2);
+        let ops = telemetry.pending_ops_snapshot();
+        assert!(
+            !ops.iter()
+                .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+        );
         fixture.shutdown().await;
     }
 }
