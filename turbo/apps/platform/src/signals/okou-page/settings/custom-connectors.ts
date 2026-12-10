@@ -482,24 +482,27 @@ export const connectCustomConnectorAuthorization$ = command(
   },
 );
 
+const resetCustomConnectorAuthorizationSignal$ = resetSignal();
+
 /** Complete a card-triggered connection and its continuation. */
 export const connectCustomConnectorAuthorizationAndSettle$ = command(
   async (
     { set },
     args: {
       readonly id: string;
-      readonly account: PlatformConnectorAccountMutationIntent;
+      readonly account: CustomConnectorAccountMutationIntent;
       readonly onSuccess: ConnectorConnectSuccess;
     },
-    signal: AbortSignal,
+    parentSignal: AbortSignal,
   ) => {
+    const signal = set(resetCustomConnectorAuthorizationSignal$, parentSignal);
     const result = await set(
       connectCustomConnectorAuthorization$,
       { id: args.id, account: args.account },
       signal,
     );
+    signal.throwIfAborted();
     if (result.connected) {
-      signal.throwIfAborted();
       await args.onSuccess(result.connectionId, signal);
     }
   },
@@ -518,6 +521,7 @@ const closeCustomConnectorConnection$ = command(
 );
 export const cancelCustomConnectorConnection$ = command(
   ({ set }, onClose: (() => void) | undefined) => {
+    set(resetCustomConnectorAuthorizationSignal$);
     set(resetCustomConnectorConnectionSignal$);
     set(closeCustomConnectorConnection$, onClose);
   },

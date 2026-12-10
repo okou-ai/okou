@@ -37,7 +37,10 @@ import {
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
-import { defaultBuiltinConnectorAccountOptions } from "../okou-page/settings/connector-account-dialogs.ts";
+import {
+  defaultBuiltinConnectorAccountOptions,
+  defaultCustomConnectorAccountOptions,
+} from "../okou-page/settings/connector-account-dialogs.ts";
 import { readConnectorAccountPage } from "../okou-page/settings/connector-accounts.ts";
 import {
   chatActionCallbackFromUrl,
@@ -869,6 +872,34 @@ function createCustomConnectorSignals(
     connected$,
   );
 
+  const completeDirectAuthorization$ = command(
+    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+      const connector = await get(connector$);
+      signal.throwIfAborted();
+      if (!connector) {
+        throw new Error("This connector is no longer available.");
+      }
+      const accountPage = isIntegrationManagedCustomConnector(connector)
+        ? null
+        : await readConnectorAccountPage(
+            get(apiClient$),
+            { kind: "custom", customConnectorId: connector.id },
+            signal,
+          );
+      signal.throwIfAborted();
+      const connected = accountPage
+        ? accountPage.defaultConnection?.connectionStatus === "connected"
+        : customConnectorManagedStatusSchema.parse(connector).connected;
+      set(recordConnection$, connector, connected);
+      if (!connected) {
+        throw new Error(
+          "The default account still needs attention. Review its accounts in Connectors settings.",
+        );
+      }
+      await set(finishConnection$, signal);
+    },
+  );
+
   const activate$ = command(async ({ get, set }, signal: AbortSignal) => {
     const connector = await get(connector$);
     signal.throwIfAborted();
@@ -892,6 +923,25 @@ function createCustomConnectorSignals(
     }
     if (connected) {
       await set(finishConnection$, signal);
+      return;
+    }
+
+    if (connector.authMode === "oauth" || connector.authMode === "automatic") {
+      const accountOptions = defaultCustomConnectorAccountOptions(connector);
+      if (!accountOptions) {
+        return;
+      }
+      await set(
+        connectCustomConnectorAuthorizationAndSettle$,
+        {
+          id: connector.id,
+          account: accountOptions.account,
+          onSuccess: (_connectionId, attemptSignal) => {
+            return set(completeDirectAuthorization$, attemptSignal);
+          },
+        },
+        signal,
+      );
       return;
     }
 
