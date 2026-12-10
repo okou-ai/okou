@@ -645,7 +645,8 @@ Show a confirmed zero.
 
 Reserve the action slot on a cold eligible read and show a
 `SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
-account and workspace's process memory while refreshing a newer hint.
+account and workspace's [process-memory cache](../shared/state-and-feedback.md#data-patterns)
+while refreshing a newer hint.
 Clear it when access is lost. Use the shared bounded automatic retries. On
 exhaustion without settled usage, remove the placeholder silently.
 

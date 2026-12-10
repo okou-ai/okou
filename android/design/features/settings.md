@@ -503,7 +503,8 @@ server description as wrapping bodyMedium supporting text, and the default
 Material 3 Switch. The whole row owns one toggle action; do not repeat icons.
 Retain ordinary Settings surfaces, spacing, focus and 320dp/200% text wrapping.
 
-Use the shared ten-minute catalog memory cache on entry. Fresh reads refresh
+Use the shared [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+on entry. Fresh reads refresh
 silently; expired reentry uses first-read feedback. Foreground return retains
 current content, showing refresh progress only when stale. Do not load
 the catalog during startup. Each toggle submits
@@ -572,11 +573,12 @@ insets. Show identical vendor notice text once, with all covered library names
 above it. Preserve the original language and wording of all attribution.
 
 Load the catalog from the installed app on first entry. Keep a successful
-read for the current process and use the shared read-failure treatment if it
-is unavailable. Back from detail preserves the search, list position and
-originating keyboard focus. Back from the list restores the About row and
-Overview position. Recreate the selected library by its saved ID and go back
-to the list if that ID is absent from the installed catalog.
+read in [process memory](../shared/state-and-feedback.md#data-patterns) and
+use the shared read-failure treatment if it is unavailable. Back from detail
+preserves the search, list position and originating keyboard focus. Back from
+the list restores the About row and Overview position. Recreate the selected
+library by its saved ID and go back to the list if that ID is absent from the
+installed catalog.
 
 ## Acceptance scenarios
 
