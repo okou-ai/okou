@@ -711,14 +711,14 @@ internal fun ConversationRoute(
             }
         }
         if (onNotificationRunUnavailable != null) {
-            // Use the history that produced the timeline, including when controls own it.
+            // Share selection and deferred layout can omit rows from the conversation history.
             val timelineHistory = if (controls == null) state else controls.confirmed
             val runUnavailable =
                 visible &&
                     thread != null &&
                     linkTarget != null &&
                     readingTarget === linkTarget &&
-                    foundIndex < 0 &&
+                    targetMessageId == null &&
                     timelineHistory?.phase == HistoryPhase.Ready &&
                     timelineHistory.source == ChatListSource.Network
             LaunchedEffect(linkTarget, runUnavailable) {
