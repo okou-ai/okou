@@ -81,6 +81,9 @@ internal fun BankingActionCard(
                 unavailable?.invoke()
         }
     }
+    LaunchedEffect(state.disabled) {
+        if (state.disabled) reviewing = false
+    }
     if (state.disabled) {
         ConversationUnavailableActionCard(modifier)
         return

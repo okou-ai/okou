@@ -237,6 +237,7 @@ internal constructor(
                                 clearWriteFailed = !keepWriteFailed,
                             )
                             var receiptSessionFailed = false
+                            var receiptFailed = false
                             for (key in visible.keys.toList()) {
                                 val previous = mutable.value.continuations[key.clientEventId]
                                 if (previous == BankingContinuation.Sent) continue
@@ -250,10 +251,12 @@ internal constructor(
                                         }
                                     } catch (error: ApiFailure) {
                                         ensureActive()
-                                        if (failure(error, reading = true, allowDisabled = false)) {
+                                        if (error.isWorkspaceSessionFailure()) {
+                                            failure(error, reading = true, allowDisabled = false)
                                             receiptSessionFailed = true
                                             break
                                         }
+                                        receiptFailed = true
                                         continue
                                     }
                                 ensureActive()
@@ -269,7 +272,12 @@ internal constructor(
                                 }
                             }
                             if (!receiptSessionFailed) {
-                                mutable.update { it.copy(reading = false) }
+                                mutable.update {
+                                    it.copy(
+                                        reading = false,
+                                        failed = it.failed || receiptFailed,
+                                    )
+                                }
                             }
                         } catch (error: ApiFailure) {
                             ensureActive()
@@ -466,7 +474,11 @@ internal constructor(
             if (!terminal && visible.keys.isNotEmpty()) {
                 try {
                     val refreshed =
-                        readWithBoundedRetry({ viewModelScope.isActive }) { service.status() }
+                        readWithBoundedRetry({
+                            viewModelScope.isActive && visible.keys.isNotEmpty()
+                        }) {
+                            service.status()
+                        }
                     currentCoroutineContext().ensureActive()
                     publish(refreshed, clearWriteFailed = false)
                 } catch (readError: ApiFailure) {

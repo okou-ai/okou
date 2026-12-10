@@ -748,4 +748,80 @@ class BankingActionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun receiptFailureKeepsReadingUntilAllVisibleCardsFinishAndPreservesWriteFailed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val enteredSecond = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releaseSecond = java.util.concurrent.CountDownLatch(1)
+        try {
+            BankingApiFixture().use { api ->
+                val secondKey =
+                    BankingCardKey.forCard(bankingRequest, "message-2", bankingBlock.originalUrl)
+                api.composer.inputs[secondKey.clientEventId] =
+                    kotlinx.serialization.json.buildJsonObject {
+                        put(
+                            "threadId",
+                            kotlinx.serialization.json.JsonPrimitive(bankingRequest.threadId),
+                        )
+                    }
+                val previousHandler = api.composer.chats.commandResponse
+                var gateSecond = false
+                api.composer.chats.commandResponse = { request ->
+                    val path = request.requestUrl?.encodedPath.orEmpty()
+                    when {
+                        gateSecond && path.contains("/inputs/${key.clientEventId}/status") ->
+                            ai.okou.android
+                                .jsonResponse(
+                                    """{"error":{"code":"FORBIDDEN","message":"Chat forbidden"}}""",
+                                )
+                                .setResponseCode(403)
+                        gateSecond &&
+                            path.contains("/inputs/${secondKey.clientEventId}/status") -> {
+                            enteredSecond.complete(Unit)
+                            assertTrue(
+                                releaseSecond.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                            )
+                            previousHandler(request)
+                        }
+                        else -> previousHandler(request)
+                    }
+                }
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                gateSecond = true
+                api.connectUrl = "https://credential@connect.finicity.com/fixture"
+                model.activate(secondKey, bankingRequest)
+                model.startConnect(key)
+                enteredSecond.await()
+                assertTrue(model.state.value.reading)
+                assertTrue(model.state.value.writeFailed)
+                releaseSecond.countDown()
+                model.state.first { !it.reading }
+                assertEquals(
+                    BankingContinuation.Sent,
+                    model.state.value.continuations[secondKey.clientEventId],
+                )
+                assertTrue(model.state.value.writeFailed)
+                assertTrue(model.state.value.failed)
+                assertFalse(model.state.value.disabled)
+                store.clear()
+            }
+        } finally {
+            releaseSecond.countDown()
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

@@ -414,4 +414,28 @@ class BankingActionCardTest {
             }
         }
     }
+
+    @Test
+    fun disablingBankingClosesOpenReviewSheetWithoutReopeningOnRecovery() {
+        BankingApiFixture().use { api ->
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                api.mutationStatus = 403
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 5_000)
+                compose.onNodeWithText("Allow access").assertDoesNotExist()
+                compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                api.readStatus = 200
+                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Allow access").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
 }
