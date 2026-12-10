@@ -698,6 +698,7 @@ class ConversationHistoryModel(
         if (selected.thread?.id != threadId) return null
         val ticket = generation
         while (true) {
+            requireCurrent(ticket)
             val activeJob = job
             val catchUp = pendingCatchUp
             if (activeJob?.isActive == true) {

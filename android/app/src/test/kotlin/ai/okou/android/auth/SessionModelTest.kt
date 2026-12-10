@@ -1018,6 +1018,59 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNull(model.notificationSwitchFailureId.value)
         }
     }
+
+    @Test
+    fun notificationTapForTheManuallySelectedEntryWorkspaceSurvivesPreparation() {
+        val auth = TestAuthentication(testAuthenticationState(workspace = null))
+        val taps = NotificationTapInbox()
+        val refreshEntered = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var holdRefresh = false
+        auth.refreshAction = {
+            if (holdRefresh) {
+                refreshEntered.complete(Unit)
+                releaseRefresh.await()
+            }
+        }
+        check(auth = auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            val picker = model.uiState.value
+            assertEquals(SessionStage.ChooseWorkspace, picker.stage)
+
+            holdRefresh = true
+            model.chooseWorkspace("org-a", picker.generation)
+            runCurrent()
+            assertTrue(refreshEntered.isCompleted)
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertNull(model.uiState.value.opening)
+
+            val tap =
+                NotificationDestination(
+                    id = "tap-entry-org-a",
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = "11111111-1111-4111-8111-111111111111",
+                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    notificationId = "run-1",
+                )
+            taps.submit(tap)
+            runCurrent()
+            // Re-emit state while entrySelection still hides opening to verify no spurious failure.
+            auth.state.value =
+                auth.state.value.copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", null)),
+                )
+            runCurrent()
+            assertEquals(tap, taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+
+            releaseRefresh.complete(Unit)
+            runCurrent()
+            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
+            assertEquals(tap, taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

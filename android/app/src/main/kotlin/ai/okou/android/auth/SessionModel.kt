@@ -226,7 +226,7 @@ enum class SessionEntryFailure {
 
 private class EntrySelection(
     private val session: NativeSession,
-    private val workspaceId: String,
+    val workspaceId: String,
     val picker: SessionUiState,
 ) {
     fun matches(current: NativeSession?): Boolean =
@@ -453,7 +453,9 @@ class SessionModel(
             return
         }
         val activeWorkspaceId =
-            state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
+            state.ready?.identity?.workspaceId
+                ?: state.opening?.identity?.workspaceId
+                ?: entrySelection?.workspaceId
         if (activeWorkspaceId == pending.workspaceId) return
         if (notificationSwitchId == pending.id) {
             if (notificationSwitchJob?.isActive != true && taps.consume(pending.id) != null) {
