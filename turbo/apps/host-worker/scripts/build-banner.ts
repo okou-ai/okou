@@ -12,7 +12,7 @@ const input =
     '@import "tailwindcss";',
     '@import "tailwindcss" source(none);',
   ) +
-  `\n@source "${ui}src/components/ui/artifact-banner.tsx";\n@source "${ui}src/components/ui/button.tsx";\n@source "${ui}src/components/ui/button-base.tsx";`;
+  `\n@source "${ui}src/components/ui/artifact-banner.tsx";\n@source "${ui}src/components/ui/progress-ring.tsx";\n@source "${ui}src/components/ui/button.tsx";\n@source "${ui}src/components/ui/button-base.tsx";`;
 const result = await postcss([tailwind({ base: ui, optimize: true })]).process(
   input,
   { from: source },

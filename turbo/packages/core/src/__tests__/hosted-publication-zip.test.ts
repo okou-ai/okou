@@ -17,6 +17,8 @@ it("keeps four member downloads in flight while writing a complete ZIP to an asy
     return {
       path: `/assets/${index}.txt`,
       contentType: "text/plain",
+      size:
+        index === 0 ? 0 : new TextEncoder().encode(`Member ${index}`).length,
     };
   });
   const releases = members.map(deferred);
@@ -103,6 +105,7 @@ it.each(["member failure", "navigation"])(
           return {
             path: `/${index}.html`,
             contentType: "text/html",
+            size: 1,
           };
         }),
         read: async (url, signal) => {

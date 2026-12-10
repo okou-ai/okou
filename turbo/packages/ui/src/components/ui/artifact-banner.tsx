@@ -4,13 +4,13 @@ import {
   CircleCheck,
   CircleX,
   Download,
-  Loader2,
   Maximize2,
   Share2,
   Star,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { buttonVariants } from "./button";
+import { ProgressRing } from "./progress-ring";
 
 /** Presentation only: identities, permissions and actions belong to the caller. */
 export function ArtifactBanner({
@@ -113,10 +113,10 @@ export function HostedSiteBannerActions({
           )}
         >
           <Download size={16} aria-hidden className="group-aria-busy:hidden" />
-          <Loader2
-            size={16}
-            aria-hidden
-            className="hidden animate-spin group-aria-busy:block"
+          <ProgressRing
+            label="Download"
+            percent={null}
+            className="hidden group-aria-busy:inline-flex"
           />
         </button>
       )}
