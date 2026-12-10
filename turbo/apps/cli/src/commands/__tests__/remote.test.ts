@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
+import * as execClient from "../../lib/remote/exec-client";
 import { server } from "../../mocks/server";
 import { buildHostLaunchCommand } from "../pipe/wake";
 import { remoteCommand } from "../remote";
@@ -197,4 +198,118 @@ it("builds a remote-mode wake command with gateway capability check and node fal
   );
   expect(cmd).toContain("--mode remote");
   expect(cmd).toContain("pipe-host --help");
+});
+
+it("supports --stdin on remote exec and rejects ambiguous or empty input", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+
+  const approvedDevices = devices.map((d) => {
+    return { ...d, accessAllowed: true };
+  });
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices: approvedDevices });
+    }),
+  );
+
+  await expect(
+    remoteCommand.parseAsync(
+      [
+        "exec",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Missing command",
+      ],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("process.exit called");
+  expect(error.mock.calls.flat().join("\n")).toContain(
+    "Provide a <command> argument or pass --stdin",
+  );
+
+  error.mockClear();
+  await expect(
+    remoteCommand.parseAsync(
+      [
+        "exec",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Conflicting input",
+        "--stdin",
+        "echo hi",
+      ],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("process.exit called");
+  expect(error.mock.calls.flat().join("\n")).toContain(
+    "Pass either a <command> argument or --stdin, not both.",
+  );
+
+  error.mockClear();
+  vi.spyOn(process.stdin, Symbol.asyncIterator).mockImplementationOnce(
+    async function* () {
+      yield Buffer.from("   \n");
+      return undefined;
+    },
+  );
+  await expect(
+    remoteCommand.parseAsync(
+      [
+        "exec",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Empty stdin",
+        "--stdin",
+      ],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("process.exit called");
+  expect(error.mock.calls.flat().join("\n")).toContain(
+    "Stdin command is empty.",
+  );
+
+  const script = "python3 - << 'EOF'\nprint('hello \"world\"')\nEOF\n";
+  vi.spyOn(process.stdin, Symbol.asyncIterator).mockImplementationOnce(
+    async function* () {
+      yield Buffer.from(script);
+      return undefined;
+    },
+  );
+  const execSpy = vi
+    .spyOn(execClient, "runDesktopRemoteExec")
+    .mockResolvedValue({
+      exitCode: 0,
+      detached: false,
+      jobId: "job-stdin",
+      stdoutPath: "/tmp/out",
+      stderrPath: "/tmp/err",
+      statusPath: "/tmp/status.json",
+    });
+
+  await remoteCommand.parseAsync(
+    [
+      "exec",
+      "--connection-id",
+      desktopConnectionId,
+      "--reason",
+      "Run multiline script",
+      "--stdin",
+    ],
+    { from: "user" },
+  );
+  expect(execSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      connectionId: desktopConnectionId,
+      command: script,
+      reason: "Run multiline script",
+    }),
+  );
 });
