@@ -38,6 +38,78 @@ import {
 const context = testContext();
 
 test.each(["feishu", "lark"] as const)(
+  "%s preserves shared personal bindings across bot removal and verified reconfiguration",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async (platform) => {
+    const orgId = `org_retained_${randomUUID()}`;
+    const actor = { ...createBddApi(context).user({ orgId }), orgId };
+    const external = await publicChatActor(context, { actor });
+    external.ownsFeatureSwitches();
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.FeishuIntegration]: true,
+      [FeatureSwitchKey.LarkIntegration]: true,
+    });
+    const openId = `ou_retained_${randomUUID()}`;
+    const inbox = await createFeishuPublicInbox(context, platform, {
+      extraMembers: [{ user: actor, openId }],
+    });
+    const incoming = inbox.message("Prepare the retained account report", {
+      group: true,
+      mention: true,
+      author: openId,
+    });
+    const execution = await inbox.owner.run(async () => {
+      await incoming.deliver();
+      const dispatched = await createRunsApi(context).nextReceivedExecution(
+        inbox.owner.runnerGroup,
+      );
+      external.rememberExecution(dispatched.runId, dispatched.sandboxToken);
+      return dispatched;
+    });
+    await inbox.installation.remove();
+    const settings = setupApp({ context, routes: feishuConnectRoutes });
+    const client =
+      platform === "feishu"
+        ? settings(feishuConnectContract)
+        : settings(larkConnectContract);
+    const removed = await accept(
+      client.getStatus({ headers: feishuSession(context, actor) }),
+      [200],
+    );
+    expect(removed.body.isInstalled).toBeFalsy();
+    const delivery = setupApp({
+      context,
+      routes: integrationsFeishuMessageRoutes,
+    });
+    const messages =
+      platform === "feishu"
+        ? delivery(integrationsFeishuMessageContract)
+        : delivery(integrationsLarkMessageContract);
+    const request = {
+      headers: { authorization: `Bearer ${okouTokenFromExecution(execution)}` },
+      body: {
+        installationId: inbox.installation.installationId,
+        chat: inbox.chatId,
+        text: "Do not send through an uninstalled bot",
+      },
+    };
+    await accept(messages.sendMessage(request), [404]);
+    await inbox.installation.restore();
+    const restored = await accept(
+      client.getStatus({ headers: feishuSession(context, actor) }),
+      [200],
+    );
+    expect(restored.body).toMatchObject({
+      isInstalled: true,
+      isConnected: true,
+      installationId: inbox.installation.installationId,
+    });
+    await accept(messages.sendMessage(request), [200]);
+    await inbox.finish(execution, "The same connected account can continue");
+  },
+);
+
+test.each(["feishu", "lark"] as const)(
   "%s runs a shared bot as the connected account and confines that bot to the consumed source",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async (platform) => {

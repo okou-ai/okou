@@ -912,12 +912,21 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
     customConnectorsClient().list({ headers: await signIn(bot.admin) }),
     [200],
   );
-  expect(connectorsAfterRemove.body.connectors).toStrictEqual([]);
+  expect(connectorsAfterRemove.body.connectors).toMatchObject([
+    { connected: false },
+  ]);
   return {
     afterDisconnectInstalled: afterDisconnect.body.isInstalled,
     afterDisconnectConnected: afterDisconnect.body.isConnected,
     afterRemoveInstalled: afterRemove.body.isInstalled,
-    afterRemoveConnectors: connectorsAfterRemove.body.connectors,
+    afterRemoveConnectors: connectorsAfterRemove.body.connectors.map(
+      (connector) => {
+        if (!("connected" in connector)) {
+          throw new Error("Expected the retained OAuth connector");
+        }
+        return { connected: connector.connected };
+      },
+    ),
   };
 }
 
@@ -1154,7 +1163,7 @@ describe("feishu integration", () => {
       afterDisconnectInstalled: true,
       afterDisconnectConnected: false,
       afterRemoveInstalled: false,
-      afterRemoveConnectors: [],
+      afterRemoveConnectors: [{ connected: false }],
     });
   });
 });
@@ -1206,7 +1215,7 @@ describe("lark integration", () => {
       afterDisconnectInstalled: true,
       afterDisconnectConnected: false,
       afterRemoveInstalled: false,
-      afterRemoveConnectors: [],
+      afterRemoveConnectors: [{ connected: false }],
     });
   });
 });

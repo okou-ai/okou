@@ -25,9 +25,6 @@ import {
   and,
   count,
   eq,
-  gte,
-  inArray,
-  isNull,
   exists,
   sql,
   type SQL,
@@ -42,7 +39,6 @@ import {
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { FEISHU_OAUTH_SCOPES } from "@okouai/api-contracts/contracts/feishu-connect";
 import { connectors } from "@okouai/db/runtime/connector";
-import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
@@ -50,7 +46,6 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import type { CapturedConnectorClientInvalidationAbort } from "./connector-client-invalidation.service";
 import {
   prepareCustomConnectorSkillBundle$,
   type PreparedCustomConnectorSkill,
@@ -383,6 +378,7 @@ function feishuReconciliationReadPlan(args: EnsureFeishuCustomConnectorArgs) {
       appId: feishuOrgInstallations.appId,
       platform: feishuOrgInstallations.platform,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       installationType: feishuOrgInstallations.installationType,
       encryptedAppSecret: feishuOrgInstallations.encryptedAppSecret,
       botName: feishuOrgInstallations.botName,
@@ -952,128 +948,37 @@ export const ensureManagedFeishuConnector$ = command(
   },
 );
 
-export const deleteFeishuInstallationAndCustomConnector$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly installationId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const db = set(writeDb$);
-    signal.throwIfAborted();
-    const installation = db.$with("deleted_feishu_installation").as(
-      db
-        .delete(feishuOrgInstallations)
-        .where(
-          and(
-            eq(feishuOrgInstallations.orgId, args.orgId),
-            eq(feishuOrgInstallations.id, args.installationId),
-          ),
-        )
-        .returning({
-          id: feishuOrgInstallations.id,
-          customConnectorId: feishuOrgInstallations.customConnectorId,
-        }),
-    );
-    const linkedConnector = db
-      .select({ id: installation.customConnectorId })
-      .from(installation);
-    const selections = db
-      .$with("deleted_feishu_connector_selections")
-      .as(
-        db
-          .delete(chatThreadConnectorSelections)
-          .where(
-            inArray(
-              chatThreadConnectorSelections.customConnectorId,
-              linkedConnector,
-            ),
-          )
-          .returning({ id: chatThreadConnectorSelections.connectorId }),
-      );
-    const connector = db.$with("deleted_feishu_connector").as(
-      db
-        .delete(orgCustomConnectors)
-        .where(
-          and(
-            eq(orgCustomConnectors.orgId, args.orgId),
-            inArray(orgCustomConnectors.id, linkedConnector),
-            // Consume every selection before cascading account deletion, including
-            // the zero-selection case and its existing NO ACTION constraints.
-            gte(db.select({ count: count() }).from(selections), 0),
-          ),
-        )
-        .returning({ id: orgCustomConnectors.id }),
-    );
-    // DELETE can return a link committed while it waited, although that new
-    // connector is absent from this statement's snapshot. Reject the whole
-    // deletion in that case; never commit an orphaned managed connector.
-    const expectedConnectors = sql`CASE WHEN ${isNull(installation.customConnectorId)} THEN 0 ELSE 1 END`;
-    const deletion = (async () => {
-      const [result] = await db
-        .with(installation, selections, connector)
-        .select({
-          connectorId: connector.id,
-          guard:
-            sql`(1 / CASE WHEN ${eq(db.select({ count: count() }).from(connector), expectedConnectors)} THEN 1 ELSE 0 END)::int`.mapWith(
-              pgIntegerDecoder,
-            ),
-        })
-        .from(installation)
-        .leftJoin(connector, eq(connector.id, installation.customConnectorId));
-      if (result && result.guard !== 1) {
-        throw new Error(
-          "Feishu installation deletion returned an invalid completion guard",
-        );
-      }
-      return result
-        ? { installationDeleted: true, connectorId: result.connectorId }
-        : { installationDeleted: false, connectorId: null };
-    })();
-    let postCommitAbort: CapturedConnectorClientInvalidationAbort | undefined;
-    const deleted = await (async () => {
-      const result = await deletion;
-      if (result.connectorId) {
-        await set(
-          publishConnectorRuntimeSyncWakeups$,
-          {
-            scope: { orgId: args.orgId },
-            targets: [
-              { kind: "custom", customConnectorId: result.connectorId },
-            ],
-          },
-          signal,
-        );
-      }
-      return result;
-    })();
-    if (signal.aborted) {
-      postCommitAbort = { reason: signal.reason };
-    }
-    if (!deleted.installationDeleted) {
-      signal.throwIfAborted();
-      return false;
-    }
-    if (postCommitAbort) {
-      throw postCommitAbort.reason;
-    }
-    signal.throwIfAborted();
-    return true;
-  },
-);
-
 export function feishuConnectorAccountMutationReadPlan(args: {
   readonly installationId: string;
   readonly userId: string;
   readonly orgId: string;
 }) {
   return {
-    columns: { connectorId: feishuOrgConnections.connectorId },
+    from: connectors,
+    columns: { connectorId: connectors.id },
     condition: and(
-      eq(feishuOrgConnections.installationId, args.installationId),
-      feishuAccountOwnerCondition(args),
+      eq(connectors.orgId, args.orgId),
+      eq(connectors.userId, args.userId),
+      eq(connectors.isDefault, true),
+      exists(
+        new QueryBuilder()
+          .select({ id: orgCustomConnectors.id })
+          .from(orgCustomConnectors)
+          .innerJoin(
+            feishuOrgInstallations,
+            eq(feishuOrgInstallations.id, args.installationId),
+          )
+          .where(
+            and(
+              eq(orgCustomConnectors.id, connectors.customConnectorId),
+              eq(orgCustomConnectors.orgId, args.orgId),
+              eq(
+                orgCustomConnectors.slug,
+                sql`'_' || ${feishuOrgInstallations.platform} || '-' || ${feishuOrgInstallations.id}::text`,
+              ),
+            ),
+          ),
+      ),
     ),
   };
 }

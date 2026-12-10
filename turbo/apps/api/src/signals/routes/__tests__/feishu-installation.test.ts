@@ -353,6 +353,16 @@ async function keepsOneAppPerOrganization(platform: Platform) {
     }),
     [200],
   );
+  const replacement = await accept(
+    client.setup({
+      headers: signIn(admin),
+      body: { ...firstCredentials, appId: secondApp, createNew: true },
+    }),
+    [200],
+  );
+  expect(replacement.body.installationId).not.toBe(installationId);
+  expect(replacement.body.installations).toHaveLength(1);
+  await accept(client.remove({ headers: signIn(admin) }), [200]);
   return removed.body;
 }
 

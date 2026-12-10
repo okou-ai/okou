@@ -10,7 +10,7 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
-import { and, exists, or, asc, eq, inArray } from "drizzle-orm";
+import { and, exists, or, asc, eq, inArray, isNull } from "drizzle-orm";
 import {
   FEISHU_OAUTH_SCOPES,
   type FeishuConnectStatus,
@@ -19,6 +19,7 @@ import {
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
+import { encryptPersistentSecretValue } from "./crypto.utils";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
@@ -30,7 +31,6 @@ import {
 } from "../external/feishu-client";
 import { tapError } from "../utils";
 import {
-  deleteFeishuInstallationAndCustomConnector$,
   ensureManagedFeishuConnector$,
   feishuOAuthMemberReadPlan,
   feishuOAuthMemberFromRows,
@@ -128,9 +128,11 @@ function feishuStatusInstallationReadPlan(args: {
       tenantName: feishuOrgInstallations.feishuTenantName,
       callbackVerifiedAt: feishuOrgInstallations.callbackVerifiedAt,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
     },
     condition: and(
+      isNull(feishuOrgInstallations.removedAt),
       or(
         eq(feishuOrgInstallations.orgId, args.orgId),
         exists(
@@ -367,22 +369,39 @@ export const removeFeishuInstallation$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const [installation] = await db
-      .select({ id: feishuOrgInstallations.id })
-      .from(feishuOrgInstallations)
+    const emptySecret = await encryptPersistentSecretValue(
+      "",
+      { orgId: args.orgId },
+      signal,
+    );
+    signal.throwIfAborted();
+    const removed = await db
+      .update(feishuOrgInstallations)
+      .set({
+        removedAt: nowDate(),
+        encryptedAppSecret: emptySecret,
+        encryptedVerificationToken: emptySecret,
+        encryptedEncryptKey: emptySecret,
+        encryptedTenantAccessToken: null,
+        tenantAccessTokenExpiresAt: null,
+        callbackVerifiedAt: null,
+        setupCompletedAt: null,
+        messageReceivedAt: null,
+        botOpenId: null,
+        updatedAt: nowDate(),
+      })
       .where(
         and(
           eq(feishuOrgInstallations.id, args.installationId),
           eq(feishuOrgInstallations.orgId, args.orgId),
           eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
           eq(feishuOrgInstallations.installationType, "custom"),
+          isNull(feishuOrgInstallations.removedAt),
         ),
       )
-      .limit(1);
+      .returning({ id: feishuOrgInstallations.id });
     signal.throwIfAborted();
-    return installation
-      ? await set(deleteFeishuInstallationAndCustomConnector$, args, signal)
-      : false;
+    return removed.length > 0;
   },
 );
 
@@ -508,6 +527,7 @@ export const updateFeishuInstallationAgent$ = command(
         platform: feishuOrgInstallations.platform,
         installationType: feishuOrgInstallations.installationType,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(

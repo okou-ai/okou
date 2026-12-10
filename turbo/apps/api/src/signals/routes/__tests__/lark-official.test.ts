@@ -752,18 +752,24 @@ describe("Okou Official Lark bot", () => {
     expect((await readStatus(member)).isConnected).toBeTruthy();
   });
 
-  it("does not move a linked Lark identity to another organization without disconnecting", async () => {
+  it("moves the same user's Lark identity to the OAuth-selected organization without disconnecting", async () => {
     const { member, tenantKey, openId } = await connectedMember();
     const other = { userId: member.userId, orgId: `org_${randomUUID()}` };
     await updateFeatureSwitchesForUser(context, other, {
       [FeatureSwitchKey.LarkOfficialBot]: true,
     });
-    const attempted = await authorizeOfficial(other, tenantKey, openId);
-    expect(
-      new URL(attempted.completed.redirectUrl).searchParams.get("error"),
-    ).toContain("already connected");
-    expect((await readStatus(other)).isConnected).toBeFalsy();
+    const moved = await authorizeOfficial(other, tenantKey, openId);
+    expect(moved.completed.redirectUrl).toContain(
+      "https://applink.larksuite.com",
+    );
+    expect((await readStatus(other)).isConnected).toBeTruthy();
+    expect((await readStatus(member)).isConnected).toBeFalsy();
+    const returned = await authorizeOfficial(member, tenantKey, openId);
+    expect(returned.completed.redirectUrl).toContain(
+      "https://applink.larksuite.com",
+    );
     expect((await readStatus(member)).isConnected).toBeTruthy();
+    expect((await readStatus(other)).isConnected).toBeFalsy();
   });
 
   it("rejects an OAuth callback after the signed-in account changes", async () => {

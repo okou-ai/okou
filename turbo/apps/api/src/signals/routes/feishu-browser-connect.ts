@@ -99,6 +99,7 @@ const startFeishuAccountOAuth$ = command(
         ownerUserId: feishuOrgInstallations.ownerUserId,
         botName: feishuOrgInstallations.botName,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(eq(feishuOrgInstallations.id, args.installationId))
@@ -147,7 +148,7 @@ const startFeishuAccountOAuth$ = command(
     const account = feishuConnectorAccountMutationFromRows(
       await db
         .select(accountPlan.columns)
-        .from(feishuOrgConnections)
+        .from(accountPlan.from)
         .where(accountPlan.condition)
         .limit(2),
     );
@@ -299,6 +300,7 @@ function browserInstallationReadPlan(installationId: string) {
       platform: feishuOrgInstallations.platform,
       installationType: feishuOrgInstallations.installationType,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       ownerUserId: feishuOrgInstallations.ownerUserId,
       appId: feishuOrgInstallations.appId,
       botName: feishuOrgInstallations.botName,

@@ -628,6 +628,7 @@ const loadFeishuIngressDispatchContext$ = command(
           platform: feishuOrgInstallations.platform,
           installationType: feishuOrgInstallations.installationType,
           setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+          removedAt: feishuOrgInstallations.removedAt,
           botName: feishuOrgInstallations.botName,
           messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
         })

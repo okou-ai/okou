@@ -455,6 +455,31 @@ async function installArtifactFeishuWithClients(
       installClerkSessionRouter(context, actor, actorsById);
       await accept(
         client.remove({ headers: { authorization: "Bearer clerk-session" } }),
+        [200, 404],
+      );
+      await flushWaitUntilForTest();
+    },
+    async restore() {
+      installClerkSessionRouter(context, actor, actorsById);
+      const restored = await accept(
+        client.setup({
+          headers: { authorization: "Bearer clerk-session" },
+          body: {
+            appId,
+            appSecret: "annotation-feishu-secret",
+            verificationToken,
+            encryptKey,
+          },
+        }),
+        [200],
+      );
+      expect(restored.body.installationId).toBe(installationId);
+      await accept(
+        client.updateInstallation({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { installationId },
+          body: { setupCompleted: true },
+        }),
         [200],
       );
       await flushWaitUntilForTest();

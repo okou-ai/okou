@@ -19,7 +19,6 @@ import { and, eq } from "drizzle-orm";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oauth";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
@@ -110,6 +109,7 @@ interface FeishuInstallationOAuthRow {
   readonly platform: FeishuPlatform;
   readonly tenantKey: string | null;
   readonly setupCompletedAt: Date | null;
+  readonly removedAt: Date | null;
   readonly ownerUserId: string | null;
 }
 
@@ -332,6 +332,7 @@ const loadInstallationForConnector$ = command(
         platform: feishuOrgInstallations.platform,
         tenantKey: feishuOrgInstallations.feishuTenantKey,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
         ownerUserId: feishuOrgInstallations.ownerUserId,
       })
       .from(feishuOrgInstallations)
@@ -627,6 +628,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [installation] = await db
     .select({
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       installationType: feishuOrgInstallations.installationType,
       platform: feishuOrgInstallations.platform,
       orgId: feishuOrgInstallations.orgId,
@@ -687,7 +689,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
   const account = feishuConnectorAccountMutationFromRows(
     await db
       .select(accountPlan.columns)
-      .from(feishuOrgConnections)
+      .from(accountPlan.from)
       .where(accountPlan.condition)
       .limit(2),
   );
@@ -786,6 +788,7 @@ const readFeishuOAuthInstallationEnabled$ = command(
       readonly ownerUserId: string | null;
       readonly installationType: "custom" | "official";
       readonly setupCompletedAt: Date | null;
+      readonly removedAt: Date | null;
     },
     signal: AbortSignal,
   ) => {
@@ -885,7 +888,7 @@ const completeLegacyFeishuOAuth$ = command(
     const accountMutation = feishuConnectorAccountMutationFromRows(
       await db
         .select(accountPlan.columns)
-        .from(feishuOrgConnections)
+        .from(accountPlan.from)
         .where(accountPlan.condition)
         .limit(2),
     );
@@ -1159,7 +1162,7 @@ const resolveOfficialFeishuAccount$ = command(
     });
     const members = await set(writeDb$)
       .select(plan.columns)
-      .from(feishuOrgConnections)
+      .from(plan.from)
       .where(plan.condition)
       .limit(2);
     signal.throwIfAborted();

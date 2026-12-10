@@ -63,6 +63,7 @@ export function feishuInstallationConfigReadPlan(installationId: string) {
       appId: feishuOrgInstallations.appId,
       installationType: feishuOrgInstallations.installationType,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       platform: feishuOrgInstallations.platform,
       botOpenId: feishuOrgInstallations.botOpenId,
       feishuTenantKey: feishuOrgInstallations.feishuTenantKey,
@@ -177,7 +178,11 @@ export function feishuInstallationAvailabilityReadPlan(installation: {
   readonly ownerUserId: string | null;
   readonly installationType: "custom" | "official";
   readonly setupCompletedAt: Date | null;
+  readonly removedAt: Date | null;
 }) {
+  if (installation.removedAt) {
+    return { kind: "resolved", enabled: false } as const;
+  }
   if (
     installation.installationType === "official" &&
     !installation.setupCompletedAt
