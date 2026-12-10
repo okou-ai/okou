@@ -51,7 +51,7 @@ Add an entry to the `FEATURE_SWITCHES` record:
   maintainer: "you@okou.ai",
   description: "Enable the new feature.",
   enabled: false,
-  enabledOrgIdHashes: STAFF_ORG_ID_HASHES, // optional: staff-only access
+  enabledOrgIdHashes: STAFF_ORG_ID_HASHES, // optional: default on for staff orgs (all users can still toggle via override/Lab)
 },
 ```
 
@@ -62,14 +62,20 @@ Add an entry to the `FEATURE_SWITCHES` record:
 | `maintainer`         | `string`   | Email of the responsible person                    |
 | `description`        | `string`   | One or two short sentences shown in Lab            |
 | `enabled`            | `boolean`  | `true` = on for everyone, `false` = off by default |
-| `enabledUserHashes`  | `string[]` | FNV-1a hashes of allowed user IDs                  |
-| `enabledOrgIdHashes` | `string[]` | FNV-1a hashes of allowed org IDs                   |
+| `enabledUserHashes`  | `string[]` | FNV-1a hashes of default-enabled user IDs          |
+| `enabledOrgIdHashes` | `string[]` | FNV-1a hashes of default-enabled org IDs           |
 
 **Common default states:**
 
-- `enabled: false` — fully hidden unless enabled by a per-user API override
-- `enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES` — staff-only (most common for new features)
-- `enabled: true` — on for everyone (use when feature is ready for GA)
+- `enabled: false` — off by default for everyone; any user can enable via override / Lab
+- `enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES` — `"staff-only"` rollout default (enabled by default for staff orgs only, while all users can still toggle via override / Lab; most common for new features)
+- `enabled: true` — on by default for everyone (use when feature is ready for GA)
+
+**No audience-locked switches (not an authorization boundary):**
+
+- There are **no** internal-only or audience-restricted feature switches. Every registered switch in `FEATURE_SWITCHES` can be toggled by any user through `POST /api/feature-switches` and Lab.
+- Do **not** add registry fields or feature-switch route checks that restrict which users or orgs may toggle overrides.
+- If a feature requires real permission, money-granting, credential, or internal-pilot isolation, enforce an explicit `isStaffOrg()` (or domain authorization) check inside the business endpoint itself rather than relying on the feature switch system.
 
 ### Step 3: Gate the feature in application code
 

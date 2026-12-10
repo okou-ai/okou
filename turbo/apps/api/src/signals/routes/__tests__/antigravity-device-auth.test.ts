@@ -179,9 +179,16 @@ describe("Antigravity Google sign-in", () => {
     );
 
     configureClient();
+    const externalMember = {
+      userId: `user_${randomUUID()}`,
+      orgId: `org_${randomUUID()}`,
+    };
+    await updateFeatureSwitchesForUser(context, externalMember, {
+      [FeatureSwitchKey.GeminiAntigravity]: true,
+    });
     createRouteMocks(context).clerk.session(
-      `user_${randomUUID()}`,
-      `org_${randomUUID()}`,
+      externalMember.userId,
+      externalMember.orgId,
     );
     await accept(api.start({ headers, body: {} }), [404]);
   });

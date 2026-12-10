@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { FeatureSwitchKey } from "../feature-switch-key";
 import {
   isFeatureEnabled,
-  isFeatureSwitchAvailable,
   getAllFeatureStates,
   filterFeatureSwitchOverrides,
   getFeatureSwitchDescriptions,
@@ -22,76 +21,67 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.ArtifactLinkHoverCard,
-    FeatureSwitchKey.ChatListAllFilter,
-  ])("limits %s and its Lab overrides to staff workspaces", (key) => {
-    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
-    const customer = { orgId: "external-org" };
-    expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
-    expect(isFeatureEnabled(key, staff)).toBe(true);
-    expect(getAllFeatureStates(staff)[key]).toBe(true);
-    const optedOut = { ...staff, overrides: { [key]: false } };
-    expect(isFeatureEnabled(key, optedOut)).toBe(false);
-    expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-    expect(isFeatureSwitchAvailable(key, customer)).toBe(false);
-    expect(isFeatureEnabled(key, customer)).toBe(false);
-    const optedIn = { ...customer, overrides: { [key]: true } };
-    expect(isFeatureEnabled(key, optedIn)).toBe(false);
-    expect(getAllFeatureStates(optedIn)[key]).toBe(false);
-  });
-  it("keeps native connector app authorization opt-in for staff", () => {
-    const key = FeatureSwitchKey.IosConnectorAppAuthorization;
-    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
-    expect(isFeatureEnabled(key, staff)).toBe(false);
-    expect(
-      isFeatureEnabled(key, { ...staff, overrides: { [key]: true } }),
-    ).toBe(true);
-    expect(
-      isFeatureEnabled(key, {
-        orgId: "external-org",
-        overrides: { [key]: true },
-      }),
-    ).toBe(false);
-  });
+    FeatureSwitchKey.IosConnectorAppAuthorization,
+    FeatureSwitchKey.GeminiAntigravity,
+  ])(
+    "defaults %s off for everyone and honors overrides for any user",
+    (key) => {
+      for (const identity of [
+        {},
+        { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+        { orgId: "external-org" },
+        { userId: "external-user", orgId: "external-org" },
+      ]) {
+        expect(isFeatureEnabled(key, identity)).toBe(false);
+        expect(getAllFeatureStates(identity)[key]).toBe(false);
+        for (const enabled of [true, false]) {
+          const context = { ...identity, overrides: { [key]: enabled } };
+          expect(isFeatureEnabled(key, context)).toBe(enabled);
+          expect(getAllFeatureStates(context)[key]).toBe(enabled);
+        }
+      }
+    },
+  );
   it.each([
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.ProjectArtifactMentions,
-  ])("enables %s for staff and the pilot account", (key) => {
-    for (const identity of [
-      {
-        userId: "staff-member",
-        orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-      },
-      {
-        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-        orgId: "external-org",
-      },
-    ]) {
-      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
-      expect(isFeatureEnabled(key, identity)).toBe(true);
-      expect(getAllFeatureStates(identity)[key]).toBe(true);
-      const optedOut = { ...identity, overrides: { [key]: false } };
-      expect(isFeatureEnabled(key, optedOut)).toBe(false);
-      expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-    }
-  });
-  it("rejects ProjectArtifactMentions overrides outside the rollout audience", () => {
-    const key = FeatureSwitchKey.ProjectArtifactMentions;
-    for (const identity of [
-      {},
-      {
-        userId: "another-user",
-        orgId: "external-org",
-      },
-    ]) {
-      expect(isFeatureSwitchAvailable(key, identity)).toBe(false);
-      expect(isFeatureEnabled(key, identity)).toBe(false);
-      const optedIn = { ...identity, overrides: { [key]: true } };
-      expect(isFeatureEnabled(key, optedIn)).toBe(false);
-      expect(getAllFeatureStates(optedIn)[key]).toBe(false);
-    }
-  });
+  ])(
+    "defaults %s on for staff and the pilot account and honors overrides for any user",
+    (key) => {
+      for (const identity of [
+        {
+          userId: "staff-member",
+          orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+        },
+        {
+          userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+          orgId: "external-org",
+        },
+      ]) {
+        expect(isFeatureEnabled(key, identity)).toBe(true);
+        expect(getAllFeatureStates(identity)[key]).toBe(true);
+        const optedOut = { ...identity, overrides: { [key]: false } };
+        expect(isFeatureEnabled(key, optedOut)).toBe(false);
+        expect(getAllFeatureStates(optedOut)[key]).toBe(false);
+      }
+      for (const identity of [
+        {},
+        {
+          userId: "another-user",
+          orgId: "external-org",
+        },
+      ]) {
+        expect(isFeatureEnabled(key, identity)).toBe(false);
+        const optedIn = { ...identity, overrides: { [key]: true } };
+        expect(isFeatureEnabled(key, optedIn)).toBe(true);
+        expect(getAllFeatureStates(optedIn)[key]).toBe(true);
+      }
+    },
+  );
   it.each([
+    FeatureSwitchKey.ArtifactLinkHoverCard,
+    FeatureSwitchKey.ChatListAllFilter,
+    FeatureSwitchKey.ChatThreadFork,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
@@ -103,6 +93,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
+    FeatureSwitchKey.ProjectArtifactMentions,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.SubscriptionModelAvailability,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -116,7 +107,6 @@ describe("isFeatureEnabled", () => {
       [staff, true],
       [{ ...staff, overrides: { [key]: false } }, false],
     ] as const) {
-      expect(isFeatureSwitchAvailable(key, context)).toBe(true);
       expect(isFeatureEnabled(key, context)).toBe(enabled);
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
     }
@@ -144,7 +134,6 @@ describe("isFeatureEnabled", () => {
         { userId: "external-user", orgId: "external-org" },
         { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
       ]) {
-        expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
         expect(isFeatureEnabled(key, identity)).toBe(true);
         expect(getAllFeatureStates(identity)[key]).toBe(true);
         for (const enabled of [false, true]) {
@@ -167,7 +156,6 @@ describe("isFeatureEnabled", () => {
       { userId: "staff-colleague", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
       { userId: "staff-colleague", orgId: "external-org" },
     ]) {
-      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
       expect(isFeatureEnabled(key, identity)).toBe(true);
       expect(getAllFeatureStates(identity)[key]).toBe(true);
       for (const enabled of [false, true]) {
@@ -178,27 +166,19 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("allows staff to opt into Gemini Antigravity individually, with no default access", () => {
-    const key = FeatureSwitchKey.GeminiAntigravity;
-    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
-    expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
-    expect(getAllFeatureStates(staff)[key]).toBe(false);
-    expect(isFeatureEnabled(key, staff)).toBe(false);
-    for (const enabled of [true, false]) {
-      const context = { ...staff, overrides: { [key]: enabled } };
-      expect(isFeatureEnabled(key, context)).toBe(enabled);
-      expect(getAllFeatureStates(context)[key]).toBe(enabled);
-    }
-  });
-
-  it("ignores Gemini Antigravity overrides outside staff workspaces, including stale opt-ins", () => {
-    const key = FeatureSwitchKey.GeminiAntigravity;
-    for (const identity of [{}, { orgId: "external-org" }]) {
-      const context = { ...identity, overrides: { [key]: true } };
-      expect(isFeatureSwitchAvailable(key, context)).toBe(false);
-      expect(isFeatureEnabled(key, context)).toBe(false);
-      expect(getAllFeatureStates(context)[key]).toBe(false);
+  it("honors overrides for every registered switch regardless of org or user identity", () => {
+    for (const key of Object.values(FeatureSwitchKey)) {
+      for (const identity of [
+        {},
+        { userId: "external-user", orgId: "external-org" },
+        { userId: "staff-user", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+      ]) {
+        for (const enabled of [true, false]) {
+          const context = { ...identity, overrides: { [key]: enabled } };
+          expect(isFeatureEnabled(key, context)).toBe(enabled);
+          expect(getAllFeatureStates(context)[key]).toBe(enabled);
+        }
+      }
     }
   });
 

@@ -2,10 +2,7 @@ import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
-import {
-  getFeatureSwitchMetadata,
-  isFeatureSwitchAvailable,
-} from "@okouai/core/feature-switch";
+import { getFeatureSwitchMetadata } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -72,16 +69,10 @@ test("lab-page-001 Lab still lists enabled Banking in Alpha when the member need
   );
 });
 
-test("lab-page-002 Each staff-visible feature has exactly one switch under its rollout heading", async () => {
+test("lab-page-002 Each registered feature has exactly one switch under its rollout heading", async () => {
   await visitLab();
   const catalog = getFeatureSwitchMetadata();
   const expected = Object.values(FeatureSwitchKey)
-    .filter((key) => {
-      return isFeatureSwitchAvailable(key, {
-        orgId,
-        userId: user.id,
-      });
-    })
     .map((key) => {
       const { rolloutStage } = catalog[key];
       return [rolloutStage, key].join("/");

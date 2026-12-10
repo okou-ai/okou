@@ -12,7 +12,6 @@ import {
 import {
   getAllFeatureStates,
   getFeatureSwitchMetadata,
-  isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../__tests__/mock-auth.ts";
@@ -51,16 +50,9 @@ export function enabledKeysFromStates(
 export function buildMockLabItems(
   overrides: Partial<Record<FeatureSwitchKey, boolean>> = {},
 ): LabFeatureSwitchItem[] {
-  const ctx = {
-    userId: mockedClerk.user?.id,
-    orgId: mockedClerk.organization?.id,
-  };
   const states = evaluateMockFeatureStates(overrides);
   const metadata = getFeatureSwitchMetadata();
   return Object.values(FeatureSwitchKey)
-    .filter((key) => {
-      return isFeatureSwitchAvailable(key, ctx);
-    })
     .sort((a, b) => {
       return a.localeCompare(b, undefined, { sensitivity: "base" });
     })
