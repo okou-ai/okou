@@ -47,19 +47,16 @@ export function createRunExecutionCredentials(
     owners.clear();
     credentials.clear();
   });
-  async function launchRun(
-    identity: {
-      readonly userId: string;
-      readonly orgId: string | null;
-    },
-    fresh = false,
-  ) {
+  async function launchRun(identity: {
+    readonly userId: string;
+    readonly orgId: string | null;
+  }) {
     if (!identity.orgId) {
       throw new Error("A Runner execution requires an organization");
     }
     const key = JSON.stringify([identity.userId, identity.orgId]);
     const existing = credentials.get(key);
-    if (existing && !fresh) {
+    if (existing) {
       return existing;
     }
     const bdd = createBddApi(context);
@@ -151,9 +148,6 @@ export function createRunExecutionCredentials(
   return {
     forActor(identity: Parameters<typeof launchRun>[0]) {
       return launchRun(identity);
-    },
-    freshForActor(identity: Parameters<typeof launchRun>[0]) {
-      return launchRun(identity, true);
     },
     async removeMember(
       identity: Parameters<typeof launchRun>[0],
