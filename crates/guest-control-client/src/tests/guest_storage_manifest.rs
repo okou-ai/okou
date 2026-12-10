@@ -1283,3 +1283,691 @@ async fn storage_manifest_pipeline_bounds_stalled_abort_drain_and_marks_non_park
     release_tx.send(()).unwrap();
     guest.await.unwrap();
 }
+
+#[tokio::test]
+async fn gated_pipeline_overlaps_0x2a_when_gate_opens_while_active_and_chains_tail() {
+    use std::future::Future;
+    use std::task::Poll;
+
+    let (host_stream, guest_stream) = make_pair();
+    let (req0_seen_tx, mut req0_seen_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        req0_seen_tx.send(()).unwrap();
+
+        // Wait for gated batch 1 (0x2A with after_seq = req0.seq) BEFORE replying to req0,
+        // proving batch 1 overlapped with req0 as soon as the gate opened.
+        let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        let dec1 =
+            guest_control_proto::decode_guest_storage_manifest_next_request(&req1.payload).unwrap();
+        assert_eq!(dec1.after_seq, req0.seq);
+        assert_eq!(dec1.request.manifest_json, b"{\"b\":1}");
+
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(0, b"out-0"),
+            )
+            .await;
+
+        // Multi-batch tail: batch 2 chains via 0x2A before batch 1 replies.
+        let req2 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        let dec2 =
+            guest_control_proto::decode_guest_storage_manifest_next_request(&req2.payload).unwrap();
+        assert_eq!(dec2.after_seq, req1.seq);
+        assert_eq!(dec2.request.manifest_json, b"{\"b\":2}");
+
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req1.seq,
+                &exit_payload(0, b"out-1"),
+            )
+            .await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req2.seq,
+                &exit_payload(0, b"out-2"),
+            )
+            .await;
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let (gate_tx, gate_rx) = oneshot::channel();
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":1}"),
+            run_id: "run-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":2}"),
+            run_id: "run-2",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 3];
+    let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+        &requests,
+        Some(sandbox::StorageManifestPipelineGate {
+            batch_index: 1,
+            ready: gate_rx,
+        }),
+        &mut timings,
+    );
+    tokio::pin!(pipeline);
+
+    tokio::select! {
+        res = &mut pipeline => panic!("pipeline finished before req0 replied: {}", res.outcomes.len()),
+        seen = &mut req0_seen_rx => seen.unwrap(),
+    }
+    // Before gate opens, only req0 is in flight.
+    std::future::poll_fn(|cx| {
+        assert!(pipeline.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert_eq!(pending_request_count(&host), 1);
+
+    gate_tx.send(true).unwrap();
+    let result = pipeline.await;
+
+    assert_eq!(
+        result.continuation,
+        sandbox::StorageManifestPipelineContinuation::Completed
+    );
+    assert_eq!(result.outcomes.len(), 3);
+    for (idx, outcome) in result.outcomes.iter().enumerate() {
+        assert_eq!(
+            outcome.result.as_ref().unwrap().stdout,
+            format!("out-{idx}").into_bytes()
+        );
+    }
+    assert_eq!(pending_request_count(&host), 0);
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn gated_pipeline_sends_fresh_0x18_when_gate_opens_after_active_succeeds() {
+    use std::future::Future;
+    use std::task::Poll;
+
+    let (host_stream, guest_stream) = make_pair();
+    let (reply0_sent_tx, mut reply0_sent_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(0, b"out-0"),
+            )
+            .await;
+        reply0_sent_tx.send(()).unwrap();
+
+        // After req0 completed before gate opened, req1 starts fresh (0x18) and
+        // req2 overlaps req1 via 0x2A before req1 replies.
+        let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let req2 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        let dec2 =
+            guest_control_proto::decode_guest_storage_manifest_next_request(&req2.payload).unwrap();
+        assert_eq!(dec2.after_seq, req1.seq);
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req1.seq,
+                &exit_payload(0, b"out-1"),
+            )
+            .await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req2.seq,
+                &exit_payload(0, b"out-2"),
+            )
+            .await;
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let (gate_tx, gate_rx) = oneshot::channel();
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":1}"),
+            run_id: "run-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":2}"),
+            run_id: "run-2",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 3];
+    let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+        &requests,
+        Some(sandbox::StorageManifestPipelineGate {
+            batch_index: 1,
+            ready: gate_rx,
+        }),
+        &mut timings,
+    );
+    tokio::pin!(pipeline);
+
+    tokio::select! {
+        res = &mut pipeline => panic!("pipeline finished before gate resolved: {}", res.outcomes.len()),
+        sent = &mut reply0_sent_rx => sent.unwrap(),
+    }
+    while pending_request_count(&host) > 0 {
+        tokio::task::yield_now().await;
+    }
+    std::future::poll_fn(|cx| {
+        assert!(pipeline.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+
+    gate_tx.send(true).unwrap();
+    let result = pipeline.await;
+
+    assert_eq!(
+        result.continuation,
+        sandbox::StorageManifestPipelineContinuation::Completed
+    );
+    assert_eq!(result.outcomes.len(), 3);
+    assert_eq!(result.outcomes[0].result.as_ref().unwrap().stdout, b"out-0");
+    assert_eq!(result.outcomes[1].result.as_ref().unwrap().stdout, b"out-1");
+    assert_eq!(result.outcomes[2].result.as_ref().unwrap().stdout, b"out-2");
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn gated_pipeline_declined_or_dropped_while_active_awaits_active_without_sending_tail() {
+    use std::future::Future;
+    use std::task::Poll;
+
+    for drop_sender in [false, true] {
+        let (host_stream, guest_stream) = make_pair();
+        let (req0_seen_tx, mut req0_seen_rx) = oneshot::channel();
+        let (allow_reply0_tx, allow_reply0_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            req0_seen_tx.send(()).unwrap();
+            allow_reply0_rx.await.unwrap();
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"first-only"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":1}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let result = {
+            let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+                &requests,
+                Some(sandbox::StorageManifestPipelineGate {
+                    batch_index: 1,
+                    ready: gate_rx,
+                }),
+                &mut timings,
+            );
+            tokio::pin!(pipeline);
+
+            tokio::select! {
+                res = &mut pipeline => panic!("pipeline returned before req0 replied: {}", res.outcomes.len()),
+                seen = &mut req0_seen_rx => seen.unwrap(),
+            }
+
+            if drop_sender {
+                drop(gate_tx);
+            } else {
+                gate_tx.send(false).unwrap();
+            }
+            // Must still await req0 rather than abandoning it when gate declines/drops.
+            std::future::poll_fn(|cx| {
+                assert!(pipeline.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            assert_eq!(pending_request_count(&host), 1);
+
+            allow_reply0_tx.send(()).unwrap();
+            pipeline.await
+        };
+
+        assert_eq!(result.outcomes.len(), 1);
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap().stdout,
+            b"first-only"
+        );
+        assert_eq!(
+            result.continuation,
+            if drop_sender {
+                sandbox::StorageManifestPipelineContinuation::Lost
+            } else {
+                sandbox::StorageManifestPipelineContinuation::Declined
+            }
+        );
+        assert!(timings[1].host.frame_write.is_none());
+        assert_eq!(pending_request_count(&host), 0);
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_or_after_gate() {
+    // 1. Active succeeds before gate declines -> skips tail cleanly.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (reply0_sent_tx, mut reply0_sent_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"ok-0"),
+                )
+                .await;
+            reply0_sent_tx.send(()).unwrap();
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 1,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        tokio::pin!(pipeline);
+        tokio::select! {
+            res = &mut pipeline => panic!("finished before gate: {}", res.outcomes.len()),
+            sent = &mut reply0_sent_rx => sent.unwrap(),
+        }
+        while pending_request_count(&host) > 0 {
+            tokio::task::yield_now().await;
+        }
+        gate_tx.send(false).unwrap();
+        let result = pipeline.await;
+        assert_eq!(result.outcomes.len(), 1);
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Declined
+        );
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+
+    // 2. Active fails before gate opens -> returns immediately without waiting on gate.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(1, b"fail-0"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (_gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let result = host
+            .guest_storage_manifest_pipeline_with_gate(
+                &requests,
+                Some(sandbox::StorageManifestPipelineGate {
+                    batch_index: 1,
+                    ready: gate_rx,
+                }),
+                &mut timings,
+            )
+            .await;
+        assert_eq!(result.outcomes.len(), 1);
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap().termination,
+            ExecTermination::Exited { exit_code: 1 }
+        );
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Completed
+        );
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+
+    // 3. Active fails AFTER gated 0x2A was transmitted -> drains abort error, stays Idle.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (req0_seen_tx, mut req0_seen_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            req0_seen_tx.send(()).unwrap();
+            let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(7, b"boom"),
+                )
+                .await;
+            guest
+                .send_response(
+                    MSG_ERROR,
+                    req1.seq,
+                    &guest_control_proto::encode_error("predecessor storage manifest failed"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 1,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        tokio::pin!(pipeline);
+        tokio::select! {
+            res = &mut pipeline => panic!("finished early: {}", res.outcomes.len()),
+            seen = &mut req0_seen_rx => seen.unwrap(),
+        }
+        gate_tx.send(true).unwrap();
+        let result = pipeline.await;
+        assert_eq!(result.outcomes.len(), 1);
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap().termination,
+            ExecTermination::Exited { exit_code: 7 }
+        );
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Completed
+        );
+        assert_eq!(pending_request_count(&host), 0);
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_before_send() {
+    // 1. Write error on gated 0x2A still awaits active batch 0.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (req0_seen_tx, mut req0_seen_rx) = oneshot::channel();
+        let (allow_reply0_tx, allow_reply0_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            req0_seen_tx.send(()).unwrap();
+            allow_reply0_rx.await.unwrap();
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"first-ok"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 1,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        tokio::pin!(pipeline);
+        tokio::select! {
+            res = &mut pipeline => panic!("finished early: {}", res.outcomes.len()),
+            seen = &mut req0_seen_rx => seen.unwrap(),
+        }
+        gate_tx.send(true).unwrap();
+        allow_reply0_tx.send(()).unwrap();
+        let result = pipeline.await;
+        assert_eq!(result.outcomes.len(), 2);
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap().stdout,
+            b"first-ok"
+        );
+        assert_eq!(
+            result.outcomes[1].result.as_ref().unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+
+    // 2. Invalid gate indices (0 and >= requests.len()) fail before sending batch 0.
+    for bad_index in [0usize, 2usize] {
+        let (host_stream, guest_stream) = make_pair();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (_gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let result = host
+            .guest_storage_manifest_pipeline_with_gate(
+                &requests,
+                Some(sandbox::StorageManifestPipelineGate {
+                    batch_index: bad_index,
+                    ready: gate_rx,
+                }),
+                &mut timings,
+            )
+            .await;
+        assert_eq!(result.outcomes.len(), 1);
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert!(timings[0].host.frame_write.is_none());
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+}

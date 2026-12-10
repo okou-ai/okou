@@ -93,6 +93,8 @@ pub use types::{
     GuestProcessHandle, GuestProcessWaiter, GuestStateRestoreRequest, GuestStateRestoreTimezone,
     ProcessControlAck, ProcessControlFailureKind, ProcessControlGuestStatus, ProcessControlOutcome,
     ProcessControlWriteState, ProcessExit, ProcessOutputChunk, ProcessOutputMode,
-    ProcessOutputReceiver, StartAgentProcessRequest, StartProcessRequest, StorageManifestPayload,
+    ProcessOutputReceiver, StartAgentProcessRequest, StartProcessRequest,
+    StorageManifestGatedPipelineResult, StorageManifestPayload,
+    StorageManifestPipelineContinuation, StorageManifestPipelineGate,
     StorageManifestPipelineOutcome, StorageManifestRequest, WriteFileEntry,
 };

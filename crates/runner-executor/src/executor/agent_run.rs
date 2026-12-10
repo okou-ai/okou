@@ -1564,46 +1564,18 @@ async fn apply_prepared_storage(
             result.map_err(RunnerError::from)
         };
         let application = async {
-            let Ok(crate::storage_cache::GuestStorageInput {
-                initial,
-                decoded_tail,
-                pending_archives,
-            }) = receive.await
-            else {
+            let Ok(input) = receive.await else {
                 return Ok(None);
             };
             let started = Instant::now();
-            let result = async {
-                super::storage::download_storages_with_files_until_cancelled(
-                    sandbox,
-                    context,
-                    initial.manifest,
-                    &initial.files,
-                    guest_telemetry,
-                    &cancel,
-                    pending_archives,
-                )
-                .await?;
-                if let Some(tail) = decoded_tail {
-                    let populated = wait_population.await.map_err(|_| {
-                        RunnerError::Internal("storage population completion was lost".into())
-                    })?;
-                    if !populated {
-                        return Err(RunnerError::Cancelled);
-                    }
-                    super::storage::download_storages_with_files_until_cancelled(
-                        sandbox,
-                        context,
-                        tail.manifest,
-                        &tail.files,
-                        guest_telemetry,
-                        &cancel,
-                        PendingGuestArchives::default(),
-                    )
-                    .await?;
-                }
-                Ok(())
-            }
+            let result = super::storage::download_prepared_storage(
+                sandbox,
+                context,
+                input,
+                guest_telemetry,
+                &cancel,
+                wait_population,
+            )
             .await;
             guest_telemetry.record(
                 "runner_storage_manifest_guest_storage_apply",
