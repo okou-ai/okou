@@ -86,12 +86,10 @@ export function desktopUpdateUnavailable(message: string) {
   return httpError(503, "DESKTOP_UPDATE_UNAVAILABLE", message);
 }
 
-export function insufficientCredits() {
-  return httpError(
-    402,
-    "INSUFFICIENT_CREDITS",
-    "Insufficient credits. Add credits or connect a personal Codex or Claude subscription to continue.",
-  );
+export function insufficientCredits(
+  message = "Insufficient credits. Add credits or connect a personal Codex or Claude subscription to continue.",
+) {
+  return httpError(402, "INSUFFICIENT_CREDITS", message);
 }
 
 export function paidPlanRequired(

@@ -98,7 +98,7 @@ const firewallAuthRoute$ = command(
     }
     const billableCacheExpiry = await set(
       resolveBillableFirewallCacheExpiry$,
-      { auth, firewallBillable: bodyResult.data.firewallBillable },
+      { auth, body: bodyResult.data },
       signal,
     );
     const prepared = await set(

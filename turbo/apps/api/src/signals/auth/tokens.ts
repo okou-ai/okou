@@ -65,6 +65,7 @@ const AGENT_EXCLUDED_CAPABILITIES = [
 
 interface OkouTokenOptions {
   readonly personalExecution?: boolean;
+  readonly dataSearchEnabled?: boolean;
   readonly phoneUseDeviceId?: string;
   readonly phoneUseGrantId?: string;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
@@ -222,6 +223,9 @@ function isCapabilityAvailableToAgent(
     })
   ) {
     return false;
+  }
+  if (capability === "data-search:read") {
+    return options?.dataSearchEnabled !== false;
   }
   if (
     capability === "computer-use:write" ||

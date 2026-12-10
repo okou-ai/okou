@@ -317,6 +317,7 @@ export function createPromptAndPackageSignals(
     featureSwitches$,
     disabledPaidTools$,
     plan$,
+    contextType$,
   );
   const suggestionsPrompt$ = createSuggestionsPrompt(
     bootstrap,

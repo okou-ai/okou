@@ -24,6 +24,82 @@ const billingResponse = object({
   }),
 });
 
+async function fetchDataRouterCredits(
+  url: string,
+  token: string,
+  requestIds: ReadonlySet<string>,
+  signal: AbortSignal,
+): Promise<number> {
+  const lookup = await settleIncludingAbort(
+    (async () => {
+      const response = await accept(
+        fetchDataRouter(
+          url,
+          token,
+          {
+            method: "tools/call",
+            params: {
+              name: "billing_get",
+              arguments: { requestIds: [...requestIds] },
+            },
+          },
+          signal,
+        ),
+        [200],
+      );
+      return billingResponse.parse(await response.json());
+    })(),
+  );
+  signal.throwIfAborted();
+  if (!lookup.ok) {
+    throw new Error("Data Router billing lookup failed", {
+      cause: lookup.error,
+    });
+  }
+  const result = lookup.value;
+  let credits = 0;
+  const observed = new Set<string>();
+  for (const receipt of result.result.structuredContent.records) {
+    if (!requestIds.has(receipt.requestId) || observed.has(receipt.requestId)) {
+      throw new Error(
+        "Data Router returned an unexpected or duplicate request",
+      );
+    }
+    observed.add(receipt.requestId);
+    credits += receipt.credits;
+    if (!Number.isSafeInteger(credits)) {
+      throw new Error("Data Router credits exceed the supported range");
+    }
+  }
+  return credits;
+}
+
+/** Read current billed Data Router credits for one Run without settling. */
+export const readDataRouterRunCredits$ = command(
+  async ({ set }, runId: string, signal: AbortSignal): Promise<number> => {
+    const url = env("OKOU_DATA_ROUTER_URL");
+    const token = env("OKOU_DATA_TOKEN");
+    if (!url || !token) {
+      return 0;
+    }
+    const db = set(writeDb$);
+    const requests = await db
+      .select({ requestId: dataRouterRequests.requestId })
+      .from(dataRouterRequests)
+      .where(eq(dataRouterRequests.runId, runId));
+    signal.throwIfAborted();
+    if (requests.length === 0) {
+      return 0;
+    }
+    const requestIds = new Set(
+      requests.map((request) => {
+        return request.requestId;
+      }),
+    );
+    return await fetchDataRouterCredits(url, token, requestIds, signal);
+  },
+);
+
 /** One best-effort lookup on the first terminal transition. No reconciliation job. */
 export const settleDataRouterRun$ = command(
   async ({ set }, runId: string, signal: AbortSignal) => {
@@ -53,45 +129,12 @@ export const settleDataRouterRun$ = command(
         return request.requestId;
       }),
     );
-    const lookup = await settleIncludingAbort(
-      (async () => {
-        const response = await accept(
-          fetchDataRouter(url, token, {
-            method: "tools/call",
-            params: {
-              name: "billing_get",
-              arguments: { requestIds: [...requestIds] },
-            },
-          }),
-          [200],
-        );
-        return billingResponse.parse(await response.json());
-      })(),
+    const credits = await fetchDataRouterCredits(
+      url,
+      token,
+      requestIds,
+      signal,
     );
-    signal.throwIfAborted();
-    if (!lookup.ok) {
-      throw new Error("Data Router billing lookup failed", {
-        cause: lookup.error,
-      });
-    }
-    const result = lookup.value;
-    let credits = 0;
-    const observed = new Set<string>();
-    for (const receipt of result.result.structuredContent.records) {
-      if (
-        !requestIds.has(receipt.requestId) ||
-        observed.has(receipt.requestId)
-      ) {
-        throw new Error(
-          "Data Router returned an unexpected or duplicate request",
-        );
-      }
-      observed.add(receipt.requestId);
-      credits += receipt.credits;
-      if (!Number.isSafeInteger(credits)) {
-        throw new Error("Data Router credits exceed the supported range");
-      }
-    }
     if (credits === 0) {
       return;
     }

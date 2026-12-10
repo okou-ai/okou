@@ -149,7 +149,10 @@ function executionEnvironment(input: ExecutionInput) {
     facts.modelProviderPermissions,
   );
   const platform = executionPlatform(input);
-  const data = dataRouterEnvironment();
+  const data =
+    run.triggerSource === "proactive"
+      ? emptyEnvironment()
+      : dataRouterEnvironment();
   const token = facts.okouToken;
   const tokenEnvironment = {
     ...emptyEnvironment(),
