@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -151,6 +153,7 @@ class BankingActionCardTest {
         api: BankingApiFixture,
         store: ViewModelStore,
         changes: kotlinx.coroutines.flow.Flow<Unit> = emptyFlow(),
+        recovered: Map<String, BankingRecovery> = emptyMap(),
         unavailable: () -> Unit = {},
     ) {
         val owner =
@@ -166,6 +169,7 @@ class BankingActionCardTest {
                         changes,
                         {},
                         { throw it },
+                        recovered,
                     )
                 }
             OkouTheme(dark = false) {
@@ -560,6 +564,104 @@ class BankingActionCardTest {
                             text.getLinkAnnotations(0, text.length).size
                         },
                 )
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun recoveredUnconfirmedFollowupOffersCheckStatusWhenInitialReadFails() {
+        BankingApiFixture().use { api ->
+            api.readStatus = 400
+            val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
+            val store = ViewModelStore()
+            try {
+                render(
+                    api,
+                    store,
+                    recovered = mapOf(key.clientEventId to BankingRecovery(followup = true)),
+                )
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t confirm the follow-up. Check status before continuing."),
+                    5_000,
+                )
+                compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
+                api.readStatus = 200
+                api.status = bankingStatusFixture(granted = true)
+                compose.onNodeWithText("Check status").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").assertIsEnabled()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun savedSelectionClearsStaleDraftAndReconciledSaveReturnsToSummary() {
+        BankingApiFixture().use { api ->
+            val initial = api.status.connection!!
+            api.status =
+                api.status.copy(
+                    connection =
+                        initial.copy(
+                            accounts =
+                                initial.accounts +
+                                    initial.accounts
+                                        .first()
+                                        .copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking"),
+                        ),
+                )
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").performClick()
+                compose.onNodeWithText("Second checking").assertIsOn().performClick()
+                compose.onNodeWithText("Second checking").assertIsOff()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                            ),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 2"), 5_000)
+                compose.onNodeWithText("Change").performClick()
+                compose.onNodeWithText("Second checking").assertIsOn()
+                compose.onNodeWithText("Second checking").performClick()
+                compose.onNodeWithText("Second checking").assertIsOff()
+                api.mutationStatus = 502
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t confirm the change. Check status before trying again."),
+                    5_000,
+                )
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Check status").fetchSemanticsNodes().size == 2
+                }
+                compose.onAllNodesWithText("Check status").onLast().assertIsEnabled()
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                accountIds = listOf(BANK_ACCOUNT),
+                                expiresAt = "2027-02-10T00:00:00Z",
+                            ),
+                    )
+                compose.onAllNodesWithText("Check status").onLast().performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
+                }
+                compose.onAllNodesWithText("Accounts with access: 1").onLast().assertIsDisplayed()
+                compose.onNodeWithText("Allow access").assertDoesNotExist()
+                compose.onNodeWithText("Change").assertIsDisplayed()
             } finally {
                 compose.runOnIdle { store.clear() }
             }

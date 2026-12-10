@@ -96,15 +96,18 @@ internal fun BankingActionCard(
         else {
             BankingStatusNote(state, key)
             val ready = !state.busy && state.unconfirmed == null
-            val sent = state.continuations[key.clientEventId] == BankingContinuation.Sent
-            val hasPrimary = state.unconfirmed != null || state.status != null
+            val continuation = state.continuations[key.clientEventId]
+            val needsCheck =
+                state.unconfirmed != null || continuation == BankingContinuation.Unconfirmed
+            val sent = continuation == BankingContinuation.Sent
+            val hasPrimary = needsCheck || state.status != null
             val showManage =
                 state.hasManageableAccounts &&
                     (state.matches(block.request) || state.unconfirmed != null)
             if (hasPrimary || showManage) {
                 ConversationActionButtons {
                     when {
-                        state.unconfirmed != null ->
+                        needsCheck ->
                             Button(
                                 onClick = model::refresh,
                                 enabled = !state.reading && !state.busy,
@@ -112,13 +115,6 @@ internal fun BankingActionCard(
                                 Text(stringResource(R.string.banking_check))
                             }
                         state.status == null -> Unit
-                        state.continuations[key.clientEventId] == BankingContinuation.Unconfirmed ->
-                            Button(
-                                onClick = model::refresh,
-                                enabled = !state.reading && !state.busy,
-                            ) {
-                                Text(stringResource(R.string.banking_check))
-                            }
                         state.matches(block.request) && !sent ->
                             Button(
                                 onClick = { model.continueRequest(key, block.request) },
@@ -126,10 +122,7 @@ internal fun BankingActionCard(
                             ) {
                                 Text(
                                     stringResource(
-                                        if (
-                                            state.continuations[key.clientEventId] ==
-                                                BankingContinuation.Sending
-                                        )
+                                        if (continuation == BankingContinuation.Sending)
                                             R.string.composer_sending
                                         else R.string.banking_continue,
                                     ),

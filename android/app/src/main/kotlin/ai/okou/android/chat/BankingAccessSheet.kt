@@ -41,7 +41,7 @@ internal fun BankingAccessSheet(
     var selected by remember(model, key) { mutableStateOf<Set<String>?>(null) }
     var duration by
         remember(model, key) { mutableStateOf(SaveBankingGrantRequestDuration.VALUE_7D) }
-    var editing by remember(model, key) { mutableStateOf(!state.matches(request)) }
+    var editing by remember(model, key) { mutableStateOf(false) }
     var submitting by remember(model, key) { mutableStateOf(false) }
     var confirmingRevoke by remember(model, key) { mutableStateOf(false) }
     val showEditor = editing || !state.matches(request)
@@ -55,12 +55,17 @@ internal fun BankingAccessSheet(
         state.unconfirmed != null ||
             (!showEditor && continuation == BankingContinuation.Unconfirmed)
     LaunchedEffect(state.activeGrant == null) {
-        if (state.activeGrant == null) confirmingRevoke = false
+        if (state.activeGrant == null) {
+            confirmingRevoke = false
+            editing = false
+        }
     }
     LaunchedEffect(state.busy, state.unconfirmed, state.writeFailed, submitting) {
-        if (submitting && !state.busy) {
-            if (state.unconfirmed == null && !state.writeFailed && state.matches(request))
+        if (submitting && !state.busy && state.unconfirmed != BankingWrite.Save) {
+            if (state.unconfirmed == null && !state.writeFailed && state.matches(request)) {
                 editing = false
+                selected = null
+            }
             submitting = false
         }
     }
@@ -223,7 +228,13 @@ internal fun BankingAccessSheet(
         if (state.activeGrant != null) {
             ConversationActionButtons {
                 if (!showEditor)
-                    TextButton(onClick = { editing = true }, enabled = enabled) {
+                    TextButton(
+                        onClick = {
+                            selected = null
+                            editing = true
+                        },
+                        enabled = enabled,
+                    ) {
                         Text(stringResource(R.string.banking_change))
                     }
                 TextButton(
@@ -242,6 +253,7 @@ internal fun BankingAccessSheet(
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
+                selected = null
                 model.revokeGrant(key)
             },
             confirmEnabled = enabled,
