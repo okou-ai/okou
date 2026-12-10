@@ -29,6 +29,29 @@ received, and show quota or model state in its own UI.
 
 ### Markdown formatting
 
+- **Safe inline HTML:** Render attribute-free `<br>` as a line break in
+  prose and table cells. Render paired `<b>` / `<strong>`, `<i>` / `<em>`,
+  `<s>` / `<del>`, `<sup>`, `<sub>`, and `<kbd>` as native text styles.
+  Use 75% text size for superscript and subscript, and medium-weight
+  monospace for keyboard labels. Keep code, escapes, unknown tags, and unsafe
+  or malformed markup as literal text.
+- **Timestamps:** Render paired `<time datetime="…">` values with an explicit
+  ISO 8601 offset in the app locale, device time zone, and system hour cycle.
+  When the attribute is missing or invalid, show the content between the
+  tags. Refresh display, Copy, and Find when the format changes. Workspace
+  Search uses the original label so its match ranges map to the source.
+- **Color previews:** After a standalone six-digit `#RRGGBB` token in prose or
+  a code span containing just that token, add a decorative 0.875em square
+  with 3dp corners, a 1dp foreground-tinted border, and a 0.3em gap. Exclude
+  link labels, image descriptions, and code blocks. Copy and search use
+  the color text itself. The swatch stays visible in light and dark themes
+  and on highlighted or selected backgrounds.
+- **Extended links:** Show bare `www.` addresses as written, and open them
+  over HTTPS. Use the same punctuation and streaming boundaries as other
+  bare URLs. Open explicit `mailto:` links and `<user@example.com>` autolinks
+  in the system email app. Keep bare email addresses as plain text. In the
+  share picker and preview, display the labels without activating links.
+
 - **Strikethrough:** Support GFM double-tilde strikethrough (`~~text~~`) in
   assistant prose, lists, quotes, tables, and Personal Instructions. Keep
   single-tilde ranges (`~100 to ~200`) and single `~` characters inside URLs
@@ -1715,6 +1738,14 @@ are reached through Find.
   blockquotes (wrapped lines, nested blocks, RTL mirroring, Find contrast, and
   standalone card omission), and `HorizontalDivider` rules in light and dark
   appearance, RTL, and 320dp at 200% font scale.
+- Verify inline HTML and line breaks in prose, tables, and copied replies.
+  Verify that time labels refresh on time zone and hour-cycle changes,
+  including inside emphasis and links, and that invalid timestamps keep
+  their labels. In light and dark themes, RTL, and at 320dp and 200% font
+  scale, verify swatches in replies, Find highlights and selected Share
+  rows. Check that code and escaped examples remain literal. Tap a bare
+  `www.` address and a Markdown email link, then verify the conversation
+  Snackbar on a device without an email handler.
 - Fail refreshes with cached workflows and confirmed empty or partial
   Related Chats. Verify the Snackbar order and retained content.
   Cover the list with a preview, fail another section, and verify that

@@ -33,6 +33,7 @@
     <string name="auth_switch_workspace_pending">कार्यक्षेत्र बदला जा रहा है</string>
     <string name="auth_switch_workspace_failed">इस कार्यक्षेत्र पर स्विच नहीं किया जा सका।</string>
     <string name="browser_unavailable">ब्राउज़र नहीं खुल सका</string>
+    <string name="mail_app_unavailable">ईमेल ऐप नहीं खुल सका</string>
     <string name="preference_color_theme">कलर थीम</string>
     <string name="preference_language">भाषा</string>
     <string name="palette_default">डिफ़ॉल्ट</string>

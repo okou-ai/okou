@@ -183,10 +183,11 @@ internal fun ConversationReplyActions(
                 val scope = rememberCoroutineScope()
                 val clipboard = LocalClipboard.current
                 val imageLabel = stringResource(R.string.artifact_image)
+                val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
                 ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
                     scope.launch {
-                        val text = copy.copyText(imageLabel, artifacts)
+                        val text = copy.copyText(imageLabel, artifacts, timeFormat)
                         clipboard
                             .copyPlainTextWithFeedback(
                                 text,
@@ -311,6 +312,7 @@ private fun ReplyIconButton(
 private suspend fun HistoryMessage.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
+    timeFormat: MarkdownTimeFormat?,
 ): String {
     fun authorizedImages() = artifacts?.images?.authorizedNames(artifacts.threadId).orEmpty()
 
@@ -322,7 +324,12 @@ private suspend fun HistoryMessage.copyText(
         copy =
             withContext(Dispatchers.Default) {
                 text.joinToString("\n\n") {
-                    conversationMarkdownForCopy(it.text, imageLabel, authorized)
+                    conversationMarkdownForCopy(
+                        it.text,
+                        imageLabel,
+                        authorized,
+                        timeFormat?.takeIf { _ -> it.text.mayContainMarkdownTime() },
+                    )
                 }
             }
         // An image can lose access while the reply is formatted off the main thread.
