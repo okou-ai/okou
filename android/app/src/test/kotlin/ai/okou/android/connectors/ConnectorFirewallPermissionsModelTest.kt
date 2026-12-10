@@ -313,6 +313,42 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
     }
 
     @Test
+    fun overviewDenialClearsUnverifiedGrantsWhileAccountReadIsPending() {
+        val gate = CountDownLatch(1)
+        withModel("gmail") { fixture, model ->
+            model.await { it.connected.data != null }
+            fixture.accountsReplyGate = gate
+            model.select(CONNECTOR_CALENDAR)
+            model.showPermissions()
+            try {
+                model.await {
+                    it.slug == CONNECTOR_CALENDAR &&
+                        it.permissions.data != null &&
+                        it.permissionGrants.data != null
+                }
+                model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+                fixture.rejectOverviewStatus = 403
+                model.chatOptions.showOverview(opening = true)
+                val pending = model.await {
+                    it.connected.failure == ConnectorReadFailure.Unavailable &&
+                        it.permissionGrants.data == null
+                }
+                assertEquals(ConnectorPermissionAccess.Pending, pending.permissionAccess)
+                assertTrue(pending.permissionDraft.edits.isEmpty())
+            } finally {
+                gate.countDown()
+            }
+            val editable = model.await {
+                it.slug == CONNECTOR_CALENDAR &&
+                    it.permissionAccess == ConnectorPermissionAccess.Editable &&
+                    it.permissionGrants.data != null
+            }
+            assertTrue(editable.canEditPermissions)
+            assertNull(editable.permissionGrants.failure)
+        }
+    }
+
+    @Test
     fun switchingServicesCancelsPendingRetryWaitImmediately() {
         val rejected = CountDownLatch(1)
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
@@ -329,16 +365,19 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             model.savePermissions()
             withContext(Dispatchers.IO) { assertTrue(rejected.await(10, TimeUnit.SECONDS)) }
             model.select("slack")
+            fixture.firewallWriteRetryAfterSeconds = null
+            fixture.firewallWriteStatusForSlug = null
+            model.select(CONNECTOR_CALENDAR)
             model.showPermissions()
             model.await {
-                it.slug == "slack" &&
+                it.slug == CONNECTOR_CALENDAR &&
                     it.permissions.data != null &&
                     it.permissionGrants.data != null
             }
             model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
             model.savePermissions()
             val saved = model.await {
-                it.slug == "slack" &&
+                it.slug == CONNECTOR_CALENDAR &&
                     it.permissionSave == ConnectorPermissionSave.Idle &&
                     it.permissionGrants.data?.get(CALENDAR_WRITE)?.policy ==
                         ConnectorFirewallPolicy.Deny

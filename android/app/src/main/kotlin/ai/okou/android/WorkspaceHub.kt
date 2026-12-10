@@ -175,7 +175,7 @@ internal fun WorkspaceHubPane(
                         onFilter = onSelectArtifactFilter,
                         onMenuOpened = onMenuOpened,
                         focusRequester = artifactFilterFocus,
-                        enabled = !workflowWriting,
+                        enabled = !hubWriting,
                     )
                 }
             }
@@ -186,7 +186,7 @@ internal fun WorkspaceHubPane(
                         onScope = onSelectWorkflowScope,
                         onMenuOpened = onMenuOpened,
                         focusRequester = workflowFilterFocus,
-                        enabled = !workflowEditing && !workflowWriting,
+                        enabled = !workflowEditing && !hubWriting,
                     )
                 }
             }
@@ -200,7 +200,7 @@ internal fun WorkspaceHubPane(
                         setCategory = onSelectConnectorCategory,
                         onMenuOpened = onMenuOpened,
                         focusRequester = connectorFilterFocus,
-                        enabled = !workflowWriting,
+                        enabled = !hubWriting,
                     )
                 }
             }

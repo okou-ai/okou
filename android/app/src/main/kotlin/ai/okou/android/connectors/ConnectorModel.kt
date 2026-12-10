@@ -291,8 +291,7 @@ internal constructor(
     private var accountsJob: Job? = null
     private var permissionJob: Job? = null
     private var permissionGrantJob: Job? = null
-    private var permissionWriteJob: Job? = null
-    private var permissionWriteSlug: String? = null
+    private val permissionWriteJobs = mutableMapOf<String, Job>()
     private var permissionGrantsInvalidated = false
     private var impactJob: Job? = null
     private var actionJob: Job? = null
@@ -587,8 +586,7 @@ internal constructor(
             it.origin is ConnectorPolicyOrigin.Directory && it.origin.slug != slug
         }
         previous.slug?.let { previousSlug ->
-            val writingPrevious =
-                permissionWriteJob?.isActive == true && permissionWriteSlug == previousSlug
+            val writingPrevious = permissionWriteJobs[previousSlug]?.isActive == true
             val snapshot =
                 ServiceReadSnapshot(
                     previous.detail.confirmed().copy(startedAt = null),
@@ -833,7 +831,7 @@ internal constructor(
                 state.detail.failure == ConnectorReadFailure.Unavailable ||
                 state.permissions.failure == ConnectorReadFailure.Unavailable ||
                 permissionGrantJob?.isActive == true ||
-                (permissionWriteJob?.isActive == true && permissionWriteSlug == slug) ||
+                permissionWriteJobs[slug]?.isActive == true ||
                 (onlyWhenStale && state.permissionGrants.confirmedAt.isFreshMemorySnapshot())
         )
             return
@@ -946,13 +944,12 @@ internal constructor(
         when (state.permissionAccess) {
             ConnectorPermissionAccess.Editable ->
                 refreshPermissionGrants(slug, onlyWhenStale = true)
-            ConnectorPermissionAccess.Unconnected -> forgetPermissionGrants(slug, callerJob)
+            ConnectorPermissionAccess.Unconnected,
+            ConnectorPermissionAccess.Pending -> forgetPermissionGrants(slug, callerJob)
             ConnectorPermissionAccess.Denied ->
                 if (state.selectedAccountContent.isNullOrEmpty()) {
                     forgetPermissionGrants(slug, callerJob)
                 }
-            ConnectorPermissionAccess.Pending ->
-                if (state.accounts.failure != null) forgetPermissionGrants(slug, callerJob)
         }
     }
 
@@ -986,27 +983,34 @@ internal constructor(
     }
 
     internal fun savePermissions() {
-        if (!permissionsRequested || !canLoad() || permissionWriteJob?.isActive == true) return
         val state = mutableState.value
         val slug = state.slug ?: return
+        if (!permissionsRequested || !canLoad() || permissionWriteJobs[slug]?.isActive == true)
+            return
         val plan = state.permissionSavePlan(Clock.System.now()) ?: return
         permissionGrantJob?.cancel()
         permissionGrantJob = null
         permissionGrantsInvalidated = false
         mutableState.value = state.copy(permissionSave = ConnectorPermissionSave.Saving)
-        permissionWriteSlug = slug
-        launchTracked({ permissionWriteJob = it }) {
+        launchTracked({ permissionWriteJobs[slug] = it }) {
             var refreshCatalog = false
             try {
                 val grants =
                     retryUnexecutedWrite(
                         canWrite = {
                             authorized() &&
-                                mutableState.value.let { it.slug == slug && it.canEditPermissions }
+                                mutableState.value.let {
+                                    it.slug == slug &&
+                                        it.canEditPermissions &&
+                                        it.permissionSave == ConnectorPermissionSave.Saving
+                                }
                         },
                         awaitRetired = {
                             mutableState.first {
-                                !authorized() || it.slug != slug || !it.canEditPermissions
+                                !authorized() ||
+                                    it.slug != slug ||
+                                    !it.canEditPermissions ||
+                                    it.permissionSave != ConnectorPermissionSave.Saving
                             }
                         },
                     ) {
@@ -1110,9 +1114,8 @@ internal constructor(
                     }
                 }
             } finally {
-                if (permissionWriteJob === coroutineContext.job) {
-                    permissionWriteJob = null
-                    permissionWriteSlug = null
+                if (permissionWriteJobs[slug] === coroutineContext.job) {
+                    permissionWriteJobs.remove(slug)
                 }
                 mutableState.update { current ->
                     if (
@@ -2132,8 +2135,14 @@ internal constructor(
         accountsJob = cancelOther(accountsJob)
         permissionJob = cancelOther(permissionJob)
         permissionGrantJob = cancelOther(permissionGrantJob)
-        permissionWriteJob = cancelOther(permissionWriteJob)
-        if (permissionWriteJob == null) permissionWriteSlug = null
+        val writeIterator = permissionWriteJobs.values.iterator()
+        while (writeIterator.hasNext()) {
+            val job = writeIterator.next()
+            if (job !== callerJob) {
+                job.cancel()
+                writeIterator.remove()
+            }
+        }
         impactJob = cancelOther(impactJob)
         actionJob = cancelOther(actionJob)
         deviceJob = cancelOther(deviceJob)
