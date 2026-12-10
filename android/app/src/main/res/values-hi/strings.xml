@@ -236,7 +236,6 @@
     <string name="elicitation_select">कोई विकल्प चुनें</string>
     <string name="elicitation_write_failed">आपका उत्तर सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>
     <string name="elicitation_unconfirmed">आपके उत्तर की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले स्थिति जाँचें।</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">यह फ़ील्ड आवश्यक है</string>
     <string name="elicitation_invalid_value">मान्य मान दर्ज करें</string>
     <string name="elicitation_invalid_date">मान्य तारीख दर्ज करें</string>

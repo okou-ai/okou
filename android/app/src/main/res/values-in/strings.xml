@@ -235,7 +235,6 @@
     <string name="elicitation_select">Pilih opsi</string>
     <string name="elicitation_write_failed">Tidak dapat mengirim respons Anda. Silakan coba lagi.</string>
     <string name="elicitation_unconfirmed">Jawaban Anda tidak dapat dikonfirmasi. Periksa status sebelum mencoba lagi.</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">Kolom ini wajib diisi</string>
     <string name="elicitation_invalid_value">Masukkan nilai yang valid</string>
     <string name="elicitation_invalid_date">Harus berupa tanggal yang valid</string>

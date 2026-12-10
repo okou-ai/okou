@@ -235,7 +235,6 @@
     <string name="elicitation_select">옵션 선택</string>
     <string name="elicitation_write_failed">응답을 제출할 수 없습니다. 다시 시도해 주세요.</string>
     <string name="elicitation_unconfirmed">응답을 확인하지 못했습니다. 다시 시도하기 전에 상태를 확인하세요.</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">필수 입력 항목입니다</string>
     <string name="elicitation_invalid_value">유효한 값을 입력하세요</string>
     <string name="elicitation_invalid_date">유효한 날짜를 입력하세요</string>

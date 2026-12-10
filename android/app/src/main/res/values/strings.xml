@@ -241,7 +241,7 @@
     <string name="elicitation_select">Select an option</string>
     <string name="elicitation_write_failed">Couldn’t submit your response. Try again.</string>
     <string name="elicitation_unconfirmed">Couldn’t confirm your response. Check status before trying again.</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
+    <string name="elicitation_date_time_format" translatable="false">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">This field is required</string>
     <string name="elicitation_invalid_value">Enter a valid value</string>
     <string name="elicitation_invalid_date">Must be a valid date</string>

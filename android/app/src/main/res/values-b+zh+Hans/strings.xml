@@ -235,7 +235,6 @@
     <string name="elicitation_select">请选择一项</string>
     <string name="elicitation_write_failed">无法提交你的回复，请重试。</string>
     <string name="elicitation_unconfirmed">无法确认你的回答。请先检查状态，再重试。</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">此项为必填</string>
     <string name="elicitation_invalid_value">请输入有效值</string>
     <string name="elicitation_invalid_date">请输入有效日期</string>

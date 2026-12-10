@@ -237,7 +237,6 @@
     <string name="elicitation_select">Seleziona un\'opzione</string>
     <string name="elicitation_write_failed">Impossibile inviare la risposta. Riprova.</string>
     <string name="elicitation_unconfirmed">Impossibile confermare la risposta. Controlla lo stato prima di riprovare.</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">Questo campo è obbligatorio</string>
     <string name="elicitation_invalid_value">Inserisci un valore valido</string>
     <string name="elicitation_invalid_date">Deve essere una data valida</string>

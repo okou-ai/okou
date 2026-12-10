@@ -235,7 +235,6 @@
     <string name="elicitation_select">オプションを選択</string>
     <string name="elicitation_write_failed">回答を送信できませんでした。もう一度お試しください。</string>
     <string name="elicitation_unconfirmed">回答を確認できませんでした。再試行する前にステータスを確認してください。</string>
-    <string name="elicitation_date_time_format">YYYY-MM-DDTHH:MM:SSZ</string>
     <string name="elicitation_required">この項目は必須です</string>
     <string name="elicitation_invalid_value">有効な値を入力してください</string>
     <string name="elicitation_invalid_date">有効な日付を入力してください</string>
