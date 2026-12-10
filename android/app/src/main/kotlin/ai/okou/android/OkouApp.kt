@@ -4596,7 +4596,7 @@ internal fun OkouApp(
                         (screen is WorkspaceScreen.Workspace &&
                             (showChatList || searchPaneVisible) &&
                             visibleConversationId == null &&
-                            !hubShowingDirectoryDetail),
+                            detailPage is WorkspaceDetailPage.Main),
                 predictiveBack =
                     if (settingsPredictiveBackEnabled) {
                         val parent =
