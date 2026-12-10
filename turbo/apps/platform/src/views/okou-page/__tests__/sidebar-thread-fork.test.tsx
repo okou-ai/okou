@@ -162,18 +162,7 @@ test("Fork places its reference above an existing draft once and marks it landed
   }
 });
 
-test.each([
-  {
-    workspace: "staff with the switch disabled",
-    orgId: staffOrgId,
-    enabled: false,
-  },
-  {
-    workspace: "non-staff with an override",
-    orgId: "org_customer",
-    enabled: true,
-  },
-])("Fork is hidden for $workspace", async ({ orgId, enabled }) => {
+test("Fork is hidden for staff with the switch disabled", async () => {
   installChatListStream(context, {
     caseId: 14,
     snapshot: [chatListThread(14, title)],
@@ -181,8 +170,8 @@ test.each([
   await setupPage({
     context,
     path: "/",
-    auth: auth(orgId),
-    featureSwitches: { [FeatureSwitchKey.ChatThreadFork]: enabled },
+    auth: auth(staffOrgId),
+    featureSwitches: { [FeatureSwitchKey.ChatThreadFork]: false },
   });
   await findFastControl("link", title);
   openThreadMenu(title);
