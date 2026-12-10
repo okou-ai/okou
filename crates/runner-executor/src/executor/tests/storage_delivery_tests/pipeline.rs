@@ -289,10 +289,11 @@ async fn ordinary_multi_batch_pipelines_while_single_cancel_and_fallback_stay_se
 
 #[tokio::test]
 async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_decline() {
-    for (has_cleanup, head_exit) in [
-        (false, 0),
-        (true, 0),
-        (true, inline_archives::STAGING_REQUIRED_EXIT_CODE),
+    for (has_cleanup, archive_readiness, head_exit) in [
+        (false, false, 0),
+        (false, true, 0),
+        (true, false, 0),
+        (true, false, inline_archives::STAGING_REQUIRED_EXIT_CODE),
     ] {
         // 1 warm archive + 2 decoded mounts whose manifests split into 2 decoded batches
         // (total 3 batches: 1 inline archive head + 2 decoded batches).
@@ -341,6 +342,15 @@ async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_dec
                 entry.vas_version_id = Some("v".repeat(35_000));
             }
         }
+        if archive_readiness {
+            manifest.archive_readiness =
+                Some(guest_contracts::storage_manifest::ArchiveReadiness {
+                    id: uuid::Uuid::new_v4(),
+                    sources: vec!["file:///tmp/vm0-storage-cache/pending.tar.gz".into()],
+                    wait_timeout_ms: Some(5_000),
+                    check_only: false,
+                });
+        }
 
         download_storages_sequential(
             &sandbox,
@@ -359,13 +369,13 @@ async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_dec
                 .filter(|(action, success, _)| action == target && *success)
                 .count()
         };
-        if !has_cleanup {
+        if !has_cleanup && !archive_readiness {
             // Blank startup: pipelines [archive_head, decoded_0, decoded_1] as one 3-batch pipeline.
             assert_eq!(sandbox.pipeline_calls(), vec![3]);
             assert!(sandbox.single_calls().is_empty());
             assert_eq!(count_op("storage_cache_warm_archives_inlined"), 1);
         } else if head_exit == 0 {
-            // Reused Home without decline: head runs sequentially, then 2 decoded batches pipeline.
+            // Reused Home or readiness-gated head runs sequentially, then 2 decoded batches pipeline.
             assert_eq!(sandbox.single_calls(), vec![1]);
             assert_eq!(sandbox.pipeline_calls(), vec![2]);
             assert_eq!(count_op("storage_cache_warm_archives_inlined"), 1);

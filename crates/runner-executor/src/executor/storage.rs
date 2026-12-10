@@ -462,7 +462,11 @@ async fn apply_partitioned_with_archives<'a>(
         // 2. Try single-batch archive head + remaining decoded batches.
         if let Some(vectored) = pending_archives.inline_input(&ordinary_json) {
             let total_batches = 1 + decoded.len();
-            if !policy.has_cleanup && cancel.is_none() && !decoded.is_empty() {
+            if policy.allow_direct_inline
+                && !policy.has_cleanup
+                && cancel.is_none()
+                && !decoded.is_empty()
+            {
                 let (result, succeeded_batches) = {
                     let mut target = StorageApplyTarget {
                         sandbox,
