@@ -259,7 +259,9 @@ test("Switching catalog websites cancels the previous domain read and shows the 
   const firstMenu = await screen.findByRole("dialog", {
     name: "Share artifact",
   });
-  expect(within(firstMenu).getByLabelText("Anyone")).toBeChecked();
+  expect(
+    within(firstMenu).getByRole("combobox", { name: "Who can access" }),
+  ).toHaveTextContent("Anyone");
   click(getButtonByName("Customize URL", firstMenu));
   await began.promise;
   await userEvent.keyboard("{Escape}");
@@ -278,7 +280,9 @@ test("Switching catalog websites cancels the previous domain read and shows the 
   const secondMenu = await screen.findByRole("dialog", {
     name: "Share artifact",
   });
-  expect(within(secondMenu).getByLabelText("Invited people")).toBeChecked();
+  expect(
+    within(secondMenu).getByRole("combobox", { name: "Who can access" }),
+  ).toHaveTextContent("Invited people");
   await expect(
     within(secondMenu).findByRole("switch", { name: "Show Okou banner" }),
   ).resolves.not.toBeChecked();

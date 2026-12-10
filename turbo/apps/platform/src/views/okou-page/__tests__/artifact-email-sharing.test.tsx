@@ -12,12 +12,7 @@ import {
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import {
-  click,
-  fill,
-  queryAllByRoleFast,
-  setupPage,
-} from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   getButtonByName,
@@ -48,14 +43,15 @@ const account = {
   email: "taylor@example.com",
 } as const;
 
-function permission(name: string) {
-  const choice = queryAllByRoleFast("radio").find((element) => {
-    return element.getAttribute("aria-label") === name;
+function audienceControl(container?: HTMLElement) {
+  return (container ? within(container) : screen).getByRole("combobox", {
+    name: "Who can access",
   });
-  if (!choice) {
-    throw new Error(`Missing permission ${name}`);
-  }
-  return choice;
+}
+
+function chooseAudience(name: string, container?: HTMLElement) {
+  click(audienceControl(container));
+  click(screen.getByRole("option", { name }));
 }
 
 async function previewArtifact(
@@ -197,7 +193,7 @@ test.each(["thread", "catalog", "viewer"] as const)(
   "%s file preview offers invitations and keeps its content while audiences change",
   async (surface) => {
     const { menu } = await openArtifact(surface);
-    expect(permission("Invited people")).toBeChecked();
+    expect(audienceControl(menu)).toHaveTextContent("Invited people");
     const video = document.querySelector("video");
     expect(video).toHaveAttribute("src", signed);
     const invite = getButtonByName("Invite", menu);
@@ -222,31 +218,27 @@ test.each(["thread", "catalog", "viewer"] as const)(
       return within(menu).getByRole("list", { name: "People with access" });
     };
     for (const name of ["Workspace", "Anyone", "Invited people"]) {
-      click(permission(name));
+      chooseAudience(name, menu);
       await waitFor(() => {
-        expect(permission(name)).toBeChecked();
-        expect(within(menu).getByRole("radiogroup")).toHaveAttribute(
-          "aria-busy",
-          "false",
-        );
+        const control = audienceControl(menu);
+        expect(control).toHaveTextContent(name);
+        expect(control).toHaveAttribute("aria-busy", "false");
       });
       expect(document.querySelector("video")).toHaveAttribute("src", signed);
       // Invitations keep granting access in every audience, so the list stays.
       expect(people()).toHaveTextContent(account.email);
     }
-    click(permission("Workspace"));
+    chooseAudience("Workspace", menu);
     await waitFor(() => {
-      expect(permission("Workspace")).toBeChecked();
-      expect(within(menu).getByRole("radiogroup")).toHaveAttribute(
-        "aria-busy",
-        "false",
-      );
+      const control = audienceControl(menu);
+      expect(control).toHaveTextContent("Workspace");
+      expect(control).toHaveAttribute("aria-busy", "false");
     });
     click(getButtonByName(`Remove access for ${account.email}`, menu));
     await waitFor(() => {
       return expect(people()).not.toHaveTextContent(account.email);
     });
-    expect(permission("Workspace")).toBeChecked();
+    expect(audienceControl(menu)).toHaveTextContent("Workspace");
     expect(within(menu).getByText("Owner")).toBeInTheDocument();
   },
 );
@@ -369,9 +361,9 @@ test("A catalog publication replacing its file shares the current resource", asy
   });
   click(getButtonByName("Share artifact"));
   const reopened = await screen.findByRole("dialog", { name: "Share" });
-  click(permission("Anyone"));
+  chooseAudience("Anyone", reopened);
   await screen.findByText("Access updated");
-  expect(permission("Anyone")).toBeChecked();
+  expect(audienceControl(reopened)).toHaveTextContent("Anyone");
   const clipboard = context.mocks.browser.clipboardWriteText();
   click(getButtonByName("Copy link", reopened));
   await waitFor(() => {

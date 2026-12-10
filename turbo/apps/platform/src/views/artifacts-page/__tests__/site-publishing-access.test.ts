@@ -263,17 +263,22 @@ test("hosted-site-sharing-015 The dialog allows copying while banner preferences
 
 const invitedSiteId = "a9100000-0000-4000-8000-000000000054";
 
-function permission(name: string) {
-  return screen.getByLabelText(name, { selector: '[role="radio"]' });
+function audienceControl() {
+  return screen.getByLabelText("Who can access", {
+    selector: '[role="combobox"]',
+  });
+}
+
+function chooseAudience(name: string) {
+  click(audienceControl());
+  click(screen.getByRole("option", { name }));
 }
 
 async function expectPermission(name: string) {
   await waitFor(() => {
-    expect(permission(name)).toBeChecked();
-    expect(screen.getByRole("radiogroup")).toHaveAttribute(
-      "aria-busy",
-      "false",
-    );
+    const control = audienceControl();
+    expect(control).toHaveTextContent(name);
+    expect(control).toHaveAttribute("aria-busy", "false");
   });
 }
 
@@ -389,7 +394,7 @@ test("a complete email can be shared by email fallback and private access includ
     audience: "private",
   });
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
-  expect(permission("Invited people")).toBeChecked();
+  expect(audienceControl()).toHaveTextContent("Invited people");
   const input = within(menu).getByRole("combobox", {
     name: "Share with people",
   });
@@ -527,11 +532,11 @@ test("people controls stay available in every audience and keep drafts and invit
 
   // Invitations keep granting access in every audience, so the people
   // controls stay in the accessibility tree instead of collapsing.
-  click(permission("Workspace"));
+  chooseAudience("Workspace");
   await expectPermission("Workspace");
-  expect(
-    within(menu).getByText("Default Org members and invited people"),
-  ).toBeInTheDocument();
+  expect(audienceControl()).toHaveAccessibleDescription(
+    "Default Org members and invited people",
+  );
   expect(
     within(menu).getByRole("combobox", { name: "Share with people" }),
   ).toHaveValue("draft@example.com");
@@ -539,9 +544,9 @@ test("people controls stay available in every audience and keep drafts and invit
     within(menu).getByRole("list", { name: "People with access" }),
   ).toHaveTextContent("invited@example.com");
 
-  click(permission("Anyone"));
+  chooseAudience("Anyone");
   await expectPermission("Anyone");
-  expect(within(menu).getByText("Anyone with the link")).toBeInTheDocument();
+  expect(audienceControl()).toHaveAccessibleDescription("Anyone with the link");
   expect(
     within(menu).getByRole("list", { name: "People with access" }),
   ).toHaveTextContent("invited@example.com");
@@ -552,6 +557,6 @@ test("people controls stay available in every audience and keep drafts and invit
       within(menu).getByRole("list", { name: "People with access" }),
     ).not.toHaveTextContent("invited@example.com");
   });
-  expect(permission("Anyone")).toBeChecked();
+  expect(audienceControl()).toHaveTextContent("Anyone");
   expect(getButtonByName("Copy link", menu)).toBeEnabled();
 });

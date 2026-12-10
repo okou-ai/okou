@@ -82,7 +82,7 @@ function HostedSiteBannerSetting({
   const saving = operation.state === "loading";
   const failed = banner.state === "hasError";
   return (
-    <div className="mt-1.5 border-t border-border pt-1.5">
+    <div className="-mx-4 mt-4 border-t border-border px-4 pt-2.5">
       <div
         className={cn(
           "flex items-center justify-between gap-2",
@@ -149,8 +149,9 @@ function HostedSitePermissions({
   if (loadable.state === "loading" && !saving) {
     return (
       <div aria-busy="true" className="space-y-2">
+        <Skeleton className="h-4 w-20" />
         <Skeleton className="h-9 w-full rounded-lg" />
-        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-4 w-48" />
       </div>
     );
   }
@@ -859,13 +860,15 @@ function HostedSiteShareActions({
         />
       )}
       {loadFailedStatus}
-      <ShareCopyButton
-        className="mt-1.5 w-full"
-        size="default"
-        copied={shareLink !== null && copiedUrl === shareLink}
-        disabled={link === null}
-        onCopy={copyLink}
-      />
+      <div className="-mx-4 mt-3 border-t border-border px-4 pt-4">
+        <ShareCopyButton
+          className="w-full"
+          size="default"
+          copied={shareLink !== null && copiedUrl === shareLink}
+          disabled={link === null}
+          onCopy={copyLink}
+        />
+      </div>
     </>
   );
 }
@@ -903,8 +906,11 @@ function HostedSiteShareUrl({
       ) : link.state === "loading" ? (
         // Nothing can be copied or customized until the current address is
         // known, so the footer holds its place without offering either.
-        <div aria-busy="true" className="mt-1.5 flex">
-          <Skeleton className="h-8 w-full rounded-lg" />
+        <div
+          aria-busy="true"
+          className="-mx-4 mt-4 flex border-t border-border px-4 pt-4"
+        >
+          <Skeleton className="h-9 w-full rounded-lg" />
         </div>
       ) : (
         <HostedSiteShareActions

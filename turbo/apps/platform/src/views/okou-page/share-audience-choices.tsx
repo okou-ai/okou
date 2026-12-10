@@ -2,7 +2,13 @@ import { ShareRoleSelect } from "./share-role-select.tsx";
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ReactNode } from "react";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { SegmentControl, SegmentControlItem } from "@okouai/ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@okouai/ui";
 import { Building2, Globe, Loader2, LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -50,12 +56,100 @@ function useAudienceOptions(organizationName: string | null) {
   ] as const;
 }
 
+type AudienceOption = ReturnType<typeof useAudienceOptions>[number];
+
+function ShareAudienceSelect({
+  options,
+  selected,
+  current,
+  saving,
+  unavailable,
+  onChange,
+}: {
+  readonly options: readonly AudienceOption[];
+  readonly selected: HostedSiteVisibility | undefined;
+  readonly current: AudienceOption | undefined;
+  readonly saving: boolean;
+  readonly unavailable: boolean;
+  readonly onChange: (visibility: HostedSiteVisibility) => void;
+}) {
+  const { t } = useTranslation();
+  const items = options.map(({ value, label }) => {
+    return { value, label };
+  });
+  return (
+    /* `null` keeps the control controlled while the audience is unknown. */
+    <Select<HostedSiteVisibility>
+      items={items}
+      disabled={unavailable}
+      value={selected ?? null}
+      onValueChange={(visibility) => {
+        if (visibility) {
+          onChange(visibility);
+        }
+      }}
+    >
+      <SelectTrigger
+        aria-label={t(($) => {
+          return $.artifacts.sharing.accessLabel;
+        })}
+        aria-description={current?.description}
+        aria-busy={saving}
+        className="min-w-0 flex-1"
+      >
+        {saving ? (
+          <Loader2
+            size={16}
+            aria-hidden="true"
+            className="shrink-0 animate-spin text-muted-foreground"
+          />
+        ) : (
+          current && (
+            <current.Icon
+              size={16}
+              aria-hidden="true"
+              className="shrink-0 text-muted-foreground"
+            />
+          )
+        )}
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start" className="min-w-64">
+        {options.map(({ value, Icon, label, description }) => {
+          return (
+            <SelectItem
+              key={value}
+              value={value}
+              label={label}
+              aria-label={label}
+              aria-description={description}
+              className="items-start"
+            >
+              <span className="flex items-start gap-2">
+                <Icon
+                  size={16}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm leading-5">{label}</span>
+                  <span className="block text-xs leading-4 text-muted-foreground">
+                    {description}
+                  </span>
+                </span>
+              </span>
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
+
 /**
- * The audience is the DS segment control: its track and raised selection read
- * in both themes, where a hand-drawn `bg-gray-50` slider did not. The segments
- * size to their labels, and wrap to a second line instead of overflowing where
- * a locale's three labels exceed the popover (es, fr, pt-BR, id).
- *
+ * Audience selection is a data-input setting rather than view navigation, so it
+ * uses the standard DS `Select` paired inline with `ShareRoleSelect` when an
+ * audience-wide role applies.
  */
 export function ShareAudienceChoices({
   selected: saved,
@@ -90,63 +184,25 @@ export function ShareAudienceChoices({
   });
   return (
     <>
-      {role && (
-        <h3 className="mb-2 text-sm font-medium">
-          {t(($) => {
-            return $.artifacts.people.scope;
-          })}
-        </h3>
-      )}
-      {/* `null` keeps the control controlled while the audience is unknown. */}
-      <SegmentControl<HostedSiteVisibility | null>
-        aria-label={t(($) => {
-          return $.artifacts.sharing.accessLabel;
+      <h3 className="mb-2 text-sm font-medium">
+        {t(($) => {
+          return $.artifacts.people.scope;
         })}
-        disabled={unavailable}
-        aria-busy={saving}
-        value={selected ?? null}
-        onValueChange={(visibility) => {
-          if (visibility) {
+      </h3>
+      <div className="flex items-center gap-2">
+        <ShareAudienceSelect
+          options={options}
+          selected={selected}
+          current={current}
+          saving={saving}
+          unavailable={unavailable}
+          onChange={(visibility) => {
             onChange(visibility);
-          }
-        }}
-        className="flex h-auto min-h-9 w-full"
-      >
-        {options.map(({ value, label, description }) => {
-          return (
-            <SegmentControlItem
-              key={value}
-              value={value}
-              aria-label={label}
-              aria-description={description}
-              className="h-auto min-h-8 min-w-0 flex-auto self-stretch whitespace-normal py-1 text-center leading-tight"
-            >
-              {label}
-            </SegmentControlItem>
-          );
-        })}
-      </SegmentControl>
-      {role && selected && selected !== "private" && (
-        <div className="mt-3 flex items-center justify-between gap-2 text-sm">
-          <span>
-            {selected === "public"
-              ? t(($) => {
-                  return $.artifacts.sharing.publicOption;
-                })
-              : t(
-                  ($) => {
-                    return $.artifacts.people.workspaceMembers;
-                  },
-                  {
-                    organization:
-                      organizationName ??
-                      t(($) => {
-                        return $.artifacts.people.workspace;
-                      }),
-                  },
-                )}
-          </span>
+          }}
+        />
+        {role && selected && selected !== "private" && (
           <ShareRoleSelect
+            triggerVariant="field"
             value={role}
             label={current?.label ?? ""}
             disabled={unavailable || saving}
@@ -154,23 +210,10 @@ export function ShareAudienceChoices({
               return onChange(selected, next);
             }}
           />
-        </div>
-      )}
-      {!role && current && (
-        <p className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
-          <current.Icon size={14} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 truncate">{current.description}</span>
-          {saving && (
-            <Loader2
-              size={12}
-              aria-hidden="true"
-              className="shrink-0 animate-spin"
-            />
-          )}
-        </p>
-      )}
+        )}
+      </div>
       {(!role || selected !== "public") && (
-        <div className={role ? "mt-4 border-t pt-4" : "mt-4"}>
+        <div className="-mx-4 mt-4 border-t border-border px-4 pt-4">
           {role && (
             <h3 className="mb-2 text-sm font-medium">
               {t(($) => {

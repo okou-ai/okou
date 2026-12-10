@@ -12,6 +12,12 @@ const context = testContext();
 const publicChoice = "Anyone";
 const privateChoice = "Invited people";
 const orgChoice = "Workspace";
+
+function chooseAudience(trigger: HTMLElement, name: string) {
+  click(trigger);
+  click(screen.getByRole("option", { name }));
+}
+
 async function preview(url: string) {
   await waitFor(() => {
     return expect(document.querySelector("iframe")?.src).toBe(url);
@@ -22,11 +28,11 @@ test("hosted-site-sharing-026 The sidebar retains the private owner preview acro
     audience: "private",
   });
   await preview(temporary);
+  const trigger = await menu.findByRole("combobox", { name: "Who can access" });
   for (const name of [orgChoice, publicChoice, privateChoice]) {
-    const radio = await menu.findByRole("radio", { name });
-    click(radio);
+    chooseAudience(trigger, name);
     await waitFor(() => {
-      return expect(radio).toBeChecked();
+      return expect(trigger).toHaveTextContent(name);
     });
     await preview(temporary);
   }
@@ -44,16 +50,16 @@ test.each(["private", "public"] as const)(
       preserveTemporaryPreview: true,
     });
     await preview(temporary);
-    const previous = await menu.findByRole("radio", {
-      name: initial === "public" ? publicChoice : privateChoice,
+    const trigger = await menu.findByRole("combobox", {
+      name: "Who can access",
     });
-    expect(previous).toBeChecked();
-    const changed = await menu.findByRole("radio", {
-      name: initial === "public" ? privateChoice : publicChoice,
-    });
-    click(changed);
+    expect(trigger).toHaveTextContent(
+      initial === "public" ? publicChoice : privateChoice,
+    );
+    const nextChoice = initial === "public" ? privateChoice : publicChoice;
+    chooseAudience(trigger, nextChoice);
     await waitFor(() => {
-      return expect(changed).toBeChecked();
+      return expect(trigger).toHaveTextContent(nextChoice);
     });
     expect(queryFastControl("button", "Share artifact")).toHaveAttribute(
       "aria-expanded",
@@ -80,30 +86,26 @@ test("Sharing stays unavailable until the private audience is known", async () =
   release.resolve();
   const { menu } = await opening;
   await expect(
-    menu.findByRole("radio", { name: privateChoice }),
-  ).resolves.toBeChecked();
+    menu.findByRole("combobox", { name: "Who can access" }),
+  ).resolves.toHaveTextContent(privateChoice);
 });
 test("hosted-site-sharing-034 Forbidden permission settings disable every audience while keeping Copy available", async () => {
   const { button, menu } = await openSharing(context, { denyVisibility: true });
   await menu.findByText("Unable to load permissions");
-  for (const name of [privateChoice, orgChoice, publicChoice]) {
-    const audience = menu.getByRole("radio", { name });
-    expect(audience).toHaveAttribute("aria-disabled", "true");
-    expect(audience).not.toBeChecked();
-  }
+  const audience = menu.getByRole("combobox", { name: "Who can access" });
+  expect(audience).toBeDisabled();
   await expect(button("Copy link")).resolves.toBeEnabled();
 });
 test("hosted-site-sharing-035 A conflicting private edit preserves the confirmed public audience", async () => {
   const { menu, moveToOrg } = await openSharing(context);
-  const old = await menu.findByRole("radio", { name: publicChoice });
-  expect(old).toBeChecked();
+  const trigger = await menu.findByRole("combobox", { name: "Who can access" });
+  expect(trigger).toHaveTextContent(publicChoice);
   moveToOrg();
-  click(menu.getByRole("radio", { name: privateChoice }));
+  chooseAudience(trigger, privateChoice);
   await screen.findByText("Another editor changed the audience");
   await waitFor(() => {
-    return expect(old).toBeChecked();
+    return expect(trigger).toHaveTextContent(publicChoice);
   });
-  expect(menu.getByRole("radio", { name: privateChoice })).not.toBeChecked();
 });
 test("hosted-site-sharing-040 Three rapid choices finish on Invited people after the pending save settles", async () => {
   const held = context.mocks.deferred<void>(),
@@ -117,19 +119,18 @@ test("hosted-site-sharing-040 Three rapid choices finish on Invited people after
       }
     },
   });
-  const initial = await menu.findByRole("radio", { name: privateChoice });
-  expect(initial).toBeChecked();
-  click(menu.getByRole("radio", { name: orgChoice }));
+  const trigger = await menu.findByRole("combobox", { name: "Who can access" });
+  expect(trigger).toHaveTextContent(privateChoice);
+  chooseAudience(trigger, orgChoice);
   await held.promise;
-  const group = menu.getByRole("radiogroup");
-  expect(group).toHaveAttribute("aria-busy", "true");
-  click(menu.getByRole("radio", { name: publicChoice }));
-  click(initial);
+  expect(trigger).toHaveAttribute("aria-busy", "true");
+  chooseAudience(trigger, publicChoice);
+  chooseAudience(trigger, privateChoice);
   release.resolve();
   await waitFor(() => {
-    return expect(group).toHaveAttribute("aria-busy", "false");
+    return expect(trigger).toHaveAttribute("aria-busy", "false");
   });
-  expect(initial).toBeChecked();
+  expect(trigger).toHaveTextContent(privateChoice);
   await expect(button("Copy link")).resolves.toBeEnabled();
 });
 
