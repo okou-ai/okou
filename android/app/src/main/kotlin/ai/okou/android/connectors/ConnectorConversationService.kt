@@ -130,13 +130,12 @@ internal class ConnectorConversationService(
         val choice =
             if (allow) ConnectorFirewallChoice.entries.single { it.duration == duration }
             else ConnectorFirewallChoice.Deny
-        return firewall
-            .save(
-                slug,
-                ConnectorFirewallSavePlan(
-                    replace = false,
-                    grants = permissions.associateWith { choice },
-                ),
-            )
+        return firewall.save(
+            slug,
+            ConnectorFirewallSavePlan(
+                replace = false,
+                grants = permissions.associateWith { choice },
+            ),
+        )
     }
 }
