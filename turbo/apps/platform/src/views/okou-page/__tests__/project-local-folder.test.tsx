@@ -1,6 +1,7 @@
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -8,6 +9,8 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
 
 const context = testContext();
@@ -15,15 +18,16 @@ const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const DEVICE_ID = "22222222-2222-4222-8222-222222222222";
 const TIMESTAMP = "2026-12-10T05:00:00.000Z";
 
-function installDesktopDevice() {
+function installDesktopDevice(options?: { readonly accessAllowed?: boolean }) {
+  const allowed = options?.accessAllowed ?? true;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
         {
           id: DEVICE_ID,
           displayName: "Ethan's MacBook Pro",
-          accessAllowed: true,
-          accessExpiresAt: "2026-12-10T06:00:00.000Z",
+          accessAllowed: allowed,
+          accessExpiresAt: allowed ? "2099-01-01T00:00:00.000Z" : null,
           connections: [
             {
               id: CONNECTION_ID,
@@ -124,5 +128,74 @@ test("warns and disables Save when selecting a folder already linked to an exist
   click(await findFastControl("button", "Open project", dialog));
   await waitFor(() => {
     expect(location.pathname).toBe(`/projects/${existing.id}`);
+  });
+});
+
+test("renders a segmented Project and read-only local folder chip on a new chat and clears both on remove", async () => {
+  installDesktopDevice({ accessAllowed: true });
+  const localProject = {
+    ...project("Health"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/Downloads",
+  };
+  await projectEditor(context, [localProject], {
+    path: `/projects/${localProject.id}`,
+  });
+
+  const removeButton = await findFastControl("button", "Remove Health");
+  const folderSegment = await screen.findByTestId(
+    "composer-project-local-folder",
+  );
+  expect(folderSegment).toHaveTextContent("Downloads");
+  expect(folderSegment.closest("button")).toBeNull();
+
+  const user = userEvent.setup();
+  await user.hover(folderSegment);
+  await waitFor(() => {
+    expect(
+      screen.getByText("Ethan's MacBook Pro · /Users/ethan/Downloads"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Access active")).toBeInTheDocument();
+  });
+
+  click(removeButton);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+    expect(
+      screen.queryByTestId("composer-project-local-folder"),
+    ).not.toBeInTheDocument();
+  });
+});
+
+test("renders a read-only local folder pill in an existing thread belonging to a local-folder Project", async () => {
+  installDesktopDevice({ accessAllowed: false });
+  const localProject = {
+    ...project("Skill Test"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/workspace/skill-test",
+  };
+  const thread = chatListThread(901, "Inspect skills", {
+    projectId: localProject.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  await projectEditor(context, [localProject], {
+    threads: [thread],
+    path: `/chats/${thread.id}`,
+  });
+
+  const folderPill = await screen.findByTestId("composer-project-local-folder");
+  expect(folderPill).toHaveTextContent("skill-test");
+  expect(folderPill.closest("button")).toBeNull();
+  expect(queryFastControl("button", "Workspace")).toBeNull();
+
+  const user = userEvent.setup();
+  await user.hover(folderPill);
+  await waitFor(() => {
+    expect(
+      screen.getByText(
+        "Ethan's MacBook Pro · /Users/ethan/workspace/skill-test",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Needs access")).toBeInTheDocument();
   });
 });

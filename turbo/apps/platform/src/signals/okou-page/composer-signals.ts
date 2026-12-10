@@ -307,6 +307,8 @@ export interface ComposerSignals {
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
+  /** The active local-folder Project for this thread or new-chat composer, if any. */
+  readonly localProject$: Computed<Project | null>;
   readonly remoteAccess$: ReturnType<typeof threadRemoteAccess$>;
   readonly pendingRemoteAccess: ReturnType<
     typeof createPendingRemoteAccessSignals
@@ -768,6 +770,7 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
+    localProject$,
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
