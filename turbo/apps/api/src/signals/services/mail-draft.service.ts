@@ -3876,7 +3876,14 @@ async function deliveryStatusText(
       return `${header.name}: ${header.value}`;
     })
     .join("\n");
-  return `${lifted}\n\n${body}`;
+  const texts = [`${lifted}\n\n${body}`];
+  // Gmail may expose the status body as child text/plain parts.
+  for (const part of args.part.parts ?? []) {
+    const text = await deliveryStatusText({ ...args, part }, signal);
+    signal.throwIfAborted();
+    texts.push(text);
+  }
+  return texts.join("\n\n");
 }
 
 /**
