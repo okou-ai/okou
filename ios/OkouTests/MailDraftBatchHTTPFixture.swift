@@ -2,6 +2,7 @@ import ChatData
 import ChatDataTestSupport
 import Foundation
 import Synchronization
+import XCTest
 
 final class MailDraftBatchHTTPFixture: Sendable {
   static let threadID = "63010000-0000-4000-8000-000000000002"
@@ -62,29 +63,30 @@ final class MailDraftBatchHTTPFixture: Sendable {
   let http: ChatHTTPFixture
 
   init(
+    onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) },
     beforeResponse: @escaping @Sendable (URLRequest, ChatHTTPResponse) async -> Void = { _, _ in }
   ) {
     let state = ServerState()
     self.state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let response = try state.withLock { value in
-        value.requests.append(request)
-        if request.httpMethod == "GET", let path = request.url?.path,
-          path.hasPrefix(Self.batchPath(""))
-        {
-          return Self.batchResponse(id: String(path.dropFirst(Self.batchPath("").count)), value)
+        if let id = Self.requestedBatchID(request) {
+          value.requests.append(request)
+          return Self.batchResponse(id: id, value)
         }
         guard let path = request.url?.path,
           let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }
-        if request.httpMethod == "GET", path == Self.path(id) {
+        if matchesChatRequest(request, method: "GET", path: Self.path(id)) {
+          value.requests.append(request)
           return draft.readStatus == 200
             ? Self.response(id: id, draft: draft)
             : Self.failure(draft.readStatus, code: draft.readErrorCode)
         }
-        if request.httpMethod == "POST", path == Self.path(id) + "/send" {
+        if matchesChatRequest(request, method: "POST", path: Self.path(id) + "/send") {
+          value.requests.append(request)
           if let status = draft.sendErrorOnce {
             let code = draft.sendErrorCodeOnce
             draft.sendErrorOnce = nil
@@ -119,8 +121,15 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   func batchReadCount(_ id: String = MailDraftBatchHTTPFixture.batchID) -> Int {
     state.withLock { value in
-      value.requests.filter { $0.url?.path == Self.batchPath(id) }.count
+      value.requests.filter { Self.requestedBatchID($0) == id.lowercased() }.count
     }
+  }
+
+  private static func requestedBatchID(_ request: URLRequest) -> String? {
+    guard let id = request.url?.lastPathComponent, isAPIUUID(id),
+      matchesChatRequest(request, method: "GET", path: batchPath(id))
+    else { return nil }
+    return id.lowercased()
   }
 
   static func path(_ id: String) -> String { "/api/mail/drafts/" + id }

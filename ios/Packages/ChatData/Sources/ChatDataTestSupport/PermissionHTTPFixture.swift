@@ -38,6 +38,14 @@ public final class PermissionHTTPFixture: Sendable {
       + (callback ? "&threadId=\(threadID)&callbackPrompt=Continue%20after%20permission" : "")
   }
 
+  public static func isPermissionRead(_ request: URLRequest) -> Bool {
+    matchesChatRequest(
+      request, method: "GET", path: "/api/connector-permissions",
+      query: ["kind": "builtin", "connectorSlug": "gmail"])
+      || matchesChatRequest(
+        request, method: "GET", path: "/api/connector-catalog/gmail/permissions")
+  }
+
   public init(
     message: String? = nil, initial: State = State(),
     onUnhandledRequest: @escaping @Sendable (String) -> Void,
@@ -47,21 +55,25 @@ public final class PermissionHTTPFixture: Sendable {
     self.state = state
     let message = message ?? Self.actionURL()
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
-      await beforeRequest(request)
-      try Task.checkCancellation()
       var request = request
       request.httpBody = chatRequestBody(request)
+      let path = request.url!.path
+      let threadPath = "/api/chat-threads/\(Self.threadID)"
+      let permissionRead = Self.isPermissionRead(request)
+      let permissionWrite = matchesChatRequest(
+        request, method: "PUT", path: "/api/connector-permissions")
+      let isPermissionRoute =
+        path == "/api/connector-permissions" || path == "/api/connector-catalog/gmail/permissions"
+      if isPermissionRoute {
+        guard permissionRead || permissionWrite else { throw URLError(.unsupportedURL) }
+      }
+      let summary =
+        path == threadPath + "/activity-summary" ? try Self.activitySummaryResponse(request) : nil
+      await beforeRequest(request)
+      try Task.checkCancellation()
       return try state.withLock { value in
         value.requests.append(request)
-        let path = request.url!.path
-        let threadPath = "/api/chat-threads/\(Self.threadID)"
-        if path == threadPath + "/activity-summary" {
-          let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
-          let data = try JSONSerialization.data(withJSONObject: [
-            "runId": body["runId"] ?? "", "status": "ineligible", "messages": []
-          ])
-          return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
-        }
+        if let summary { return summary }
         if path == threadPath + "/followup" {
           return try unavailableFollowupResponse(request, threadID: Self.threadID)
         }
@@ -71,7 +83,10 @@ public final class PermissionHTTPFixture: Sendable {
               {"id":"\(value.metadataThreadID)","computerUseHostId":null,"cloudBrowserEnabled":false}
               """)
         }
-        if request.httpMethod == "GET", path == "/api/connector-catalog/gmail/permissions" {
+        if permissionRead {
+          if path == "/api/connector-permissions" {
+            return Self.memberPermissions(grants: value.grants)
+          }
           if value.metadataStatus != 200 {
             return Self.error(value.metadataStatus, "Permission metadata failed")
           }
@@ -81,12 +96,8 @@ public final class PermissionHTTPFixture: Sendable {
               {"permissions":{"connectorSlug":"gmail","label":"Gmail","permissions":[{"name":"\(value.permission)","description":"Send email from your account"}],"defaultPolicy":{"permissionDefault":"\(value.defaultPolicy)","unknownPolicy":"ask"}}}
               """)
         }
-        if path == "/api/connector-permissions" {
-          if request.httpMethod == "PUT" {
-            return try Self.applyPermission(request, state: &value)
-          }
-          guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-          return Self.memberPermissions(grants: value.grants)
+        if permissionWrite {
+          return try Self.applyPermission(request, state: &value)
         }
         if request.httpMethod == "GET", path == threadPath + "/event-snapshot" {
           return ChatHTTPResponse(
@@ -135,6 +146,14 @@ public final class PermissionHTTPFixture: Sendable {
         throw URLError(.unsupportedURL)
       }
     }
+  }
+
+  private static func activitySummaryResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
+    guard request.httpMethod == "POST", request.url?.query == nil,
+      let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
+      let runID = body["runId"], isAPIUUID(runID)
+    else { throw URLError(.unsupportedURL) }
+    return ChatHTTPResponse(body: #"{"runId":"\#(runID)","status":"ineligible","messages":[]}"#)
   }
 
   private static func applyPermission(_ request: URLRequest, state value: inout State) throws

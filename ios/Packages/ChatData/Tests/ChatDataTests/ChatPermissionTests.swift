@@ -1,11 +1,37 @@
 import ChatDataTestSupport
 import ChatDomain
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import ChatData
 
 final class ChatPermissionTests: XCTestCase {
+  func testAnotherConnectorsPermissionReadCannotWakeTheGmailObserver() async throws {
+    let rejected = Mutex<[String]>([])
+    let arrivals = Mutex<[String]>([])
+    let fixture = PermissionHTTPFixture(
+      onUnhandledRequest: { message in rejected.withLock { $0.append(message) } },
+      beforeRequest: { request in arrivals.withLock { $0.append(request.url!.path) } })
+    let client = fixture.http.client
+    let path = "/api/connector-permissions"
+    let kind = URLQueryItem(name: "kind", value: "builtin")
+    do {
+      _ = try await client.data(
+        path, query: [kind, URLQueryItem(name: "connectorSlug", value: "slack")])
+      XCTFail("The Gmail fixture must reject a different connector's grants")
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .unsupportedURL)
+    }
+    XCTAssertEqual(rejected.withLock { $0.count }, 1)
+    XCTAssertTrue(arrivals.withLock { $0.isEmpty })
+    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
+
+    _ = try await client.data(
+      path, query: [kind, URLQueryItem(name: "connectorSlug", value: "gmail")])
+    XCTAssertEqual(arrivals.withLock { $0 }, [path])
+  }
+
   func testMetadataServiceAndAuthorizationFailuresRemainErrors() async throws {
     for status in [403, 503] {
       var state = PermissionHTTPFixture.State()

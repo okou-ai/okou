@@ -188,7 +188,8 @@ final class MessageAttachmentTests: XCTestCase {
     let server = try ChatFileHTTPServer { _ in .init(body: Data("current detail".utf8)) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ConversationHistoryFixture(rows: [], fileOrigin: origin)
+    let fixture = ConversationHistoryFixture(
+      rows: [], file: (id: "file", url: origin.appendingPathComponent("file")))
     let conversation = fixture.conversation()
     defer { conversation.close() }
     let previousOwner = UUID()

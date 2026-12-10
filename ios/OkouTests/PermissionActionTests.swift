@@ -446,7 +446,9 @@ final class PermissionActionTests: XCTestCase {
       grantRead.assertForOverFulfill = false
       let denial = ModelResponseGate()
       let fixture = PermissionHTTPFixture(initial: state) { request in
-        let path = request.url!.path
+        guard PermissionHTTPFixture.isPermissionRead(request), let path = request.url?.path else {
+          return
+        }
         reads.withLock { $0.append(path) }
         if path == "/api/connector-permissions" { grantRead.fulfill() }
         if path == "/api/connector-catalog/gmail/permissions" { await denial.wait() }

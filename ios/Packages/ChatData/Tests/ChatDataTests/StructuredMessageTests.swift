@@ -9,14 +9,19 @@ import XCTest
 final class StructuredMessageTests: XCTestCase {
   func testSendingTrimsTheCanonicalDocumentWithoutChangingTheDraft() async throws {
     let threadID = "40000000-0000-4000-8000-000000000001"
-    let sent = Mutex<Data?>(nil)
+    struct SentMessage: Decodable, Sendable {
+      let threadId: String
+      let prompt: String
+      let userMessage: ChatDraftDocument
+    }
+    let sent = Mutex<SentMessage?>(nil)
     let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/chat/events":
-        sent.withLock { $0 = chatRequestBody(request) }
-        return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
-      default: throw URLError(.unsupportedURL)
-      }
+      guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
+        let message = try? JSONDecoder().decode(SentMessage.self, from: chatRequestBody(request)),
+        message.threadId == threadID
+      else { throw URLError(.unsupportedURL) }
+      sent.withLock { $0 = message }
+      return try ChatHTTPResponse(status: 201, json: ["threadId": threadID])
     }
     let text = "\n\n  请按这个方向改。\n\n    保留缩进。\n\t"
     let document = ChatDraftDocument(parts: [
@@ -29,11 +34,7 @@ final class StructuredMessageTests: XCTestCase {
     _ = try await ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
       .send(thread: thread, text: text, document: document)
 
-    struct SentMessage: Decodable {
-      let prompt: String
-      let userMessage: ChatDraftDocument
-    }
-    let message = try JSONDecoder().decode(SentMessage.self, from: XCTUnwrap(sent.withLock { $0 }))
+    let message = try XCTUnwrap(sent.withLock { $0 })
     XCTAssertEqual(message.prompt, "请按这个方向改。\n\n    保留缩进。")
     XCTAssertEqual(message.userMessage.text, message.prompt)
     XCTAssertEqual(document.text, text)

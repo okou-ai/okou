@@ -62,14 +62,12 @@ final class AttachmentFlowFixture: Sendable {
         return try await Self.workflowResponse(
           request, path: path, state: state, workflows: workflows, recent: recentWorkflows)
       case "/api/chat-threads/\(Self.threadID)/composer-draft":
-        if request.httpMethod == "PATCH" {
-          let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
-          state.value.withLock { $0.draft = draft }
-          return ChatHTTPResponse(status: 204, body: "")
-        }
-        await draftRead()
-        return try ChatHTTPResponse(
-          json: state.value.withLock { $0.draft })
+        return try await Self.threadDraftResponse(request, state: state, draftRead: draftRead)
+      case "/api/web/file-url":
+        let objectURL = try XCTUnwrap(URL(string: "/storage/object", relativeTo: request.url))
+          .absoluteURL
+        return try fixtureFileURLResponse(
+          request, id: attachment?.id ?? Self.fileID, url: objectURL)
       case "/api/uploads/prepare", "/storage/object", "/api/uploads/complete":
         return try await Self.uploadResponse(
           request, attachment: attachment, state: state, failUpload: failUpload, storage: storage)
@@ -81,11 +79,9 @@ final class AttachmentFlowFixture: Sendable {
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"id\":\"\(Self.threadID)\",\"createdAt\":\"2026-10-19T10:00:00Z\"}")
-      case let path where path.hasSuffix("/event-snapshot"):
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+      case "/api/chat-threads/\(Self.threadID)/event-snapshot"
+      where request.httpMethod == "GET" && request.url?.query == nil:
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(Self.threadID)/event-rows":
         return try Self.historyResponse(request, state: state)
       case "/api/chat-threads/\(Self.threadID)" where request.httpMethod == "GET":
@@ -184,6 +180,7 @@ final class AttachmentFlowFixture: Sendable {
     _ request: URLRequest, path: String, threadList: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse {
     guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+    if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
     if let threadList { return try await threadList(request) }
     switch path {
     case "/api/chat-threads/snapshot":
@@ -201,7 +198,6 @@ final class AttachmentFlowFixture: Sendable {
     switch path {
     case "/api/chat-thread-drafts":
       return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
-    case "/api/web/file-url": return ChatHTTPResponse(body: "{}")
     case "/api/remotes/overview":
       return ChatHTTPResponse(
         body:
@@ -217,6 +213,22 @@ final class AttachmentFlowFixture: Sendable {
           "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
       )
     default: return nil
+    }
+  }
+
+  private static func threadDraftResponse(
+    _ request: URLRequest, state: AttachmentFlowState, draftRead: @Sendable () async -> Void
+  ) async throws -> ChatHTTPResponse {
+    guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
+    switch request.httpMethod {
+    case "GET":
+      await draftRead()
+      return try ChatHTTPResponse(json: state.value.withLock { $0.draft })
+    case "PATCH":
+      let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
+      state.value.withLock { $0.draft = draft }
+      return ChatHTTPResponse(status: 204, body: "")
+    default: throw URLError(.unsupportedURL)
     }
   }
 
