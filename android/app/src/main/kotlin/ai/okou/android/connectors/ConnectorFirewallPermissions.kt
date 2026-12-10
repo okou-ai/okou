@@ -139,17 +139,28 @@ internal data class ConnectorFirewallDraft(
                     !choice.matches(catalog.defaultPolicy(permission), null)
             }
 
+    fun prune(
+        catalog: ConnectorPermissionCatalog,
+        confirmed: Map<String, ConnectorPermissionGrant>,
+        now: Instant,
+    ): ConnectorFirewallDraft {
+        val active = confirmed.filterValues { it.isActive(now) }
+        val normalized = copy(edits = effectiveChanges(catalog, active))
+        return if (normalized.savePlan(catalog, active) == null) ConnectorFirewallDraft()
+        else normalized
+    }
+
     fun savePlan(
         catalog: ConnectorPermissionCatalog,
         confirmed: Map<String, ConnectorPermissionGrant>,
         now: Instant,
+    ): ConnectorFirewallSavePlan? = savePlan(catalog, confirmed.filterValues { it.isActive(now) })
+
+    private fun savePlan(
+        catalog: ConnectorPermissionCatalog,
+        active: Map<String, ConnectorPermissionGrant>,
     ): ConnectorFirewallSavePlan? {
-        val active = confirmed.filterValues { it.isActive(now) }
-        val changes = edits.filter { (permission, choice) ->
-            if (!catalog.supports(permission)) return@filter false
-            val grant = active[permission].takeUnless { resetPending }
-            !choice.matches(grant?.policy ?: catalog.defaultPolicy(permission), grant?.expiresAt)
-        }
+        val changes = effectiveChanges(catalog, active)
         if (!resetPending) {
             return changes.takeIf { it.isNotEmpty() }?.let { ConnectorFirewallSavePlan(false, it) }
         }
@@ -160,6 +171,15 @@ internal data class ConnectorFirewallDraft(
                     choice.matches(grant.policy, grant.expiresAt)
                 }
         return if (sameGrants) null else ConnectorFirewallSavePlan(true, changes)
+    }
+
+    private fun effectiveChanges(
+        catalog: ConnectorPermissionCatalog,
+        active: Map<String, ConnectorPermissionGrant>,
+    ): Map<String, ConnectorFirewallChoice> = edits.filter { (permission, choice) ->
+        if (!catalog.supports(permission)) return@filter false
+        val grant = active[permission].takeUnless { resetPending }
+        !choice.matches(grant?.policy ?: catalog.defaultPolicy(permission), grant?.expiresAt)
     }
 }
 

@@ -60,7 +60,7 @@ internal constructor(
     private val history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-    private val onPermissionsChanged: () -> Unit = {},
+    private val onPermissionsChanged: (String) -> Unit = {},
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -167,8 +167,10 @@ internal constructor(
             }
         }
         viewModelScope.launch {
-            permissionInvalidations.collect {
+            permissionInvalidations.collect { change ->
+                val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
                 for (id in visible.keys) {
+                    if (id == sourceCardId) continue
                     val entry = mutable.value.entries[id] ?: continue
                     if (entry.request.action is Permissions) prepare(id, entry.request)
                 }
@@ -528,7 +530,7 @@ internal constructor(
         for ((slug, items) in pending.groupBy { it.slug }) {
             val permissions = items.map { it.name }
             val rules = actions.patch(slug, permissions, allow, duration)
-            onPermissionsChanged()
+            onPermissionsChanged(id)
             if (!permissions.all { rules[it]?.allowed == allow }) {
                 throw ApiFailure.IncompatibleResponse()
             }

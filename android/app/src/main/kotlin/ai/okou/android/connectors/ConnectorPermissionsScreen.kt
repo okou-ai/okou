@@ -43,6 +43,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -89,7 +90,7 @@ internal fun ConnectorPermissionsScreen(
     val saving = state.permissionSave == ConnectorPermissionSave.Saving
     val accountsKnown =
         state.selectedAccountContent != null ||
-            state.accounts.failure != null ||
+            state.accounts.failure == ConnectorReadFailure.Unavailable ||
             state.connected.failure == ConnectorReadFailure.Unavailable
     val ready = catalog != null && accountsKnown && (readOnly || confirmed != null)
     val now = rememberPermissionTime(confirmed)
@@ -99,6 +100,10 @@ internal fun ConnectorPermissionsScreen(
     val canReset =
         editable && catalog != null && confirmed != null && draft.canReset(catalog, confirmed, now)
     var confirmDiscard by remember { mutableStateOf(false) }
+    LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
+    LaunchedEffect(pendingExit, catalog) {
+        if (pendingExit != null && catalog == null) onDismissPendingExit()
+    }
     val announcements = remember(model) { PaneReadAnnouncements() }
     val notices =
         listOfNotNull(
@@ -217,6 +222,7 @@ internal fun ConnectorPermissionsScreen(
                 onDismissPendingExit()
             },
             onConfirm = {
+                confirmDiscard = false
                 onDismissPendingExit()
                 onClose()
                 pendingExit?.invoke()

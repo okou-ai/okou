@@ -969,8 +969,10 @@ class SessionModel(
                                 invalidations = chats.actionCardInvalidations,
                                 history = chats.history.uiState,
                                 permissionInvalidations = chats.connectorPermissionInvalidations,
-                                onPermissionsChanged = {
-                                    chats.notifyConnectorPermissionsChanged()
+                                onPermissionsChanged = { cardId ->
+                                    chats.notifyConnectorPermissionsChanged(
+                                        ConnectorPermissionInvalidation.CardApplied(cardId),
+                                    )
                                 },
                                 onConnectorChanged = { slug, connectionId ->
                                     entries.connectors?.chatOptions?.invalidate(slug, connectionId)

@@ -288,7 +288,7 @@ internal constructor(
     init {
         viewModelScope.launch {
             permissionInvalidations.collect {
-                if (it == ConnectorPermissionInvalidation.Refresh && authorized()) {
+                if (it != ConnectorPermissionInvalidation.EditorSaved && authorized()) {
                     invalidatePermissionGrants()
                 }
             }
@@ -764,18 +764,26 @@ internal constructor(
                     }
                 }
                 mutableState.update { current ->
-                    current.copy(
-                        permissions = read.retaining(current.permissions),
-                        permissionDraft =
-                            read.data?.let { catalog ->
-                                current.permissionDraft.copy(
-                                    edits =
-                                        current.permissionDraft.edits.filterKeys(
-                                            catalog::supports,
-                                        ),
-                                )
-                            } ?: current.permissionDraft,
+                    val latest =
+                        current.copy(
+                            permissions = read.retaining(current.permissions),
+                            permissionDraft =
+                                read.data?.let { catalog ->
+                                    current.permissionDraft.copy(
+                                        edits =
+                                            current.permissionDraft.edits.filterKeys(
+                                                catalog::supports,
+                                            ),
+                                    )
+                                } ?: current.permissionDraft,
+                        )
+                    if (
+                        read.data != null &&
+                            latest.permissionGrants.data != null &&
+                            latest.permissionSavePlan(Clock.System.now()) == null
                     )
+                        latest.copy(permissionDraft = ConnectorFirewallDraft())
+                    else latest
                 }
             }
         }
@@ -819,6 +827,7 @@ internal constructor(
                     if (missingAccount) {
                         evictServiceAccounts(slug, callerJob)
                         chatOptions.discardServiceAccounts(slug)
+                        return@load
                     } else if (read.failure == ConnectorReadFailure.Unavailable) {
                         forgetPermissionGrants(slug, callerJob)
                     }
@@ -902,21 +911,21 @@ internal constructor(
     private fun updatePermissionDraft(update: (ConnectorFirewallDraft) -> ConnectorFirewallDraft) {
         if (!permissionsRequested || !canLoad()) return
         val state = mutableState.value
+        val catalog = state.permissions.data
+        val confirmed = state.permissionGrants.data
         if (
             !state.canEditPermissions ||
-                state.permissions.data == null ||
-                state.permissionGrants.data == null ||
+                catalog == null ||
+                confirmed == null ||
                 state.permissionSave == ConnectorPermissionSave.Saving
         )
             return
-        val next =
+        val draft = update(state.permissionDraft).prune(catalog, confirmed, Clock.System.now())
+        mutableState.value =
             state.copy(
-                permissionDraft = update(state.permissionDraft),
+                permissionDraft = draft,
                 permissionSave = ConnectorPermissionSave.Idle,
             )
-        val draft =
-            next.permissionDraft.takeIf { next.permissionSavePlan(Clock.System.now()) != null }
-        mutableState.value = next.copy(permissionDraft = draft ?: ConnectorFirewallDraft())
     }
 
     internal fun savePermissions() {
@@ -964,6 +973,11 @@ internal constructor(
                             permissionSave = ConnectorPermissionSave.Idle,
                         )
                 }
+                if (mutableState.value.slug != slug) {
+                    recentServices.getFresh(slug)?.let {
+                        putRecentService(slug, it.copy(permissionGrants = ConnectorRead()))
+                    }
+                }
                 onPermissionsSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -998,8 +1012,12 @@ internal constructor(
                                     else -> state.permissionGrants
                                 },
                             permissionSave =
-                                if (status == 400) ConnectorPermissionSave.CatalogChanged
-                                else ConnectorPermissionSave.Failed,
+                                when (status) {
+                                    400 -> ConnectorPermissionSave.CatalogChanged
+                                    403,
+                                    404 -> ConnectorPermissionSave.Idle
+                                    else -> ConnectorPermissionSave.Failed
+                                },
                         )
                 }
             } finally {
@@ -1659,6 +1677,15 @@ internal constructor(
                 connected = state.connected.copy(data = services),
                 accounts = if (state.slug == slug) confirmed else state.accounts,
                 cachedAccounts = if (state.slug == slug) null else state.cachedAccounts,
+                permissionGrants =
+                    if (
+                        state.slug == slug &&
+                            accounts.isNotEmpty() &&
+                            state.accounts.data.isNullOrEmpty() &&
+                            state.permissionGrants.failure == ConnectorReadFailure.Unavailable
+                    )
+                        ConnectorRead()
+                    else state.permissionGrants,
             )
         }
         if (accounts.isEmpty()) forgetPermissionGrants(slug)

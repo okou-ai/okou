@@ -28,9 +28,8 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
         if (result.connectorSlug != slug) throw ApiFailure.IncompatibleResponse()
         val policy = result.defaultPolicy
         val overrides = buildMap {
-            for (rule in ConnectorFirewallPolicy.entries) {
-                for (permission in
-                    policy.permissionOverrides?.get(rule.name.lowercase()).orEmpty()) {
+            for ((rule, key) in overridePriority) {
+                for (permission in policy.permissionOverrides?.get(key).orEmpty()) {
                     put(permission, rule)
                 }
             }
@@ -132,6 +131,13 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
         }
     }
 }
+
+private val overridePriority =
+    listOf(
+        ConnectorFirewallPolicy.Allow to "allow",
+        ConnectorFirewallPolicy.Deny to "deny",
+        ConnectorFirewallPolicy.Ask to "ask",
+    )
 
 private fun PermissionDuration.wireExpiry() =
     when (this) {

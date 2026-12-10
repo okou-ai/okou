@@ -412,6 +412,8 @@ internal sealed interface ConnectorPermissionInvalidation {
     data object Refresh : ConnectorPermissionInvalidation
 
     data object EditorSaved : ConnectorPermissionInvalidation
+
+    data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
 }
 
 class ChatListModel(
