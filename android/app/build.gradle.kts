@@ -582,6 +582,7 @@ dependencies {
     implementation(libs.commonmarkTables)
     implementation(libs.commonmarkStrikethrough)
     implementation(libs.commonmarkTaskListItems)
+    implementation(libs.jsoup)
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
     implementation(libs.ably.device) {

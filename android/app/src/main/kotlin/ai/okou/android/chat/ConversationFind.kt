@@ -117,7 +117,16 @@ internal class ConversationFindVisit(
         val artifactCards: Boolean,
         val imageNames: Flow<Map<String, String>>?,
         val actionContext: ConversationActionContext?,
-    )
+    ) {
+        val hasBatchLinks by lazy {
+            messages.any { message ->
+                message.role == HistoryRole.Assistant &&
+                    message.blocks.any {
+                        it.kind == HistoryBlockKind.Text && MailDraftBatchPath in it.text
+                    }
+            }
+        }
+    }
 
     private var snapshot by
         mutableStateOf<Snapshot?>(
@@ -137,6 +146,7 @@ internal class ConversationFindVisit(
         )
     private var resultImageNames: Map<String, String>? = null
     private var resultTimeFormat: MarkdownTimeFormat? = null
+    private var resultMailLinks: MailLinkPresentation? = null
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
@@ -144,6 +154,9 @@ internal class ConversationFindVisit(
 
     val hasLoadedMessages: Boolean
         get() = snapshot?.messages?.isNotEmpty() == true
+
+    val hasBatchLinks: Boolean
+        get() = snapshot?.hasBatchLinks == true
 
     val position = LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
     val input: TextFieldState
@@ -214,10 +227,11 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher =
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
+        mailLinks: Flow<MailLinkPresentation?> = flowOf(null),
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
-            collectResults(dispatcher, textCache, timeFormats)
+            collectResults(dispatcher, textCache, timeFormats, mailLinks)
         } finally {
             withContext(NonCancellable + dispatcher) { textCache.close() }
         }
@@ -227,18 +241,21 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
         timeFormats: Flow<MarkdownTimeFormat?>,
+        mailLinks: Flow<MailLinkPresentation?>,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
         combine(
                 snapshotFlow { query },
                 loaded.imageNames ?: flowOf(emptyMap()),
-                timeFormats,
+                combine(timeFormats, mailLinks, ::Pair),
                 ::Triple,
             )
-            .collectLatest { (request, names, timeFormat) ->
+            .collectLatest { (request, names, formats) ->
                 if (request !== query) return@collectLatest
+                val (timeFormat, links) = formats
                 if (
                     resultTimeFormat != timeFormat ||
+                        resultMailLinks != links ||
                         resultImageNames.orEmpty().any { (source, name) -> names[source] != name }
                 ) {
                     results = null
@@ -255,7 +272,7 @@ internal class ConversationFindVisit(
                             names,
                             request.keyword,
                             textCache,
-                            loaded.actionContext,
+                            loaded.actionContext?.copy(mail = links),
                             timeFormat,
                         )
                     }
@@ -269,6 +286,7 @@ internal class ConversationFindVisit(
                 if (request === query) {
                     resultImageNames = names
                     resultTimeFormat = timeFormat
+                    resultMailLinks = links
                     results = matches
                 }
             }
@@ -381,15 +399,21 @@ private const val FindTextCacheBudget = 128 * 1024
 internal class ConversationFindTextCache(private val directory: File? = null) : AutoCloseable {
     private var imageNames: Map<String, String> = emptyMap()
     private var timeFormat: MarkdownTimeFormat? = null
+    private var mailLinks: MailLinkPresentation? = null
     private var remaining = FindTextCacheBudget
     private val entries = mutableMapOf<String, FindText>()
     private var spool: ConversationFindSpool? = null
     private var canSpill = directory != null
 
-    internal fun forRenderInputs(names: Map<String, String>, format: MarkdownTimeFormat?) {
-        if (imageNames == names && timeFormat == format) return
+    internal fun forRenderInputs(
+        names: Map<String, String>,
+        format: MarkdownTimeFormat?,
+        mail: MailLinkPresentation? = null,
+    ) {
+        if (imageNames == names && timeFormat == format && mailLinks == mail) return
         imageNames = names
         timeFormat = format
+        mailLinks = mail
         entries.clear()
         discardSpool()
         remaining = FindTextCacheBudget
@@ -454,7 +478,7 @@ internal suspend fun conversationFindResults(
     timeFormat: MarkdownTimeFormat? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
-    cache.forRenderInputs(imageNames, timeFormat)
+    cache.forRenderInputs(imageNames, timeFormat, actionContext?.mail)
     val byId = messages.associateBy { it.id }
     return rows
         .asReversed()
@@ -687,8 +711,14 @@ internal fun ConversationFind(
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
-    LaunchedEffect(visit, cacheDirectory) {
-        visit.search(cacheDirectory, timeFormats = snapshotFlow { timeFormat })
+    val mailModel = LocalMailDrafts.current
+    if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
+    LaunchedEffect(visit, cacheDirectory, mailModel) {
+        visit.search(
+            cacheDirectory,
+            timeFormats = snapshotFlow { timeFormat },
+            mailLinks = mailModel?.findMailLinks ?: flowOf(null),
+        )
     }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     val keyword = visit.keyword

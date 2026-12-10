@@ -41,4 +41,13 @@
         <item quantity="one">%d E-Mail</item>
         <item quantity="other">%d E-Mails</item>
     </plurals>
+    <string name="mail_review_sent_email">Gesendete E-Mail</string>
+    <string name="mail_review_deleting">Wird gelöscht…</string>
+    <string name="mail_review_sent_detail_unavailable">E-Mail-Details sind nicht verfügbar.</string>
+    <string name="mail_review_open_provider">In %1$s öffnen</string>
+    <string name="mail_review_previous_page">Zurück</string>
+    <string name="mail_review_next_page">Weiter</string>
+    <string name="mail_review_batch_page">Seite %1$d von %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>

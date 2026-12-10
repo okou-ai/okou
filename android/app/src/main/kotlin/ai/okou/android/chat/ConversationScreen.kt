@@ -170,22 +170,20 @@ internal fun ConversationRoute(
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val state = model.uiState.collectAsStateWithLifecycle().value
     val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
-    val mailBatchEnabled = mailModel?.batchEnabled?.collectAsStateWithLifecycle()?.value
+    val mailBatchSwitch = mailModel?.batchSwitch?.collectAsStateWithLifecycle()?.value
+    val mailLinkPresentation =
+        remember(mailModel, mailBatchSwitch?.enabled) {
+            mailModel?.let { MailLinkPresentation(mailBatchSwitch?.enabled) }
+        }
     var mailReview by
         remember(threadId, mailModel) {
             mutableStateOf<ConversationMailVisit?>(null)
         }
     var mailLinkRestore by remember(threadId, mailModel) { mutableStateOf<String?>(null) }
     fun nativeMail(link: ConversationLink): MailReviewLink? {
-        val drafts = mailModel ?: return null
-        val enabled = mailBatchEnabled ?: return null
-        return (link as? ConversationLink.Web)
-            ?.url
-            ?.toString()
-            ?.let { mailReviewLink(it, enabled) }
-            ?.takeUnless {
-                it is MailReviewLink.Batch && drafts.batches.value[it.id]?.unavailable == true
-            }
+        val url = (link as? ConversationLink.Web)?.url ?: return null
+        // Resolve the action against the model even if this composition has not caught up yet.
+        return mailModel?.reviewLink(url.toString())
     }
     val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
     val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
@@ -904,8 +902,17 @@ internal fun ConversationRoute(
                                 ?.readingAnchor(density)
                         val source = ConversationLinkSource(key, anchor)
                         val review = nativeMail(link)
-                        if (review != null) mailReview = ConversationMailVisit(review, link, source)
-                        else onLink?.invoke(link, source)
+                        if (review != null) {
+                            mailReview =
+                                ConversationMailVisit(
+                                    review,
+                                    link,
+                                    source,
+                                    awaitBatchSwitch =
+                                        review is MailReviewLink.Batch &&
+                                            mailModel?.batchSwitch?.value?.enabled == null,
+                                )
+                        } else onLink?.invoke(link, source)
                     },
                     restoringLink.takeIf { readingReady },
                     linkRestored,
@@ -1205,13 +1212,13 @@ internal fun ConversationRoute(
                                             threadId,
                                             actionOrgId,
                                             actionUserId,
-                                            mailBatchEnabled,
+                                            mailLinkPresentation,
                                         ) {
                                             ConversationActionContext(
                                                 threadId = threadId,
                                                 orgId = actionOrgId,
                                                 userId = actionUserId,
-                                                mailBatchEnabled = mailBatchEnabled,
+                                                mail = mailLinkPresentation,
                                             )
                                         }
                                     CompositionLocalProvider(
@@ -1424,9 +1431,18 @@ internal fun ConversationRoute(
                 mailReview = null
                 mailLinkRestore = source.key
             }
-            if (review is MailReviewLink.Batch && mailBatchEnabled != true) {
-                LaunchedEffect(visit) { dismiss() }
+            val enabled = mailBatchSwitch?.enabled
+            if (review is MailReviewLink.Batch && enabled == false) {
+                LaunchedEffect(visit) {
+                    dismiss()
+                    if (visit.awaitBatchSwitch) onLink?.invoke(link, source)
+                }
+            } else if (review is MailReviewLink.Batch && enabled == null) {
+                MailBatchCapabilityPanel(mailModel, review.id, dismiss)
             } else {
+                if (visit.awaitBatchSwitch) {
+                    LaunchedEffect(visit) { mailReview = visit.copy(awaitBatchSwitch = false) }
+                }
                 MailReviewPanel(
                     mailModel,
                     review,
@@ -1448,6 +1464,7 @@ private data class ConversationMailVisit(
     val review: MailReviewLink,
     val link: ConversationLink,
     val source: ConversationLinkSource,
+    val awaitBatchSwitch: Boolean,
 )
 
 private val TimelineFixedKeys =

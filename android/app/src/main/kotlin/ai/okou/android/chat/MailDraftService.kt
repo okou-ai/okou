@@ -12,7 +12,10 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAttachmentsItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftInlineImagesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftProvider
 import ai.okou.android.api.generated.MailDraftResponseMailDraftStatus
+import android.net.Uri
 import java.io.File
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal typealias MailDraft = MailDraftResponseMailDraft
 
@@ -72,6 +75,31 @@ internal val MailDraftProvider.connectorSlug: String
             MailDraftProvider.GMAIL -> "gmail"
             MailDraftProvider.OUTLOOK -> "outlook-mail"
         }
+
+internal fun MailDraft.providerReviewUrl(status: MailDraftStatus): HttpUrl? {
+    if (status == MailDraftStatus.DELETED) return null
+    return when (provider) {
+        MailDraftProvider.OUTLOOK ->
+            outlookWebLink?.toHttpUrlOrNull()?.takeIf {
+                it.isHttps && it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty()
+            }
+        MailDraftProvider.GMAIL -> {
+            val fragment =
+                if (status == MailDraftStatus.DRAFT || status == MailDraftStatus.QUEUED) {
+                    val messageId = gmailMessageId?.takeIf { it.isNotBlank() } ?: return null
+                    "drafts?compose=${Uri.encode(messageId)}"
+                } else "all/${Uri.encode(gmailThreadId?.takeIf { it.isNotBlank() } ?: return null)}"
+            HttpUrl.Builder()
+                .scheme("https")
+                .host("mail.google.com")
+                .addPathSegment("mail")
+                .addPathSegment("")
+                .addQueryParameter("authuser", from)
+                .encodedFragment(fragment)
+                .build()
+        }
+    }
+}
 
 interface MailDraftService {
     suspend fun get(id: String): MailDraft

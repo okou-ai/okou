@@ -11,6 +11,7 @@ import ai.okou.android.connectors.ConnectorModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -18,10 +19,14 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+
+private const val RecentBatchMissLimit = 64
 
 class MailDraftModel
 internal constructor(
@@ -48,12 +53,20 @@ internal constructor(
         OutlookDeleteAcknowledged(Error.DeleteUnconfirmed),
     }
 
+    internal enum class Write {
+        Send,
+        Delete,
+    }
+
     internal data class Entry(
         val draft: MailDraft? = null,
         val error: Error? = null,
         val unavailable: Boolean = false,
-        val busy: Boolean = false,
+        val writing: Write? = null,
     ) {
+        val busy: Boolean
+            get() = writing != null
+
         val showWriteActions: Boolean
             get() =
                 error != Error.SendUnconfirmed &&
@@ -79,12 +92,24 @@ internal constructor(
         val unavailable: Boolean = false,
     )
 
+    internal data class BatchSwitch(val enabled: Boolean? = null, val failed: Boolean = false)
+
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
     private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
     internal val batches = batchEntries.asStateFlow()
-    private val batch = MutableStateFlow(false)
-    internal val batchEnabled = batch.asStateFlow()
+    private val batch = MutableStateFlow(BatchSwitch())
+    internal val batchSwitch = batch.asStateFlow()
+    private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
+    internal val findMailLinks =
+        combine(batch, batchMisses, batchEntries) { switch, misses, entries ->
+                MailLinkPresentation(
+                    switch.enabled,
+                    misses + entries.filterValues { it.unavailable }.keys,
+                )
+            }
+            .distinctUntilChanged()
+    internal val inlineImageCacheScope by lazy { UUID.randomUUID().toString() }
     private val marks = MutableStateFlow<Map<MailDraftProvider, ConnectorBrandIcon?>>(emptyMap())
     internal val icons = marks.asStateFlow()
     private val loadingMarks = mutableSetOf<MailDraftProvider>()
@@ -169,6 +194,18 @@ internal constructor(
         }
     }
 
+    internal fun retryBatchSwitch() {
+        if (batch.value.failed) refreshBatchSwitch()
+    }
+
+    internal fun isBatchUnavailable(id: String): Boolean =
+        id in batchMisses.value || batchEntries.value[id]?.unavailable == true
+
+    internal fun reviewLink(url: String): MailReviewLink? =
+        mailReviewLink(url, batch.value.enabled != false)?.takeUnless {
+            it is MailReviewLink.Batch && isBatchUnavailable(it.id)
+        }
+
     private fun refreshBatchSwitch() {
         if (batchObservers <= 0) return
         if (switchRead?.isActive == true) {
@@ -177,11 +214,16 @@ internal constructor(
         }
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
+                batch.value = batch.value.copy(failed = false)
                 try {
-                    batch.value = readWithBoundedRetry({ batchObservers > 0 }) { readBatchSwitch() }
+                    val enabled = readWithBoundedRetry({ batchObservers > 0 }) { readBatchSwitch() }
+                    currentCoroutineContext().ensureActive()
+                    batch.value = BatchSwitch(enabled)
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    if (error.isWorkspaceSessionFailure()) batch.value = false
+                    batch.value =
+                        if (error.isWorkspaceSessionFailure()) BatchSwitch(failed = true)
+                        else batch.value.copy(failed = true)
                     report(error)
                 } finally {
                     if (switchRead === currentCoroutineContext()[Job]) {
@@ -199,6 +241,10 @@ internal constructor(
 
     internal fun activateBatch(id: String, reviewing: Boolean = false) {
         if (visibleBatches.enter(id) || reviewing && id !in batchReads) refreshBatch(id)
+    }
+
+    internal fun resumeBatch(id: String) {
+        if (id !in batchReads) refreshBatch(id)
     }
 
     internal fun deactivateBatch(id: String) {
@@ -243,6 +289,13 @@ internal constructor(
                             unavailable = unavailable,
                         )
                     batchEntries.value = batchEntries.value + (id to entry)
+                    if (unavailable) {
+                        // Keep canonical misses after an inline review leaves composition.
+                        val recent = (batchMisses.value - id) + id
+                        batchMisses.value =
+                            if (recent.size <= RecentBatchMissLimit) recent
+                            else recent.drop(recent.size - RecentBatchMissLimit).toSet()
+                    }
                     report(error)
                 } finally {
                     if (batchReads[id] === currentCoroutineContext()[Job]) {
@@ -270,6 +323,7 @@ internal constructor(
             }
         val accepted = if (reconciled) batch.copy(drafts = drafts) else batch
         batchEntries.value = batchEntries.value + (id to BatchEntry(accepted))
+        if (id in batchMisses.value) batchMisses.value = batchMisses.value - id
         accepted.commonProvider?.let(::readProviderMark)
         for (member in accepted.drafts) {
             val status = member.draftStatus ?: continue
@@ -297,6 +351,10 @@ internal constructor(
         ) {
             refresh(id)
         }
+    }
+
+    internal fun resumeDrafts(ids: List<String>) {
+        ids.forEach { if (it !in reads) refresh(it) }
     }
 
     internal fun deactivate(ids: List<String>) {
@@ -364,7 +422,7 @@ internal constructor(
                             existing.draft == draft &&
                             (it == Error.WriteRejected || it == Error.ReviewChanged)
                     }
-        put(id, Entry(draft, error, busy = existing?.busy == true))
+        put(id, Entry(draft, error, writing = existing?.writing))
         readProviderMark(draft.provider)
     }
 
@@ -430,7 +488,8 @@ internal constructor(
         val current = mutable.value[id] ?: return
         val allowed = if (sending) current.canSend else current.canDelete
         if (current.draft != reviewed || !allowed) return
-        put(id, current.copy(busy = true, error = null))
+        val writing = if (sending) Write.Send else Write.Delete
+        put(id, current.copy(writing = writing, error = null))
         cancelRead(id)
         viewModelScope.launch {
             try {
@@ -449,7 +508,7 @@ internal constructor(
                             fresh.detailAvailable &&
                             !fresh.needsReconnect
                     )
-                        put(id, Entry(fresh, Error.ReviewChanged, busy = true))
+                        put(id, Entry(fresh, Error.ReviewChanged, writing = writing))
                     return@launch
                 }
                 if (sending) {
@@ -504,7 +563,7 @@ internal constructor(
                     put(
                         id,
                         updated.copy(
-                            busy = false,
+                            writing = null,
                             error = unconfirmed?.unconfirmedError ?: updated.error,
                         ),
                     )

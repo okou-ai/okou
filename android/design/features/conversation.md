@@ -1018,21 +1018,29 @@ paragraph to a full-width resource card. Keep links in prose, lists, quotes and
 tables in place and open the same native review on activation. Load a stored
 batch's title, ordered membership, providers, and statuses together. Use an
 ordinary link when batch review is disabled or the batch cannot be found or
-accessed.
+accessed. While the batch capability is unknown, show the shared card
+skeleton for a standalone link and wait for the capability read before
+routing an activated inline batch link. If the read fails, show a load
+failure and check again on renewed review or foreground demand. A batch
+already confirmed unavailable opens its ordinary link on later activations.
+Find searches the text visible in the transcript, including ordinary links,
+and omits the hidden URLs of promoted mail cards.
 
 Use the [conversation resource card](#conversation-resource-cards) with a
 mail symbol or provider mark and the draft subject or batch title. Show
 recipients and status for a single draft, or the email count and sent progress
 for a batch. Use the shared static skeleton for unknown details after the
-first-read delay. Keep known information during a refresh. A deleted single
-card stays visible without an open action or trailing chevron.
+first-read delay. Keep known information during a refresh. A deleted or
+unavailable single card stays visible without an open action or trailing
+chevron. Summarize To recipients, or Cc and Bcc when To is empty.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with a sent count and
 individual statuses. Open and act on one draft at a time. Multi-select and
 bulk sending remain deferred while batch sending is in beta. Load draft
-details on review entry. Keep unavailable batch members in their original
-positions as readable rows.
+details for the current page of up to 20 rows. Show Previous and Next
+controls for a multi-page batch. Keep unavailable batch members in their
+original positions as readable rows.
 
 Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
 element spacing for two-line batch and attachment rows. Use `bodyLarge`
@@ -1055,15 +1063,23 @@ and dark modes.
 Show the provider, From, recipients, subject, body and available attachments.
 Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
 for draft metadata.
-Render safe text formatting natively and load CID images only from the
-authenticated draft part route. Keep remote images inert. Open attachments
-with the native preview and an explicit viewer handoff when applicable.
+Render selectable text natively with visible links, list markers, quotes and
+heading sizes. Omit non-body markup and keep remote images inert. Load CID
+images only from the authenticated draft part route. Fit them within the
+panel at their natural aspect ratio, with a maximum height of 280dp.
+Distinguish loading from failure.
+Open attachments with the native preview and an explicit viewer handoff
+when applicable. Offer `Open in Gmail` or `Open in Outlook` when there is
+a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
+Use `Sent email` and email-specific details copy for a sent message.
 When Gmail replaces the draft's message, reload inline images and open
 attachment previews even if the displayed file names and sizes still match.
 Closing an attachment preview stops its download. Closing review stops its
 pending inline image loads.
 Reconnect the affected account when the server reports that access is
-missing. Refresh mounted drafts on foreground and matching realtime changes.
+missing. Refresh mounted mail resources and the observed batch capability
+on resume, including a return from pause, and refresh affected resources on
+matching realtime changes.
 
 The pinned write footer presents a secondary `Delete` text button before
 the filled `Send` button, with 8dp gaps on both axes. Show the footer for
@@ -1077,6 +1093,8 @@ draft detail for a server-queued send. Show `Sending…` once sending is in
 progress. If an updated batch shows a queued or sending draft, keep that
 status and lock writes while refreshing older draft details. Queued details
 say `Queued to send shortly. Status updates automatically once sent.`
+Show `Sending…` or `Deleting…` from the start of the corresponding write
+preflight until its result or unconfirmed state is available.
 For queued or sending drafts and unconfirmed send or delete results,
 keep the panel open and offer `Check status` for
 the original draft. Show sent or deleted state when the canonical result
@@ -1415,6 +1433,19 @@ again. Keep the original follow-up text when retrying the same input.
 - Replace a Gmail draft attachment with the same name and size. Verify that
   an open preview reloads. Repeat the replacement just before tapping Send
   and verify the panel shows the changed draft for review before sending.
+- Open a styled email with a document head, a link, a list, a quote, a CID
+  image and a remote image. Verify that only body content is shown, text can
+  be copied, only the CID part loads, and provider handoff uses the correct
+  account or message. Repeat with a failed replacement part read.
+- Hold the batch capability read, then resolve it as enabled and disabled
+  in separate visits. Verify the pending skeleton, inline routing, and Find
+  results. Return from a pause without stopping and verify mounted mail
+  refreshes. Tap an unavailable inline batch twice and verify that the
+  second tap opens the ordinary link directly.
+- Open a batch with more than 20 drafts. Verify page order, unavailable
+  member positions, current-page reads and retained position and focus
+  when returning from a draft. Hold Send and Delete in preflight and verify
+  that the corresponding pending label is shown and writes stay disabled.
 
 ## Inline images and video
 

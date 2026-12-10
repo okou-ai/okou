@@ -776,8 +776,11 @@ data class MailDraftResponseMailDraft(
     val `status`: MailDraftResponseMailDraftStatus,
     val `detailAvailable`: Boolean,
     val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
+    val `gmailDraftId`: String? = null,
+    val `gmailThreadId`: String? = null,
     val `gmailMessageId`: String? = null,
     val `provider`: MailDraftResponseMailDraftProvider,
+    val `outlookWebLink`: String? = null,
 )
 
 @Serializable

@@ -41,4 +41,13 @@
         <item quantity="one">%d ईमेल</item>
         <item quantity="other">%d ईमेल</item>
     </plurals>
+    <string name="mail_review_sent_email">भेजा गया ईमेल</string>
+    <string name="mail_review_deleting">मिटाया जा रहा है…</string>
+    <string name="mail_review_sent_detail_unavailable">ईमेल का विवरण उपलब्ध नहीं है।</string>
+    <string name="mail_review_open_provider">%1$s में खोलें</string>
+    <string name="mail_review_previous_page">पिछला</string>
+    <string name="mail_review_next_page">अगला</string>
+    <string name="mail_review_batch_page">पेज %1$d / %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>

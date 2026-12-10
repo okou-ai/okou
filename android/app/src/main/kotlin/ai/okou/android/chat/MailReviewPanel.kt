@@ -4,12 +4,16 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
+import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.openWebLink
+import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
@@ -24,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -44,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -53,11 +60,40 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 
 internal val LocalMailDrafts = staticCompositionLocalOf<MailDraftModel?> { null }
 
 private val MailPanelRowShape = RoundedCornerShape(12.dp)
+private const val MailBatchPageSize = 20
+
+@Composable
+internal fun ObserveMailBatchSwitch(model: MailDraftModel) {
+    LifecycleResumeEffect(model) {
+        model.observeBatch()
+        onPauseOrDispose { model.stopObservingBatch() }
+    }
+}
+
+@Composable
+internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss: () -> Unit) {
+    ObserveMailBatchSwitch(model)
+    val capability by model.batchSwitch.collectAsStateWithLifecycle()
+    LaunchedEffect(model, id) { model.retryBatchSwitch() }
+    SettingsSheet(
+        title = stringResource(R.string.mail_review_batch),
+        onDismiss = dismiss,
+        showBack = true,
+    ) {
+        if (capability.failed)
+            MailReviewNotice(R.string.chat_list_first_load_failed, isError = true)
+        else ConversationActionSkeleton(id, "mail-review-batch-skeleton")
+    }
+}
 
 @Composable
 private fun observeMailDrafts(
@@ -87,6 +123,13 @@ private fun observeMailDrafts(
         }
         onDispose {}
     }
+    var resumed by remember(model, ids, reviewing) { mutableStateOf(false) }
+    LifecycleResumeEffect(model, ids, reviewing) {
+        // A pause keeps mounted entries and their shared resources readable.
+        if (resumed) model.resumeDrafts(ids)
+        resumed = true
+        onPauseOrDispose {}
+    }
     val state = model.state.collectAsStateWithLifecycle()
     if (ids.isEmpty()) return emptyMap()
     val visible = remember(ids) { ids.toSet() }
@@ -108,6 +151,12 @@ private fun observeMailBatch(
     DisposableEffect(model, id, reviewing) {
         model.activateBatch(id, reviewing)
         onDispose { model.deactivateBatch(id) }
+    }
+    var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
+    LifecycleResumeEffect(model, id, reviewing) {
+        if (resumed) model.resumeBatch(id)
+        resumed = true
+        onPauseOrDispose {}
     }
     val batches = model.batches.collectAsStateWithLifecycle()
     val batch by
@@ -131,8 +180,16 @@ internal fun MailReviewCard(
         return
     }
     val batchLink = block.review as? MailReviewLink.Batch
-    val batchEntry = batchLink?.let { observeMailBatch(model, it.id) }
-    if (batchEntry?.unavailable == true) {
+    val batchSwitch =
+        if (batchLink != null) model.batchSwitch.collectAsStateWithLifecycle().value else null
+    if (batchSwitch?.enabled == false) {
+        unavailable()
+        return
+    }
+    val batchEntry =
+        if (batchLink != null && batchSwitch?.enabled == true) observeMailBatch(model, batchLink.id)
+        else null
+    if (batchLink != null && model.isBatchUnavailable(batchLink.id)) {
         unavailable()
         return
     }
@@ -141,11 +198,13 @@ internal fun MailReviewCard(
             observeMailDrafts(model, listOf(it.id))[it.id]
         }
     val batch = batchEntry?.batch
+    val switchFailed = batchSwitch?.enabled == null && batchSwitch?.failed == true
     val action = conversationLink(block.originalUrl)
     val enabled =
         action != null &&
             links != null &&
-            (batchLink != null || entry?.draft?.status != MailDraftStatus.DELETED)
+            if (batchLink != null) batchSwitch?.enabled == true
+            else entry?.unavailable != true && entry?.draft?.status != MailDraftStatus.DELETED
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     LaunchedEffect(links?.restoreKey, enabled) {
@@ -180,7 +239,7 @@ internal fun MailReviewCard(
                 if (enabled) ConversationResourceCardTrailingIcon(R.drawable.ic_chevron_right)
             },
         ) {
-            if (batchEntry == null && entry == null) {
+            if (batchEntry == null && entry == null && !switchFailed) {
                 ConversationActionSkeleton(block.review, "mail-review-skeleton")
             } else {
                 ConversationResourceCardTitle(title)
@@ -205,31 +264,7 @@ internal fun MailReviewCard(
                     )
                 } else {
                     entry?.draft?.let { draft ->
-                        val label =
-                            when (draft.to.size) {
-                                0 ->
-                                    if (
-                                        draft.detailAvailable &&
-                                            !draft.needsReconnect &&
-                                            draft.cc.isEmpty() &&
-                                            draft.bcc.isEmpty()
-                                    )
-                                        stringResource(R.string.mail_review_no_recipients)
-                                    else null
-                                1 -> stringResource(R.string.mail_review_to_summary, draft.to[0])
-                                else ->
-                                    stringResource(
-                                        R.string.mail_review_to_more,
-                                        draft.to[0],
-                                        draft.to.size - 1,
-                                    )
-                            }
-                        if (label != null)
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                        MailRecipientSummary(draft)
                     }
                     val status = mailDraftStatusLabel(entry)
                     Text(
@@ -246,6 +281,42 @@ internal fun MailReviewCard(
 }
 
 @Composable
+private fun MailRecipientSummary(draft: MailDraft) {
+    val recipients =
+        if (draft.to.isNotEmpty()) listOf(R.string.mail_review_to to draft.to)
+        else listOf(R.string.mail_review_cc to draft.cc, R.string.mail_review_bcc to draft.bcc)
+    val labels = recipients.mapNotNull { (label, addresses) ->
+        if (addresses.isEmpty()) return@mapNotNull null
+        if (label == R.string.mail_review_to) {
+            return@mapNotNull if (addresses.size == 1)
+                stringResource(R.string.mail_review_to_summary, addresses.first())
+            else stringResource(R.string.mail_review_to_more, addresses.first(), addresses.size - 1)
+        }
+        val field = stringResource(label)
+        if (addresses.size == 1) {
+            stringResource(R.string.mail_review_recipient_summary, field, addresses.first())
+        } else {
+            stringResource(
+                R.string.mail_review_recipient_more,
+                field,
+                addresses.first(),
+                addresses.size - 1,
+            )
+        }
+    }
+    val summary =
+        if (labels.isNotEmpty()) labels.joinToString(" · ")
+        else if (draft.detailAvailable && !draft.needsReconnect)
+            stringResource(R.string.mail_review_no_recipients)
+        else return
+    Text(
+        summary,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 internal fun MailReviewPanel(
     model: MailDraftModel,
     review: MailReviewLink,
@@ -253,6 +324,7 @@ internal fun MailReviewPanel(
     dismiss: () -> Unit,
 ) {
     val batchLink = review as? MailReviewLink.Batch
+    if (batchLink != null) ObserveMailBatchSwitch(model)
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
     var openedBatch by remember(review) { mutableStateOf(batch != null) }
@@ -260,19 +332,30 @@ internal fun MailReviewPanel(
         if (batch != null) openedBatch = true
         else if (batchEntry?.unavailable == true && !openedBatch) (onUnavailable ?: dismiss)()
     }
-    val ids =
-        remember(review, batch) {
-            if (batchLink == null) listOf(review.id)
-            else batch?.drafts.orEmpty().filter { it.available }.map { it.mailDraftId }
-        }
-    val entries = observeMailDrafts(model, ids, reviewing = true)
-    val batchScroll = rememberScrollState()
     val backFocus = remember { FocusRequester() }
     var selected by remember(review) { mutableStateOf((review as? MailReviewLink.Single)?.id) }
+    var requestedPage by remember(review) { mutableStateOf(0) }
+    val members = batch?.drafts.orEmpty()
+    val pageCount = (members.size + MailBatchPageSize - 1) / MailBatchPageSize
+    val page = requestedPage.coerceAtMost((pageCount - 1).coerceAtLeast(0))
+    val pageStart = page * MailBatchPageSize
+    val pageMembers =
+        members.subList(pageStart, (pageStart + MailBatchPageSize).coerceAtMost(members.size))
+    val batchScroll = key(page) { rememberScrollState() }
     var returnRow by remember(review) { mutableStateOf<String?>(null) }
     var focusedBatchOpen by remember(review) { mutableStateOf(false) }
     val id = selected
-    val member = batch?.drafts?.firstOrNull { it.mailDraftId == id }
+    val member = members.firstOrNull { it.mailDraftId == id }
+    val ids =
+        remember(review, pageMembers, member) {
+            if (batchLink == null) listOf(review.id)
+            else
+                (pageMembers + listOfNotNull(member))
+                    .filter { it.available }
+                    .map { it.mailDraftId }
+                    .distinct()
+        }
+    val entries = observeMailDrafts(model, ids, reviewing = true)
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
     val effectiveStatus = member.effectiveStatus(draft)
@@ -281,8 +364,21 @@ internal fun MailReviewPanel(
     var attachment by remember(id) { mutableStateOf<MailDraftAttachment?>(null) }
     var reconnect by remember(id) { mutableStateOf<MailDraft?>(null) }
     val title =
-        if (id != null) stringResource(R.string.mail_review_draft)
-        else batch?.title ?: stringResource(R.string.mail_review_batch)
+        when {
+            id == null -> batch?.title ?: stringResource(R.string.mail_review_batch)
+            effectiveStatus == MailDraftStatus.SENT ->
+                stringResource(R.string.mail_review_sent_email)
+            else -> stringResource(R.string.mail_review_draft)
+        }
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val cannotOpenBrowser = stringResource(R.string.browser_unavailable)
+    val openLink: (HttpUrl) -> Unit = { url ->
+        if (!openWebLink(context, url)) {
+            scope.launch { snackbar.showFeedbackResult(cannotOpenBrowser) }
+        }
+    }
     val detailBack =
         if (batchLink != null && id != null) {
             {
@@ -324,6 +420,7 @@ internal fun MailReviewPanel(
         backFocus = backFocus,
         animateSize = true,
         navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
+        feedback = SettingsSheetFeedback(snackbar),
     ) {
         if (batchLink != null && !focusedBatchOpen) {
             val inputMode = LocalInputModeManager.current
@@ -345,13 +442,11 @@ internal fun MailReviewPanel(
                     reconnect = it
                 },
                 openAttachment = { attachment = it },
+                openLink = openLink,
             )
         } else {
             val pendingReturn = returnRow
-            if (
-                pendingReturn != null &&
-                    batch?.drafts.orEmpty().none { it.mailDraftId == pendingReturn }
-            ) {
+            if (pendingReturn != null && pageMembers.none { it.mailDraftId == pendingReturn }) {
                 val inputMode = LocalInputModeManager.current
                 LaunchedEffect(pendingReturn) {
                     if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
@@ -370,10 +465,29 @@ internal fun MailReviewPanel(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                for (member in batch.drafts) {
+                if (pageCount > 1) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { requestedPage = page - 1 }, enabled = page > 0) {
+                            Text(stringResource(R.string.mail_review_previous_page))
+                        }
+                        TextButton(
+                            onClick = { requestedPage = page + 1 },
+                            enabled = page + 1 < pageCount,
+                        ) {
+                            Text(stringResource(R.string.mail_review_next_page))
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.mail_review_batch_page, page + 1, pageCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                for (member in pageMembers) {
                     val mailId = member.mailDraftId
                     key(mailId) {
                         val item = entries[mailId]
+                        val available = member.available && item?.unavailable != true
                         val selectedRow = returnRow == mailId
                         val rowFocus = remember(mailId) { FocusRequester() }
                         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -398,7 +512,7 @@ internal fun MailReviewPanel(
                                 Modifier.clip(MailPanelRowShape)
                                     .testTag("mail-review-batch-row")
                                     .then(
-                                        if (member.available) Modifier.focusRequester(rowFocus)
+                                        if (available) Modifier.focusRequester(rowFocus)
                                         else
                                             Modifier.updateFocusOutline(
                                                     MailPanelRowShape,
@@ -410,7 +524,7 @@ internal fun MailReviewPanel(
                                                 .semantics(mergeDescendants = true) {},
                                     ),
                             onClick =
-                                if (member.available) {
+                                if (available) {
                                     {
                                         model.refreshOnReviewEntry(mailId)
                                         selected = mailId
@@ -506,6 +620,7 @@ private fun MailDraftDetails(
     member: MailDraftBatchDraftsItem?,
     reconnect: (MailDraft) -> Unit,
     openAttachment: (MailDraftAttachment) -> Unit,
+    openLink: (HttpUrl) -> Unit,
 ) {
     val draft = entry?.draft
     val unavailable = entry?.unavailable == true
@@ -565,18 +680,33 @@ private fun MailDraftDetails(
     if (draft.bcc.isNotEmpty())
         MailDetailField(R.string.mail_review_bcc, draft.bcc.joinToString(", "))
     MailDetailField(R.string.mail_review_subject, draft.subjectLabel())
+    val providerLink = effectiveStatus?.let { draft.providerReviewUrl(it) }
+    if (providerLink != null) {
+        TextButton(onClick = { openLink(providerLink) }) {
+            Text(stringResource(R.string.mail_review_open_provider, stringResource(provider)))
+        }
+    }
     if (!draft.detailAvailable || reconnectRequired) {
-        MailReviewNotice(R.string.mail_review_detail_unavailable)
+        MailReviewNotice(
+            if (effectiveStatus == MailDraftStatus.SENT)
+                R.string.mail_review_sent_detail_unavailable
+            else R.string.mail_review_detail_unavailable,
+        )
         return
     }
     HorizontalDivider()
-    MailDraftBody(model, id, draft)
+    MailDraftBody(model, id, draft, openLink)
     for (part in draft.attachments) {
         val clickable = part.partId != null
+        val type =
+            artifactFileType(
+                part.contentType,
+                part.filename.substringAfterLast('.', "").lowercase(Locale.ROOT),
+            )
         SettingsRow(
             title = part.filename,
-            leading = { Icon(painterResource(attachmentIcon(part.contentType)), null) },
-            supportingText = attachmentSummary(part.contentType, part.size),
+            leading = { Icon(painterResource(attachmentIcon(type)), null) },
+            supportingText = attachmentSummary(type, part.size),
             modifier =
                 Modifier.clip(MailPanelRowShape)
                     .then(
@@ -596,6 +726,8 @@ private fun mailDraftStatusLabel(entry: Entry?, member: MailDraftBatchDraftsItem
     val status = member.effectiveStatus(draft)
     return when {
         entry?.unavailable == true || member?.available == false -> R.string.mail_review_unavailable
+        entry?.writing == MailDraftModel.Write.Send -> R.string.mail_review_sending
+        entry?.writing == MailDraftModel.Write.Delete -> R.string.mail_review_deleting
         status == null ->
             if (entry == null) R.string.mail_review_loading else R.string.mail_review_read_failed
         member.needsReconnect(draft) -> R.string.mail_review_reconnect_required

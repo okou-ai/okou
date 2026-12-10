@@ -6,48 +6,69 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.style.BulletSpan
 import android.text.style.ImageSpan
+import android.text.style.QuoteSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
+import android.text.style.URLSpan
 import android.text.style.UnderlineSpan
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.text.HtmlCompat
 import androidx.core.text.parseAsHtml
-import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okio.Buffer
+import org.jsoup.Jsoup
 
 private const val MaxInlineMailPartBytes = 25L * 1024 * 1024
+private const val MailInlineImageAnnotation = "mail-inline-image"
+private const val NonBodyElements =
+    "head, style, script, title, template, noscript, iframe, object, embed, svg, math, " +
+        "form, input, button, select, textarea, link, meta, base, canvas, audio, video"
 
 private val mailPreviewCacheLock = Any()
 private var cleanedMailPreviewDir: File? = null
@@ -85,14 +106,20 @@ internal fun nativeMailBody(
     images: List<MailDraftImage>,
 ): NativeMailBody {
     if (html.isNullOrBlank()) return NativeMailBody(AnnotatedString(plain), emptyMap())
+    val document = Jsoup.parse(html)
+    document.select(NonBodyElements).remove()
+    document.outputSettings().prettyPrint(false)
     val parsed =
-        html.parseAsHtml(
-            flags = HtmlCompat.FROM_HTML_MODE_COMPACT,
-            imageGetter = {
-                // Only markers are produced here, with no URI resolution or network fetch.
-                Color.TRANSPARENT.toDrawable().apply { setBounds(0, 0, 1, 1) }
-            },
-        )
+        document
+            .body()
+            .html()
+            .parseAsHtml(
+                flags = HtmlCompat.FROM_HTML_MODE_COMPACT,
+                imageGetter = {
+                    // Only markers are produced here, with no URI resolution or network fetch.
+                    Color.TRANSPARENT.toDrawable().apply { setBounds(0, 0, 1, 1) }
+                },
+            )
     val byCid = images.associateBy { it.contentId.mailContentId() }
     val placed = mutableMapOf<String, MailDraftImage>()
     val text = buildAnnotatedString {
@@ -111,7 +138,9 @@ internal fun nativeMailBody(
             else {
                 val key = index.toString()
                 placed[key] = part
-                appendInlineContent(key, "\uFFFC")
+                val offset = length
+                append('\uFFFC')
+                addStringAnnotation(MailInlineImageAnnotation, key, offset, length)
             }
             start = index + 1
         }
@@ -128,79 +157,157 @@ internal fun nativeMailBody(
                         )
                     is UnderlineSpan -> SpanStyle(textDecoration = TextDecoration.Underline)
                     is StrikethroughSpan -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                    is RelativeSizeSpan -> SpanStyle(fontSize = span.sizeChange.em)
                     else -> null
                 }
-            if (style != null) addStyle(style, parsed.getSpanStart(span), parsed.getSpanEnd(span))
+            val from = parsed.getSpanStart(span)
+            val to = parsed.getSpanEnd(span)
+            if (style != null) addStyle(style, from, to)
+            if (span is URLSpan) {
+                span.url.toHttpUrlOrNull()?.let { url ->
+                    addLink(
+                        LinkAnnotation.Url(
+                            url.toString(),
+                            TextLinkStyles(
+                                style = SpanStyle(textDecoration = TextDecoration.Underline),
+                            ),
+                        ),
+                        from,
+                        to,
+                    )
+                }
+            }
         }
     }
-    return NativeMailBody(text.takeUnless { it.isBlank() } ?: AnnotatedString(plain), placed)
+    val prefixes = sortedMapOf<Int, String>()
+    for (quote in parsed.getSpans(0, parsed.length, QuoteSpan::class.java)) {
+        val end = parsed.getSpanEnd(quote)
+        var line = parsed.getSpanStart(quote)
+        while (line < end) {
+            if (parsed[line] != '\n') prefixes[line] = prefixes[line].orEmpty() + "│ "
+            val newline = text.text.indexOf('\n', line)
+            if (newline == -1) break
+            line = newline + 1
+        }
+    }
+    for (bullet in parsed.getSpans(0, parsed.length, BulletSpan::class.java)) {
+        val line = parsed.getSpanStart(bullet)
+        prefixes[line] = prefixes[line].orEmpty() + "• "
+    }
+    val formatted =
+        if (prefixes.isEmpty()) text
+        else
+            buildAnnotatedString {
+                var start = 0
+                for ((index, prefix) in prefixes) {
+                    append(text, start, index)
+                    append(prefix)
+                    start = index
+                }
+                append(text, start, text.length)
+            }
+    return NativeMailBody(formatted, placed)
 }
 
 private fun String.mailContentId() = trim().lowercase().removePrefix("cid:").trim('<', '>')
 
 @Composable
-internal fun MailDraftBody(model: MailDraftModel, id: String, draft: MailDraft) =
-    key(id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
+internal fun MailDraftBody(
+    model: MailDraftModel,
+    id: String,
+    draft: MailDraft,
+    openLink: (HttpUrl) -> Unit,
+) =
+    key(model, id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
         val body by
             produceState(
-                NativeMailBody(AnnotatedString(draft.body), emptyMap()),
+                NativeMailBody(
+                    AnnotatedString(draft.body.takeIf { draft.bodyHtml.isNullOrBlank() }.orEmpty()),
+                    emptyMap(),
+                ),
             ) {
                 value =
                     withContext(Dispatchers.Default) {
                         nativeMailBody(draft.body, draft.bodyHtml, draft.inlineImages.orEmpty())
                     }
             }
-        val density = LocalDensity.current
-        val inline =
-            remember(model, id, body.images, density) {
-                body.images.mapValues { (_, image) ->
-                    InlineTextContent(
-                        with(density) {
-                            Placeholder(
-                                144.dp.toSp(),
-                                100.dp.toSp(),
-                                PlaceholderVerticalAlign.Center,
-                            )
-                        },
-                    ) {
-                        MailInlineImage(model, id, image)
-                    }
+        val launchLink by rememberUpdatedState(openLink)
+        val uriHandler = remember {
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    uri.toHttpUrlOrNull()?.let(launchLink)
                 }
             }
-        Text(body.text, inlineContent = inline, style = MaterialTheme.typography.bodyMedium)
+        }
+        val parts =
+            remember(body) {
+                body.text.getStringAnnotations(MailInlineImageAnnotation, 0, body.text.length)
+            }
+        val revision =
+            if (parts.isEmpty()) ""
+            else
+                draft.gmailMessageId?.takeIf { it.isNotBlank() }
+                    ?: remember { UUID.randomUUID().toString() }
+        CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+            SelectionContainer {
+                Column {
+                    val style = MaterialTheme.typography.bodyMedium
+                    var start = 0
+                    for (part in parts) {
+                        if (start < part.start)
+                            Text(body.text.subSequence(start, part.start), style = style)
+                        key(part.item) {
+                            MailInlineImage(model, id, revision, body.images.getValue(part.item))
+                        }
+                        start = part.end
+                    }
+                    if (start < body.text.length)
+                        Text(body.text.subSequence(start, body.text.length), style = style)
+                }
+            }
+        }
     }
 
+private data class MailInlinePart(val draftId: String, val partId: String)
+
 @Composable
-private fun MailInlineImage(model: MailDraftModel, id: String, image: MailDraftImage) {
+private fun MailInlineImage(
+    model: MailDraftModel,
+    id: String,
+    revision: String,
+    image: MailDraftImage,
+) {
     val label = image.alt.ifBlank { stringResource(R.string.mail_review_inline_image) }
-    val bytes by
-        produceState<ByteArray?>(null, model, id, image.partId) {
-            value =
-                try {
-                    model.part(id, image.partId, MaxInlineMailPartBytes)
-                } catch (_: ApiFailure) {
-                    null
-                }
-        }
     val context = LocalContext.current
-    val contents = bytes
-    if (contents == null) Text(label, style = MaterialTheme.typography.bodySmall)
-    else {
-        val request =
-            remember(contents, context) {
-                ImageRequest.Builder(context)
-                    .data(contents)
-                    .memoryCachePolicy(CachePolicy.DISABLED)
-                    .diskCachePolicy(CachePolicy.DISABLED)
-                    .build()
-            }
-        AsyncImage(
-            request,
-            label,
-            Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit,
-        )
-    }
+    val request =
+        remember(context, model, id, revision, image.partId) {
+            ImageRequest.Builder(context)
+                .data(MailInlinePart(id, image.partId))
+                .memoryCacheKey("mail/${model.inlineImageCacheScope}/$id/$revision/${image.partId}")
+                .fetcherFactory<MailInlinePart> { part, options, _ ->
+                    Fetcher {
+                        val contents =
+                            withContext(Dispatchers.Main.immediate) {
+                                model.part(part.draftId, part.partId, MaxInlineMailPartBytes)
+                            }
+                        SourceFetchResult(
+                            source = ImageSource(Buffer().write(contents), options.fileSystem),
+                            mimeType = null,
+                            dataSource = DataSource.NETWORK,
+                        )
+                    }
+                }
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .build()
+        }
+    SubcomposeAsyncImage(
+        request,
+        label,
+        Modifier.heightIn(max = 280.dp),
+        contentScale = ContentScale.Inside,
+        loading = { Text(stringResource(R.string.inline_image_loading)) },
+        error = { Text(stringResource(R.string.inline_image_unavailable)) },
+    )
 }
 
 private sealed interface MailPartFile {
