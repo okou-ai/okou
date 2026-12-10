@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.120.0](https://github.com/okou-ai/okou/compare/android-v0.119.0...android-v0.120.0) (2026-12-10)
+
+
+### Features
+
+* **api:** check sent gmail threads for bounces ([#55378](https://github.com/okou-ai/okou/issues/55378)) ([f24ca93](https://github.com/okou-ai/okou/commit/f24ca93b5c66944aa21da26600063cb377f41e5f))
+
+
+### Bug Fixes
+
+* **android:** align read-only share message rendering with conversation transcript ([#55417](https://github.com/okou-ai/okou/issues/55417)) ([ca5a0d9](https://github.com/okou-ai/okou/commit/ca5a0d9676a812f590db1dbadbcfe20907d4df49))
+* **android:** use semibold for active model account status ([#55429](https://github.com/okou-ai/okou/issues/55429)) ([8d84403](https://github.com/okou-ai/okou/commit/8d84403b8bc37487c6c01482c7159f714fd5de0c))
+
 ## [0.119.0](https://github.com/okou-ai/okou/compare/android-v0.118.2...android-v0.119.0) (2026-12-10)
 
 

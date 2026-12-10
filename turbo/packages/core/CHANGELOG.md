@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.934.0](https://github.com/okou-ai/okou/compare/core-v8.933.0...core-v8.934.0) (2026-12-10)
+
+
+### Features
+
+* **api:** check sent gmail threads for bounces ([#55378](https://github.com/okou-ai/okou/issues/55378)) ([f24ca93](https://github.com/okou-ai/okou/commit/f24ca93b5c66944aa21da26600063cb377f41e5f))
+
+
+### Refactoring
+
+* remove ios chat image stacks feature switch ([#55416](https://github.com/okou-ai/okou/issues/55416)) ([9b644aa](https://github.com/okou-ai/okou/commit/9b644aaf23919dfa67284f2d3ae2b6a40396b4ca))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.12.0
+
 ## [8.933.0](https://github.com/okou-ai/okou/compare/core-v8.932.4...core-v8.933.0) (2026-12-10)
 
 

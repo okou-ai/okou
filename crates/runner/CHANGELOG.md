@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.263.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.262.3...runner-rs-v0.263.0) (2026-12-10)
+
+
+### Features
+
+* support expensify partner oauth with local connector accounts ([#55379](https://github.com/okou-ai/okou/issues/55379)) ([8876ecc](https://github.com/okou-ai/okou/commit/8876eccb0c9df5993f3eb7e64b52ee991521e159))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.262.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.262.2...runner-rs-v0.262.3) (2026-12-10)
 
 ### Release Dependencies

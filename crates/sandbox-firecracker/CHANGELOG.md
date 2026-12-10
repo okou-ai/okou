@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.55.2...sandbox-firecracker-v0.56.0) (2026-12-10)
+
+
+### Features
+
+* **cli:** attach managed browsers through runner rpc ([#55413](https://github.com/okou-ai/okou/issues/55413)) ([485c9f4](https://github.com/okou-ai/okou/commit/485c9f4b3dd9c293f62e9b257235a55f5e130db1))
+
 ## [0.55.2](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.55.1...sandbox-firecracker-v0.55.2) (2026-12-10)
 
 

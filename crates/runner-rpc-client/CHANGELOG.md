@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.7...runner-rpc-client-v0.6.0) (2026-12-10)
+
+
+### Features
+
+* **cli:** attach managed browsers through runner rpc ([#55413](https://github.com/okou-ai/okou/issues/55413)) ([485c9f4](https://github.com/okou-ai/okou/commit/485c9f4b3dd9c293f62e9b257235a55f5e130db1))
+
 ## [0.5.7](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.6...runner-rpc-client-v0.5.7) (2026-12-09)
 
 ## [0.5.6](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.5...runner-rpc-client-v0.5.6) (2026-12-06)
