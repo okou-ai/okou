@@ -86,16 +86,16 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerDocumentTemplateCategories]: {
+  [FeatureSwitchKey.ComposerTemplateCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Filter document templates by category in the web chat composer.",
+      "Browse document templates by category and website examples by purpose in the web chat composer.",
     enabled: false,
   },
-  [FeatureSwitchKey.ComposerWebsiteExamples]: {
+  [FeatureSwitchKey.ComposerTrayKindTabs]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse and try website examples by purpose in the chat composer.",
+      "Drop the composer tray's capability tabs; Create and Workflow show their kinds as tabs only when opened as a whole.",
     enabled: false,
   },
   [FeatureSwitchKey.ComposerReport]: {

@@ -7,7 +7,8 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  * and never moves the greeting above it. 240px above the tray's foot is what
  * Find people's two rows of cards take; a catalog taller than that scrolls
  * down inside the window instead of running sideways. Each type opens at its
- * top, so the window is keyed by the type it shows.
+ * top, so the window is keyed by the type it shows. A tray without a header
+ * row gives the window that row's height through `--capability-tray-body`.
  *
  * The window runs down through the tray's bottom padding to the tray's foot,
  * which tucks under the composer: a row that does not fit slides under the
@@ -32,7 +33,10 @@ export function CapabilityTrayBody({
 }) {
   return (
     <ScrollArea.Root
-      className={cn("relative -mx-4 -mt-1 h-61 sm:-mx-5", className)}
+      className={cn(
+        "relative -mx-4 -mt-1 h-[var(--capability-tray-body,15.25rem)] sm:-mx-5",
+        className,
+      )}
     >
       <ScrollArea.Viewport
         focusable={false}

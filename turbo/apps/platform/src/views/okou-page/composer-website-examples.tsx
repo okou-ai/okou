@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { Button, Input, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
@@ -17,22 +16,22 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
-import { TemplateCategoryTabs } from "./template-category-tabs.tsx";
+import {
+  CATEGORY_FILTER_BODY,
+  TemplateCategoryFilter,
+} from "./template-category-filter.tsx";
 
 const EXAMPLE_GRID =
   "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4";
 
 /**
- * Website's examples under their purposes. The purposes take the tray's top
- * edge with the search and the tray's close control; the examples scroll in a
- * taller window below.
+ * Website's examples under their purposes. The purposes and the search share
+ * one line above the examples' window.
  */
 export function ComposerWebsiteExamples({
   signals,
-  closeButton,
 }: {
   readonly signals: ComposerSignals;
-  readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
   const copy = t(
@@ -55,7 +54,7 @@ export function ComposerWebsiteExamples({
       aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col"
     >
-      <TemplateCategoryTabs
+      <TemplateCategoryFilter
         value={category}
         onValueChange={setCategory}
         label={copy.categoryLabel}
@@ -63,10 +62,9 @@ export function ComposerWebsiteExamples({
           return { value, label: copy.categories[value] };
         })}
         search={<WebsiteExampleSearch filters={filters} label={copy.search} />}
-        actions={closeButton}
       >
         <TabsContent value={category} className="min-w-0">
-          <CapabilityTrayBody className="h-[min(46dvh,25rem)]">
+          <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
             <div className="@container">
               {isLoading ? (
                 <div className={EXAMPLE_GRID}>
@@ -123,7 +121,7 @@ export function ComposerWebsiteExamples({
             </div>
           </CapabilityTrayBody>
         </TabsContent>
-      </TemplateCategoryTabs>
+      </TemplateCategoryFilter>
     </section>
   );
 }

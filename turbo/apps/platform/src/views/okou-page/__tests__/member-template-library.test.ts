@@ -114,7 +114,7 @@ async function library(
     context,
     path: "/chats/" + THREAD_ID,
     featureSwitches: {
-      [FeatureSwitchKey.ComposerDocumentTemplateCategories]:
+      [FeatureSwitchKey.ComposerTemplateCategories]:
         options.documentCategories ?? false,
     },
   });

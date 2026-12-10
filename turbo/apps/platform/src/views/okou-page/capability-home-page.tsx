@@ -192,7 +192,7 @@ function ExploreLink() {
 
 /**
  * Workflow offers its three kinds; a click elsewhere on the card opens the
- * first, Scheduled.
+ * first, Scheduled, with the kinds as the tray's tabs.
  */
 function WorkflowCapabilityCard({
   signals,
@@ -211,7 +211,11 @@ function WorkflowCapabilityCard({
     >
       <CapabilityCardCover
         onClick={() => {
-          swap({ kind: "workflow", workflow: WORKFLOW_KINDS[0].kind });
+          swap({
+            kind: "workflow",
+            workflow: WORKFLOW_KINDS[0].kind,
+            kinds: true,
+          });
         }}
       />
       <CapabilityArt card="workflow" />
@@ -278,7 +282,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
       >
         <CapabilityCardCover
           onClick={() => {
-            swap({ kind: "task", task: CREATE_TASKS[0].task });
+            swap({ kind: "task", task: CREATE_TASKS[0].task, kinds: true });
           }}
         />
         <CapabilityArt card="create" />

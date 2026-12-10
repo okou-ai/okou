@@ -22,21 +22,19 @@ async function setupWebsitePage() {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerWebsiteExamples]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerTemplateCategories]: true,
+      [FeatureSwitchKey.ComposerTrayKindTabs]: true,
+    },
   });
 }
 
+/** Create opened as a whole, on its Website tab. */
 async function openWebsite() {
   await clickComposerAddMenuItem("Create");
-  // While Website is the composer's task, Create returns straight to its
-  // examples, whose purposes stand in for the type tabs.
-  const examples = screen.queryByRole("region", { name: "Website examples" });
-  if (examples) {
-    return examples;
-  }
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  const website = await findAction("radio", "Website", types);
-  if (website.getAttribute("aria-checked") !== "true") {
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  const website = await findAction("tab", "Website", types);
+  if (website.getAttribute("aria-selected") !== "true") {
     click(website);
   }
   return await screen.findByRole("region", { name: "Website examples" });
@@ -53,15 +51,11 @@ test("the purpose filters use the catalog's covers, full previews and template I
   await fill(editor, "Make it bilingual.");
   const gallery = await openWebsite();
   await within(gallery).findByText("Court and lesson booking");
-  // The purposes, the search and the close control take the tray's top edge
-  // in place of the capability and type tabs.
+  // The purposes and the search narrow the examples from the panel's first
+  // line, under Create's type tabs rather than the capability tabs.
   expect(
     within(gallery).getByRole("tablist", { name: "Website purpose" }),
   ).toBeVisible();
-  expect(getNamedButton("All capabilities", gallery)).toBeVisible();
-  expect(
-    screen.queryByRole("radiogroup", { name: "Create" }),
-  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
   ).not.toBeInTheDocument();
@@ -171,17 +165,52 @@ test("a new catalog entry is visible and selectable before it has localized exam
   });
 });
 
-test("Create opens on its type tabs once Website is no longer the composer's task", async () => {
+test("Create reopens on Website among its type tabs after Research", async () => {
   mockTemplateChat();
   await setupWebsitePage();
   await openWebsite();
-  // Research keeps Website as Create's last type, but Create returns to its
-  // type tabs rather than to a tray without them.
+  // Research is opened on its own: its cards, without tabs or a header line.
   await clickComposerAddMenuItem("Research");
-  await screen.findByRole("tablist", { name: "Explore Okou capabilities" });
+  const research = await screen.findByRole("region", { name: "Research" });
+  expect(screen.queryByRole("tablist", { name: "Create" })).toBeNull();
+  expect(
+    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
+  ).toBeNull();
+  expect(
+    within(research).queryByText("Traffic, ads, products, topics"),
+  ).not.toBeInTheDocument();
   await clickComposerAddMenuItem("Create");
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  await expect(findAction("tab", "Website", types)).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(
-    findAction("radio", "Presentation", types),
-  ).resolves.toHaveAttribute("aria-checked", "true");
+    screen.findByRole("region", { name: "Website examples" }),
+  ).resolves.toBeVisible();
+});
+
+test("Website from the Create card shows only its examples and closes from the tray's top row", async () => {
+  mockTemplateChat();
+  await setupWebsitePage();
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(getNamedButton("Website", create));
+  await screen.findByRole("region", { name: "Website examples" });
+  // The card has given way to the tray, which keeps Create's name.
+  const tray = screen.getByRole("region", { name: "Create" });
+  expect(within(tray).queryByText("Website", { exact: true })).toBeNull();
+  expect(screen.queryByRole("tablist", { name: "Create" })).toBeNull();
+  click(getNamedButton("All capabilities", tray));
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("region", { name: "Website examples" }),
+    ).toBeNull();
+  });
+  await expect(
+    findAction(
+      "button",
+      "Website",
+      screen.getByRole("region", { name: "Create" }),
+    ),
+  ).resolves.toBeVisible();
 });

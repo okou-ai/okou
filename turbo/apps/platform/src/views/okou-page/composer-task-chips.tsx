@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
 import { TabsContent } from "@okouai/ui";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
-import { TemplateCategoryTabs } from "./template-category-tabs.tsx";
+import {
+  CATEGORY_FILTER_BODY,
+  TemplateCategoryFilter,
+} from "./template-category-filter.tsx";
 import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
@@ -376,15 +378,13 @@ function ComposerDocumentRecommendations({
 
 /**
  * Document's covers sorted into the catalog's categories, with Custom for the
- * member's own uploads when there are any. The categories take the tray's top
- * edge, so the tray's close control ends their row.
+ * member's own uploads when there are any. The categories narrow the covers
+ * from one line above their window.
  */
 export function ComposerDocumentTemplateCategories({
   signals,
-  closeButton,
 }: {
   readonly signals: ComposerSignals;
-  readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
   const templates = useCustomTemplateRecommendations(signals, "document");
@@ -435,7 +435,7 @@ export function ComposerDocumentTemplateCategories({
       aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col"
     >
-      <TemplateCategoryTabs
+      <TemplateCategoryFilter
         defaultValue="all"
         label={t(($) => {
           return $.ideation.categoryFilter;
@@ -443,7 +443,6 @@ export function ComposerDocumentTemplateCategories({
         categories={panels.map(({ category }) => {
           return { value: category, label: categoryLabels[category] };
         })}
-        actions={closeButton}
       >
         {panels.map((panel) => {
           return (
@@ -452,13 +451,13 @@ export function ComposerDocumentTemplateCategories({
               value={panel.category}
               className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
             >
-              <CapabilityTrayBody>
+              <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
                 <ComposerDocumentTemplateRail signals={signals} {...panel} />
               </CapabilityTrayBody>
             </TabsContent>
           );
         })}
-      </TemplateCategoryTabs>
+      </TemplateCategoryFilter>
     </div>
   );
 }

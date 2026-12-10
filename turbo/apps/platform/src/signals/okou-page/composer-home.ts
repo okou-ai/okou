@@ -21,11 +21,23 @@ export type HomeTrayKind = HomeExploreKind | "quickActions";
 export type HomeCapability = HomeTrayKind | "create" | "workflow";
 type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
 
-/** What a capability card or the tray's close control swaps the home to. */
+/**
+ * What a capability card or the tray's close control swaps the home to. A
+ * card opened as a whole offers its capability's kinds as the tray's tabs;
+ * one of its choices opens that kind on its own.
+ */
 export type HomeSwap =
   | { readonly kind: "explore"; readonly explore: HomeExploreKind }
-  | { readonly kind: "task"; readonly task: ComposerTask }
-  | { readonly kind: "workflow"; readonly workflow: HomeWorkflowKind }
+  | {
+      readonly kind: "task";
+      readonly task: ComposerTask;
+      readonly kinds?: boolean;
+    }
+  | {
+      readonly kind: "workflow";
+      readonly workflow: HomeWorkflowKind;
+      readonly kinds?: boolean;
+    }
   | { readonly kind: "close" };
 
 /** The view transition type the home's cards-to-tray swap runs under. */
@@ -136,6 +148,7 @@ function createHomeSwapCommand(
   home: {
     readonly openExplore$: Command<void, [HomeExploreKind]>;
     readonly openWorkflow$: Command<void, [HomeWorkflowKind]>;
+    readonly offerKinds$: Command<void, [boolean]>;
     readonly close$: Command<Promise<void>, [AbortSignal]>;
   },
   openTask$: Command<void, [ComposerTask]>,
@@ -152,10 +165,12 @@ function createHomeSwapCommand(
         }
         case "task": {
           set(openTask$, change.task);
+          set(home.offerKinds$, change.kinds === true);
           break;
         }
         case "workflow": {
           set(home.openWorkflow$, change.workflow);
+          set(home.offerKinds$, change.kinds === true);
           break;
         }
         case "close": {
@@ -210,6 +225,23 @@ function createRememberedCreationTaskSignals(
   return { task$, remember$ };
 }
 
+/**
+ * Whether the open tray offers its capability's kinds as tabs. Opening Create
+ * or Workflow as a whole offers them; opening one of their kinds directly, from
+ * a card's choice or a type the slash search found, keeps the tray to that
+ * kind. Only the tray without capability tabs reads it.
+ */
+function createKindTabsSignals() {
+  const internalOffered$ = state(true);
+  const kindTabs$ = computed((get) => {
+    return get(internalOffered$);
+  });
+  const offerKinds$ = command(({ set }, offered: boolean) => {
+    set(internalOffered$, offered);
+  });
+  return { kindTabs$, offerKinds$ };
+}
+
 function createTrayDismissActions(
   internalVisible$: State<boolean>,
   internalMenuOpen$: State<boolean>,
@@ -258,6 +290,7 @@ function createHomeDiscoverySignals(
   const internalExploreKind$ = state<HomeTrayKind | null>(null);
   const internalWorkflowKind$ = state<HomeWorkflowKind>("scheduled");
   const creationTask = createRememberedCreationTaskSignals(selectedTask$);
+  const kindTabs = createKindTabsSignals();
   const task$ = computed((get) => {
     return get(internalVisible$)
       ? (get(internalExploreKind$) ?? get(selectedTask$))
@@ -335,13 +368,13 @@ function createHomeDiscoverySignals(
           set(openTask$, task);
         }
       }
+      set(kindTabs.offerKinds$, target === "create" || target === "workflow");
       await set(layout.sync$, signal);
     },
   );
   return {
     task$,
-    /** The Create type that Create's own entry reopens. */
-    creationTask$: creationTask.task$,
+    ...kindTabs,
     menuTask$,
     menuRevision$,
     layout,

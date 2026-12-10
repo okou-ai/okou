@@ -2,7 +2,10 @@ import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
-import { findAction } from "./connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import {
   captureTemplateSubmission,
@@ -157,14 +160,21 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(text: string, showDocumentCategories = false) {
+async function draft(
+  text: string,
+  switches: {
+    readonly categories?: boolean;
+    readonly kindTabs?: boolean;
+  } = {},
+) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.ComposerDocumentTemplateCategories]:
-        showDocumentCategories,
+      [FeatureSwitchKey.ComposerTemplateCategories]:
+        switches.categories ?? false,
+      [FeatureSwitchKey.ComposerTrayKindTabs]: switches.kindTabs ?? false,
     },
   });
   const editor = await findComposerEditor();
@@ -178,7 +188,7 @@ async function documentPicker() {
 
 test("chat-composer-document-templates-002 sends Sidebar report with the existing brief only after submission", async () => {
   const brief = "Explain this proposal to my client.";
-  const { chat, editor } = await draft(brief, true);
+  const { chat, editor } = await draft(brief, { categories: true });
   const picker = await documentPicker();
   const categories = within(
     await picker.findByRole("tablist", { name: "Filter by category" }),
@@ -236,27 +246,35 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
   });
 });
 
-test("chat-composer-document-templates-006 Document's categories replace the tray's tabs, and Create still opens on its types", async () => {
-  await draft("Keep this draft", true);
-  const picker = await openTemplateRecommendations("Document");
-  await within(picker).findByRole("tablist", { name: "Filter by category" });
-  expect(getNamedButton("All capabilities", picker)).toBeVisible();
-  expect(
-    screen.queryByRole("radiogroup", { name: "Create" }),
-  ).not.toBeInTheDocument();
+test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
+  await draft("Keep this draft", { categories: true, kindTabs: true });
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
   expect(
     screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
   ).not.toBeInTheDocument();
+  click(await findAction("tab", "Document", types));
+  const picker = await screen.findByRole("group", {
+    name: "Document templates",
+  });
+  await within(picker).findByRole("tablist", { name: "Filter by category" });
+  expect(getAction("tab", "Document", types)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 
-  // Leaving for Research keeps Document as Create's last type, but Create
-  // returns to its type tabs rather than to a tray without them.
-  await clickComposerAddMenuItem("Research");
-  await screen.findByRole("tablist", { name: "Explore Okou capabilities" });
-  await clickComposerAddMenuItem("Create");
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  await expect(
-    findAction("radio", "Presentation", types),
-  ).resolves.toHaveAttribute("aria-checked", "true");
+  // The close control ends the tabs' row; the home's cards come back.
+  click(getNamedButton("All capabilities"));
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(getNamedButton("Document", create));
+  await screen.findByRole("tablist", { name: "Filter by category" });
+  // The card has given way to the tray, which keeps Create's name.
+  const tray = screen.getByRole("region", { name: "Create" });
+  expect(getNamedButton("All capabilities", tray)).toBeVisible();
+  expect(
+    screen.queryByRole("tablist", { name: "Create" }),
+  ).not.toBeInTheDocument();
+  expect(within(tray).queryByText("Document", { exact: true })).toBeNull();
 });
 
 async function openDocumentTray() {
