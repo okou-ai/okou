@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">오픈소스 라이선스</string>
     <string name="settings_licenses_search">라이선스 검색</string>
     <string name="settings_licenses_empty">일치하는 라이선스가 없습니다</string>
-    <string name="settings_licenses_unavailable">앱에 포함된 라이선스를 읽을 수 없습니다.</string>
+    <string name="settings_licenses_unavailable">앱에 포함된 라이선스를 읽을 수 없습니다</string>
     <string name="settings_license_name">라이선스</string>
     <string name="settings_license_copyright">저작권</string>
     <string name="settings_license_artifacts">아티팩트</string>

@@ -570,6 +570,7 @@ visible label or parent semantics.
 | Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |
+| Open source licenses                                                           | `description`                                                                                |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
 
