@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.historyEventWire
 import androidx.compose.runtime.snapshots.Snapshot
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -26,10 +28,53 @@ class ConversationFindTest {
         ConversationFindTextCache(folder).use { cache ->
             assertEquals(before, cache.text("reply") { before })
             assertEquals(before, cache.text("reply") { error("Overflow text was parsed again") })
-            cache.forImageNames(mapOf("source" to "new name"))
+            cache.forRenderInputs(mapOf("source" to "new name"), null)
             assertEquals(after, cache.text("reply") { after })
         }
         assertTrue(folder.list().orEmpty().isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun changingTimeFormatReindexesTheCurrentFindQuery() = runTest {
+        val event = HistoryEvent.decode(historyEventWire(seq = 1))
+        val reply =
+            HistoryMessage(
+                event.id,
+                event.runId,
+                HistoryRole.Assistant,
+                listOf(
+                    HistoryBlock(
+                        HistoryBlockKind.Text,
+                        "At <time datetime=\"2026-02-02T18:30Z\">fallback</time>.",
+                    ),
+                ),
+            )
+        val transcript =
+            projectHistory(
+                    HistoryCheckpoint(
+                        event.threadId,
+                        listOf(event),
+                        HistoryCursor(event.id, event.seqId),
+                    ),
+                )
+                .copy(messages = listOf(reply))
+        val visit = ConversationFindVisit(transcript, listOf(event), false, false)
+        val timeFormats = MutableStateFlow(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        visit.commitQuery("18:30")
+        backgroundScope.launch(dispatcher) {
+            visit.search(dispatcher = dispatcher, timeFormats = timeFormats)
+        }
+        runCurrent()
+        assertEquals(event.id, visit.results?.single()?.id)
+
+        timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
+        runCurrent()
+        assertEquals(emptyList<FindResult>(), visit.results)
+        Snapshot.withMutableSnapshot { visit.commitQuery("10:30") }
+        runCurrent()
+        assertEquals("At 10:30.", visit.results?.single()?.text)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -33,6 +33,7 @@
     <string name="auth_switch_workspace_pending">Beralih ruang kerja</string>
     <string name="auth_switch_workspace_failed">Tidak dapat beralih ke ruang kerja ini.</string>
     <string name="browser_unavailable">Browser tidak dapat dibuka</string>
+    <string name="mail_app_unavailable">Aplikasi email tidak dapat dibuka</string>
     <string name="preference_color_theme">Tema warna</string>
     <string name="preference_language">Bahasa</string>
     <string name="palette_default">Default</string>

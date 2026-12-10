@@ -925,6 +925,7 @@ internal fun OkouApp(
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
     val browserUnavailable = stringResource(R.string.browser_unavailable)
+    val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
 
     fun retireLinkPages(links: List<ConversationLinkReturn>) {
         for (link in links) {
@@ -1696,6 +1697,7 @@ internal fun OkouApp(
             is ConversationLink.Workflow ->
                 workflows != null &&
                     workflowInput?.value?.catalogFailure != WorkflowReadFailure.Unavailable
+            is ConversationLink.Mail,
             is ConversationLink.Web -> true
         }
     }
@@ -1706,6 +1708,12 @@ internal fun OkouApp(
         fromArtifact: Boolean = false,
     ) {
         when (link) {
+            is ConversationLink.Mail -> {
+                val threadId = (target as? WorkspaceTarget.Chat)?.id
+                if (!openMailLink(context, link.uri) && threadId != null) {
+                    showConversationNavigationError(threadId, mailAppUnavailable)
+                }
+            }
             is ConversationLink.Workflow -> {
                 val current = thread ?: return
                 if (!canOpenTriggerLink(link)) {

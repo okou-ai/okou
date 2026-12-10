@@ -75,7 +75,7 @@ private class MarkdownExcerpt(
     fun append(node: Node, escapes: List<Int> = emptyList(), inImageDescription: Boolean = false) {
         when (node) {
             is Text -> appendText(node.literal, node.sourceSpans, escapes)
-            is BareConversationLink -> appendText(node.destination, node.sourceSpans, escapes)
+            is BareConversationLink -> appendText(node.raw, node.sourceSpans, escapes)
             is Code -> appendCode(node, escapes)
             is FencedCodeBlock ->
                 appendLines(node.literal, node.sourceSpans, escapes, skipLines = 1)

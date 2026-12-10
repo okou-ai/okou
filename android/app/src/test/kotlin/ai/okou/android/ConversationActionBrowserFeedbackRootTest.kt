@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.height
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,6 +24,30 @@ import org.robolectric.annotation.Config
     application = ChatListDraftApplication::class,
 )
 internal class ConversationActionBrowserFeedbackRootTest : ChatListRootTestFixture() {
+    @Test
+    fun missingEmailAppShowsFeedbackInTheOriginatingConversation() {
+        val app = compose.activity.application as ChatListApplication
+        app.fixture.historyReply = "Contact [Email support](mailto:support@example.org)."
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithText("Personal chat").performClick()
+        val reply = "Contact Email support."
+        compose.waitUntilExactlyOneExists(hasText(reply), 10_000)
+
+        val android = shadowOf(app)
+        android.checkActivities(true)
+        try {
+            compose.onNodeWithText(reply).performFirstLinkClick()
+            val feedback =
+                hasText(app.getString(R.string.mail_app_unavailable)) and
+                    hasAnyAncestor(hasTestTag("conversation_feedback"))
+            compose.waitUntilExactlyOneExists(feedback, 10_000)
+            compose.onNode(feedback).assertIsDisplayed()
+        } finally {
+            android.checkActivities(false)
+        }
+    }
+
     @Test
     fun missingBrowserLeavesTheWalletCardInPlaceAndShowsConversationFeedback() {
         val app = compose.activity.application as ChatListApplication

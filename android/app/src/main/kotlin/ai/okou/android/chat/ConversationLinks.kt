@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,6 +44,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import java.net.URI
+import java.net.URISyntaxException
+import java.net.URLDecoder
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -50,6 +55,8 @@ internal const val ConversationLinkAnnotation = "conversation-link"
 
 internal sealed interface ConversationLink {
     data class Web(val url: HttpUrl, val hasParentTraversal: Boolean = false) : ConversationLink
+
+    data class Mail(val uri: String) : ConversationLink
 
     data class Chat(val threadId: String, val anchor: MessageLinkAnchor?) : ConversationLink
 
@@ -77,6 +84,9 @@ internal fun conversationLink(
     webOrigin: String,
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): ConversationLink? {
+    if (value.startsWith("mailto:", ignoreCase = true)) {
+        return parseMailtoUri(value)?.let { ConversationLink.Mail(it) }
+    }
     val relative = TrustedPlatformUrls.isTrustedPlatformRelativePath(value)
     val parsed =
         TrustedPlatformUrls.parseHttpUrl(
@@ -98,6 +108,37 @@ internal fun conversationLink(
         return ConversationLink.Chat(threadId, anchor)
     }
     return ConversationLink.Web(url, parsed.hasParentTraversal)
+}
+
+private val mailLocalAtom = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
+private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+private fun parseMailtoUri(value: String): String? {
+    if (value.any { it.isWhitespace() || it.isISOControl() }) return null
+    val uri =
+        try {
+            URI(value)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+    if (uri.rawFragment != null || !uri.isOpaque) return null
+    val raw = uri.rawSchemeSpecificPart
+    val recipients = raw.substringBefore('?').split(',')
+    if (
+        recipients.any {
+            // RFC 6068 uses percent encoding. Preserve '+' in the local part.
+            !isMailAddress(URLDecoder.decode(it.replace("+", "%2B"), "UTF-8"))
+        }
+    )
+        return null
+    return "mailto:$raw"
+}
+
+private fun isMailAddress(value: String): Boolean {
+    val at = value.indexOf('@')
+    if (at !in 1..64 || value.length - at - 1 !in 1..253) return false
+    return value.substring(0, at).split('.').all { mailLocalAtom.matches(it) } &&
+        value.substring(at + 1).split('.').all { mailDomainLabel.matches(it) }
 }
 
 internal data class ConversationLinkActions(
@@ -150,29 +191,41 @@ internal fun ConversationLinkText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
 ) {
-    val annotations =
+    val links =
         remember(text, actions != null) {
             if (actions == null) emptyList()
-            else text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length)
+            else
+                text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).mapNotNull {
+                    range ->
+                    conversationLink(range.item)?.let { range to it }
+                }
         }
-    if (actions == null || annotations.isEmpty()) {
+    val colors =
+        remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
+    if (links.isEmpty() && colors.isEmpty()) {
         Text(text, modifier, style = style, textAlign = alignment)
         return
     }
     val onSurface = MaterialTheme.colorScheme.onSurface
     val focusFill = onSurface.copy(alpha = 0.16f)
-    val focus = remember { FocusRequester() }
+    val focus = if (links.isNotEmpty()) remember { FocusRequester() } else null
     val latestActions = rememberUpdatedState(actions)
-    val links =
-        remember(annotations) {
-            annotations.mapNotNull { range -> conversationLink(range.item)?.let { range to it } }
-        }
     val rendered =
-        remember(text, links, onSurface, key) {
+        remember(text, links, colors, onSurface, key, focus) {
             buildAnnotatedString {
                 var start = 0
+                var swatch = 0
+                fun appendProse(end: Int) {
+                    while (swatch < colors.size && colors[swatch].end <= end) {
+                        val range = colors[swatch++]
+                        append(text.subSequence(start, range.end))
+                        appendInlineContent(range.item, "\u2060")
+                        start = range.end
+                    }
+                    append(text.subSequence(start, end))
+                }
                 for ((range, link) in links) {
-                    append(text.subSequence(start, range.start))
+                    appendProse(range.start)
                     val chat = link is ConversationLink.Chat
                     val opensInApp = chat || messageArtifactLink(range.item) != null
                     val struckThrough =
@@ -198,10 +251,12 @@ internal fun ConversationLinkText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            if (opensInApp || latestActions.value.isNativeMail(link)) {
-                                focus.saveFocusedChild()
+                            latestActions.value?.let { current ->
+                                if (opensInApp || current.isNativeMail(link)) {
+                                    focus?.saveFocusedChild()
+                                }
+                                current.open(link, key)
                             }
-                            latestActions.value.open(link, key)
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
@@ -209,33 +264,47 @@ internal fun ConversationLinkText(
                     }
                     start = range.end
                 }
-                append(text.subSequence(start, text.length))
+                appendProse(text.length)
             }
         }
-    var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
+    val swatchBorder =
+        if (colors.isEmpty()) Color.Unspecified
+        else style.color.takeOrElse { LocalContentColor.current }.copy(alpha = 0.6f)
     val icons =
-        remember(density, onSurface) {
-            mapOf(
-                ChatLinkIcon to
-                    InlineTextContent(
-                        with(density) {
-                            Placeholder(
-                                20.dp.toSp(),
-                                16.dp.toSp(),
-                                PlaceholderVerticalAlign.TextCenter,
+        remember(density, onSurface, colors, swatchBorder, links) {
+            buildMap {
+                if (links.any { (_, link) -> link is ConversationLink.Chat }) {
+                    put(
+                        ChatLinkIcon,
+                        InlineTextContent(
+                            with(density) {
+                                Placeholder(
+                                    20.dp.toSp(),
+                                    16.dp.toSp(),
+                                    PlaceholderVerticalAlign.TextCenter,
+                                )
+                            },
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_chat),
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 4.dp),
+                                tint = onSurface,
                             )
                         },
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_chat),
-                            contentDescription = null,
-                            modifier = Modifier.padding(end = 4.dp),
-                            tint = onSurface,
-                        )
-                    },
-            )
+                    )
+                }
+                for (hex in colors.map { it.item }.distinct()) {
+                    put(hex, markdownColorSwatch(hex, swatchBorder))
+                }
+            }
         }
+    if (focus == null || actions == null) {
+        Text(rendered, modifier, style = style, textAlign = alignment, inlineContent = icons)
+        return
+    }
+    var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
     LaunchedEffect(actions.restoreKey, key) {
         if (actions.restoreKey == key) {
             if (!focus.restoreFocusedChild()) focus.requestFocus()

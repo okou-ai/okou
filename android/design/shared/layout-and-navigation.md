@@ -70,6 +70,10 @@ loading and errors. Verify authorization outcomes against the original attempt.
 The website artifact preview's explicit `Open in browser` action hands off
 the published site to the system browser.
 
+Conversation email links use Android's `ACTION_SENDTO` with the `mailto:`
+destination. If Android cannot open an email app, show
+`Couldn’t open an email app.` in the originating conversation Snackbar.
+
 If Android cannot launch the link, use the
 [shared browser error copy](state-and-feedback.md#error-copy-and-formatting).
 Show it in the [originating Snackbar](state-and-feedback.md#snackbar-and-undo)
