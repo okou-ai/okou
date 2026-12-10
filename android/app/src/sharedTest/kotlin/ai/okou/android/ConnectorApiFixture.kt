@@ -622,7 +622,7 @@ internal class ConnectorApiFixture(
                 if (parts.getOrNull(3) == "permissions") {
                     if (denyPermissionReads) return rejected(403)
                     if (failPermissionReads) return rejected(503).setHeader("Retry-After", 0)
-                    val customNames = firewallCatalogNamesForSlug?.invoke(slug)
+                    val customNames = firewallCatalogNamesForSlug?.invoke(entry.slug)
                     val items =
                         if (customNames != null) {
                             customNames.joinToString(",") {

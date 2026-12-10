@@ -256,9 +256,10 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         val gate = CountDownLatch(1)
         withModel("gmail") { fixture, model ->
             fixture.rejectOverviewStatus = 403
-            fixture.accountsReplyGate = gate
             model.pause()
             model.resume()
+            model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+            fixture.accountsReplyGate = gate
             model.select(CONNECTOR_CALENDAR)
             model.showPermissions()
             try {
