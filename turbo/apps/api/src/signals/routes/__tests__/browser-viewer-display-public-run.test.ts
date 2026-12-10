@@ -256,10 +256,7 @@ test(
     );
     await accept(client.close({ headers, params, body: {} }), [404]);
     await finish(run.execution, true);
-    const ended = await accept(
-      client.use({ headers: runBearer(run.execution), body: {} }),
-      [409],
-    );
+    const ended = await accept(client.lease({ headers, body: {} }), [409]);
     expect(ended.body.error.code).toBe("BROWSER_RUN_ENDED");
     expect(windowOf(await open(owned.actor, run.threadId))).toStrictEqual(
       runWindow,

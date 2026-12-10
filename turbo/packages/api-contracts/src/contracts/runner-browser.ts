@@ -1,11 +1,7 @@
-import { literal, object, url, uuid, type infer as zInfer } from "zod";
+import { literal, object, string, url, uuid, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
-import {
-  browserActiveSessionSchema,
-  browserCreateRequestSchema,
-  browserExtensionSchema,
-} from "./browser";
+import { browserActiveSessionSchema, browserExtensionSchema } from "./browser";
 import { apiErrorSchema } from "./errors";
 import { runnerHeartbeatGenerationSchema } from "./runner-primitives";
 
@@ -34,6 +30,14 @@ const runnerBrowserRequestSchema = object({
   runnerIdentity: runnerBrowserIdentitySchema,
 }).strict();
 
+export const runnerBrowserCreateInputSchema = object({
+  name: string().trim().min(1).max(64).optional(),
+}).strict();
+
+export type RunnerBrowserCreateInput = zInfer<
+  typeof runnerBrowserCreateInputSchema
+>;
+
 const runnerBrowserConnectionSchema = object({
   browser: browserActiveSessionSchema,
   cdpUrl: url()
@@ -46,6 +50,10 @@ const runnerBrowserConnectionSchema = object({
     }),
   extension: browserExtensionSchema,
 }).strict();
+
+export type RunnerBrowserConnection = zInfer<
+  typeof runnerBrowserConnectionSchema
+>;
 
 const browserErrorResponses = {
   400: apiErrorSchema,
@@ -76,9 +84,9 @@ export const runnerBrowserContract = c.router({
     path: "/api/runners/runs/:runId/browser/create",
     headers: authHeadersSchema,
     pathParams: runnerBrowserRunParamsSchema,
-    body: runnerBrowserRequestSchema.extend({
-      name: browserCreateRequestSchema.shape.name.removeDefault().optional(),
-    }),
+    body: runnerBrowserRequestSchema.extend(
+      runnerBrowserCreateInputSchema.shape,
+    ),
     responses: {
       201: runnerBrowserConnectionSchema,
       ...browserErrorResponses,
