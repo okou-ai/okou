@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.PermissionDuration
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -97,7 +98,7 @@ class ConnectorConversationServiceTest {
             )
             ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
                 assertEquals(
-                    mapOf("repo:write" to false),
+                    mapOf("repo:write" to ConnectorPermissionGrant(false, null)),
                     ConnectorService(api)
                         .conversation
                         .patch("github", listOf("repo:write"), false, PermissionDuration.Day),
@@ -128,7 +129,12 @@ class ConnectorConversationServiceTest {
                 val observed = service.grants("github")
                 val saved =
                     service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
-                assertEquals(List(2) { mapOf("repo:read" to true) }, listOf(observed, saved))
+                val expected =
+                    mapOf(
+                        "repo:read" to
+                            ConnectorPermissionGrant(true, Instant.parse("2000-01-01T01:00:00Z")),
+                    )
+                assertEquals(listOf(expected, expected), listOf(observed, saved))
             }
         }
     }

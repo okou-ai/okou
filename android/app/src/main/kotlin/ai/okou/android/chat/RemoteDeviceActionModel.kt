@@ -12,9 +12,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -44,6 +47,7 @@ internal constructor(
     private val onContinuationAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: List<Entry> = emptyList(),
+    private val clock: Clock = Clock.System,
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -103,6 +107,8 @@ internal constructor(
     private val mutable =
         MutableStateFlow(Snapshot(entries = recoveredEntries.associateBy { it.request.key }))
     private var directoryInvalidated = false
+    private var grantRevision = 0L
+    private var expiry: Job? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
     internal val state = mutable.asStateFlow()
 
@@ -137,14 +143,19 @@ internal constructor(
     }
 
     internal fun activate(request: RemoteDeviceRequest) {
-        val firstVisibleCard = visible.keys.isEmpty()
+        if (mutable.value.requestPhase(request) == Phase.Unavailable) return
+        val firstVisibleCard =
+            visible.keys.none { mutable.value.requestPhase(it) != Phase.Unavailable }
         if (!visible.enter(request)) return
-        if (firstVisibleCard && mutable.value.requestPhase(request) != Phase.Unavailable)
-            invalidateDirectory()
+        if (firstVisibleCard) invalidateDirectory()
+        updateExpiry()
         prepare(request)
     }
 
-    internal fun deactivate(request: RemoteDeviceRequest) = visible.leave(request)
+    internal fun deactivate(request: RemoteDeviceRequest) {
+        visible.leave(request)
+        updateExpiry()
+    }
 
     private fun prepare(request: RemoteDeviceRequest) {
         val phase = mutable.value.requestPhase(request)
@@ -185,47 +196,120 @@ internal constructor(
 
     private fun refreshDirectory() {
         if (mutable.value.directoryStatus == DirectoryStatus.Loading) return
-        val previousDevices = mutable.value.devices
         mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
         viewModelScope.launch {
-            try {
+            do {
+                val revision = grantRevision
                 val directory =
-                    readWithBoundedRetry({ viewModelScope.isActive }) {
-                        remoteDevices.remoteDeviceDirectory()
+                    try {
+                        readWithBoundedRetry({ viewModelScope.isActive }) {
+                            remoteDevices.remoteDeviceDirectory()
+                        }
+                    } catch (failure: ApiFailure) {
+                        reportSessionFailure(failure)
+                        null
                     }
-                mutable.update {
-                    it.copy(
-                        devices =
-                            if (it.devices === previousDevices)
-                                directory.devices.associateBy { device ->
-                                    device.id
-                                }
-                            else it.devices,
-                        directoryStatus = DirectoryStatus.Ready,
-                    )
-                }
-            } catch (failure: ApiFailure) {
-                reportSessionFailure(failure)
-                mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
-            }
-            if (directoryInvalidated) {
+                val readAgain = directoryInvalidated && visible.keys.isNotEmpty()
                 directoryInvalidated = false
-                if (viewModelScope.isActive && visible.keys.isNotEmpty()) refreshDirectory()
-            }
+                val status =
+                    when {
+                        readAgain -> DirectoryStatus.Loading
+                        directory == null -> DirectoryStatus.Failed
+                        else -> DirectoryStatus.Ready
+                    }
+                val devices =
+                    directory
+                        ?.devices
+                        ?.associateBy { it.id }
+                        .takeIf {
+                            revision == grantRevision
+                        }
+                publishDirectory(devices ?: mutable.value.devices, status)
+            } while (readAgain && viewModelScope.isActive)
         }
+    }
+
+    private fun publishDirectory(
+        devices: Map<String, RemoteDeviceDirectoryDevicesItem>,
+        status: DirectoryStatus,
+    ) {
+        val now = clock.now()
+        mutable.update { snapshot ->
+            val resolved =
+                visible.keys
+                    .filter {
+                        snapshot.requestPhase(it) == Phase.ApprovalUnconfirmed &&
+                            devices[it.deviceId]?.hasActiveAccess(now) == true
+                    }
+                    .associate { it.key to Entry(it, Phase.Ready) }
+            snapshot.copy(
+                devices = devices,
+                directoryStatus = status,
+                entries = if (resolved.isEmpty()) snapshot.entries else snapshot.entries + resolved,
+            )
+        }
+        updateExpiry()
+    }
+
+    private fun updateExpiry() {
+        expiry?.cancel()
+        expiry = null
+        val now = clock.now()
+        val snapshot = mutable.value
+        val deadline =
+            visible.keys
+                .asSequence()
+                .filter { snapshot.requestPhase(it) != Phase.Unavailable }
+                .mapNotNull { snapshot.devices[it.deviceId]?.activeExpiry() }
+                .filter { it > now }
+                .minOrNull() ?: return
+        expiry = viewModelScope.launch {
+            delay(deadline - now)
+            expiry = null
+            val elapsed = clock.now()
+            val state = mutable.value
+            val expired =
+                state.devices.filterValues {
+                    it.activeExpiry()?.let { time -> time <= elapsed } == true
+                }
+            val devices =
+                state.devices +
+                    expired.mapValues { (_, device) ->
+                        device.copy(accessAllowed = false)
+                    }
+            publishDirectory(devices, state.directoryStatus)
+        }
+    }
+
+    internal fun continueAccess(request: RemoteDeviceRequest) {
+        val prompt = request.callbackPrompt ?: return
+        val snapshot = mutable.value
+        if (
+            snapshot.directoryStatus != DirectoryStatus.Ready ||
+                snapshot.phase(request, clock.now()) != Phase.Allowed
+        )
+            return
+        setPhase(request, Phase.Continuing)
+        viewModelScope.launch { continueChat(request, prompt, recheckGrant = true) }
     }
 
     internal fun allow(request: RemoteDeviceRequest) {
         val snapshot = mutable.value
+        val phase = snapshot.phase(request, clock.now())
+        if (phase == Phase.Allowed) {
+            continueAccess(request)
+            return
+        }
         if (
-            !snapshot.phase(request).canRequestGrant ||
+            !phase.canRequestGrant ||
                 snapshot.devices[request.deviceId] == null ||
                 snapshot.directoryStatus != DirectoryStatus.Ready
         )
             return
+        val prompt = request.callbackPrompt
         setPhase(request, Phase.CheckingBeforeApproval)
         viewModelScope.launch {
-            if (request.callbackPrompt != null) {
+            if (prompt != null) {
                 try {
                     if (continuation.isRecorded(request.threadId, request.actionId)) {
                         setPhase(request, Phase.Continued)
@@ -237,13 +321,18 @@ internal constructor(
                     return@launch
                 }
             }
-            // Directory readback may have confirmed a grant while the receipt was in flight.
-            val beforeGrant = mutable.value
-            if (
-                beforeGrant.devices[request.deviceId]?.hasActiveAccess(Clock.System.now()) ==
-                    true || beforeGrant.directoryStatus != DirectoryStatus.Ready
-            ) {
-                setPhase(request, Phase.Ready)
+            val beforeGrant = state.first { it.directoryStatus != DirectoryStatus.Loading }
+            val device = beforeGrant.devices[request.deviceId]
+            if (beforeGrant.directoryStatus != DirectoryStatus.Ready || device == null) {
+                setPhase(request, phase)
+                return@launch
+            }
+            if (device.hasActiveAccess(clock.now())) {
+                if (prompt == null) setPhase(request, Phase.Ready)
+                else {
+                    setPhase(request, Phase.Continuing)
+                    continueChat(request, prompt, recheckGrant = true)
+                }
                 return@launch
             }
             setPhase(request, Phase.Approving)
@@ -254,17 +343,18 @@ internal constructor(
                     throw ApiFailure.IncompatibleResponse()
                 }
                 val directory = mutable.value
-                mutable.update { current ->
-                    val device = current.devices[confirmed.id] ?: return@update current
-                    current.copy(
-                        devices =
-                            current.devices +
-                                (confirmed.id to
-                                    device.copy(
-                                        displayName = confirmed.displayName,
-                                        accessAllowed = confirmed.accessAllowed,
-                                        accessExpiresAt = confirmed.accessExpiresAt,
-                                    )),
+                val currentDevice = directory.devices[confirmed.id]
+                if (currentDevice != null) {
+                    grantRevision++
+                    publishDirectory(
+                        directory.devices +
+                            (confirmed.id to
+                                currentDevice.copy(
+                                    displayName = confirmed.displayName,
+                                    accessAllowed = confirmed.accessAllowed,
+                                    accessExpiresAt = confirmed.accessExpiresAt,
+                                )),
+                        directory.directoryStatus,
                     )
                 }
                 if (
@@ -280,23 +370,25 @@ internal constructor(
                             Phase.Unavailable
                         failure.canRetryUnexecutedWrite() || failure.definitivelyRejectedWrite() ->
                             Phase.ApprovalFailed
+                        mutable.value.devices[request.deviceId]?.hasActiveAccess(clock.now()) ==
+                            true -> Phase.Ready
                         else -> Phase.ApprovalUnconfirmed
                     }
                 setPhase(request, phase)
                 reportSessionFailure(failure)
                 return@launch
             }
-            if (request.callbackPrompt == null) {
+            if (prompt == null) {
                 setPhase(request, Phase.Ready)
             } else {
                 setPhase(request, Phase.Continuing)
-                continueChat(request, request.callbackPrompt, recheckGrant = false)
+                continueChat(request, prompt, recheckGrant = false)
             }
         }
     }
 
     internal fun cancel(request: RemoteDeviceRequest) {
-        val phase = mutable.value.phase(request)
+        val phase = mutable.value.phase(request, clock.now())
         if (phase.canRequestGrant || phase == Phase.CheckFailed) {
             setPhase(request, Phase.Cancelled)
         }
@@ -318,7 +410,7 @@ internal constructor(
                     recheck = recheckGrant,
                 ) {
                     remoteDevices.remoteDeviceDirectory().devices.any {
-                        it.id == request.deviceId && it.hasActiveAccess(Clock.System.now())
+                        it.id == request.deviceId && it.hasActiveAccess(clock.now())
                     }
                 }
             } catch (failure: ApiFailure) {
@@ -350,6 +442,9 @@ internal constructor(
 
 private fun RemoteDeviceDirectoryDevicesItem.hasActiveAccess(now: Instant): Boolean {
     if (!accessAllowed) return false
-    val expiry = accessExpiresAt ?: return true
-    return runCatching { Instant.parse(expiry) > now }.getOrDefault(false)
+    if (accessExpiresAt == null) return true
+    return activeExpiry()?.let { it > now } == true
 }
+
+private fun RemoteDeviceDirectoryDevicesItem.activeExpiry(): Instant? =
+    accessExpiresAt?.takeIf { accessAllowed }?.let { runCatching { Instant.parse(it) }.getOrNull() }

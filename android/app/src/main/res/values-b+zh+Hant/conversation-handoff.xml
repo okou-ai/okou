@@ -19,4 +19,7 @@
     <string name="handoff_wallet_stopped">自動等待已結束。</string>
     <string name="handoff_wallet_authorize">授權</string>
     <string name="handoff_wallet_review">審核</string>
+    <string name="handoff_plan_free">免費版</string>
+    <string name="handoff_plan_pro">Pro</string>
+    <string name="handoff_plan_team">Team</string>
 </resources>

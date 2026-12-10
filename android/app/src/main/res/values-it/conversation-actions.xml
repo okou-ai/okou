@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">Utilizzo di Codex azzerato</string>
     <string name="conversation_reset_nothing">Non c’era alcun utilizzo da azzerare.</string>
     <string name="conversation_reset_already_redeemed">Questa richiesta di ripristino è già stata utilizzata.</string>
+    <string name="conversation_browser_check_status">Controlla lo stato</string>
 </resources>

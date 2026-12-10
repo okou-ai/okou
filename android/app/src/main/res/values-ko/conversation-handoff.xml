@@ -19,4 +19,7 @@
     <string name="handoff_wallet_stopped">자동 대기가 종료되었습니다.</string>
     <string name="handoff_wallet_authorize">승인</string>
     <string name="handoff_wallet_review">검토</string>
+    <string name="handoff_plan_free">무료</string>
+    <string name="handoff_plan_pro">Pro</string>
+    <string name="handoff_plan_team">팀</string>
 </resources>

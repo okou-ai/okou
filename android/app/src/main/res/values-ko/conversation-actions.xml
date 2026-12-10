@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">Codex 사용량이 초기화되었습니다</string>
     <string name="conversation_reset_nothing">초기화할 사용량이 없었습니다.</string>
     <string name="conversation_reset_already_redeemed">이 초기화 요청은 이미 사용되었습니다.</string>
+    <string name="conversation_browser_check_status">상태 확인</string>
 </resources>

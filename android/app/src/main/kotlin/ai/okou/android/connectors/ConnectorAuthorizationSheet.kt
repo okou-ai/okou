@@ -157,6 +157,7 @@ internal fun ConnectorAuthorizationSheet(
     action: ConnectorAction?,
     cancel: () -> Unit,
     readFeedback: SnackbarHostState,
+    allowDismiss: Boolean = true,
 ) {
     val actionLabel =
         remember(account?.id) {
@@ -171,8 +172,10 @@ internal fun ConnectorAuthorizationSheet(
     val verb = stringResource(actionLabel)
     val title = stringResource(R.string.connector_authorization, verb, service)
     val accountLabel = account?.label()
-    val step = action?.authorization.takeIf { detail.data != null }
-    val canDismiss = action?.busy != true
+    val step =
+        action?.authorization.takeIf { detail.data != null || it is ConnectorAuthorization.Receipt }
+    val idle = action?.busy != true
+    val canDismiss = idle && allowDismiss
     val methods =
         detail.data?.methods.orEmpty().filter { account == null || it.id == account.authMethod }
     var selectedId by remember(service, account?.id) { mutableStateOf<String?>(null) }
@@ -212,7 +215,7 @@ internal fun ConnectorAuthorizationSheet(
     val context = LocalContext.current
     val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
     val browserOpened = action?.browserOpened == true
-    val canContinue = canDismiss && action?.reconciling != true
+    val canContinue = idle && action?.reconciling != true
     if (step is ConnectorAuthorization.Browser) {
         LaunchedEffect(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
@@ -236,7 +239,7 @@ internal fun ConnectorAuthorizationSheet(
         }
     val waitingForDevice = step is ConnectorAuthorization.Device && browserOpened
     val checkingAuthorization =
-        !canDismiss &&
+        !idle &&
             (browserVerification ||
                 externalCodeSessionId != null ||
                 waitingForDevice ||
@@ -274,7 +277,7 @@ internal fun ConnectorAuthorizationSheet(
     val canSubmit =
         when (step) {
             is ConnectorAuthorization.Receipt,
-            is ConnectorAuthorization.DeviceVerification -> canDismiss
+            is ConnectorAuthorization.DeviceVerification -> idle
             is ConnectorAuthorization.Device -> canContinue && !browserOpened
             is ConnectorAuthorization.External ->
                 canContinue &&
@@ -443,7 +446,7 @@ internal fun ConnectorAuthorizationSheet(
                             step is ConnectorAuthorization.External &&
                                 canContinue &&
                                 !awaitingExternalReceipt,
-                        problem = action?.problem.takeIf { canDismiss },
+                        problem = action?.problem.takeIf { idle },
                         openProvider = continueInBrowser,
                     )
                 }

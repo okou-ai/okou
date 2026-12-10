@@ -38,12 +38,15 @@ import ai.okou.android.api.generated.connectorPermissionGrants
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.PermissionDuration
 import java.util.Locale
+import kotlin.time.Instant
 
 internal data class MemberApprovalReview(val label: String, val enabled: Boolean)
 
+internal data class ConnectorPermissionGrant(val allowed: Boolean, val expiresAt: Instant?)
+
 internal class ConnectorPermissionReview(
     private val catalog: ConnectorPermissionsPermissions,
-    private val grants: Map<String, Boolean>,
+    val grants: Map<String, ConnectorPermissionGrant>,
 ) {
     val label: String
         get() = catalog.label
@@ -57,10 +60,7 @@ internal class ConnectorPermissionReview(
     fun description(permission: String): String? =
         catalog.permissions.firstOrNull { it.name == permission }?.description
 
-    fun decision(permission: String): Boolean? {
-        grants[permission]?.let {
-            return it
-        }
+    fun defaultDecision(permission: String): Boolean? {
         val policy = catalog.defaultPolicy
         val rule =
             if (permission == "__unknown__") policy.unknownPolicy.name.lowercase(Locale.ROOT)
@@ -143,7 +143,7 @@ internal class ConnectorConversationService(private val api: ApiClient) {
         }
     }
 
-    suspend fun grants(slug: String): Map<String, Boolean> =
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
         api.read {
                 connectorPermissionGrants(
                     it,
@@ -153,7 +153,7 @@ internal class ConnectorConversationService(private val api: ApiClient) {
                     ),
                 )
             }
-            .grantDecisions(slug)
+            .grantsFor(slug)
 
     suspend fun permissionReview(slug: String): ConnectorPermissionReview {
         val metadata = api.read { connectorPermissions(it, slug) }.permissions
@@ -166,7 +166,7 @@ internal class ConnectorConversationService(private val api: ApiClient) {
         permissions: List<String>,
         allow: Boolean,
         duration: PermissionDuration,
-    ): Map<String, Boolean> {
+    ): Map<String, ConnectorPermissionGrant> {
         val expires =
             when (duration) {
                 PermissionDuration.Hour ->
@@ -203,16 +203,29 @@ internal class ConnectorConversationService(private val api: ApiClient) {
                     ),
                 )
             }
-            .grantDecisions(slug)
+            .grantsFor(slug)
     }
 
-    private fun ConnectorPermissionGrants.grantDecisions(slug: String): Map<String, Boolean> {
+    private fun ConnectorPermissionGrants.grantsFor(
+        slug: String,
+    ): Map<String, ConnectorPermissionGrant> {
         if ((target as? ConnectorPermissionGrantsTargetVariant1)?.connectorSlug != slug) {
             throw ApiFailure.IncompatibleResponse()
         }
         // Reads and writes return the server's active permission snapshot.
-        return grants.associate {
-            it.permission to (it.action == ConnectorPermissionGrantsGrantsItemAction.ALLOW)
+        return grants.associate { grant ->
+            val expiry =
+                grant.expiresAt?.let {
+                    runCatching { Instant.parse(it) }
+                        .getOrElse {
+                            throw ApiFailure.IncompatibleResponse()
+                        }
+                }
+            grant.permission to
+                ConnectorPermissionGrant(
+                    grant.action == ConnectorPermissionGrantsGrantsItemAction.ALLOW,
+                    expiry,
+                )
         }
     }
 }

@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">已重設 Codex 用量</string>
     <string name="conversation_reset_nothing">沒有需要重設的用量。</string>
     <string name="conversation_reset_already_redeemed">此重設請求已經兌換。</string>
+    <string name="conversation_browser_check_status">檢查狀態</string>
 </resources>

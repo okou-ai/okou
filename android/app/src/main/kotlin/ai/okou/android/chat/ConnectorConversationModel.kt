@@ -6,21 +6,25 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
+import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorConnectionReview
 import ai.okou.android.connectors.ConnectorConversationService
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionGrant
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberApprovalReview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,8 +56,9 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: Map<String, Entry> = emptyMap(),
     private val onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
-    memberInvalidations: Flow<Unit> = emptyFlow(),
+    invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
+    private val clock: Clock = Clock.System,
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -75,8 +80,12 @@ internal constructor(
         val connectorLabel: String,
         val icon: ConnectorBrandIcon?,
         val description: String?,
-        val allowed: Boolean?,
-    )
+        val defaultDecision: Boolean?,
+        val grant: ConnectorPermissionGrant?,
+    ) {
+        val allowed: Boolean?
+            get() = grant?.allowed ?: defaultDecision
+    }
 
     internal data class Entry(
         val request: ConnectorConversationRequest,
@@ -88,6 +97,7 @@ internal constructor(
         val permissions: List<PermissionRow> = emptyList(),
         val selectedDuration: PermissionDuration? = null,
         val connectedAccountId: String? = null,
+        val defaultAccountMismatch: Boolean = false,
     ) {
         val permissionsNeedingChange: Set<Permission>
             get() {
@@ -120,8 +130,9 @@ internal constructor(
     private val actions: ConnectorConversationService = service.conversation
     private val continuation = ChatActionContinuation(composer)
     private val visible = VisibleConversationCards<String>()
-    private val refreshMemberAgain = mutableSetOf<String>()
+    private val refreshAgain = mutableSetOf<String>()
     private val followups = mutableMapOf<String, Job>()
+    private val permissionExpiries = mutableMapOf<String, Job>()
 
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
         for ((id, entry) in mutable.value.entries) {
@@ -139,14 +150,17 @@ internal constructor(
 
     init {
         viewModelScope.launch {
-            memberInvalidations.collect {
+            invalidations.collect { change ->
                 for (id in visible.keys) {
                     val entry = mutable.value.entries[id] ?: continue
-                    prepare(
-                        id,
-                        entry.request,
-                        refreshMember = entry.request.action is MemberApproval,
-                    )
+                    val matches =
+                        when (val action = entry.request.action) {
+                            is Authorize -> action.slug in change.connectorSlugs
+                            is MemberApproval -> change.connectorAccountAccess
+                            is Permissions -> change.connectorPermissions
+                            is ConnectorConversationAction.Browser -> false
+                        }
+                    if (change.resync || matches) prepare(id, entry.request)
                 }
             }
         }
@@ -197,39 +211,39 @@ internal constructor(
 
     internal fun activate(id: String, request: ConnectorConversationRequest) {
         if (!visible.enter(id)) return
-        val refreshMember = request.action is MemberApproval
-        if (refreshMember) {
+        if (request.action is MemberApproval) {
             val entry = mutable.value.entries[id]
             if (entry?.request == request) put(id, entry)
         }
-        prepare(id, request, refreshMember)
+        prepare(id, request)
     }
 
-    internal fun deactivate(id: String) = visible.leave(id)
+    internal fun deactivate(id: String) {
+        visible.leave(id)
+        if (id !in visible.keys) permissionExpiries.remove(id)?.cancel()
+    }
 
-    private fun prepare(
-        id: String,
-        request: ConnectorConversationRequest,
-        refreshMember: Boolean,
-    ) {
+    private fun prepare(id: String, request: ConnectorConversationRequest) {
         val entry = mutable.value.entries[id] ?: Entry(request)
         if (entry.request != request) return
-        if (entry.phase == Phase.FollowupUnconfirmed) {
-            complete(id, entry, recheck = true)
-            return
+        when (entry.phase) {
+            Phase.FollowupUnconfirmed -> {
+                complete(id, entry, recheck = true)
+                return
+            }
+            Phase.Reading,
+            Phase.CheckingPolicy,
+            Phase.Applying,
+            Phase.Continuing -> {
+                refreshAgain.add(id)
+                return
+            }
+            Phase.Initial,
+            Phase.ReadFailed,
+            Phase.Ready -> Unit
+            Phase.ApplyFailed -> if (request.action !is Permissions) return
+            else -> return
         }
-        if (
-            refreshMember && (entry.phase == Phase.Reading || entry.phase == Phase.CheckingPolicy)
-        ) {
-            refreshMemberAgain.add(id)
-            return
-        }
-        if (
-            entry.phase != Phase.Initial &&
-                entry.phase != Phase.ReadFailed &&
-                !(refreshMember && entry.phase == Phase.Ready)
-        )
-            return
         put(id, entry.copy(phase = Phase.Reading))
         viewModelScope.launch {
             try {
@@ -260,9 +274,14 @@ internal constructor(
                                 }
                                 is MemberApproval,
                                 is Permissions ->
-                                    readPolicyReview(entry)?.copy(phase = Phase.Ready)
-                                        ?: entry.copy(phase = Phase.Unavailable)
-                                ConnectorConversationAction.Browser ->
+                                    readPolicyReview(entry)
+                                        ?.copy(
+                                            phase =
+                                                if (entry.phase == Phase.ApplyFailed)
+                                                    Phase.ApplyFailed
+                                                else Phase.Ready,
+                                        ) ?: entry.copy(phase = Phase.Unavailable)
+                                is ConnectorConversationAction.Browser ->
                                     entry.copy(phase = Phase.Unavailable)
                             }
                         }
@@ -279,14 +298,14 @@ internal constructor(
                 )
                 report(error)
             } finally {
-                drainMemberRefresh(id, request)
+                drainRefresh(id, request)
             }
         }
     }
 
-    private fun drainMemberRefresh(id: String, request: ConnectorConversationRequest) {
-        if (refreshMemberAgain.remove(id) && id in visible.keys) {
-            prepare(id, request, refreshMember = true)
+    private fun drainRefresh(id: String, request: ConnectorConversationRequest) {
+        if (refreshAgain.remove(id) && id in visible.keys) {
+            prepare(id, request)
         }
     }
 
@@ -329,7 +348,8 @@ internal constructor(
                                         review.label,
                                         review.icon,
                                         review.description(item.name),
-                                        review.decision(item.name),
+                                        review.defaultDecision(item.name),
+                                        review.grants[item.name],
                                     )
                                 }
                             }
@@ -345,7 +365,10 @@ internal constructor(
         if (
             entry.phase != Phase.Ready ||
                 entry.account != reviewedAccount ||
-                mutable.value.authorizing != null
+                mutable.value.authorizing != null ||
+                action.connectionId == null &&
+                    reviewedAccount?.connected == true &&
+                    entry.request.prompt == null
         )
             return
         put(id, entry.copy(phase = Phase.Reading))
@@ -359,7 +382,7 @@ internal constructor(
                     return@launch
                 }
                 val account = service.connection(action.slug, action.connectionId)
-                val updated = entry.copy(account = account)
+                val updated = entry.copy(account = account, defaultAccountMismatch = false)
                 if (action.connectionId == null && reviewedAccount != account) {
                     put(id, updated)
                     return@launch
@@ -383,11 +406,14 @@ internal constructor(
                     ),
                 )
                 report(error)
+            } finally {
+                drainRefresh(id, entry.request)
             }
         }
     }
 
     internal fun closeAuthorization() {
+        if (authorization.uiState.value.action?.canDismissConversationPanel == false) return
         mutable.update { it.copy(authorizing = null) }
         authorization.dismissAction()
         authorization.setOpen(false)
@@ -411,6 +437,7 @@ internal constructor(
         val action = entry.request.action
         if (action !is MemberApproval && action !is Permissions) return
         val changesConfirmed = reviewed.needsPolicyChange
+        if (!changesConfirmed && entry.request.prompt == null) return
         val reviewedPermissions = reviewed.permissionsNeedingChange
         val selected = entry.selectedDuration ?: duration.takeIf { changesConfirmed }
         val pending =
@@ -439,7 +466,6 @@ internal constructor(
                     when (action) {
                         is MemberApproval -> review.needsPolicyChange && !changesConfirmed
                         is Permissions -> !reviewedPermissions.containsAll(pendingPermissions)
-                        else -> false
                     }
                 if (needsNewConfirmation) {
                     put(id, review.copy(phase = Phase.Ready, selectedDuration = null))
@@ -460,7 +486,6 @@ internal constructor(
                                 action.allow,
                                 selected ?: action.duration,
                             )
-                        else -> Unit
                     }
                 }
                 complete(id, mutable.value.entries.getValue(id))
@@ -479,7 +504,7 @@ internal constructor(
                 )
                 report(error)
             } finally {
-                drainMemberRefresh(id, entry.request)
+                drainRefresh(id, entry.request)
             }
         }
     }
@@ -493,7 +518,9 @@ internal constructor(
         for ((slug, items) in pending.groupBy { it.slug }) {
             val permissions = items.map { it.name }
             val rules = actions.patch(slug, permissions, allow, duration)
-            if (!permissions.all { rules[it] == allow }) throw ApiFailure.IncompatibleResponse()
+            if (!permissions.all { rules[it]?.allowed == allow }) {
+                throw ApiFailure.IncompatibleResponse()
+            }
             val current = mutable.value.entries.getValue(id)
             put(
                 id,
@@ -501,7 +528,7 @@ internal constructor(
                     permissions =
                         current.permissions.map { row ->
                             if (row.permission.slug == slug && row.permission.name in permissions)
-                                row.copy(allowed = rules[row.permission.name])
+                                row.copy(grant = rules[row.permission.name])
                             else row
                         },
                 ),
@@ -517,7 +544,12 @@ internal constructor(
                 account?.connected == true && account.id == entry.connectedAccountId ->
                     entry.copy(phase = Phase.Continuing, account = account)
                 action.connectionId == null ->
-                    entry.copy(phase = Phase.Ready, account = account, connectedAccountId = null)
+                    entry.copy(
+                        phase = Phase.Ready,
+                        account = account,
+                        connectedAccountId = null,
+                        defaultAccountMismatch = account?.id != entry.connectedAccountId,
+                    )
                 else -> entry.copy(phase = Phase.Unavailable)
             }
         }
@@ -540,7 +572,8 @@ internal constructor(
                     put(id, entry.copy(phase = Phase.Sent))
                     return
                 }
-                val target = if (action.custom) "custom:${action.connector}" else action.connector
+                val kind = if (action.custom) "custom" else "builtin"
+                val target = "$kind:${action.connector}"
                 "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
             } else prompt
         put(id, entry.copy(phase = Phase.Continuing))
@@ -577,6 +610,7 @@ internal constructor(
                     report(error)
                 } finally {
                     followups.remove(id)
+                    drainRefresh(id, entry.request)
                 }
             }
         followups[id] = job
@@ -599,6 +633,28 @@ internal constructor(
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))
         }
+        if (settled.request.action is Permissions) schedulePermissionExpiry(id, settled)
+    }
+
+    private fun schedulePermissionExpiry(id: String, entry: Entry) {
+        permissionExpiries.remove(id)?.cancel()
+        if (id !in visible.keys || entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed)) return
+        val now = clock.now()
+        val deadline =
+            entry.permissions.mapNotNull { it.grant?.expiresAt }.filter { it > now }.minOrNull()
+                ?: return
+        permissionExpiries[id] = viewModelScope.launch {
+            delay(deadline - now)
+            permissionExpiries.remove(id)
+            val elapsed = clock.now()
+            val rows =
+                entry.permissions.map { row ->
+                    val expiresAt = row.grant?.expiresAt
+                    if (expiresAt != null && expiresAt in deadline..elapsed) row.copy(grant = null)
+                    else row
+                }
+            put(id, entry.copy(permissions = rows))
+        }
     }
 
     private fun ApiFailure.targetUnavailable(): Boolean =
@@ -608,3 +664,6 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }
+
+internal val ConnectorAction.canDismissConversationPanel: Boolean
+    get() = !busy && !reconciling

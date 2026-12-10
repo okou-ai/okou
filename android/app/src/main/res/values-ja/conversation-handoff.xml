@@ -19,4 +19,7 @@
     <string name="handoff_wallet_stopped">自動待機は終了しました。</string>
     <string name="handoff_wallet_authorize">認証</string>
     <string name="handoff_wallet_review">確認</string>
+    <string name="handoff_plan_free">無料</string>
+    <string name="handoff_plan_pro">プロ</string>
+    <string name="handoff_plan_team">チーム</string>
 </resources>

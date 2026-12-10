@@ -3,6 +3,9 @@
     <string name="handoff_plan_title">Upgrade workspace plan</string>
     <string name="handoff_plan_compare">Compare plans</string>
     <string name="handoff_plan_current">Current plan: %1$s</string>
+    <string name="handoff_plan_free">Free</string>
+    <string name="handoff_plan_pro">Pro</string>
+    <string name="handoff_plan_team">Team</string>
     <string name="handoff_wallet_callback">Link Wallet authorization is complete. Continue the previous task.</string>
     <string name="handoff_wallet_connect_title">Authorize Link Wallet</string>
     <string name="handoff_wallet_spend_title">Review purchase</string>

@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
@@ -139,6 +141,11 @@ class ConnectorConversationCardTest {
             assertEquals(0, sent.size)
             compose.onNode(continueButton).performClick()
             compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+            compose
+                .onNodeWithText(
+                    "The authorized account isn’t the default. Review the current default account before continuing.",
+                )
+                .assertIsDisplayed()
             assertEquals(1, sent.size)
             compose.onNode(continueButton).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
@@ -161,6 +168,117 @@ class ConnectorConversationCardTest {
             compose.onNode(accountInSheet).assertIsDisplayed()
             assertEquals(0, sent.size)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun unresolvedTranscriptAuthorizationKeepsItsPanelAndVerifyAction() {
+        ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
+            val sent = renderBuiltinConnect(fixture, CONNECTOR_MANUAL_EXAMPLE)
+            val connect = hasText("Connect account") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(connect, 10_000)
+            compose.onNode(connect).performClick()
+            val input =
+                hasTestTag("connector-input") and
+                    hasContentDescription("Workspace") and
+                    hasSetTextAction()
+            compose.waitUntilAtLeastOneExists(input, 10_000)
+            compose.onNode(input).performTextReplacement("Example workspace")
+            fixture.accountRetryAfterSeconds = 30
+            fixture.failAccountReads = true
+            compose.onNode(connect and hasAnyAncestor(hasTestTag("connector-sheet"))).performClick()
+
+            val verify = hasText("Check authorization") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(verify, 10_000)
+            compose.onNodeWithText("Cancel").assertIsNotEnabled()
+            compose.onNode(hasTestTag("connector-sheet")).assertIsDisplayed()
+            assertTrue(sent.isEmpty())
+            fixture.failAccountReads = false
+            compose.onNode(verify).performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            assertEquals(1, fixture.manualRequests.get())
+            assertEquals("Continue with the account", sent.single().prompt)
+        }
+    }
+
+    @Test
+    fun satisfiedConnectWithoutPromptRefreshesForItsSlugResyncAndForeground() {
+        ConnectorApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
+                    ),
+                )
+            renderConversation(
+                fixture.service,
+                send = { error("No callback") },
+                invalidations = changes,
+            ) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            fixture.setAccountName(CONNECTOR_CALENDAR_PRIMARY, "Renamed calendar")
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf("slack"))))
+            }
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Renamed calendar"), 10_000)
+
+            fixture.setAccountName(CONNECTOR_CALENDAR_PRIMARY, "Resynced calendar")
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Resynced calendar"), 10_000)
+
+            fixture.setAccountName(CONNECTOR_CALENDAR_PRIMARY, "Foreground calendar")
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitUntilAtLeastOneExists(hasText("Foreground calendar"), 10_000)
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            assertEquals(
+                4,
+                fixture.chatConnectorReads.count {
+                    it.first == "/api/connector-accounts/connections"
+                },
+            )
+        }
+    }
+
+    @Test
+    fun customConnectAndReconnectShowTheirOwnHandoffTitles() {
+        val connectorId = "44444444-4444-4444-8444-444444444444"
+        val connectionId = "33333333-3333-4333-8333-333333333333"
+        val links =
+            listOf(
+                "/connectors/_example/connect?threadId=$threadId",
+                "/connectors/custom:$connectorId/reconnect/$connectionId?threadId=$threadId",
+            )
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Column {
+                    for (url in links) {
+                        val block =
+                            classifyConversationActionUrl(url, ConversationActionContext(threadId))
+                                as ConversationActionBlock.Connector
+                        ConnectorConversationCard(
+                            block,
+                            "assistant-message",
+                            "focus",
+                            null,
+                            Modifier,
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Connect account").assertIsDisplayed()
+        compose.onNodeWithText("Reauthorize").assertIsDisplayed()
     }
 
     private fun renderBuiltinConnect(
@@ -228,6 +346,13 @@ class ConnectorConversationCardTest {
 
             assertEquals(listOf(account), fixture.memberApprovals.toList())
             assertEquals(requestId, sent.single().clientEventId)
+            assertTrue(
+                sent
+                    .single()
+                    .prompt
+                    .orEmpty()
+                    .contains("switch builtin:$CONNECTOR_CALENDAR --connection-id $account"),
+            )
         }
     }
 
@@ -237,13 +362,13 @@ class ConnectorConversationCardTest {
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
             val block = memberApprovalBlock(requestId)
-            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val chat = memberApprovalChat()
             val history = MutableStateFlow(ConversationUiState(thread = chat))
             renderConversation(
                 fixture.service,
                 send = { error("Refresh must not send another continuation") },
-                memberInvalidations = changes,
+                invalidations = changes,
                 history = history,
             ) {
                 ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
@@ -259,7 +384,7 @@ class ConnectorConversationCardTest {
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
             }
-            compose.runOnIdle { check(changes.tryEmit(Unit)) }
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorAccountAccess = true))) }
             compose.waitUntilAtLeastOneExists(allow, 5_000)
 
             val input =
@@ -520,6 +645,46 @@ class ConnectorConversationCardTest {
             ),
         )
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun permissionReviewWithoutPromptShowsExpiryAndUpdatesInPlaceOnPolicyChange() {
+        val apiFixture = PermissionApi()
+        apiFixture.setGrant("github", "repo:read")
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val permission = batch.request.action as ConnectorConversationAction.Permissions
+        val block =
+            batch.copy(
+                request =
+                    batch.request.copy(
+                        prompt = null,
+                        action =
+                            permission.copy(
+                                items = listOf(permission.items.first()),
+                                batch = false,
+                            ),
+                    ),
+            )
+        withPermissions(apiFixture) { service ->
+            renderConversation(service, send = { error("No callback") }, invalidations = changes) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access expires", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            compose.onNodeWithText("Close").assertIsDisplayed()
+
+            apiFixture.setGrant("github", null)
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            val allow = hasText("Allow") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(allow, 10_000)
+            compose.onNodeWithText("Access expires", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Access duration").assertIsDisplayed()
+            assertTrue(apiFixture.writes.isEmpty())
+        }
+    }
+
     private fun withPermissions(apiFixture: PermissionApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
@@ -543,7 +708,7 @@ class ConnectorConversationCardTest {
     private fun renderConversation(
         service: ConnectorService,
         send: (SendRequestVariant1) -> AcceptedInput,
-        memberInvalidations: Flow<Unit> = emptyFlow(),
+        invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         observeInput: suspend (String, String) -> InputObservation = { thread, event ->
             InputObservation(thread, event, null)
@@ -568,7 +733,7 @@ class ConnectorConversationCardTest {
                     auth,
                     {},
                     { throw it },
-                    memberInvalidations = memberInvalidations,
+                    invalidations = invalidations,
                     history = history,
                 )
             }

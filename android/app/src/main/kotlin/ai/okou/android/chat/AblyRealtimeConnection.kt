@@ -205,7 +205,7 @@ internal class AblyRealtimeConnection(
                     val changes =
                         when (message.name) {
                             "wallet:changed" -> walletChange(message.data, workspaceId)
-                            "connector:changed" -> mailConnectorChange(message.data)
+                            "connector:changed" -> connectorChange(message.data)
                             "browserSessionChanged" -> browserSessionChange(message.data)
                             else -> chatChanges(message.name)
                         }
@@ -351,13 +351,13 @@ internal fun walletChange(data: Any?, workspaceId: String): ChatChanges? {
     return if (org == workspaceId) ChatChanges(wallet = true) else null
 }
 
-internal fun mailConnectorChange(data: Any?): ChatChanges? {
-    val slug = payloadString(data, "connectorSlug")
-    return when (slug) {
-        "gmail",
-        "outlook-mail" -> ChatChanges(mailConnectorSlugs = setOf(slug))
-        else -> null
-    }
+internal fun connectorChange(data: Any?): ChatChanges? {
+    val slug = payloadString(data, "connectorSlug")?.takeIf { it.isNotBlank() } ?: return null
+    val slugs = setOf(slug)
+    return ChatChanges(
+        connectorSlugs = slugs,
+        mailConnectorSlugs = if (slug == "gmail" || slug == "outlook-mail") slugs else emptySet(),
+    )
 }
 
 internal fun browserSessionChange(data: Any?): ChatChanges? {

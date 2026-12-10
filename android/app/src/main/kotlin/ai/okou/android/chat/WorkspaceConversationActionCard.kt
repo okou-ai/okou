@@ -58,6 +58,7 @@ private fun BrowserAuthorizationCard(
     modifier: Modifier,
 ) {
     val ready = entry.phase == Phase.Ready
+    val checkingApproval = entry.phase == Phase.CheckingBrowserApproval
     val status =
         when (entry.phase) {
             Phase.Ready ->
@@ -94,7 +95,16 @@ private fun BrowserAuthorizationCard(
                 announced = true,
             )
         }
-        if (ready || entry.phase == Phase.RetryApply) {
+        if (checkingApproval || entry.phase == Phase.BrowserApprovalUnconfirmed) {
+            ConversationActionButtons {
+                Button(
+                    onClick = { model.checkBrowserApproval(request) },
+                    enabled = !checkingApproval,
+                ) {
+                    Text(stringResource(R.string.conversation_browser_check_status))
+                }
+            }
+        } else if (ready || entry.phase == Phase.RetryApply) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }) {
                     Text(
@@ -144,8 +154,9 @@ private fun CodexResetCard(
         when (entry.phase) {
             Phase.Ready ->
                 when {
-                    account?.needsReconnect == true -> R.string.conversation_reset_reconnect
-                    account?.subscriptionResetSupported != true ->
+                    account?.isCodex != true -> R.string.conversation_reset_unsupported
+                    account.needsReconnect -> R.string.conversation_reset_reconnect
+                    account.subscriptionResetSupported != true ->
                         R.string.conversation_reset_unsupported
                     account.subscriptionResetCredits == null ->
                         R.string.conversation_reset_credits_unknown
@@ -173,14 +184,10 @@ private fun CodexResetCard(
         modifier,
         testTag = "conversation_codex_reset",
     ) {
-        when (entry.phase) {
-            Phase.Reading,
-            Phase.Ready,
-            Phase.ReadFailed ->
-                if (account != null) CodexResetInformation(account)
-                else if (refreshing)
-                    ConversationActionSkeleton(request, "conversation_reset_skeleton")
-            else -> Unit
+        if (account?.isCodex == true) {
+            CodexResetInformation(account)
+        } else if (account == null && refreshing) {
+            ConversationActionSkeleton(request, "conversation_reset_skeleton")
         }
         status?.let {
             RecoveryNote(

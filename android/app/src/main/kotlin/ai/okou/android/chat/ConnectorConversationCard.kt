@@ -10,7 +10,9 @@ import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -19,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -45,9 +49,12 @@ internal fun ConnectorConversationCard(
     modifier: Modifier,
 ) {
     val request = block.request
-    if (request.action == ConnectorConversationAction.Browser) {
+    val action = request.action
+    if (action is ConnectorConversationAction.Browser) {
         val target = conversationLink(block.originalUrl) as? ConversationLink.Web
-        FailureFeedbackCard(R.string.connector_connect, modifier) {
+        val title =
+            if (action.reconnect) R.string.connector_reauthorize else R.string.connector_connect
+        FailureFeedbackCard(title, modifier) {
             ConversationActionText(
                 stringResource(
                     R.string.chat_remote_browser_handoff,
@@ -80,7 +87,6 @@ internal fun ConnectorConversationCard(
         ConversationUnavailableActionCard(modifier)
         return
     }
-    val action = request.action
     val account = entry?.account
     val reuseAccount =
         action is Authorize && action.connectionId == null && account?.connected == true
@@ -94,6 +100,9 @@ internal fun ConnectorConversationCard(
             else -> R.string.chat_connector_review_permissions
         }
     val phase = entry?.phase ?: Phase.Initial
+    val hasDetails =
+        entry != null &&
+            (entry.label != null || entry.member != null || entry.permissions.isNotEmpty())
     var review by remember(id) { mutableStateOf(false) }
     FailureFeedbackCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
@@ -110,8 +119,15 @@ internal fun ConnectorConversationCard(
                     )
                 }
                 account?.label?.let { ConversationActionText(it) }
-                if (reuseAccount && phase == Phase.Ready) {
+                if (reuseAccount && (phase == Phase.Ready || phase == Phase.Reading)) {
                     ConversationActionText(stringResource(R.string.connector_connected))
+                }
+                if (entry?.defaultAccountMismatch == true) {
+                    RecoveryNote(
+                        stringResource(R.string.chat_connector_default_account_changed),
+                        error = true,
+                        announced = true,
+                    )
                 }
             }
             is MemberApproval -> {
@@ -135,13 +151,24 @@ internal fun ConnectorConversationCard(
                         ?.let { ConversationActionText(it) }
                     action.reason?.let { ConversationActionText(it) }
                 }
+                if (
+                    phase == Phase.Ready &&
+                        request.prompt == null &&
+                        entry?.needsPolicyChange == false
+                ) {
+                    ConversationActionText(
+                        stringResource(
+                            if (action.allow) R.string.chat_connector_already_allowed
+                            else R.string.chat_connector_already_denied,
+                        ),
+                    )
+                }
             }
-            ConnectorConversationAction.Browser -> Unit
+            is ConnectorConversationAction.Browser -> Unit
         }
         val status =
             when (phase) {
-                Phase.Initial,
-                Phase.Reading -> null
+                Phase.Reading -> R.string.chat_remote_checking.takeIf { hasDetails }
                 Phase.ReadFailed -> R.string.chat_remote_check_failed
                 Phase.ApplyFailed -> R.string.chat_connector_apply_failed
                 Phase.Applied ->
@@ -164,16 +191,19 @@ internal fun ConnectorConversationCard(
                 announced = true,
             )
         }
-        if (phase == Phase.Initial || phase == Phase.Reading) {
+        if (phase == Phase.Initial || phase == Phase.Reading && !hasDetails) {
             ConversationActionSkeleton(id, "connector-conversation-skeleton")
         }
         val button =
-            when (phase) {
-                Phase.Ready,
-                Phase.ApplyFailed ->
+            when {
+                phase == Phase.Ready ||
+                    phase == Phase.ApplyFailed ||
+                    phase == Phase.Reading && hasDetails ->
                     when (action) {
                         is Authorize ->
-                            if (reuseAccount) R.string.chat_connector_continue else title
+                            if (reuseAccount)
+                                R.string.chat_connector_continue.takeIf { request.prompt != null }
+                            else title
                         is MemberApproval ->
                             if (entry?.needsPolicyChange == true) R.string.chat_remote_allow
                             else R.string.chat_connector_continue
@@ -191,7 +221,9 @@ internal fun ConnectorConversationCard(
                             action is Permissions -> review = true
                         }
                     },
-                    enabled = action !is Authorize || snapshot.authorizing == null,
+                    enabled =
+                        phase != Phase.Reading &&
+                            (action !is Authorize || snapshot.authorizing == null),
                 ) {
                     Text(stringResource(button))
                 }
@@ -202,7 +234,14 @@ internal fun ConnectorConversationCard(
         review &&
             action is Permissions &&
             entry != null &&
-            phase in setOf(Phase.Ready, Phase.ApplyFailed, Phase.CheckingPolicy, Phase.Applying)
+            phase in
+                setOf(
+                    Phase.Reading,
+                    Phase.Ready,
+                    Phase.ApplyFailed,
+                    Phase.CheckingPolicy,
+                    Phase.Applying,
+                )
     ) {
         PermissionReviewSheet(
             action,
@@ -222,7 +261,7 @@ internal fun ConnectorConversationCard(
                     Phase.Unavailable,
                 )
     ) {
-        androidx.compose.runtime.LaunchedEffect(phase) { review = false }
+        LaunchedEffect(phase) { review = false }
     }
 }
 
@@ -237,21 +276,27 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
         request.slug,
         panel.connectionId,
         model::closeAuthorization,
+        protectReceipt = true,
     )
 }
 
 @Composable
 internal fun ConnectorAccountAuthorizationHost(
-    authorization: ai.okou.android.connectors.ConnectorModel,
+    authorization: ConnectorModel,
     slug: String,
     connectionId: String?,
     close: () -> Unit,
+    protectReceipt: Boolean = false,
 ) {
     val state by authorization.uiState.collectAsStateWithLifecycle()
+    val dismissible = !protectReceipt || state.action?.canDismissConversationPanel != false
+    val verifyingReceipt = protectReceipt && state.action?.reconciling == true
     val account = connectionId?.let { id -> state.accountsFor(slug).find { it.id == id } }
     val feedback = remember(slug, connectionId) { SnackbarHostState() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
-    if (state.detail.data == null || connectionId != null && account == null) {
+    if (
+        !verifyingReceipt && (state.detail.data == null || connectionId != null && account == null)
+    ) {
         SettingsSheet(
             title =
                 stringResource(
@@ -260,6 +305,7 @@ internal fun ConnectorAccountAuthorizationHost(
                 ),
             onDismiss = close,
             fullScreenInShortWindow = true,
+            dismissible = dismissible,
         ) {
             val failed =
                 state.detail.failure != null ||
@@ -286,6 +332,7 @@ internal fun ConnectorAccountAuthorizationHost(
             action = state.action,
             cancel = close,
             readFeedback = feedback,
+            allowDismiss = dismissible,
         )
     }
 }
@@ -300,7 +347,9 @@ private fun PermissionReviewSheet(
     var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
     val duration = entry.selectedDuration ?: chosenDuration
     val busy = entry.phase == Phase.CheckingPolicy || entry.phase == Phase.Applying
+    val reading = entry.phase == Phase.Reading
     val needed = entry.needsPolicyChange
+    val canConfirm = needed || entry.request.prompt != null
     val continueLabel = stringResource(R.string.chat_connector_continue)
     val changeLabel =
         stringResource(
@@ -314,11 +363,14 @@ private fun PermissionReviewSheet(
         pinActions = true,
         actions = {
             OkouFormActions(
-                cancelLabel = stringResource(R.string.settings_cancel),
-                confirmLabel = if (needed) changeLabel else continueLabel,
+                cancelLabel =
+                    stringResource(
+                        if (canConfirm) R.string.settings_cancel else R.string.updates_close,
+                    ),
+                confirmLabel = if (needed) changeLabel else continueLabel.takeIf { canConfirm },
                 cancel = onDismiss,
                 confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
-                confirmEnabled = !busy,
+                confirmEnabled = !busy && !reading,
                 cancelEnabled = !busy,
                 confirmLayoutLabels = listOf(continueLabel, changeLabel),
             )
@@ -345,6 +397,17 @@ private fun PermissionReviewSheet(
                         ),
                     )
                 }
+                row.grant?.expiresAt?.let { expiry ->
+                    val formatted =
+                        DateUtils.formatDateTime(
+                            LocalContext.current,
+                            expiry.toEpochMilliseconds(),
+                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+                        )
+                    ConversationActionText(
+                        stringResource(R.string.chat_connector_grant_expires, formatted),
+                    )
+                }
             }
         }
         action.reason?.let { ConversationActionText(it) }
@@ -354,7 +417,7 @@ private fun PermissionReviewSheet(
             ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
             ConnectorPolicyMenuRow(
-                enabled = !busy && entry.selectedDuration == null,
+                enabled = !busy && !reading && entry.selectedDuration == null,
                 supportingContent = { Text(stringResource(duration.label())) },
                 items = { close ->
                     PermissionDuration.entries.map { option ->
@@ -373,6 +436,7 @@ private fun PermissionReviewSheet(
             }
         }
         when (entry.phase) {
+            Phase.Reading,
             Phase.CheckingPolicy ->
                 RecoveryNote(stringResource(R.string.chat_remote_checking), announced = true)
             Phase.ApplyFailed ->

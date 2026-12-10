@@ -19,4 +19,7 @@
     <string name="handoff_wallet_stopped">स्वचालित प्रतीक्षा समाप्त हो गई है।</string>
     <string name="handoff_wallet_authorize">अधिकृत करें</string>
     <string name="handoff_wallet_review">समीक्षा करें</string>
+    <string name="handoff_plan_free">फ्री</string>
+    <string name="handoff_plan_pro">प्रो</string>
+    <string name="handoff_plan_team">टीम</string>
 </resources>

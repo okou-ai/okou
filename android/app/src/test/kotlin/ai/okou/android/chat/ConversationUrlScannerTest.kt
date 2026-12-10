@@ -317,11 +317,11 @@ class ConversationUrlScannerTest {
             classify("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
         )
         assertEquals(
-            ConnectorConversationAction.Browser,
+            ConnectorConversationAction.Browser(reconnect = false),
             classify("/connectors/_my-conn/connect?threadId=$threadId").action,
         )
         assertEquals(
-            ConnectorConversationAction.Browser,
+            ConnectorConversationAction.Browser(reconnect = true),
             classify("/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId").action,
         )
         assertEquals(

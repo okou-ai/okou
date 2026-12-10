@@ -165,6 +165,12 @@ internal class ConversationHandoffModel(
         }
     }
 
+    fun refreshPlans() {
+        for (request in active.keys) {
+            if (request is ConversationHandoff.Plan) refresh(request)
+        }
+    }
+
     private fun refresh(request: ConversationHandoff) {
         if (!scope.isActive || request !in active) return
         val entry = mutable.value[request] ?: Entry()

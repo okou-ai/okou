@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">अगला संदेश भेजा जा रहा है…</string>
     <string name="chat_connector_followup_failed">अगले संदेश की पुष्टि नहीं हो सकी।</string>
     <string name="chat_connector_access_duration">एक्सेस की अवधि</string>
+    <string name="chat_connector_already_allowed">पहले से अनुमत</string>
+    <string name="chat_connector_already_denied">पहले से अस्वीकृत</string>
+    <string name="chat_connector_grant_expires">ऐक्सेस %1$s को समाप्त होगा</string>
+    <string name="chat_connector_default_account_changed">अधिकृत खाता डिफ़ॉल्ट खाता नहीं है। आगे बढ़ने से पहले मौजूदा डिफ़ॉल्ट खाता देखें।</string>
 </resources>

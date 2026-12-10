@@ -5,6 +5,7 @@
     <string name="conversation_browser_allow">Allow Cloud Browser</string>
     <string name="conversation_browser_read_failed">Couldn’t check this Cloud Browser request.</string>
     <string name="conversation_browser_approving">Checking Cloud Browser access…</string>
+    <string name="conversation_browser_check_status">Check status</string>
     <string name="conversation_browser_unconfirmed">Cloud Browser access is unconfirmed.</string>
     <string name="conversation_browser_allowed">Cloud Browser access allowed</string>
     <string name="conversation_reset_title">Reset Codex usage</string>

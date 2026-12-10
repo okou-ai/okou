@@ -56,7 +56,7 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
     recovered: Recovery = Recovery(),
-    walletInvalidations: Flow<Unit> = emptyFlow(),
+    invalidations: Flow<ChatChanges> = emptyFlow(),
     onPlanChanged: () -> Unit = {},
     resetInvalidations: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
@@ -106,12 +106,28 @@ internal constructor(
     private val browserInFlight = mutableSetOf<String>()
     private val mutable = MutableStateFlow(recovered.cards)
     private val visibleBrowsers = VisibleConversationCards<ConversationWorkspaceRequest.Browser>()
+    private val refreshBrowserAgain = mutableSetOf<ConversationWorkspaceRequest.Browser>()
     private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
     private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
     internal val state = mutable.asStateFlow()
 
     init {
-        viewModelScope.launch { walletInvalidations.collect { handoffs.refreshWallet() } }
+        viewModelScope.launch {
+            invalidations.collect { change ->
+                if (change.resync || change.wallet) handoffs.refreshWallet()
+                if (change.resync || change.billing) handoffs.refreshPlans()
+                if (change.resync) {
+                    for (request in visibleBrowsers.keys) {
+                        when (mutable.value[request]?.phase) {
+                            Phase.BrowserApprovalUnconfirmed -> checkBrowserApproval(request)
+                            Phase.Applying,
+                            Phase.CheckingBrowserApproval -> refreshBrowserAgain.add(request)
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             resetInvalidations.collect {
                 for (request in visibleResets.keys) refreshReset(request)
@@ -209,7 +225,10 @@ internal constructor(
                     else Phase.ReadFailed
                 fail(request, previous ?: Entry(reading), error, failed)
             } finally {
-                if (request is ConversationWorkspaceRequest.Reset) drainResetRefresh(request)
+                when (request) {
+                    is ConversationWorkspaceRequest.Reset -> drainResetRefresh(request)
+                    is ConversationWorkspaceRequest.Browser -> drainBrowserRefresh(request)
+                }
             }
         }
     }
@@ -221,6 +240,16 @@ internal constructor(
     internal fun cancel(request: ConversationWorkspaceRequest.Browser) {
         val entry = mutable.value[request] ?: return
         if (entry.phase == Phase.Ready) put(request, entry.copy(phase = Phase.Canceled))
+    }
+
+    internal fun checkBrowserApproval(request: ConversationWorkspaceRequest.Browser) {
+        if (mutable.value[request]?.phase == Phase.BrowserApprovalUnconfirmed) read(request)
+    }
+
+    private fun drainBrowserRefresh(request: ConversationWorkspaceRequest.Browser) {
+        if (refreshBrowserAgain.remove(request) && request in visibleBrowsers.keys) {
+            checkBrowserApproval(request)
+        }
     }
 
     internal fun allow(request: ConversationWorkspaceRequest.Browser) {
@@ -280,6 +309,7 @@ internal constructor(
                 fail(request, entry, error, Phase.RetryApply)
             } finally {
                 browserInFlight.remove(request.token)
+                drainBrowserRefresh(request)
             }
         }
     }
@@ -422,10 +452,7 @@ internal constructor(
     }
 
     private suspend fun resetAccount(request: ConversationWorkspaceRequest.Reset) =
-        service.subscription(request.accountId).takeIf {
-            it.id == request.accountId &&
-                it.type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN
-        }
+        service.subscription(request.accountId).takeIf { it.id == request.accountId }
 
     private fun fail(
         request: ConversationWorkspaceRequest,
@@ -444,7 +471,10 @@ internal constructor(
 }
 
 internal fun RecoverySubscriptionsSubscriptionsItem.canReset(): Boolean =
-    availableResetCredits() != null
+    isCodex && availableResetCredits() != null
+
+internal val RecoverySubscriptionsSubscriptionsItem.isCodex: Boolean
+    get() = type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN
 
 internal fun RecoverySubscriptionsSubscriptionsItem.label(): String =
     accountEmail ?: workspaceName ?: id

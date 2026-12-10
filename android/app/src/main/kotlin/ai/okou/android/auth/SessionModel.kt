@@ -928,7 +928,7 @@ class SessionModel(
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
                                 recoveredEntries = recoveredActions?.connectors.orEmpty(),
-                                memberInvalidations = chats.connectorAccessInvalidations,
+                                invalidations = chats.actionCardInvalidations,
                                 history = chats.history.uiState,
                                 onConnectorChanged = { slug, connectionId ->
                                     entries.connectors?.chatOptions?.invalidate(slug, connectionId)
@@ -947,7 +947,7 @@ class SessionModel(
                                 recovered =
                                     recoveredActions?.workspaceActions
                                         ?: WorkspaceConversationActionModel.Recovery(),
-                                walletInvalidations = chats.walletInvalidations,
+                                invalidations = chats.actionCardInvalidations,
                                 resetInvalidations = chats.modelInvalidations,
                                 onPlanChanged = {
                                     recovery.refresh()

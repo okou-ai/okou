@@ -4,9 +4,11 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
@@ -63,6 +65,56 @@ class RemoteDeviceActionLayoutTest {
     private val actionId = "22222222-2222-4222-8222-222222222222"
     private val approval =
         "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
+
+    @Test
+    fun existingAccessOffersContinueAndSendsTheOriginalInput() {
+        val sent = mutableListOf<SendRequestVariant1>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request
+                    return AcceptedInput(threadId)
+                }
+            }
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() =
+                    RemoteDeviceDirectory(
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItem(
+                                deviceId,
+                                "Desktop",
+                                true,
+                                null,
+                                emptyList(),
+                            ),
+                        ),
+                    )
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): Nothing = error("The grant is already active")
+            }
+        val request =
+            RemoteDeviceRequest(threadId, deviceId, actionId, "Check the desktop", "Continue task")
+        compose.setContent {
+            val model = viewModel {
+                RemoteDeviceActionModel(service, composer, emptyFlow(), {}, {})
+            }
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                OkouTheme(dark = false) { RemoteDeviceApprovalCard(request) }
+            }
+        }
+        compose.onNodeWithText("Access allowed").assertIsDisplayed()
+        compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
+        assertEquals(actionId, sent.single().clientEventId)
+    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -25,6 +25,49 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class AblyRealtimeConnectionTest {
     @Test
+    fun userChannelRoutesConnectorAndBillingChangesAlongsideMailAndResync() = runTest {
+        AblyProtocolFixture().use { remote ->
+            withContext(Dispatchers.IO) {
+                AblyRealtimeConnection(
+                        "user-a",
+                        "org-a",
+                        coroutineContext,
+                        clientFactory = remote::client,
+                        token = remote::jwt,
+                    )
+                    .use { sdk ->
+                        repeat(2) { remote.attach(remote.attachments.receive()) }
+                        val connected = sdk.state.first { it.phase == RealtimePhase.Connected }
+                        remote.output(
+                            "user:user-a",
+                            "connector:changed",
+                            """{"connectorSlug":"github"}""",
+                        )
+                        remote.output(
+                            "user:user-a",
+                            "connector:changed",
+                            """{"connectorSlug":"gmail"}""",
+                        )
+                        remote.message("user:user-a", "connectorPermissionUpdated")
+                        remote.message("user:user-a", "billing:changed")
+                        sdk.state.first { it.revision >= connected.revision + 4 }
+
+                        assertEquals(
+                            ChatChanges(
+                                resync = true,
+                                mailConnectorSlugs = setOf("gmail"),
+                                connectorSlugs = setOf("github", "gmail"),
+                                connectorPermissions = true,
+                                billing = true,
+                            ),
+                            sdk.takeObservation().changes,
+                        )
+                    }
+            }
+        }
+    }
+
+    @Test
     fun slowConsumerReceivesEveryPayloadWithoutBreakingIndependentInvalidations() = runTest {
         AblyProtocolFixture().use { remote ->
             withContext(Dispatchers.IO) {
@@ -303,6 +346,7 @@ class AblyRealtimeConnectionTest {
                                 runModels = true,
                                 mailDraftIds = setOf(first, second),
                                 mailConnectorSlugs = setOf("gmail"),
+                                connectorSlugs = setOf("gmail"),
                                 browserSessionThreads = setOf(first),
                                 bankingAccess = true,
                             ),

@@ -44,7 +44,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         return
     }
     val directoryFailed =
-        phase.canRequestGrant && snapshot.directoryStatus == DirectoryStatus.Failed
+        (phase.canRequestGrant || phase == Phase.Allowed) &&
+            snapshot.directoryStatus == DirectoryStatus.Failed
     val checking = phase == Phase.Initial || phase == Phase.Checking
     val loading = checking || phase.canRequestGrant && deviceName == null && !directoryFailed
     val status =
@@ -54,7 +55,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
             Phase.CheckingBeforeApproval,
             Phase.Approving -> R.string.chat_remote_approving
             Phase.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
-            Phase.Allowed -> R.string.chat_remote_allowed
+            Phase.Allowed ->
+                if (directoryFailed) R.string.chat_remote_check_failed
+                else R.string.chat_remote_allowed
             Phase.Continuing -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Continued -> R.string.chat_remote_followup_sent
@@ -110,6 +113,15 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                     enabled = phase == Phase.CheckFailed || phase.canRequestGrant,
                 ) {
                     Text(stringResource(R.string.settings_cancel))
+                }
+            }
+        } else if (phase == Phase.Allowed && request.callbackPrompt != null) {
+            ConversationActionButtons {
+                Button(
+                    onClick = { model.continueAccess(request) },
+                    enabled = snapshot.directoryStatus == DirectoryStatus.Ready,
+                ) {
+                    Text(stringResource(R.string.recovery_continue))
                 }
             }
         }
