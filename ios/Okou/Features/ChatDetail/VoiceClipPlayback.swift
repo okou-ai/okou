@@ -7,18 +7,22 @@ import Foundation
 @MainActor
 final class VoiceClipPlayback {
   private let artifacts: ChatArtifacts
+  private let audioSession: AppAudioSession
+  private let makeOutput: VoiceClipOutputFactory
   private weak var clip: VoiceClipControl?
-  private var player: AVQueuePlayer?
+  private var output: (any VoiceClipOutput)?
   private var operation: Task<Void, Never>?
   private var owner: UUID?
-  private var timeObserver: Any?
-  private var endObservers: [NSObjectProtocol] = []
-  private var itemObservers: [NSKeyValueObservation] = []
-  private var offsets: [ObjectIdentifier: TimeInterval] = [:]
+  private var offsets: [TimeInterval] = []
   private var elapsed: TimeInterval = 0
 
-  init(artifacts: ChatArtifacts) {
+  init(
+    artifacts: ChatArtifacts, audioSession: AppAudioSession = .shared,
+    output: @escaping VoiceClipOutputFactory = { NativeVoiceClipOutput(assets: $0, report: $1) }
+  ) {
     self.artifacts = artifacts
+    self.audioSession = audioSession
+    makeOutput = output
   }
 
   func owns(_ control: VoiceClipControl) -> Bool { clip === control }
@@ -39,8 +43,8 @@ final class VoiceClipPlayback {
   }
 
   func toggle(_ control: VoiceClipControl) {
-    if owns(control), let player, owner != nil {
-      player.pause()
+    if owns(control), let output, owner != nil {
+      output.pause()
       releaseAudio()
       control.render(.paused, elapsed: elapsed)
       return
@@ -63,21 +67,21 @@ final class VoiceClipPlayback {
   private func start(_ control: VoiceClipControl) async {
     let claim = UUID()
     do {
-      let player: AVQueuePlayer
-      if let prepared = self.player {
-        player = prepared
+      let output: any VoiceClipOutput
+      if let prepared = self.output {
+        output = prepared
       } else {
-        player = try await prepare(control)
+        output = try await prepare(control)
       }
       try Task.checkCancellation()
-      try await AppAudioSession.shared.acquire(.playback, owner: claim)
+      try await audioSession.acquire(.playback, owner: claim)
       guard !Task.isCancelled, owns(control) else {
-        await AppAudioSession.shared.release(owner: claim)
+        await audioSession.release(owner: claim)
         return
       }
       owner = claim
       operation = nil
-      player.play()
+      output.play()
       control.render(.playing, elapsed: elapsed)
     } catch {
       guard !Task.isCancelled, owns(control) else { return }
@@ -85,66 +89,45 @@ final class VoiceClipPlayback {
     }
   }
 
-  private func prepare(_ control: VoiceClipControl) async throws -> AVQueuePlayer {
-    var items: [AVPlayerItem] = []
-    var offsets: [ObjectIdentifier: TimeInterval] = [:]
+  private func prepare(_ control: VoiceClipControl) async throws -> any VoiceClipOutput {
+    var assets: [AVURLAsset] = []
+    var offsets: [TimeInterval] = []
     var total: TimeInterval = 0
     var completeDuration = true
     for id in control.fileIDs {
       try Task.checkCancellation()
       let asset = try await asset(for: id)
-      let item = AVPlayerItem(asset: asset)
-      offsets[ObjectIdentifier(item)] = total
+      offsets.append(total)
       if let seconds = await Self.duration(of: asset) {
         total += seconds
       } else {
         completeDuration = false
       }
-      items.append(item)
+      assets.append(asset)
     }
     try Task.checkCancellation()
-    guard !items.isEmpty else { throw URLError(.resourceUnavailable) }
+    guard !assets.isEmpty else { throw URLError(.resourceUnavailable) }
     if completeDuration { control.duration = total }
-    let player = AVQueuePlayer(items: items)
-    self.player = player
+    let output = makeOutput(assets) { [weak self] event in self?.handle(event) }
+    self.output = output
     self.offsets = offsets
-    observe(player, items: items)
-    return player
+    return output
   }
 
-  private func observe(_ player: AVQueuePlayer, items: [AVPlayerItem]) {
-    timeObserver = player.addPeriodicTimeObserver(
-      forInterval: CMTime(value: 1, timescale: 8), queue: .main
-    ) { [weak self, weak player] time in
-      MainActor.assumeIsolated {
-        if let player, self?.player === player { self?.updateElapsed(time.seconds) }
+  /// The output reports nothing after it closes, so every event belongs to the current queue.
+  private func handle(_ event: VoiceClipOutputEvent) {
+    switch event {
+    case .progress(let index, let seconds):
+      guard owner != nil, offsets.indices.contains(index), seconds.isFinite, seconds >= 0 else {
+        return
       }
+      elapsed = offsets[index] + seconds
+      clip?.render(.playing, elapsed: elapsed)
+    case .finished:
+      stop()
+    case .failed:
+      fail()
     }
-    endObservers = [
-      NotificationCenter.default.addObserver(
-        forName: AVPlayerItem.didPlayToEndTimeNotification, object: items.last, queue: .main
-      ) { [weak self, weak player] _ in
-        MainActor.assumeIsolated {
-          if let player, self?.player === player { self?.stop() }
-        }
-      }
-    ]
-    itemObservers = items.map { item in
-      item.observe(\.status, options: [.initial, .new]) { [weak self, weak player] item, _ in
-        guard item.status == .failed else { return }
-        Task { @MainActor in
-          if let player, self?.player === player { self?.fail() }
-        }
-      }
-    }
-  }
-
-  private func updateElapsed(_ seconds: TimeInterval) {
-    guard owner != nil, let item = player?.currentItem, seconds.isFinite, seconds >= 0 else {
-      return
-    }
-    elapsed = (offsets[ObjectIdentifier(item)] ?? 0) + seconds
-    clip?.render(.playing, elapsed: elapsed)
   }
 
   private func asset(for id: String) async throws -> AVURLAsset {
@@ -164,7 +147,7 @@ final class VoiceClipPlayback {
   private func releaseAudio() {
     guard let owner else { return }
     self.owner = nil
-    Task { await AppAudioSession.shared.release(owner: owner) }
+    Task { [audioSession] in await audioSession.release(owner: owner) }
   }
 
   private func fail() {
@@ -176,16 +159,9 @@ final class VoiceClipPlayback {
   func stop() {
     operation?.cancel()
     operation = nil
-    player?.pause()
-    if let timeObserver { player?.removeTimeObserver(timeObserver) }
-    timeObserver = nil
-    for observer in endObservers { NotificationCenter.default.removeObserver(observer) }
-    endObservers = []
-    for observer in itemObservers { observer.invalidate() }
-    itemObservers = []
-    player?.removeAllItems()
-    player = nil
-    offsets = [:]
+    output?.close()
+    output = nil
+    offsets = []
     elapsed = 0
     clip?.render()
     clip = nil
