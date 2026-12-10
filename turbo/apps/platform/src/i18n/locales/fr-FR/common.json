@@ -8386,6 +8386,26 @@
       "uninstalling": "Désinstallation…",
       "updatePermissions": "Mettre à jour les permissions"
     },
+    "apps": {
+      "description": "Utilisez les applications {{displayName}} ou vos canaux préférés",
+      "desktop": {
+        "description": "Utilisez des applications, exécutez des commandes et gérez vos fichiers locaux",
+        "requirement": "Apple silicon · macOS 14+",
+        "title": "{{brandName}} · macOS"
+      },
+      "ios": {
+        "beta": "TestFlight",
+        "description": "Emportez vos conversations partout",
+        "download": "Obtenir pour iOS",
+        "instructions": "Installez TestFlight, puis rejoignez la bêta",
+        "qrLabel": "Code QR de téléchargement TestFlight",
+        "qrTitle": "Obtenir {{brandName}} pour iOS",
+        "scan": "Scannez avec votre iPhone pour rejoindre TestFlight",
+        "title": "{{brandName}} · iOS"
+      },
+      "otherChannels": "Autres canaux",
+      "title": "Applications {{brandName}}"
+    },
     "channelExamples": {
       "email": "Transférez un e-mail à Okou et demandez un résumé ou une proposition de réponse.",
       "feishu": "Envoyez un brouillon à Okou sur Feishu et demandez une version courte à partager avec votre équipe.",

@@ -8262,6 +8262,26 @@
       "uninstalling": "正在解除安裝…",
       "updatePermissions": "更新權限"
     },
+    "apps": {
+      "description": "使用 {{displayName}} 應用程式，或透過常用管道連線",
+      "desktop": {
+        "description": "操作應用程式、執行命令、處理本機檔案",
+        "requirement": "Apple silicon · macOS 14+",
+        "title": "{{brandName}} macOS 版"
+      },
+      "ios": {
+        "beta": "TestFlight",
+        "description": "隨時隨地繼續聊天",
+        "download": "取得 iOS 版",
+        "instructions": "先安裝 TestFlight，再加入測試",
+        "qrLabel": "TestFlight 下載 QR 碼",
+        "qrTitle": "取得 {{brandName}} iOS 版",
+        "scan": "使用 iPhone 掃碼加入 TestFlight",
+        "title": "{{brandName}} iOS 版"
+      },
+      "otherChannels": "其他管道",
+      "title": "{{brandName}} 應用程式"
+    },
     "channelExamples": {
       "email": "將郵件轉寄給 Okou，請它整理重點或草擬回覆。",
       "feishu": "把草稿傳給飛書裡的 Okou，請它改寫成方便分享的團隊近況。",

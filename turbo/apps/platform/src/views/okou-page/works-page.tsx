@@ -92,6 +92,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connect-signals.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
+import { ChannelAppDownloads } from "./channel-app-downloads.tsx";
 
 const slackIconImg = settingsIconAssetUrl("slack");
 const teamsIconImg = settingsIconAssetUrl("teams");
@@ -1008,6 +1009,8 @@ export function WorksPage() {
   // over to a newly selected organization or user.
   const owner = useGet(authenticatedSessionKey$) ?? "";
   const features = useLastResolved(featureSwitches$);
+  const showAppDownloads =
+    features?.[FeatureSwitchKey.ChannelAppDownloads] ?? false;
   const larkEnabled =
     (features?.[FeatureSwitchKey.LarkIntegration] ?? false) ||
     (features?.[FeatureSwitchKey.LarkOfficialBot] ?? false);
@@ -1027,7 +1030,9 @@ export function WorksPage() {
           <p className="hidden md:block mt-0.5 text-sm text-muted-foreground">
             {t(
               ($) => {
-                return $.works.header.description;
+                return showAppDownloads
+                  ? $.works.apps.description
+                  : $.works.header.description;
               },
               { displayName: assistantName },
             )}
@@ -1037,6 +1042,18 @@ export function WorksPage() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
+          {showAppDownloads ? (
+            <div className="mx-auto mb-5 max-w-[900px]">
+              <ChannelAppDownloads />
+            </div>
+          ) : null}
+          {showAppDownloads ? (
+            <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
+              {t(($) => {
+                return $.works.apps.otherChannels;
+              })}
+            </h2>
+          ) : null}
           {/* Reserve two-line setup space before the first statuses arrive. */}
           <div className="mx-auto grid max-w-[900px] auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <SlackCard displayName={assistantName} />

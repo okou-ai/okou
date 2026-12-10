@@ -8262,6 +8262,26 @@
       "uninstalling": "アンインストール中…",
       "updatePermissions": "権限の更新"
     },
+    "apps": {
+      "description": "{{displayName}} アプリや使い慣れたチャンネルでつながる",
+      "desktop": {
+        "description": "アプリの操作、コマンドの実行、ローカルファイルの処理",
+        "requirement": "Apple silicon · macOS 14+",
+        "title": "{{brandName}} macOS 版"
+      },
+      "ios": {
+        "beta": "TestFlight",
+        "description": "どこでもチャットを続ける",
+        "download": "iOS 版を入手",
+        "instructions": "TestFlight をインストールしてからベータ版に参加",
+        "qrLabel": "TestFlight ダウンロード用 QR コード",
+        "qrTitle": "{{brandName}} iOS 版を入手",
+        "scan": "iPhone でスキャンして TestFlight に参加",
+        "title": "{{brandName}} iOS 版"
+      },
+      "otherChannels": "その他のチャンネル",
+      "title": "{{brandName}} アプリ"
+    },
     "channelExamples": {
       "email": "メールを Okou に転送して、要点の整理や返信の下書きを頼めます。",
       "feishu": "Feishu で Okou に下書きを送り、チームに共有する短い文章に整えてもらえます。",

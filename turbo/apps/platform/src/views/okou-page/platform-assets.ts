@@ -6,6 +6,13 @@ function pageAssetUrl(path: string): string {
   return platformStaticAssetUrl(`views/zero-page/${path.replace(/^\/+/u, "")}`);
 }
 
+export const channelIosAppIllustrationImg = platformStaticAssetUrl(
+  "views/okou-page/assets/channel-app-ios-phone-c2dc1672ecb3.webp",
+);
+export const channelDesktopAppIllustrationImg = platformStaticAssetUrl(
+  "views/okou-page/assets/channel-app-mac-desktop-7a7bb0e21e74.webp",
+);
+
 export function avatarSvgAssetUrl(filename: string): string {
   return pageAssetUrl(`assets/avatar-svg/${filename}`);
 }
