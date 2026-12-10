@@ -101,16 +101,6 @@ export async function verifyClerkOAuthAccessToken(
     // Key-service and configuration failures do not mean invalid credentials.
     throw new ClerkOAuthVerificationUnavailableError();
   }
-  // Older Clerk SDKs check audience equality only when the claim exists.
-  // An OAuth grant without a resource binding must never authorize an API.
-  const audiences = verified.value.aud;
-  if (
-    typeof audiences === "string"
-      ? audiences !== config.resource
-      : !Array.isArray(audiences) || !audiences.includes(config.resource)
-  ) {
-    return undefined;
-  }
   const parsed = oauthClaimsSchema.safeParse(verified.value);
   if (!parsed.success) {
     return undefined;
