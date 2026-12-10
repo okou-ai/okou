@@ -252,12 +252,16 @@ test("public links have one role and switching back restores the invitation cont
       "Acme members and invited people",
     );
   });
-  expect(screen.getByRole("button", { name: "Workspace" })).toHaveTextContent(
-    "Can view",
-  );
+  expect(
+    screen.getByLabelText("Workspace", {
+      selector: 'button:not([role="combobox"])',
+    }),
+  ).toHaveTextContent("Can view");
   expect(inviteRole).toBeVisible();
   chooseAudience(trigger, "Anyone");
-  const publicRole = await screen.findByRole("button", { name: "Anyone" });
+  const publicRole = await screen.findByLabelText("Anyone", {
+    selector: 'button:not([role="combobox"])',
+  });
   expect(publicRole).toHaveTextContent("Can view");
   expect(trigger).toHaveAccessibleDescription("Anyone with the link");
   expect(screen.queryByLabelText("Invitation role")).toBeNull();
