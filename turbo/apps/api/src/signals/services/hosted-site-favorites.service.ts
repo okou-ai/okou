@@ -1,8 +1,8 @@
 import { command } from "ccstate";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { artifacts } from "@okouai/db/schema/artifact";
 import { artifactFavorites } from "@okouai/db/schema/artifact-favorite";
 import { db$ } from "../external/db";
 import { readFavoriteArtifact$ } from "./artifact-favorite-access.service";
@@ -12,30 +12,69 @@ import {
 } from "./artifact-favorites.service";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
 import type { HostedSiteViewer } from "./hosted-site-sessions.service";
 
-function siteCatalogEntry(siteId: string) {
-  return and(
-    siteArtifactIdentityPredicate(siteId),
-    isNull(artifacts.deletedAt),
-  );
+/** The site's current policy, as read by `readHostedSitePolicy$`. */
+interface FavoriteSitePolicy {
+  readonly site: { readonly orgId: string; readonly userId: string };
+  readonly artifactId: string | null;
+  readonly visibility: HostedSiteVisibility;
 }
 
-/** Favorites belong to the workspace the viewer has open in the App. */
+interface FavoriteTarget {
+  readonly viewer: HostedSiteViewer;
+  readonly policy: FavoriteSitePolicy;
+}
+
+const isWorkspaceMember$ = command(
+  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
+    const membership = await set(
+      getMemberRoleAndUpdateCache$,
+      orgId,
+      userId,
+      signal,
+    );
+    return membership.kind === "member";
+  },
+);
+
+/** The workspace that collects this viewer's favorite of the site, if any. */
+const favoriteWorkspace$ = command(
+  async ({ set }, { viewer, policy }: FavoriteTarget, signal: AbortSignal) => {
+    // A site shared with its workspace, like the owner's own site, is
+    // collected in that workspace by its members.
+    if (
+      (policy.visibility === "organization" ||
+        policy.site.userId === viewer.userId) &&
+      (await set(isWorkspaceMember$, policy.site.orgId, viewer.userId, signal))
+    ) {
+      return policy.site.orgId;
+    }
+    // A personal share is collected in the workspace the viewer has open in
+    // the App. It comes from the Clerk session rather than a workspace token,
+    // so confirm the membership like other indirectly named workspaces.
+    return viewer.orgId &&
+      (await set(isWorkspaceMember$, viewer.orgId, viewer.userId, signal))
+      ? viewer.orgId
+      : null;
+  },
+);
+
 const favoriteCollection$ = command(
-  async ({ set }, viewer: HostedSiteViewer, signal: AbortSignal) => {
-    if (!viewer.orgId) {
+  async ({ set }, target: FavoriteTarget, signal: AbortSignal) => {
+    const orgId = await set(favoriteWorkspace$, target, signal);
+    if (!orgId) {
       return null;
     }
+    const { userId } = target.viewer;
     const context = await set(
       loadUserFeatureSwitchContext$,
-      viewer.orgId,
-      viewer.userId,
+      orgId,
+      userId,
       signal,
     );
     return isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
-      ? { orgId: viewer.orgId, userId: viewer.userId }
+      ? { orgId, userId }
       : null;
   },
 );
@@ -45,68 +84,46 @@ const favoriteCollection$ = command(
  * reads only the viewer's own favorite, so it needs no further authority.
  */
 export const hostedSiteFavoriteState$ = command(
-  async (
-    { get, set },
-    args: { readonly viewer: HostedSiteViewer; readonly siteId: string },
-    signal: AbortSignal,
-  ) => {
-    const collection = await set(favoriteCollection$, args.viewer, signal);
+  async ({ get, set }, target: FavoriteTarget, signal: AbortSignal) => {
+    const { artifactId } = target.policy;
+    if (!artifactId) {
+      return null;
+    }
+    const collection = await set(favoriteCollection$, target, signal);
     if (!collection) {
       return null;
     }
-    const [site] = await get(db$)
-      .select({ favoriteId: artifactFavorites.artifactId })
-      .from(artifacts)
-      .leftJoin(
-        artifactFavorites,
+    const [favorite] = await get(db$)
+      .select({ artifactId: artifactFavorites.artifactId })
+      .from(artifactFavorites)
+      .where(
         and(
-          eq(artifactFavorites.artifactId, artifacts.id),
           eq(artifactFavorites.orgId, collection.orgId),
           eq(artifactFavorites.userId, collection.userId),
+          eq(artifactFavorites.artifactId, artifactId),
         ),
       )
-      .where(siteCatalogEntry(args.siteId))
       .limit(1);
     signal.throwIfAborted();
-    return site ? { favorited: site.favoriteId !== null } : null;
+    return { favorited: favorite !== undefined };
   },
 );
 
 export const setHostedSiteFavorite$ = command(
   async (
-    { get, set },
-    args: {
-      readonly viewer: HostedSiteViewer;
-      readonly siteId: string;
-      readonly favorited: boolean;
-    },
+    { set },
+    args: FavoriteTarget & { readonly favorited: boolean },
     signal: AbortSignal,
   ) => {
-    const collection = await set(favoriteCollection$, args.viewer, signal);
+    const { artifactId } = args.policy;
+    if (!artifactId) {
+      return { status: "not_found" as const };
+    }
+    const collection = await set(favoriteCollection$, args, signal);
     if (!collection) {
       return { status: "unavailable" as const };
     }
-    // The workspace comes from the Clerk session rather than a workspace
-    // token, so confirm the membership like other indirectly named workspaces.
-    const membership = await set(
-      getMemberRoleAndUpdateCache$,
-      collection.orgId,
-      collection.userId,
-      signal,
-    );
-    if (membership.kind !== "member") {
-      return { status: "unavailable" as const };
-    }
-    const [artifact] = await get(db$)
-      .select({ id: artifacts.id })
-      .from(artifacts)
-      .where(siteCatalogEntry(args.siteId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!artifact) {
-      return { status: "not_found" as const };
-    }
-    const favorite = { ...collection, artifactId: artifact.id };
+    const favorite = { ...collection, artifactId };
     if (!args.favorited) {
       await set(removeArtifactFavorite$, favorite, signal);
       return { status: "ok" as const, favorited: false };

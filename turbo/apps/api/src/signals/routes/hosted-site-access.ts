@@ -6,7 +6,10 @@ import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import { checkHostedSiteAccess$ } from "../services/hosted-site-access.service";
+import {
+  checkHostedSiteAccess$,
+  readHostedSitePolicy$,
+} from "../services/hosted-site-access.service";
 import { authorizeHostedSiteDownload$ } from "../services/hosted-site-download.service";
 import {
   artifactPaywallApplies$,
@@ -204,10 +207,15 @@ const favorite$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!viewer) {
     return sessionUnauthorized();
   }
-  // Adding re-checks the site's current authority; removing is always allowed.
+  // The current sharing picks the collecting workspace. Adding re-checks the
+  // site's current authority; removing is always allowed.
+  const policy = await set(readHostedSitePolicy$, siteId, signal);
+  if (!policy) {
+    return notFound("Published website not found");
+  }
   const result = await set(
     setHostedSiteFavorite$,
-    { viewer, siteId, favorited: input.data.favorited },
+    { viewer, policy, favorited: input.data.favorited },
     signal,
   );
   if (result.status === "unavailable") {

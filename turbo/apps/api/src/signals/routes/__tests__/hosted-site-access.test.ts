@@ -10,12 +10,14 @@ import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow, now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { hostRoutes } from "../host";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
@@ -234,6 +236,87 @@ function clerkLists(orgId: string, members: readonly string[]) {
       totalCount: members.length,
     },
   );
+}
+
+/** Clerk's list of the workspaces a user belongs to. */
+function clerkWorkspaces(userId: string, orgIds: readonly string[]) {
+  context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+    data: orgIds.map((orgId) => {
+      return {
+        role: "org:member",
+        organization: { id: orgId },
+        publicUserData: { userId },
+      };
+    }),
+    totalCount: orgIds.length,
+  });
+}
+
+function clerkProfile(user: ApiTestUser) {
+  const emailId = `email_${user.userId}`;
+  return {
+    id: user.userId,
+    username: null,
+    banned: false,
+    firstName: "Site",
+    lastName: "Viewer",
+    primaryEmailAddressId: emailId,
+    emailAddresses: [
+      {
+        id: emailId,
+        emailAddress: user.email,
+        verification: { status: "verified" },
+      },
+    ],
+  };
+}
+
+async function enableLibrary(viewer: ApiTestUser, orgId: string) {
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...viewer, orgId },
+    { [FeatureSwitchKey.ArtifactLibrary]: true },
+  );
+}
+
+async function bannerFavorite(
+  storage: Storage,
+  site: Published,
+  sessionToken: string,
+) {
+  const decision = await deliveryDecision(storage, site, {
+    presentation: "banner",
+    sessionToken,
+  });
+  return decision.allowed ? decision.presentation?.favorite : undefined;
+}
+
+function favoriteSite(site: Published, favorited: boolean, token: string) {
+  anonymous();
+  return hostApi().siteFavorite({
+    headers: { authorization: `Bearer ${token}` },
+    params: { siteId: site.siteId },
+    query: { origin: `https://${site.publicSlug}.okou.app` },
+    body: { favorited },
+  });
+}
+
+/** Whether the App's favorites in a workspace include the site. */
+async function favoritedInWorkspace(
+  viewer: ApiTestUser,
+  orgId: string,
+  site: Published,
+) {
+  const resolved = await accept(
+    setupApp({ context, routes: artifactFavoritesRoutes })(
+      artifactFavoritesContract,
+    ).resolve({
+      headers: signIn({ ...viewer, orgId }),
+      query: { url: `https://${site.publicSlug}.okou.app/` },
+    }),
+    [200],
+  );
+  return resolved.body.favorited;
 }
 
 async function anonymousAccess(site: Published) {
@@ -723,84 +806,118 @@ describe("hosted site access", () => {
     );
   });
 
-  it("hosted-site-access-029 favorites a non-public site from its banner in the viewer's open workspace", async () => {
+  it("hosted-site-access-029 collects a workspace-shared site in that workspace from its banner", async () => {
     const storage = host.captureHostedSitesS3();
     const owner = bdd.user();
     const viewer = bdd.user();
-    const workspace = viewer.orgId ?? "";
+    const siteWorkspace = owner.orgId ?? "";
+    // The viewer has their own workspace open in the App.
+    const openWorkspace = viewer.orgId ?? "";
     const site = await publishSite(owner, { visibility: "public" });
     await setVisibility(owner, site.siteId, "organization");
-    clerkLists(owner.orgId ?? "", [viewer.userId]);
+    clerkLists(siteWorkspace, [viewer.userId]);
+    clerkWorkspaces(viewer.userId, [siteWorkspace, openWorkspace]);
     const session = await siteSession(viewer, site);
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [
-        {
-          role: "org:member",
-          organization: { id: workspace },
-          publicUserData: { userId: viewer.userId },
-        },
-      ],
-      totalCount: 1,
-    });
-    const banner = async () => {
-      const decision = await deliveryDecision(storage, site, {
-        presentation: "banner",
-        sessionToken: session,
-      });
-      return decision.allowed ? decision.presentation?.favorite : undefined;
+    const banner = () => {
+      return bannerFavorite(storage, site, session);
     };
     const favorite = (favorited: boolean, token = session) => {
-      anonymous();
-      return hostApi().siteFavorite({
-        headers: { authorization: `Bearer ${token}` },
-        params: { siteId: site.siteId },
-        query: { origin: `https://${site.publicSlug}.okou.app` },
-        body: { favorited },
-      });
-    };
-    const favoritedInApp = async () => {
-      const resolved = await accept(
-        setupApp({ context, routes: artifactFavoritesRoutes })(
-          artifactFavoritesContract,
-        ).resolve({
-          headers: signIn(viewer),
-          query: { url: `https://${site.publicSlug}.okou.app/` },
-        }),
-        [200],
-      );
-      return resolved.body.favorited;
+      return favoriteSite(site, favorited, token);
     };
 
     await expect(banner()).resolves.toBeUndefined();
     await accept(favorite(true), [403]);
 
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...viewer, orgId: workspace },
-      { [FeatureSwitchKey.ArtifactLibrary]: true },
-    );
+    // The open workspace does not collect a site shared with another one.
+    await enableLibrary(viewer, openWorkspace);
+    await expect(banner()).resolves.toBeUndefined();
+    await accept(favorite(true), [403]);
+
+    await enableLibrary(viewer, siteWorkspace);
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
     const added = await accept(favorite(true), [200]);
     expect(added.body).toStrictEqual({ favorited: true });
     await expect(banner()).resolves.toStrictEqual({ favorited: true });
-    await expect(favoritedInApp()).resolves.toBeTruthy();
+    await expect(
+      favoritedInWorkspace(viewer, siteWorkspace, site),
+    ).resolves.toBeTruthy();
+    await expect(
+      favoritedInWorkspace(viewer, openWorkspace, site),
+    ).resolves.toBeFalsy();
 
     const removed = await accept(favorite(false), [200]);
     expect(removed.body).toStrictEqual({ favorited: false });
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
-    await expect(favoritedInApp()).resolves.toBeFalsy();
+    await expect(
+      favoritedInWorkspace(viewer, siteWorkspace, site),
+    ).resolves.toBeFalsy();
 
     await accept(favorite(true, `okou_site_${"0".repeat(64)}`), [401]);
-    await expect(favoritedInApp()).resolves.toBeFalsy();
+    await expect(
+      favoritedInWorkspace(viewer, siteWorkspace, site),
+    ).resolves.toBeFalsy();
+
+    // Leaving the workspace ends the share, so nothing can collect the site.
+    clerkLists(siteWorkspace, []);
+    clerkWorkspaces(viewer.userId, [openWorkspace]);
+    mockNow(now() + 2 * 60_000);
+    await accept(favorite(true), [404]);
+  });
+
+  it("hosted-site-access-030 collects a personally shared site in the viewer's open workspace", async () => {
+    const storage = host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const viewer = bdd.user();
+    const siteWorkspace = owner.orgId ?? "";
+    const openWorkspace = viewer.orgId ?? "";
+    const site = await publishSite(owner);
+    // Owners share a site with members of its workspace.
+    clerkLists(siteWorkspace, [viewer.userId]);
+    mockClerkUsers(context, [clerkProfile(viewer)]);
+    context.mocks.resend.send.mockResolvedValue({
+      data: { id: randomUUID() },
+      error: null,
+    });
+    await accept(
+      accessApi().addShare({
+        headers: signIn(owner),
+        params: { artifactId: site.siteId },
+        body: { userId: viewer.userId },
+      }),
+      [200],
+    );
+    clerkWorkspaces(viewer.userId, [siteWorkspace, openWorkspace]);
+    const session = await siteSession(viewer, site);
+    const banner = () => {
+      return bannerFavorite(storage, site, session);
+    };
+    const favorite = (favorited: boolean) => {
+      return favoriteSite(site, favorited, session);
+    };
+
+    // The site's workspace does not collect a personal share.
+    await enableLibrary(viewer, siteWorkspace);
+    await expect(banner()).resolves.toBeUndefined();
+    await accept(favorite(true), [403]);
+
+    await enableLibrary(viewer, openWorkspace);
+    await expect(banner()).resolves.toStrictEqual({ favorited: false });
+    const added = await accept(favorite(true), [200]);
+    expect(added.body).toStrictEqual({ favorited: true });
+    await expect(banner()).resolves.toStrictEqual({ favorited: true });
+    await expect(
+      favoritedInWorkspace(viewer, openWorkspace, site),
+    ).resolves.toBeTruthy();
+    await expect(
+      favoritedInWorkspace(viewer, siteWorkspace, site),
+    ).resolves.toBeFalsy();
 
     // A workspace the viewer has since left is no collection to write to.
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [],
-      totalCount: 0,
-    });
+    clerkWorkspaces(viewer.userId, [siteWorkspace]);
     mockNow(now() + 2 * 60_000);
-    await accept(favorite(true), [403]);
-    await expect(favoritedInApp()).resolves.toBeFalsy();
+    await expect(banner()).resolves.toBeUndefined();
+    await accept(favorite(false), [403]);
+    await flushWaitUntilForTest();
   });
 
   it("hosted-site-access-013 stops honoring an issued download grant after the policy revision changes", async () => {
