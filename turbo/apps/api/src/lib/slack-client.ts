@@ -168,6 +168,30 @@ export async function readSlackHistoryPage(
   );
 }
 
+/** Source-only discovery must not enumerate unrelated bot memberships. */
+export async function readSlackSourceChannel(
+  token: string,
+  channel: string,
+  signal: AbortSignal,
+) {
+  return object({
+    channel: object({
+      id: string(),
+      name: string().optional(),
+      is_private: boolean().optional(),
+      is_im: boolean().optional(),
+      is_mpim: boolean().optional(),
+    }),
+  }).parse(
+    await callSlackApi<unknown>(
+      token,
+      "conversations.info",
+      { channel },
+      signal,
+    ),
+  ).channel;
+}
+
 export async function readSlackRepliesPage(
   token: string,
   query: SlackRepliesQuery,
@@ -479,12 +503,23 @@ export async function isSlackFileShared(
   slackUserId: string,
   file: SlackFileInfo,
   signal: AbortSignal,
+  source?: { readonly channelId: string; readonly botUserId: string },
 ): Promise<boolean> {
-  for (const channelId of new Set([
+  const channels = new Set([
     ...(file.channels ?? []),
     ...(file.groups ?? []),
     ...(file.ims ?? []),
-  ])) {
+  ]);
+  if (source) {
+    return (
+      channels.has(source.channelId) &&
+      (await isSlackConversationSharedByMembers(
+        { token, slackUserId, ...source },
+        signal,
+      ))
+    );
+  }
+  for (const channelId of channels) {
     if (
       await isSlackConversationShared(token, slackUserId, channelId, signal)
     ) {
