@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -127,12 +128,24 @@ class McpElicitationValidationTest {
     }
 
     @Test
-    fun pickerCompositionPreservesOffsetAndProducesValidDateTimeFromEmptyInput() {
-        val initial = composeElicitationDateTime("", null, "09:30:00", "2026-12-10", "+08:00")
-        assertEquals("2026-12-10T09:30:00+08:00", initial)
+    fun pickerCompositionUsesTheSelectedDateAndTimeForTheOffset() {
+        val zone = TimeZone.getTimeZone("America/New_York")
+        val today = "2026-12-10"
+        val winter = composeElicitationDateTime("", null, "09:30:00", today, zone)
+        assertEquals("2026-12-10T09:30:00-05:00", winter)
         assertEquals(
-            "2026-12-11T09:30:00+08:00",
-            composeElicitationDateTime(initial, "2026-12-11", null, "2026-12-10", "Z"),
+            "2026-07-11T09:30:00-04:00",
+            composeElicitationDateTime(winter, "2026-07-11", null, today, zone),
+        )
+        val transition = composeElicitationDateTime("", "2026-03-08", "01:30:00", today, zone)
+        assertEquals("2026-03-08T01:30:00-05:00", transition)
+        assertEquals(
+            "2026-03-08T03:30:00-04:00",
+            composeElicitationDateTime(transition, null, "03:30:00", today, zone),
+        )
+        assertEquals(
+            "2026-03-08T03:30:00.25-04:00",
+            composeElicitationDateTime(transition, null, "02:30:00.25", today, zone),
         )
     }
 

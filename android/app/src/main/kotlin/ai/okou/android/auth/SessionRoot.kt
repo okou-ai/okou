@@ -22,6 +22,7 @@ import ai.okou.android.chat.LocalBankingActions
 import ai.okou.android.chat.LocalBrowserSessions
 import ai.okou.android.chat.LocalBrowserUserActions
 import ai.okou.android.chat.LocalConnectorConversation
+import ai.okou.android.chat.LocalConversationCardModelsPending
 import ai.okou.android.chat.LocalElicitationActions
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
@@ -155,6 +156,8 @@ internal fun SessionRoot(
                 state.generation,
             ) {
                 val presentation = rememberWorkspacePresentationState()
+                val connectorConversation =
+                    ready?.connectorConversation ?: opened?.connectorConversation
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
@@ -315,6 +318,9 @@ internal fun SessionRoot(
                         pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
+                            if (connectorConversation?.state?.value?.authorizing != null) {
+                                connectorConversation.closeAuthorization()
+                            }
                             dismissHostOverlays()
                         },
                         actionOrgId = identity.workspaceId,
@@ -323,9 +329,9 @@ internal fun SessionRoot(
                     )
                 }
                 if (!state.signingOut) {
-                    val connectorConversation =
-                        ready?.connectorConversation ?: opened?.connectorConversation
                     CompositionLocalProvider(
+                        LocalConversationCardModelsPending provides
+                            (ready == null && cached != null),
                         LocalRemoteDeviceActions provides
                             (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
                         LocalConnectorConversation provides connectorConversation,

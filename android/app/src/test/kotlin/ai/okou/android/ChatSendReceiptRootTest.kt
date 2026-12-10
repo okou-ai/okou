@@ -8,6 +8,7 @@ import ai.okou.android.chat.TextDisposition
 import android.content.ClipboardManager
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -30,8 +31,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -42,10 +45,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -623,14 +627,15 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
-    fun provisionalConversationCopyReplyUsesWorkspaceFeedbackOnSuccessAndRejection() {
+    fun provisionalConversationKeepsUnsupportedLinksReadOnlyAndReportsCopyOutcome() {
         val app = compose.activity.application as ComposerRootApplication
         if (Build.VERSION.SDK_INT == 32) {
             shadowOf(app)
                 .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         }
         val prompt = "Ask from a provisional conversation"
-        val reply = "A provisional plain-text reply."
+        val url = "https://example.org/provisional"
+        val reply = "A provisional reply.\n\n$url"
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
@@ -642,28 +647,19 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                     path == "/api/chat-threads/$provisionalId/event-rows"
             ) {
                 val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
-                val promptId =
-                    app.fixture.inputs.values
-                        .firstOrNull { it["threadId"]?.jsonPrimitive?.content == provisionalId }
-                        ?.get("clientEventId")
-                        ?.jsonPrimitive
-                        ?.content
+                val received =
+                    app.fixture.inputs.values.any {
+                        it["threadId"]?.jsonPrimitive?.content == provisionalId
+                    }
                 val rows =
-                    if (since == 0L && promptId != null) {
+                    if (since == 0L && received) {
+                        // The reply arrives before the first input's canonical receipt.
                         listOf(
-                            historyEventWire(
-                                promptId,
-                                40,
-                                thread = provisionalId,
-                                type = "input.prompt",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$prompt"}]}}""",
-                            ),
                             historyEventWire(
                                 "55241000-0000-4000-8000-000000000002",
                                 41,
                                 thread = provisionalId,
-                                payload = """{"content":"$reply"}""",
+                                payload = buildJsonObject { put("content", reply) }.toString(),
                             ),
                             historyEventWire(
                                 "55241000-0000-4000-8000-000000000003",
@@ -675,7 +671,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                         )
                     } else emptyList()
                 val cursor =
-                    if (promptId == null) """{"lastEventId":null,"lastSeqId":$since}"""
+                    if (!received) """{"lastEventId":null,"lastSeqId":$since}"""
                     else """{"lastEventId":"55241000-0000-4000-8000-000000000003","lastSeqId":42}"""
                 jsonResponse(
                     """{"rows":[${rows.joinToString(",")}],"cursor":$cursor,"hasMore":false}""",
@@ -695,7 +691,15 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 checkNotNull(session.uiState.value.ready).chats.refresh()
             }
             compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
-            assertNull(editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId)
+            val firstSend = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(url, useUnmergedTree = true).performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                assertTrue(it(layouts))
+            }
+            val rendered = layouts.single().layoutInput.text
+            assertTrue(rendered.getLinkAnnotations(0, rendered.length).isEmpty())
 
             val copy = compose.onNodeWithContentDescription("Copy reply")
             val copied =
@@ -730,7 +734,10 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 reply,
                 compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
             )
-            assertNull(editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId)
+            assertEquals(
+                firstSend.threadId,
+                editor?.uiState?.value?.entry(ComposerTarget())?.pending?.threadId,
+            )
         } finally {
             app.sendGate.countDown()
         }
