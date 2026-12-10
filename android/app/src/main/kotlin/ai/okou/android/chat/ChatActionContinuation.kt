@@ -87,12 +87,13 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         }
     }
 
-    private suspend fun submit(
+    /** Send one response and let the caller own uncertain-write reconciliation. */
+    suspend fun sendOnce(
         threadId: String,
         actionId: String,
         prompt: String,
         sortEventId: String = actionId,
-    ): ApiFailure? {
+    ) {
         val message =
             SendRequestVariant1UserMessage(
                 CanonicalInteger1,
@@ -103,21 +104,30 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                     ),
                 ),
             )
+        val receipt =
+            composer.sendInput(
+                SendRequestVariant1(
+                    threadId = threadId,
+                    prompt = prompt,
+                    clientEventId = actionId,
+                    chatThreadSortEventId = sortEventId,
+                    hasTextContent = true,
+                    userMessage = message,
+                ),
+            )
+        if (receipt.threadId != threadId) throw ApiFailure.IncompatibleResponse()
+    }
+
+    private suspend fun submit(
+        threadId: String,
+        actionId: String,
+        prompt: String,
+        sortEventId: String = actionId,
+    ): ApiFailure? {
         val failure =
             try {
-                val receipt =
-                    composer.sendInput(
-                        SendRequestVariant1(
-                            threadId = threadId,
-                            prompt = prompt,
-                            clientEventId = actionId,
-                            chatThreadSortEventId = sortEventId,
-                            hasTextContent = true,
-                            userMessage = message,
-                        ),
-                    )
-                if (receipt.threadId == threadId) return null
-                ApiFailure.IncompatibleResponse()
+                sendOnce(threadId, actionId, prompt, sortEventId)
+                return null
             } catch (failure: ApiFailure) {
                 if (failure is ApiFailure.UpdateRequired || failure is ApiFailure.Unauthenticated) {
                     throw failure

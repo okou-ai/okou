@@ -1,0 +1,334 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.SendRequestVariant1
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.*
+import org.junit.Test
+
+internal class ElicitationTestComposer : ChatComposerService by TestChatComposerService() {
+    val writes = mutableListOf<SendRequestVariant1>()
+    var read: suspend () -> TextDisposition? = { null }
+    var send: suspend () -> Unit = {}
+    var reads = 0
+
+    override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
+        reads++
+        return InputObservation(threadId, eventId, read())
+    }
+
+    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+        writes += request
+        send()
+        return AcceptedInput(checkNotNull(request.threadId))
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ElicitationActionModelTest {
+    private val confirmation = elicitationFixtureRequest()
+    private val form =
+        elicitationFixtureRequest(
+            """"name":{"type":"string","title":"Display name"}""",
+            """"name"""",
+        )
+
+    @Test
+    fun confirmationAndDeclineUseTheOriginalEventIdsAndRejectConcurrentDuplicateActions() =
+        runTest {
+            withModel { api, model, _, _, _ ->
+                val complete = CompletableDeferred<Unit>()
+                api.send = { complete.await() }
+                show(model, confirmation)
+                model.submit(confirmation, "first")
+                runCurrent()
+                model.decline(confirmation)
+                model.submit(confirmation.copy(encodedPayload = "another-link"), "second")
+                runCurrent()
+                complete.complete(Unit)
+                runCurrent()
+
+                val sent = api.writes.single()
+                assertEquals(confirmation.requestId, sent.clientEventId)
+                assertEquals(confirmation.requestId, sent.chatThreadSortEventId)
+                assertTrue(sent.prompt.orEmpty().contains(""""action":"accept","content":{}"""))
+                assertEquals(
+                    ElicitationReceipt.Answered,
+                    model.observe(confirmation).first().entry.receipt,
+                )
+            }
+            withModel { api, model, _, _, _ ->
+                show(model, form)
+                model.decline(form)
+                runCurrent()
+                assertTrue(api.writes.single().prompt.orEmpty().contains(""""action":"decline"}"""))
+                assertEquals(ElicitationReceipt.Answered, model.observe(form).first().entry.receipt)
+            }
+        }
+
+    @Test
+    fun invalidFormStaysEditableAndRejectedSendPreservesTheDraft() = runTest {
+        withModel { api, model, _, _, _ ->
+            show(model, form)
+            assertTrue(model.open(form, "form"))
+            model.submit(form, "form")
+            assertTrue(model.observe(form).first().editor?.showValidation == true)
+            assertTrue(api.writes.isEmpty())
+            model.edit(form, "form", "name", JsonPrimitive("Ada"))
+            api.send = { throw ApiFailure.Http(400, null, null, null) }
+            model.submit(form, "form")
+            runCurrent()
+            val rejected = model.observe(form).first()
+            assertEquals(ElicitationProblem.WriteFailed, rejected.entry.problem)
+            assertEquals(JsonPrimitive("Ada"), rejected.editor?.draft?.get("name"))
+            assertTrue(rejected.entry.canRespond)
+            api.send = {}
+            model.submit(form, "form")
+            runCurrent()
+            assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
+            assertNull(model.observe(form).first().editor)
+        }
+    }
+
+    @Test
+    fun unknownResponseWaitsForReadbackAndNeverAutomaticallyResends() = runTest {
+        withModel { api, model, _, changes, accepted ->
+            show(model, form)
+            model.open(form, "form")
+            model.edit(form, "form", "name", JsonPrimitive("Ada"))
+            api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+            model.submit(form, "form")
+            runCurrent()
+            assertEquals(ElicitationReceipt.Unconfirmed, model.observe(form).first().entry.receipt)
+            assertEquals(setOf(form.receiptKey), model.recoverRequests())
+            changes.emit(ChatChanges(resync = true))
+            runCurrent()
+            model.decline(form)
+            model.submit(form, "form")
+            assertEquals(1, api.writes.size)
+            api.read = { TextDisposition.Queued }
+            model.check(form)
+            runCurrent()
+            assertEquals(ElicitationReceipt.Answered, model.observe(form).first().entry.receipt)
+            assertEquals(listOf(form.threadId), accepted)
+            assertTrue(model.recoverRequests().isEmpty())
+        }
+    }
+
+    @Test
+    fun recoveredRequestCanBeCheckedWithoutReconstructingTheDraft() = runTest {
+        withModel(recovered = setOf(form.receiptKey)) { api, model, _, _, _ ->
+            show(model, form)
+            val state = model.observe(form).first()
+            assertEquals(ElicitationReceipt.Unconfirmed, state.entry.receipt)
+            assertNull(state.editor)
+            model.check(form)
+            runCurrent()
+            assertTrue(model.observe(form).first().entry.canRespond)
+            assertTrue(api.writes.isEmpty())
+            assertTrue(model.recoverRequests().isEmpty())
+        }
+    }
+
+    @Test
+    fun readbackCanSettleAnAmbiguousResponseWithoutAnExplicitCheck() = runTest {
+        withModel { api, model, _, _, accepted ->
+            show(model, confirmation)
+            api.send = {
+                api.read = { TextDisposition.Accepted }
+                throw ApiFailure.Network(IOException("Response lost"))
+            }
+            model.submit(confirmation, "card")
+            runCurrent()
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertEquals(listOf(confirmation.threadId), accepted)
+            assertEquals(1, api.writes.size)
+        }
+    }
+
+    @Test
+    fun recordedTranscriptAnswerClosesTheEditorAndPreventsAnotherWrite() = runTest {
+        withModel { api, model, history, _, _ ->
+            show(model, form)
+            model.open(form, "form")
+            val thread =
+                ConfirmedChat(
+                    id = CHAT_PERSONAL,
+                    title = "Test",
+                    sortAt = CHAT_DATE,
+                    createdAt = CHAT_DATE,
+                    updatedAt = CHAT_DATE,
+                    pinnedAt = null,
+                    archived = false,
+                    renamedAt = null,
+                )
+            history.value =
+                ConversationUiState(
+                    thread = thread,
+                    transcript =
+                        HistoryTranscript(
+                            messages = emptyList(),
+                            execution = HistoryExecution.Idle,
+                            workSteps = 0,
+                            answeredInputIds = setOf(form.requestId),
+                        ),
+                )
+            runCurrent()
+            model.decline(form)
+            assertTrue(api.writes.isEmpty())
+            val answered = model.observe(form).first()
+            assertEquals(ElicitationReceipt.Answered, answered.entry.receipt)
+            assertNull(answered.editor)
+        }
+    }
+
+    @Test
+    fun unavailableSwitchDoesNotReadReceiptsAndIsRecheckedBeforeWriting() = runTest {
+        var enabled = false
+        withModel(enabled = { enabled }) { api, model, _, changes, _ ->
+            show(model, confirmation)
+            assertEquals(
+                ElicitationReceipt.Unavailable,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertEquals(0, api.reads)
+            enabled = true
+            changes.emit(ChatChanges(resync = true))
+            runCurrent()
+            assertTrue(model.observe(confirmation).first().entry.canRespond)
+            enabled = false
+            model.decline(confirmation)
+            runCurrent()
+            assertTrue(api.writes.isEmpty())
+            assertEquals(
+                ElicitationReceipt.Unavailable,
+                model.observe(confirmation).first().entry.receipt,
+            )
+        }
+    }
+
+    @Test
+    fun failedReceiptReadRecoversOnResumeAndMissingRequestStaysLocal() = runTest {
+        withModel { api, model, _, _, _ ->
+            api.read = { throw ApiFailure.Http(503, null, null, null) }
+            show(model, confirmation)
+            advanceUntilIdle()
+            assertEquals(
+                ElicitationProblem.ReadFailed,
+                model.observe(confirmation).first().entry.problem,
+            )
+            model.pause(confirmation)
+            api.read = { throw ApiFailure.Http(404, null, null, null) }
+            model.resume(confirmation)
+            runCurrent()
+            assertEquals(
+                ElicitationReceipt.Unavailable,
+                model.observe(confirmation).first().entry.receipt,
+            )
+        }
+    }
+
+    @Test
+    fun previouslyRecordedReceiptSettlesTheCardWhenReopened() = runTest {
+        withModel { api, model, _, _, _ ->
+            api.read = { TextDisposition.Consumed }
+            show(model, confirmation)
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun reconnectDuringReceiptReadKeepsOnePendingRefresh() = runTest {
+        withModel { api, model, _, changes, _ ->
+            val first = CompletableDeferred<TextDisposition?>()
+            api.read = { if (api.reads == 1) first.await() else TextDisposition.Queued }
+            show(model, confirmation)
+            changes.emit(ChatChanges(resync = true))
+            changes.emit(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(1, api.reads)
+            first.complete(null)
+            runCurrent()
+            assertEquals(2, api.reads)
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
+        model.mount(request)
+        model.resume(request)
+        runCurrent()
+    }
+
+    private suspend fun TestScope.withModel(
+        enabled: suspend () -> Boolean = { true },
+        recovered: Set<ElicitationReceiptKey> = emptySet(),
+        block:
+            suspend (
+                ElicitationTestComposer,
+                ElicitationActionModel,
+                MutableStateFlow<ConversationUiState>,
+                MutableSharedFlow<ChatChanges>,
+                List<String>,
+            ) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val api = ElicitationTestComposer()
+        val history = MutableStateFlow(ConversationUiState())
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val accepted = mutableListOf<String>()
+        val store = ViewModelStore()
+        val model =
+            ElicitationActionModel(
+                api,
+                enabled,
+                history,
+                { accepted.add(it) },
+                { throw it },
+                changes,
+                recovered,
+            )
+        store.put("elicitation", model)
+        try {
+            block(api, model, history, changes, accepted)
+        } finally {
+            val owner = model.viewModelScope.coroutineContext[Job]
+            store.clear()
+            runCurrent()
+            owner?.join()
+            Dispatchers.resetMain()
+        }
+    }
+}

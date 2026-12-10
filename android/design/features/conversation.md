@@ -1202,6 +1202,36 @@ links. Check keyboard focus return, all field types, secure entry, and
 keep/replace/clear through the system picker. Verify light and dark appearance,
 320dp at 200% font scale, and compact height with all actions reachable.
 
+### MCP form elicitation requests
+
+Promote a valid MCP form request from the current conversation to an inline
+[action card](#conversation-action-cards). Keep table links inline. Show Action
+unavailable for invalid, cross-conversation or disabled requests. Show the
+request title, source when supplied, and message.
+
+For a confirmation without fields, use Submit and Decline on the card. For a
+form with fields, use Answer and Decline. Answer opens the shared adaptive
+settings sheet with a scrolling form and pinned Cancel and Submit actions.
+Compact-height windows use the full-screen dialog. Show field labels,
+descriptions, required indicators and defaults. Use native choice rows or a
+menu for a single choice, checkboxes for multiple choices and booleans, and
+editable text for numbers and strings. Date and date-time fields also offer
+native pickers. Date-time values include a time-zone offset.
+
+Show validation beside the affected field after the first submit attempt.
+Keep the draft in memory while the sheet is open. Cancel closes the sheet and
+returns keyboard focus to Answer. Decline answers the request without form
+values. Both responses answer the same original request. Show Response
+submitted after a receipt or matching transcript event, including answers from
+another client. When delivery is unknown, lock both responses and offer Check
+status. An ordinary read failure recovers automatically when the conversation
+is revisited or refreshed. Preserve a known request during refresh.
+
+Verify both responses, field validation, a response from another client,
+and an unconfirmed response followed by Check status. In light and dark
+themes, verify that long labels wrap and that every field and action remains
+reachable at 320dp and 200% font scale and in compact height.
+
 ### Cloud Browser authorization and usage resets
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser

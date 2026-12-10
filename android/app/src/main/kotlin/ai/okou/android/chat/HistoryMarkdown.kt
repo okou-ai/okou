@@ -629,6 +629,12 @@ private fun HistoryMarkdownContent(
                             )
                         is ConversationActionBlock.BrowserSession ->
                             BrowserSessionCard(insert.block, Modifier.conversationFrame())
+                        is ConversationActionBlock.Elicitation ->
+                            ElicitationActionCard(
+                                insert.block.request,
+                                "$focusPrefix/${insert.start}",
+                                Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.BrowserUserAction ->
                             BrowserUserActionCard(
                                 insert.block.request,
@@ -1881,9 +1887,14 @@ private fun renderHistoryMarkdownNode(
             private var linkDepth = 0
 
             private fun actionFor(destination: String): ConversationActionBlock? =
-                classifyConversationActionUrl(destination, actionContext)?.takeIf {
-                    !inTable || it is ConversationActionBlock.Unavailable
-                }
+                classifyConversationActionUrl(
+                        destination,
+                        actionContext,
+                        promoteElicitation = !inTable,
+                    )
+                    ?.takeIf {
+                        !inTable || it is ConversationActionBlock.Unavailable
+                    }
 
             private fun visitBareLink(node: BareConversationLink) {
                 val destination = node.destination
