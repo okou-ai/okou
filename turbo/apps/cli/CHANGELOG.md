@@ -1,5 +1,20 @@
 # Changelog
 
+## [11.5.0](https://github.com/okou-ai/okou/compare/cli-v11.4.3...cli-v11.5.0) (2026-12-10)
+
+
+### Features
+
+* **remote:** unify exec, upload, download, and pipe over okou pipe ([#55431](https://github.com/okou-ai/okou/issues/55431)) ([8fc8676](https://github.com/okou-ai/okou/commit/8fc8676bf5072796e72b8b496a3aa2cbe13c4d91))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.937.0
+    * @okouai/pi-agent-runtime bumped to 1.54.17
+
 ## [11.4.3](https://github.com/okou-ai/okou/compare/cli-v11.4.2...cli-v11.4.3) (2026-12-10)
 
 
