@@ -277,6 +277,8 @@ internal class WorkspacePageSnapshot(
     var recordedSize: IntSize = IntSize.Zero
         private set
 
+    val recordModifier: Modifier = Modifier.drawWithContent { record(this) }
+
     fun record(scope: ContentDrawScope) {
         val width = scope.size.width.roundToInt()
         val height = scope.size.height.roundToInt()
@@ -461,7 +463,7 @@ internal data class WorkspaceSnapshots(
     val outgoing: WorkspacePageSnapshot?,
 ) {
     val recordModifier: Modifier
-        get() = if (live != null) Modifier.drawWithContent { live.record(this) } else Modifier
+        get() = live?.recordModifier ?: Modifier
 }
 
 @Composable

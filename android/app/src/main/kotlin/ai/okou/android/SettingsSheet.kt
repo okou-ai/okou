@@ -638,6 +638,7 @@ private fun SettingsSheetPageBody(
         rememberWorkspaceSnapshots(
             target.key to target.depth,
             outgoing?.let { it.key to it.depth },
+            enabled = !target.scrollHeader,
         )
     Box(modifier.clipToBounds()) {
         val outgoingSnapshot = snapshots.outgoing
