@@ -84,9 +84,12 @@ The CLI launches the relay as a managed Guest task with standard I/O detached
 from the foreground command. The relay accepts up to 16 concurrent local
 connections and exits after 30 seconds without a first connection or five
 seconds after the last closes. The idle grace allows a driver reachability probe
-before the real WebSocket. A Guest write half-close still allows the Runner
-response to drain. Runner EOF ends the connection even if the Guest write side
-is still open. Signals or Run teardown close the relay and its connections.
+before the real WebSocket. A TCP probe that sends no request closes promptly.
+Once the client finishes uploading request bytes, the relay allows up to five
+seconds for the Runner response to drain. This bounds cleanup when Firecracker
+holds the host read side open after Guest write shutdown. Runner EOF ends the
+connection even if the Guest write side is still open. Signals or Run teardown
+close the relay and its connections.
 
 The default, no-argument `/usr/local/bin/runner-rpc-client` mode takes one JSON envelope on stdin,
 terminated by EOF:

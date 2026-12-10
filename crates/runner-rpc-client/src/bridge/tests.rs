@@ -202,6 +202,32 @@ async fn active_client_survives_startup_deadline_and_upstream_eof_starts_idle_ex
 }
 
 #[tokio::test]
+async fn bounds_response_drain_when_the_runner_keeps_the_stream_open() {
+    timeout(TEST_BUDGET, async {
+        let (address, mut peers, _) = start().await;
+        let mut client = TcpStream::connect(address).await.unwrap();
+        let mut upstream = peers.recv().await.unwrap();
+        client.write_all(b"request").await.unwrap();
+        client.shutdown().await.unwrap();
+        let mut request = Vec::new();
+        upstream.read_to_end(&mut request).await.unwrap();
+        assert_eq!(request, b"request");
+        upstream.write_all(b"reply").await.unwrap();
+        let mut reply = [0; 5];
+        client.read_exact(&mut reply).await.unwrap();
+        assert_eq!(&reply, b"reply");
+
+        pause();
+        advance(RESPONSE_DRAIN_TIMEOUT).await;
+        resume();
+        assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+        assert!(upstream.write_all(b"late reply").await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn failed_and_timed_out_dials_leave_the_listener_available() {
     use std::cell::Cell;
 

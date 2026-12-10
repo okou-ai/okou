@@ -22,6 +22,7 @@ const UNCLAIMED_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_GRACE: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const RESPONSE_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Take an inherited private output descriptor. Call before opening other descriptors.
 ///
@@ -154,13 +155,17 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
     tokio::select! {
         biased;
         result = &mut response => result,
-        () = async {
-            let _ = tokio::io::copy(&mut client_read, &mut upstream_write).await;
+        uploaded = async {
+            let uploaded = tokio::io::copy(&mut client_read, &mut upstream_write).await;
             let _ = upstream_write.shutdown().await;
+            uploaded
         } => {
-            // The Runner can still send its response after the client half-closes,
-            // or send a rejection without reading the rest of the request.
-            response.await
+            if matches!(uploaded, Ok(0)) {
+                return Ok(()); // A client-first reachability probe sent no request.
+            }
+            // A Runner reply can still follow upload EOF or failure. Firecracker
+            // does not pass Guest write shutdown through as EOF on the host socket.
+            timeout(RESPONSE_DRAIN_TIMEOUT, response).await?
         }
     }
 }

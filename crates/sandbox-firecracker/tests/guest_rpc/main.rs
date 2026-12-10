@@ -219,8 +219,9 @@ with subprocess.Popen(
         with socket.create_connection(address, timeout=5) as first:
             first.sendall(b"first!")
             first.shutdown(socket.SHUT_WR)
-            with socket.create_connection(address, timeout=5) as second:
+            with socket.create_connection(address, timeout=8) as second:
                 second.sendall(b"second")
+                second.shutdown(socket.SHUT_WR)
                 with first.makefile("rb") as response:
                     assert response.read() == b"first!"
                 with second.makefile("rb") as response:
@@ -240,7 +241,7 @@ async fn exercise_browser_bridge(sandbox: &dyn Sandbox, run: &str) -> TestResult
     let command = format!("python3 -c '{BROWSER_BRIDGE_GUEST}'");
     let request = ExecRequest {
         cmd: &command,
-        timeout: Duration::from_secs(10),
+        timeout: Duration::from_secs(15),
         env: &[],
         sudo: false,
         expected_exit_codes: &[],
@@ -263,7 +264,7 @@ async fn exercise_browser_bridge(sandbox: &dyn Sandbox, run: &str) -> TestResult
         }
         Ok((first, second))
     };
-    let result = tokio::time::timeout(Duration::from_secs(15), async {
+    let result = tokio::time::timeout(Duration::from_secs(20), async {
         tokio::join!(sandbox.exec(&request), host)
     })
     .await;
@@ -287,18 +288,24 @@ async fn exercise_browser_bridge(sandbox: &dyn Sandbox, run: &str) -> TestResult
 
 async fn echo_browser_stream(stream: &mut dyn GuestRpcStream) -> io::Result<[u8; 6]> {
     let mut request = [0; 6];
+    // Firecracker delivers host EOF to the Guest. The reverse half-close is
+    // not forwarded, so the Runner's reply must follow a complete request.
     stream.read_exact(&mut request).await?;
     match &request {
         b"first!" => {
+            stream.write_all(&request).await?;
+            stream.shutdown().await?;
+        }
+        b"second" => {
+            stream.write_all(&request).await?;
+            // Hold the Runner write half open. The relay must drain the reply
+            // and retire the connection when its response deadline expires.
             if stream.read(&mut [0]).await? != 0 {
-                return Err(io::Error::other("Browser bridge lost Guest half-close"));
+                return Err(io::Error::other("Browser bridge did not retire the stream"));
             }
         }
-        b"second" => (),
         _ => return Err(io::Error::other("unexpected Browser bridge payload")),
     }
-    stream.write_all(&request).await?;
-    stream.shutdown().await?;
     Ok(request)
 }
 
