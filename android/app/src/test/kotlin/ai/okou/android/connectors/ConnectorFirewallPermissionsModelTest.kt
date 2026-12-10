@@ -254,17 +254,17 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
     @Test
     fun overviewDenialDoesNotResolvePermissionsWhileAccountReadIsPending() {
         val gate = CountDownLatch(1)
-        withModel(
-            CONNECTOR_CALENDAR,
-            configure = {
-                it.rejectOverviewStatus = 403
-                it.accountsReplyGate = gate
-            },
-        ) { fixture, model ->
+        withModel("gmail") { fixture, model ->
+            fixture.rejectOverviewStatus = 403
+            fixture.accountsReplyGate = gate
+            model.pause()
+            model.resume()
+            model.select(CONNECTOR_CALENDAR)
             model.showPermissions()
             try {
                 val pending = model.await {
-                    it.connected.failure == ConnectorReadFailure.Unavailable &&
+                    it.slug == CONNECTOR_CALENDAR &&
+                        it.connected.failure == ConnectorReadFailure.Unavailable &&
                         it.permissions.data != null
                 }
                 assertEquals(ConnectorPermissionAccess.Pending, pending.permissionAccess)
@@ -273,7 +273,8 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 gate.countDown()
             }
             val editable = model.await {
-                it.permissionAccess == ConnectorPermissionAccess.Editable &&
+                it.slug == CONNECTOR_CALENDAR &&
+                    it.permissionAccess == ConnectorPermissionAccess.Editable &&
                     it.permissionGrants.data != null
             }
             assertTrue(editable.canEditPermissions)
