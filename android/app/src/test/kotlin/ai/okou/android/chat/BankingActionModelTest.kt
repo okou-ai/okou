@@ -824,4 +824,67 @@ class BankingActionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun postSubmitReceiptFailureMarksOnlyThatCardUnconfirmedWithoutWriteFailed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                val previousHandler = api.composer.chats.commandResponse
+                var failComposer = false
+                api.composer.chats.commandResponse = { request ->
+                    val path = request.requestUrl?.encodedPath.orEmpty()
+                    if (
+                        failComposer &&
+                            (path == "/api/chat/events" ||
+                                path.contains("/inputs/${key.clientEventId}/status"))
+                    ) {
+                        ai.okou.android
+                            .jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Down"}}""")
+                            .setResponseCode(503)
+                    } else {
+                        previousHandler(request)
+                    }
+                }
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                // Let the pre-submit receipt check succeed, then fail send + post-send receipt.
+                var inputReads = 0
+                val gated = api.composer.chats.commandResponse
+                api.composer.chats.commandResponse = { request ->
+                    val path = request.requestUrl?.encodedPath.orEmpty()
+                    if (path.contains("/inputs/${key.clientEventId}/status") && ++inputReads == 1) {
+                        failComposer = true
+                        previousHandler(request)
+                    } else {
+                        gated(request)
+                    }
+                }
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertEquals(
+                    BankingContinuation.Unconfirmed,
+                    model.state.value.continuations[key.clientEventId],
+                )
+                assertFalse(model.state.value.writeFailed)
+                assertFalse(model.state.value.failed)
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

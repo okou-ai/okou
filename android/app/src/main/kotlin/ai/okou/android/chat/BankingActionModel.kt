@@ -552,7 +552,9 @@ internal constructor(
                     if (submitted) BankingContinuation.Unconfirmed
                     else previousPhase ?: BankingContinuation.Ready,
                 )
-                failure(error, reading = !submitted, allowDisabled = error === bankingError)
+                if (!submitted || error.isWorkspaceSessionFailure()) {
+                    failure(error, reading = !submitted, allowDisabled = error === bankingError)
+                }
             } finally {
                 finish(needsRefresh = false)
             }

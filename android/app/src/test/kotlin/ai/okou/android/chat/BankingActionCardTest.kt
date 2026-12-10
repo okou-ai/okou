@@ -130,6 +130,12 @@ class BankingActionCardTest {
                 compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
                 compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
                 compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+                api.status = api.status.copy(session = bankingStatusFixture(pending = true).session)
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Waiting for bank connection…"), 5_000)
+                api.status = api.status.copy(session = null)
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
                 compose.onNodeWithText("Allow access").assertIsEnabled()
                 compose.onNodeWithText("Business checking").assertIsDisplayed()
                 compose.onNodeWithText("Allow access").performClick()

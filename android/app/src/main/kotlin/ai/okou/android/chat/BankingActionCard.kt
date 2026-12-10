@@ -199,11 +199,11 @@ internal fun BankingStatusNote(state: BankingState, key: BankingCardKey) {
             state.writeFailed -> R.string.banking_write_failed to true
             state.failed -> R.string.banking_read_failed to true
             continuation == BankingContinuation.Sent -> R.string.chat_remote_followup_sent to false
-            state.status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED ->
-                R.string.connector_access_expired to false
             state.pendingConnection -> R.string.banking_pending to false
             state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->
                 R.string.banking_connect_failed to false
+            state.status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED ->
+                R.string.connector_access_expired to false
             state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
                 R.string.banking_repair_needed to false
             else -> null
