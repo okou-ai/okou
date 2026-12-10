@@ -244,7 +244,7 @@ test("A batch card counts sent and unsent members from the batch read before any
 });
 
 test.each([1, 6])(
-  "A %i-email chat card prioritizes a bounce and shows it on the affected row",
+  "A %i-email chat card labels a bounce and shows it on the affected row",
   async (count) => {
     const ids = Array.from({ length: count }, (_, index) => {
       return batchMailId(index + 1);
@@ -294,6 +294,9 @@ test.each([1, 6])(
     );
 
     await within(card).findByText("Bounced");
+    expect(
+      within(card).getByText(count === 1 ? "Bounced" : "2 drafts"),
+    ).toBeInTheDocument();
     const panel = await openBatch(card);
     await findBatchStatus(panel, first, "Bounced");
     if (count > 1) {
