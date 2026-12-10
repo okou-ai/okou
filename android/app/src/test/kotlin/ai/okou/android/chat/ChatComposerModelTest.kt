@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValueEffort
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
@@ -1249,77 +1250,79 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() {
     @Test
-    fun presetRetriesTheFrozenInputAfterCheckingItsStatus() = check { service, _, create ->
-        val model = create(false, identity)
-        val target = ComposerTarget(suggestionId = "card")
-        val accept = service.write
-        val observations = mutableListOf<Pair<String, String>>()
-        service.write = { request ->
-            if (service.requests.size == 1) throw ApiFailure.Http(503, null, null, 7)
-            assertEquals(listOf(request.threadId to request.clientEventId), observations)
-            accept(request)
-        }
-        service.read = { thread, event ->
-            observations += thread to event
-            InputObservation(thread, event, null)
-        }
-
-        val result = async {
-            model.sendSuggestion(target, null, "Recommendation", "preset") {
-                listOf(textDraftPart("Follow the recommendation"))
+    fun presetRetriesTheFrozenInputAfterCheckingItsStatus() =
+        check(wallMillis = { 10_000L }) { service, _, create ->
+            val model = create(false, identity)
+            val target = ComposerTarget(suggestionId = "card")
+            val accept = service.write
+            val observations = mutableListOf<Pair<String, String>>()
+            service.write = { request ->
+                if (service.requests.size == 1) throw ApiFailure.Http(503, null, null, 7)
+                assertEquals(listOf(request.threadId to request.clientEventId), observations)
+                accept(request)
             }
-        }
-        runCurrent()
-        val original = service.requests.single()
-        advanceTimeBy(6_999)
-        runCurrent()
-        assertEquals(listOf(original), service.requests)
-        assertTrue(observations.isEmpty())
+            service.read = { thread, event ->
+                observations += thread to event
+                InputObservation(thread, event, null)
+            }
 
-        advanceTimeBy(1)
-        runCurrent()
-        assertTrue(result.isCompleted)
-        assertEquals(TextDisposition.Accepted, result.await()?.disposition)
-        assertEquals(listOf(original, original), service.requests)
-        assertEquals(1, service.creates.size)
-        assertEquals(listOf(original), service.accepted.values.toList())
-    }
+            val result = async {
+                model.sendSuggestion(target, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            }
+            runCurrent()
+            val original = service.requests.single()
+            advanceTimeBy(6_999)
+            runCurrent()
+            assertEquals(listOf(original), service.requests)
+            assertTrue(observations.isEmpty())
+
+            advanceTimeBy(1)
+            runCurrent()
+            assertTrue(result.isCompleted)
+            assertEquals(TextDisposition.Accepted, result.await()?.disposition)
+            assertEquals(listOf(original, original), service.requests)
+            assertEquals(1, service.creates.size)
+            assertEquals(listOf(original), service.accepted.values.toList())
+        }
 
     @Test
-    fun presetUsesTheReadReceiptAfterLosingAnAcceptedResponse() = check { service, _, create ->
-        val model = create(false, identity)
-        val target = ComposerTarget(suggestionId = "card")
-        service.write = { request ->
-            service.accepted[checkNotNull(request.clientEventId)] = request
-            throw ApiFailure.Network(IOException("Response was disconnected"))
-        }
-
-        val result = async {
-            model.sendSuggestion(target, null, "Recommendation", "preset") {
-                listOf(textDraftPart("Follow the recommendation"))
+    fun presetUsesTheReadReceiptAfterLosingAnAcceptedResponse() =
+        check(wallMillis = { 10_000L }) { service, _, create ->
+            val model = create(false, identity)
+            val target = ComposerTarget(suggestionId = "card")
+            service.write = { request ->
+                service.accepted[checkNotNull(request.clientEventId)] = request
+                throw ApiFailure.Network(IOException("Response was disconnected"))
             }
-        }
-        runCurrent()
-        val original = service.requests.single()
-        advanceTimeBy(3_000)
-        runCurrent()
 
-        assertTrue(result.isCompleted)
-        assertEquals(
-            TextReceipt(
-                checkNotNull(original.threadId),
-                checkNotNull(original.clientEventId),
-                TextDisposition.Queued,
-            ),
-            result.await(),
-        )
-        assertEquals(listOf(original), service.requests)
-        assertEquals(1, service.creates.size)
-    }
+            val result = async {
+                model.sendSuggestion(target, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            }
+            runCurrent()
+            val original = service.requests.single()
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            assertTrue(result.isCompleted)
+            assertEquals(
+                TextReceipt(
+                    checkNotNull(original.threadId),
+                    checkNotNull(original.clientEventId),
+                    TextDisposition.Queued,
+                ),
+                result.await(),
+            )
+            assertEquals(listOf(original), service.requests)
+            assertEquals(1, service.creates.size)
+        }
 
     @Test
     fun restoredPresetWithUnknownDispatchTimeCanConfirmButCannotReplay() =
-        check { service, store, create ->
+        check(wallMillis = { 10_000L }) { service, store, create ->
             val target = ComposerTarget(suggestionId = "card")
             val eventId = CHAT_EVENT
             val prompt = "Follow the recommendation"
@@ -1365,6 +1368,261 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
                 result.await(),
             )
             assertTrue(service.requests.isEmpty())
+        }
+
+    @Test
+    fun presetExpiredReplayWindowChecksStatusWithoutResending() {
+        var now = 10_000L
+        check(wallMillis = { now }) { service, _, create ->
+            val model = create(false, identity)
+            val target = ComposerTarget(suggestionId = "card")
+            service.write = { throw ApiFailure.Network(IOException("Response was disconnected")) }
+            var reads = 0
+            service.read = { thread, event ->
+                reads++
+                InputObservation(thread, event, null)
+            }
+
+            val result = async {
+                model.sendSuggestion(target, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            }
+            runCurrent()
+            val original = service.requests.single()
+            now += 30.days.inWholeMilliseconds
+            advanceTimeBy(6_000)
+            runCurrent()
+
+            assertFalse(result.isCompleted)
+            assertEquals(2, reads)
+            assertEquals(listOf(original), service.requests)
+            result.cancel()
+        }
+    }
+
+    @Test
+    fun presetRetriesConnectionFailureWhileDefinitiveRejectionReleasesAndReusesCreatedChat() =
+        check(wallMillis = { 10_000L }) { service, _, create ->
+            val model = create(false, identity)
+            val target = ComposerTarget(suggestionId = "card")
+            val accept = service.write
+            var writes = 0
+            service.write = { request ->
+                if (++writes == 1) throw ApiFailure.Network(ConnectException("Offline"))
+                accept(request)
+            }
+            var reads = 0
+            service.read = { thread, event ->
+                reads++
+                InputObservation(thread, event, null)
+            }
+
+            val retried = async {
+                model.sendSuggestion(target, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            }
+            runCurrent()
+            assertFalse(retried.isCompleted)
+            val createdId = service.creates.single().clientThreadId
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertTrue(retried.isCompleted)
+            assertEquals(TextDisposition.Accepted, retried.await()?.disposition)
+            assertEquals(1, reads)
+            assertEquals(2, service.requests.size)
+            assertEquals(createdId, service.requests.last().threadId)
+
+            val rejectedTarget = ComposerTarget(suggestionId = "card-rejected")
+            service.creates.clear()
+            service.requests.clear()
+            var rejectedWrites = 0
+            service.write = { request ->
+                if (++rejectedWrites == 1) throw ApiFailure.Http(422, null, null, null)
+                accept(request)
+            }
+
+            val first =
+                model.sendSuggestion(rejectedTarget, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            assertNull(first)
+            val reusedThreadId = service.creates.single().clientThreadId
+            val afterRejection = model.uiState.value.entry(rejectedTarget)
+            assertNull(afterRejection.pending)
+            assertNull(afterRejection.suggestionOption)
+            assertEquals(reusedThreadId, afterRejection.createdThreadId)
+
+            val second =
+                model.sendSuggestion(rejectedTarget, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            assertEquals(TextDisposition.Accepted, second?.disposition)
+            assertEquals(1, service.creates.size)
+            assertEquals(reusedThreadId, service.requests.last().threadId)
+            assertNotEquals(
+                service.requests.first().clientEventId,
+                service.requests.last().clientEventId,
+            )
+        }
+
+    @Test
+    fun unreadableStatusCheckStopsRetryingWithoutClearingPendingPreset() =
+        check(wallMillis = { 10_000L }) { service, _, create ->
+            val model = create(false, identity)
+            val target = ComposerTarget(suggestionId = "card")
+            service.write = { throw ApiFailure.Network(IOException("Response was disconnected")) }
+            var reads = 0
+            service.read = { _, _ ->
+                reads++
+                throw ApiFailure.Http(404, null, null, null)
+            }
+
+            val result = async {
+                model.sendSuggestion(target, null, "Recommendation", "preset") {
+                    listOf(textDraftPart("Follow the recommendation"))
+                }
+            }
+            runCurrent()
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            assertTrue(result.isCompleted)
+            assertNull(result.await())
+            assertEquals(1, reads)
+            assertNotNull(model.uiState.value.entry(target).pending)
+            assertEquals("preset", model.uiState.value.entry(target).suggestionOption)
+        }
+
+    @Test
+    fun customDirectionSkipDiscardsFailedStagedFileKeepsUploadedSiblingAndRejectsStaleSkip() =
+        check(wallMillis = { 10_000L }) { service, store, create ->
+            val uploadedId = "12391eff-72d2-4c18-ac1a-acbb18e471c0"
+            val failedKey = "84197d5f-7b0f-47c0-b5eb-50908b868c61"
+            val uploadedRef =
+                ChatAttachmentReference(
+                    uploadedId,
+                    "notes.txt",
+                    "text/plain",
+                    5,
+                    "/artifacts/b5e27f6a307e428f8144c897a5b4ef10.txt",
+                )
+            val uploaded =
+                DraftChatAttachment(
+                    "926dfbef-07ff-4e5d-9a76-89dd56f0f361",
+                    "notes.txt",
+                    "text/plain",
+                    5,
+                    staged = true,
+                    reference = uploadedRef,
+                )
+            val failed =
+                DraftChatAttachment(
+                    failedKey,
+                    "broken.txt",
+                    "text/plain",
+                    4,
+                    staged = true,
+                    failure = AttachmentFailure.UploadFailed,
+                )
+            val target = ComposerTarget(suggestionId = "card")
+            val directory = store.attachmentDirectory(identity).apply { mkdirs() }
+            val uploadedFile = directory.resolve(uploaded.key).apply { writeText("notes") }
+            val failedFile = directory.resolve(failedKey).apply { writeText("fail") }
+            store
+                .persist(
+                    identity,
+                    ComposerJournal(
+                        format = 5,
+                        drafts =
+                            mapOf(
+                                target.key to
+                                    EditableComposerDraft(
+                                        text = "Follow up on notes",
+                                        dirty = true,
+                                        attachments = listOf(uploaded, failed),
+                                    ),
+                            ),
+                    ),
+                )
+                .await()
+
+            val model = create(false, identity)
+            model.open(target)
+            runCurrent()
+            val skip = checkNotNull(model.uiState.value.attachmentSkip(target))
+            assertEquals(listOf(failed), skip.attachments)
+
+            assertNull(
+                model.sendSuggestion(target, CHAT_PERSONAL, "Direction", "custom", skip = null) {
+                    error("Must not build payload when skip confirmation is missing")
+                },
+            )
+            assertNull(
+                model.sendSuggestion(
+                    target,
+                    CHAT_PERSONAL,
+                    "Direction",
+                    "custom",
+                    skip = skip.copy(targetKey = "suggestion:other"),
+                ) {
+                    error("Must not build payload when skip confirmation is stale")
+                },
+            )
+            assertNull(
+                model.sendSuggestion(target, null, "Recommendation", "preset", skip = skip) {
+                    error("Preset suggestions must not accept attachment skip confirmations")
+                },
+            )
+            assertTrue(service.requests.isEmpty())
+            assertEquals(listOf(uploaded, failed), model.uiState.value.attachments(target))
+            assertTrue(failedFile.exists())
+
+            val accept = service.write
+            var writes = 0
+            service.write = { request ->
+                if (++writes == 1) throw ApiFailure.Http(422, null, null, null)
+                accept(request)
+            }
+            val rejected =
+                model.sendSuggestion(target, CHAT_PERSONAL, "Direction", "custom", skip = skip) {
+                    draft ->
+                    listOf(textDraftPart(draft.entry(target).text))
+                        .withDraftFiles(draft.attachments(target).mapNotNull { it.reference })
+                }
+            advanceUntilIdle()
+            withContext(Dispatchers.IO) {
+                val deadline = System.nanoTime() + 5_000_000_000L
+                while (failedFile.exists() && System.nanoTime() < deadline) Thread.yield()
+            }
+
+            assertNull(rejected)
+            assertEquals("Follow up on notes", model.uiState.value.entry(target).text)
+            assertEquals(listOf(uploaded), model.uiState.value.attachments(target))
+            assertEquals(
+                listOf(uploaded),
+                store.load(identity).journal.drafts[target.key]?.attachments,
+            )
+            assertNull(model.uiState.value.attachmentSkip(target))
+            assertTrue(uploadedFile.exists())
+            assertFalse(failedFile.exists())
+
+            val accepted =
+                model.sendSuggestion(target, CHAT_PERSONAL, "Direction", "custom", skip = null) {
+                    draft ->
+                    listOf(textDraftPart(draft.entry(target).text))
+                        .withDraftFiles(draft.attachments(target).mapNotNull { it.reference })
+                }
+            assertEquals(TextDisposition.Accepted, accepted?.disposition)
+            assertEquals(2, service.requests.size)
+            val sentFiles =
+                service.requests
+                    .last()
+                    .userMessage
+                    .parts
+                    .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
+            assertEquals(listOf(uploadedId), sentFiles.map { it.fileId })
         }
 }
 

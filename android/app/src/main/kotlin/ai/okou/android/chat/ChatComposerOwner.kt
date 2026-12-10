@@ -647,8 +647,9 @@ internal class ChatComposerOwner(
             previous.pending
                 ?: run {
                     if (
-                        option == "custom" &&
-                            (!state.canSend(target) || state.attachmentSkip(target) != skip)
+                        if (option == "custom")
+                            !state.canSend(target) || state.attachmentSkip(target) != skip
+                        else skip != null
                     )
                         return null
                     val document = parts(state)
