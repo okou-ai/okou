@@ -52,15 +52,18 @@ final class ChatComposerReturnKeyTests: XCTestCase {
     }
 
     insertText("Before @pl")
-    try await eventually(
-      message: chatReferenceSuggestionStatus(
-        workspace, fixture: fixture, input: input, host: host.view)
-    ) {
-      mentionTable(in: host.view)?.visibleCells.first != nil
+    try await eventually(message: "The editor did not offer Return to insert the chat reference") {
+      input.keyCommands?.contains {
+        $0.input == "\r" && $0.modifierFlags.isEmpty && $0.wantsPriorityOverSystemBehavior
+      } == true
     }
     insertText("\n")
+    let reference = MessageJSON.object([
+      "type": .string("chat_thread"), "threadId": .string(MentionNavigationFixture.thread(31)),
+      "titleSnapshot": .string("Archived plan")
+    ])
     try await waitForBusinessResult(watching: workspace.newComposer) {
-      workspace.newComposer.document.parts.contains { $0["type"]?.string == "chat_thread" }
+      workspace.newComposer.document.parts.contains(reference)
     }
     insertText("🌷 old after")
     let before = workspace.newComposer.document
@@ -78,18 +81,4 @@ final class ChatComposerReturnKeyTests: XCTestCase {
     }
   }
 
-  private func chatReferenceSuggestionStatus(
-    _ workspace: WorkspaceStore, fixture: MentionNavigationFixture,
-    input: ComposerTextView, host: UIView
-  ) -> String {
-    let paths = fixture.paths.value.withLock { $0 }
-    return "Chat reference suggestions after native readiness wait: "
-      + "threads=\(workspace.list.threads.count); "
-      + "threadsLoaded=\(workspace.list.hasLoadedThreads); "
-      + "workspaceError=\(String(describing: workspace.error)); "
-      + "listActionOrSyncError=\(String(describing: workspace.list.error)); "
-      + "draft=\(String(reflecting: workspace.newChatDraft)); "
-      + "ownsEditor=\(input.mentionEditor === workspace.newComposer.editor); "
-      + "requests=\(paths); " + mentionState(input, in: host)
-  }
 }

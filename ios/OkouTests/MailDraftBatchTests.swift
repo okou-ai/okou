@@ -73,19 +73,21 @@ final class MailDraftBatchParsingTests: XCTestCase {
     defer { review.close() }
     storeBatches(review)
     let batchIDs = [Fixture.batchID, otherBatchID]
-    for streaming in [true, false] {
-      let window = try await review.present(source(review.origin), streaming: streaming)
+    do {
+      let window = try await review.present(source(review.origin))
       defer { unmount(window) }
-      // The legacy draft can demand HTTP in either state.
+      // The legacy draft read shows that the streaming message has appeared.
       try await eventually { review.fixture.readCount(legacy) > 0 }
-      if !streaming {
-        try await eventually(
-          message: "Durable batch GET counts: \(batchIDs.map(review.fixture.batchReadCount))"
-        ) {
-          batchIDs.allSatisfy { review.fixture.batchReadCount($0) > 0 }
-        }
+      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), [0, 0])
+      XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
+
+      review.isStreaming = false
+      try await eventually(
+        message: "Durable batch GET counts: \(batchIDs.map(review.fixture.batchReadCount))"
+      ) {
+        batchIDs.allSatisfy { review.fixture.batchReadCount($0) > 0 }
       }
-      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), streaming ? [0, 0] : [1, 1])
+      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), [1, 1])
       // A batch card shows its stored statuses; only an opened review reads its emails.
       XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
     }
