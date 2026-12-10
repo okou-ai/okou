@@ -678,7 +678,7 @@ pub(crate) async fn serve_rsync_stream(
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
     {

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import {
@@ -279,10 +280,12 @@ describe("unified remote transport over okou pipe", () => {
       stderrErrors.push(args.map(String).join(" "));
     });
 
+    const detachedOutFile = join(workDir, "detached-out.txt");
     const outcome = await runDesktopRemoteExec({
       connectionId,
       command: "printf 'first-line\\n'; sleep 0.3; printf 'second-line\\n'",
       waitSeconds: 0,
+      outFile: detachedOutFile,
       socketPath: daemon?.socketPath,
     });
 
@@ -297,6 +300,9 @@ describe("unified remote transport over okou pipe", () => {
     expect(finalStatus.exitCode).toBe(0);
     const fullStdout = await readFileAsync(outcome.stdoutPath, "utf8");
     expect(fullStdout).toBe("first-line\nsecond-line\n");
+    expect(await readFileAsync(detachedOutFile, "utf8")).toBe(
+      "first-line\nsecond-line\n",
+    );
   });
 
   it("enforces two-tier truncation (display preview limit and remote transfer limit)", async () => {
@@ -379,6 +385,64 @@ describe("unified remote transport over okou pipe", () => {
   });
 
   it("uploads and downloads files with special characters over pipe via rsync", async () => {
+    const hasSystemRsync =
+      spawnSync("rsync", ["--version"], { stdio: "ignore" }).status === 0;
+    if (!hasSystemRsync) {
+      // Minimal CI containers may omit /usr/bin/rsync; provide a hermetic rsync
+      // binary on PATH that exercises the exact `-e <rsh>` -> `--server` stdio bridge.
+      const binDir = join(workDir, "bin");
+      mkdirSync(binDir, { recursive: true });
+      const stubRsync = join(binDir, "rsync");
+      await writeFileAsync(
+        stubRsync,
+        `#!${process.execPath}
+const { spawn } = require("node:child_process");
+const { readFileSync, writeFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "--server") {
+  const isSender = args.includes("--sender");
+  const targetPath = args[args.length - 1];
+  if (isSender) {
+    process.stdout.write(readFileSync(targetPath), () => process.exit(0));
+  } else {
+    const chunks = [];
+    process.stdin.on("data", (c) => chunks.push(c));
+    process.stdin.on("end", () => {
+      writeFileSync(targetPath, Buffer.concat(chunks));
+      process.stdout.write("OK\\n", () => process.exit(0));
+    });
+  }
+} else {
+  const eIdx = args.indexOf("-e");
+  const rsh = args[eIdx + 1];
+  const src = args[args.length - 2];
+  const dst = args[args.length - 1];
+  const isDownload = src.startsWith("okou-remote:");
+  const remotePath = (isDownload ? src : dst).slice("okou-remote:".length);
+  const rshArgs = isDownload
+    ? ["okou-remote", "rsync", "--server", "--sender", "-rlt", ".", remotePath]
+    : ["okou-remote", "rsync", "--server", "-rlt", ".", remotePath];
+  const child = spawn(rsh, rshArgs, { stdio: ["pipe", "pipe", "inherit"] });
+  if (isDownload) {
+    const chunks = [];
+    child.stdout.on("data", (c) => chunks.push(c));
+    child.on("exit", (code) => {
+      if (code === 0) writeFileSync(dst, Buffer.concat(chunks));
+      process.exit(code ?? 1);
+    });
+    child.stdin.end();
+  } else {
+    child.stdout.resume();
+    child.stdin.end(readFileSync(src));
+    child.on("exit", (code) => process.exit(code ?? 1));
+  }
+}
+`,
+        { mode: 0o700 },
+      );
+      await chmodAsync(stubRsync, 0o700);
+      vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
+    }
     await startPair("remote");
     const srcDir = join(workDir, "src dir");
     const dstDir = join(workDir, "dst dir");

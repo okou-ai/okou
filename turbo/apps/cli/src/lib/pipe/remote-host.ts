@@ -33,7 +33,10 @@ const FILE_TAIL_INTERVAL_MS = 25;
 const REMOTE_JOB_TTL_MS = 60 * 60 * 1000;
 const ENV_CAPTURE_TIMEOUT_MS = 3_000;
 
-let cachedLoginEnv: Record<string, string> | null = null;
+let cachedLoginEnv: {
+  readonly basePath: string;
+  readonly env: Record<string, string>;
+} | null = null;
 let gcRan = false;
 
 function remoteJobsRoot(): string {
@@ -66,7 +69,10 @@ function cleanupExpiredJobDirs(): void {
 }
 
 function captureLoginEnv(): Record<string, string> {
-  if (cachedLoginEnv) return cachedLoginEnv;
+  const basePath = process.env.PATH ?? "";
+  if (cachedLoginEnv && cachedLoginEnv.basePath === basePath) {
+    return cachedLoginEnv.env;
+  }
   const base: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) base[key] = value;
@@ -87,23 +93,27 @@ function captureLoginEnv(): Record<string, string> {
         parsed[item.slice(0, eq)] = item.slice(eq + 1);
       }
     }
-    // Preserve Desktop helper binaries ahead of login PATH when present.
-    const helpersDir = base.OKOU_HELPERS_DIR;
-    if (helpersDir) {
-      const existingPath = parsed.PATH ?? base.PATH ?? "";
-      if (!existingPath.split(":").includes(helpersDir)) {
-        parsed.PATH = existingPath
-          ? `${helpersDir}:${existingPath}`
-          : helpersDir;
-      }
+    // Preserve caller PATH entries (e.g. Desktop helpers or test bins) ahead of login PATH.
+    const prefixEntries = [
+      base.OKOU_HELPERS_DIR,
+      ...basePath.split(":"),
+    ].filter((item): item is string => {
+      return Boolean(item);
+    });
+    const loginEntries = (parsed.PATH ?? "").split(":").filter(Boolean);
+    const mergedPath = [...new Set([...prefixEntries, ...loginEntries])].join(
+      ":",
+    );
+    if (mergedPath) {
+      parsed.PATH = mergedPath;
     }
     if (Object.keys(parsed).length > 0) {
-      cachedLoginEnv = parsed;
-      return cachedLoginEnv;
+      cachedLoginEnv = { basePath, env: parsed };
+      return cachedLoginEnv.env;
     }
   }
-  cachedLoginEnv = base;
-  return cachedLoginEnv;
+  cachedLoginEnv = { basePath, env: base };
+  return cachedLoginEnv.env;
 }
 
 interface StreamTailState {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import {
   DEFAULT_DISPLAY_MAX_BYTES,
@@ -178,9 +178,6 @@ export async function runDesktopRemoteExec(
 
     const handleExited = (status: RemoteJobStatus) => {
       finalStatus = status;
-      if (options.outFile) {
-        copyFileSync(stdoutPath, options.outFile);
-      }
       writePreviewBuffers(
         Buffer.concat(stdoutPreview),
         Buffer.concat(stderrPreview),
@@ -271,6 +268,7 @@ export async function runDesktopRemoteExec(
         command: options.command,
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
         maxTransferBytes,
+        ...(options.outFile !== undefined ? { outFile: options.outFile } : {}),
       };
       socket.write(`${JSON.stringify(req)}\n`);
     });
@@ -302,13 +300,17 @@ export async function runDesktopRemoteExec(
   });
 }
 
+function posixSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 /** Runs a one-shot command on an SSH connection with matching raw output & file truncation UX. */
 export async function runSshRemoteExec(
   options: RemoteExecOptions,
 ): Promise<RemoteExecOutcome> {
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_DISPLAY_MAX_BYTES;
   const effectiveCommand = options.cwd
-    ? `cd ${JSON.stringify(options.cwd)} && ${options.command}`
+    ? `cd ${posixSingleQuote(options.cwd)} && ${options.command}`
     : options.command;
   const jobId = randomUUID();
   const paths = jobFilePaths(options.connectionId, jobId);

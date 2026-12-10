@@ -4,6 +4,7 @@ import {
   appendFileSync,
   chmodSync,
   closeSync,
+  copyFileSync,
   existsSync,
   openSync,
   readFileSync,
@@ -53,6 +54,7 @@ export type DaemonRequest =
       readonly command: string;
       readonly cwd?: string;
       readonly maxTransferBytes: number;
+      readonly outFile?: string;
     }
   | {
       readonly type: "rsync";
@@ -306,6 +308,9 @@ async function handleExecRequest(
             case EXEC_MSG.EXITED: {
               const exited = decodeExecJson<RemoteExecExited>(message.payload);
               terminal = true;
+              if (req.outFile) {
+                copyFileSync(paths.stdout, req.outFile);
+              }
               status = {
                 ...status,
                 state: "exited",
