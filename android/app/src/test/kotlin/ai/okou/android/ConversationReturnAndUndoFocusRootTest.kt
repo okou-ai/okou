@@ -34,6 +34,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
@@ -53,6 +55,8 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
     @Test
     fun conversationFindSurvivesRecreationAndRevealsOffscreenHitRowOnBack() = withHardwareKeyboard {
         val targetId = UUID(0, 1L).toString()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
         val rows =
             (1..20).map { seq ->
                 val id = UUID(0, seq.toLong()).toString()
@@ -62,6 +66,14 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                     seq = seq.toLong(),
                     type = "output.message",
                     payload = """{"content":"$label"}""",
+                    createdAt =
+                        today
+                            .minusDays((20 - seq) / 7L)
+                            .atTime(12, 0)
+                            .atZone(zone)
+                            .toInstant()
+                            .plusSeconds(seq.toLong())
+                            .toString(),
                 )
             } +
                 historyEventWire(
@@ -82,7 +94,8 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             compose.onNodeWithText("Find messages").performClick()
             val query = compose.onNodeWithTag("conversation_find_query")
             query.performTextInput("Launch marker")
-            awaitText("20 matching messages")
+            compose.waitUntilExactlyOneExists(hasFindMatchCount(20), 10_000)
+            compose.onNodeWithText("Today").assertIsDisplayed()
 
             val findList =
                 compose.onNode(

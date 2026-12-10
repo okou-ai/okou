@@ -452,7 +452,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         query.performTextReplacement(fixture.filename)
         awaitText("No matching messages")
         query.performTextReplacement(fixture.readyAlt)
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
     }
 
     @Test
@@ -484,7 +484,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Find messages").performClick()
         compose.onNodeWithTag("conversation_find_query").performTextReplacement(filename)
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
     }
 
     @Test
@@ -571,7 +571,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Find messages").performClick()
         compose.onNodeWithTag("conversation_find_query").performTextReplacement("Staging baseline")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         assertTrue(fixture.earlierReference !in fixture.references)
         compose
             .onNode(hasText(fixture.earlierAlt, substring = true) and hasClickAction())
@@ -651,14 +651,14 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.onNodeWithText("Find messages").performClick()
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement(fixture.filename)
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
 
         (app.realtimeService as TestRealtimeService).invalidate(
             ChatChanges(artifactThreads = setOf(CHAT_PERSONAL)),
         )
         awaitText("No matching messages")
         query.performTextReplacement(fixture.readyAlt)
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
     }
 
     @Test

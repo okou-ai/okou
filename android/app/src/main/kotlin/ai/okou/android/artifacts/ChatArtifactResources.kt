@@ -22,6 +22,7 @@ import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
@@ -372,7 +373,7 @@ private fun ChatResourcesList(
     val showSkeleton = rememberArtifactCatalogSkeleton(state.takeIf { matchesQuery })
     val historyStale =
         references != null && history.phase == HistoryPhase.Loading && history.refreshStartedStale
-    val dates = rememberArtifactDates()
+    val dates = rememberLocalActivityDates()
     val historySettled = history.transcript != null || history.phase == HistoryPhase.Failed
     val allResourcesEmpty =
         result?.items?.isEmpty() == true &&

@@ -613,7 +613,7 @@ class WorkspaceChromeAndSkeletonTest {
         workspaceField.assertTextEquals("Launch")
 
         compose.runOnIdle { showFind = true }
-        compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
+        compose.waitUntilExactlyOneExists(hasText("Hello") and hasClickAction(), 5_000)
         val findField = compose.onNodeWithTag("conversation_find_query")
         findField.performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
@@ -627,7 +627,7 @@ class WorkspaceChromeAndSkeletonTest {
             assertEquals("", findVisit.savedQuery().text)
         }
         compose.runOnIdle { findVisit.returnToResults(InputMode.Touch) }
-        compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
+        compose.waitUntilExactlyOneExists(hasText("Hello") and hasClickAction(), 5_000)
         compose.runOnIdle {
             assertEquals("", findVisit.keyword)
             assertEquals("", findVisit.input.text.toString())

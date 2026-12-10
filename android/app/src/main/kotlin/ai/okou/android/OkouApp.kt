@@ -2371,8 +2371,8 @@ internal fun OkouApp(
             ?.takeIf { target is WorkspaceTarget.Chat }
             ?.uiState
             ?.collectAsStateWithLifecycle()
-    val findHistoryTranscript =
-        historyState?.value?.takeIf { it.thread?.id == findVisit?.threadId }?.transcript
+    val findHistoryState = historyState?.value?.takeIf { it.thread?.id == findVisit?.threadId }
+    val findHistoryTranscript = findHistoryState?.transcript
     LaunchedEffect(
         findVisit,
         findHistoryTranscript,
@@ -2477,13 +2477,14 @@ internal fun OkouApp(
                 feedback.takeIf { it.targetKey == firstSendFeedbackTarget }?.failures?.firstOrNull()
             }
         else null
-    // The transcript and complete source are destinations within the same live visit.
+    // Keep the initial history read alive if Find was opened before its snapshot was available.
+    val waitingForFindHistory = showingFind && findVisit?.needsSnapshot == true
     val conversationReadVisit =
         if (
             listOwner != null &&
                 codeThread != null &&
                 !awaitingCreatedChat &&
-                (visibleConversationId != null || codeVisit != null)
+                (visibleConversationId != null || codeVisit != null || waitingForFindHistory)
         ) {
             val generation =
                 runActions?.confirmed?.generation ?: checkNotNull(historyState).value.generation
@@ -2958,6 +2959,7 @@ internal fun OkouApp(
                                     threadId = selected.id,
                                     actionOrgId = actionOrgId,
                                     actionUserId = actionUserId,
+                                    awaitingSnapshot = transcript == null,
                                 )
                         }
                     }
@@ -3960,6 +3962,7 @@ internal fun OkouApp(
                             Box(Modifier.fillMaxSize().imePadding()) {
                                 ConversationFind(
                                     checkNotNull(findVisit),
+                                    history = findHistoryState.takeIf { waitingForFindHistory },
                                     onClose = {
                                         closeFind(returnToActions = true)
                                     },
