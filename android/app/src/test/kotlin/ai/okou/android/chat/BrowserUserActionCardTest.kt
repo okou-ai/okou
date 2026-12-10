@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -253,9 +254,10 @@ class BrowserUserActionCardTest {
 
             api.cancel = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
             compose.onNodeWithText("Cancel").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Check status"), 5_000)
+            val checkStatus = hasText("Check status") and isEnabled()
+            compose.waitUntilAtLeastOneExists(checkStatus, 5_000)
             compose.onNodeWithText("Enter input").assertDoesNotExist()
-            compose.onNodeWithText("Check status").performClick()
+            compose.onNode(checkStatus).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
             compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
         }
