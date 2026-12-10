@@ -3,7 +3,7 @@
 The build task reads Maven POM metadata and packaged archive notices for the
 selected Android runtime variant. It uses exact module exceptions in
 `policy.json` for dependencies that declare the Android SDK License. The
-generation task itself reads files and makes no network requests. A Gradle
+Python generator reads files and makes no network requests. A Gradle
 offline build requires the application artifacts and POMs from a prior
 resolution. For a warmed cache, run the generator for both variants with
 `./gradlew --offline --configuration-cache :app:generateDebugOpenSourceLicenses :app:generateReleaseOpenSourceLicenses`
@@ -33,5 +33,5 @@ Android assets or the shared Geist font.
 When a dependency update introduces an unapproved license, review its
 distribution terms before updating the policy. For a missing attribution,
 check in the license text from the matching upstream revision and record its
-source. Verify changes with `./gradlew :buildSrc:test` plus the generator for
-both app variants.
+source. From `android/`, run `python3 scripts/generate-open-source-licenses.test.py`
+and the generator for both app variants.

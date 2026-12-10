@@ -1,7 +1,20 @@
-import ai.okou.licenses.GenerateOpenSourceLicenses
-import ai.okou.licenses.mavenLicenseInputs
+import groovy.json.JsonOutput
+import java.io.File
 import java.net.URI
+import java.util.Base64
 import java.util.Locale
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.api.artifacts.ArtifactCollection
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedArtifactResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+import org.gradle.process.ExecOperations
+import org.w3c.dom.Element
 
 plugins {
     alias(libs.plugins.android.application)
@@ -219,6 +232,204 @@ val generateBrandFonts =
         outputDirectory.set(layout.buildDirectory.dir("generated/brand/res"))
     }
 
+@CacheableTask
+abstract class GenerateOpenSourceLicenses : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val scriptFile: RegularFileProperty
+
+    @get:Input abstract val runtimeMetadata: Property<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val runtimeArchives: ConfigurableFileCollection
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val licenses: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val bundledNotices: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val geistLicense: RegularFileProperty
+
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun generate() {
+        val archivePaths = mutableMapOf<String, String>()
+        for (file in runtimeArchives.files) {
+            val key = archiveKey(file)
+            check(archivePaths.putIfAbsent(key, file.absolutePath) == null) {
+                "Duplicate runtime license archive key $key"
+            }
+        }
+        val request = temporaryDir.resolve("license-request.json")
+        request.writeText(
+            JsonOutput.toJson(
+                mapOf(
+                    "runtime" to JsonOutput.unescaped(runtimeMetadata.get()),
+                    "archivePaths" to archivePaths,
+                    "licensesDir" to licenses.get().asFile.absolutePath,
+                    "bundledNoticesDir" to bundledNotices.get().asFile.absolutePath,
+                    "geistLicenseFile" to geistLicense.get().asFile.absolutePath,
+                    "outputFile" to
+                        outputDirectory.file("open_source_licenses.json").get().asFile.absolutePath,
+                ),
+            ),
+        )
+        execOperations.exec {
+            commandLine("python3", scriptFile.get().asFile.absolutePath, request.absolutePath)
+        }
+    }
+
+    companion object {
+        // Gradle's Maven cache uses a content hash as the archive's parent directory.
+        // This distinguishes same-named artifacts without making the cache key machine-specific.
+        fun archiveKey(file: File) = "${file.parentFile.name}/${file.name}"
+    }
+}
+
+// A scalar input avoids walking the resolved graph while Gradle discovers task dependencies.
+// Keep the original POM bytes so the Python parser honors their declared XML encoding.
+fun Project.mavenLicenseMetadata(
+    root: Provider<ResolvedComponentResult>,
+    artifacts: ArtifactCollection,
+): Provider<String> {
+    val dependencyHandler = dependencies
+    val configurationContainer = configurations
+    return root.zip(artifacts.resolvedArtifacts) { component, resolved ->
+        val archives = resolved.groupBy { artifact ->
+            artifact.id.componentIdentifier as? ModuleComponentIdentifier
+                ?: throw GradleException(
+                    "No Maven license metadata for runtime artifact ${artifact.id}",
+                )
+        }
+        val components = resolveLicenseComponents(component, archives.keys)
+        val query =
+            dependencyHandler
+                .createArtifactResolutionQuery()
+                .forComponents(components.keys)
+                .withArtifacts(MavenModule::class.java, MavenPomArtifact::class.java)
+                .execute()
+        val pomFiles = mutableMapOf<String, File>()
+        for (result in query.resolvedComponents) {
+            val pom = result.getArtifacts(MavenPomArtifact::class.java).single()
+            if (pom is UnresolvedArtifactResult) {
+                throw GradleException("Cannot resolve the Maven POM for ${result.id}", pom.failure)
+            }
+            pomFiles[result.id.displayName] = (pom as ResolvedArtifactResult).file
+        }
+        val parser =
+            DocumentBuilderFactory.newInstance()
+                .apply {
+                    setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+                }
+                .newDocumentBuilder()
+        val poms = sortedMapOf<String, String>()
+        val parents = mutableMapOf<String, String?>()
+        val modules =
+            components.keys
+                .sortedBy { it.displayName }
+                .map { id ->
+                    val chain = linkedSetOf<String>()
+                    var next: String? = id.displayName
+                    while (next != null) {
+                        val coordinate = next
+                        require(chain.add(coordinate)) { "Maven POM parent cycle at $coordinate" }
+                        if (coordinate !in parents) {
+                            val file =
+                                pomFiles[coordinate]
+                                    ?: configurationContainer
+                                        .detachedConfiguration(
+                                            dependencyHandler.create("$coordinate@pom"),
+                                        )
+                                        .apply { isTransitive = false }
+                                        .singleFile
+                            val bytes = file.readBytes()
+                            poms[coordinate] = Base64.getEncoder().encodeToString(bytes)
+                            parents[coordinate] =
+                                pomParent(parser.parse(bytes.inputStream()).documentElement)
+                        }
+                        next = parents.getValue(coordinate)
+                    }
+                    mapOf(
+                        "coordinate" to id.displayName,
+                        "redirect" to components.getValue(id)?.displayName,
+                        "archiveKeys" to
+                            archives[id]
+                                .orEmpty()
+                                .map { it.file }
+                                .distinct()
+                                .sortedWith(
+                                    compareBy({ it.name }, GenerateOpenSourceLicenses::archiveKey),
+                                )
+                                .map(GenerateOpenSourceLicenses::archiveKey),
+                        "pomChain" to chain.toList(),
+                    )
+                }
+        JsonOutput.toJson(mapOf("modules" to modules, "poms" to poms))
+    }
+}
+
+private fun resolveLicenseComponents(
+    root: ResolvedComponentResult,
+    archiveOwners: Set<ModuleComponentIdentifier>,
+): Map<ModuleComponentIdentifier, ModuleComponentIdentifier?> {
+    val visited = mutableSetOf(root.id)
+    val remaining = ArrayDeque<ResolvedComponentResult>().apply { add(root) }
+    val components =
+        archiveOwners.associateWith<_, ModuleComponentIdentifier?> { null }.toMutableMap()
+    while (remaining.isNotEmpty()) {
+        val component = remaining.removeFirst()
+        remaining.addAll(
+            component.dependencies
+                .filterIsInstance<ResolvedDependencyResult>()
+                .map { it.selected }
+                .filter { visited.add(it.id) },
+        )
+        val id = component.id as? ModuleComponentIdentifier ?: continue
+        val external =
+            component.variants
+                .mapNotNull { it.externalVariant.orElse(null)?.owner as? ModuleComponentIdentifier }
+                .distinct()
+                .singleOrNull()
+        if (id in archiveOwners || external != null) {
+            components[id] = external
+        }
+    }
+    return components
+}
+
+private fun pomParent(pom: Element): String? {
+    fun Element.children() =
+        (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }
+    fun Element.child(name: String) = children().firstOrNull { it.tagName == name }
+
+    val parent = pom.child("parent") ?: return null
+    val properties =
+        pom.child("properties")?.children().orEmpty().associate {
+            it.tagName to it.textContent.trim()
+        }
+    val reference = Regex("\\$\\{([^}]+)}")
+    return listOf("groupId", "artifactId", "version").joinToString(":") { name ->
+        var value =
+            requireNotNull(parent.child(name)?.textContent?.trim()?.takeIf(String::isNotEmpty))
+        repeat(properties.size + 1) {
+            val expanded = reference.replace(value) { properties[it.groupValues[1]] ?: it.value }
+            if (expanded == value) return@joinToString value
+            value = expanded
+        }
+        value
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
     variant.buildConfigFields?.put(
@@ -233,10 +444,19 @@ androidComponents.onVariants { variant ->
     }
     variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
-    val licenseInputs = mavenLicenseInputs(variant.runtimeConfiguration)
+    val runtime = variant.runtimeConfiguration.incoming
+    val licenseArtifacts = runtime.artifactView {}.artifacts
+    val licenseMetadata =
+        mavenLicenseMetadata(runtime.resolutionResult.rootComponent, licenseArtifacts)
     val generateOpenSourceLicenses =
         tasks.register<GenerateOpenSourceLicenses>("generate${variantName}OpenSourceLicenses") {
-            runtime.set(licenseInputs)
+            scriptFile.set(
+                rootProject.layout.projectDirectory.file(
+                    "scripts/generate-open-source-licenses.py",
+                ),
+            )
+            runtimeMetadata.set(licenseMetadata)
+            runtimeArchives.from(licenseArtifacts.artifactFiles)
             licenses.set(rootProject.layout.projectDirectory.dir("gradle/licenses"))
             bundledNotices.set(layout.projectDirectory.dir("src/main/assets/licenses"))
             geistLicense.set(
