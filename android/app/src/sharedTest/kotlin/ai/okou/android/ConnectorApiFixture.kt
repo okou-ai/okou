@@ -469,8 +469,7 @@ internal class ConnectorApiFixture(
         if (targetSlug == null) return rejected(400)
         if (payload != null && payload["target"] != target(targetSlug)) return rejected(400)
         if (!write) firewallReads += targetSlug
-        if (synchronized(accounts) { accounts.values.none { it.slug == targetSlug } })
-            return rejected(404)
+        if (accounts.values.none { it.slug == targetSlug }) return rejected(404)
         if (payload != null) {
             firewallWrites += payload
             (firewallWriteStatusForSlug?.invoke(targetSlug) ?: firewallWriteStatus)?.let {
