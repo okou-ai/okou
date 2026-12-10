@@ -208,6 +208,8 @@ build_doppler_secrets_json() {
       reduce (inputs | . + "_OAUTH_CLIENT_ID", . + "_OAUTH_CLIENT_SECRET") as $key
         ({}; if $key == $omit_key then . else .[$key] = "doppler-\($key)" end)
       | . + {
+        EXPENSIFY_OAUTH_CLIENT_ID: "doppler-expensify-client-id",
+        EXPENSIFY_OAUTH_CLIENT_SECRET: "doppler-expensify-client-secret",
         CODEX_OAUTH_CLIENT_ID: "doppler-CODEX_OAUTH_CLIENT_ID",
         CLAUDE_CODE_OAUTH_CLIENT_ID: "doppler-CLAUDE_CODE_OAUTH_CLIENT_ID",
         ANTIGRAVITY_OAUTH_CLIENT_ID: "doppler-antigravity-client-id",
@@ -591,6 +593,8 @@ assert_not_contains "$success_output" "handoff-dev-secret"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_BUCKET_NAME "user-artifact-private-dev"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID "private-dev-key"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY "private-dev-secret"
+assert_env_value "$success_env_file" EXPENSIFY_OAUTH_CLIENT_ID "doppler-expensify-client-id"
+assert_env_value "$success_env_file" EXPENSIFY_OAUTH_CLIENT_SECRET "doppler-expensify-client-secret"
 assert_env_value "$success_env_file" CODEX_OAUTH_CLIENT_ID "doppler-CODEX_OAUTH_CLIENT_ID"
 assert_env_value "$success_env_file" CLAUDE_CODE_OAUTH_CLIENT_ID "doppler-CLAUDE_CODE_OAUTH_CLIENT_ID"
 assert_env_value "$success_env_file" ANTIGRAVITY_OAUTH_CLIENT_ID "doppler-antigravity-client-id"
