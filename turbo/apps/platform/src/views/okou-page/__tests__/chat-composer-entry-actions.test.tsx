@@ -556,31 +556,24 @@ const CREATE_SHORTCUT_BUTTONS =
 async function setupCreateSlashShortcutPage({
   path,
   slashActions,
-  report = false,
 }: {
   readonly path: string;
   readonly slashActions: boolean;
-  readonly report?: boolean;
 }) {
   mockDesktopLayout();
-  const chat = mockTemplateChat();
+  mockTemplateChat();
   context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
     return respond(200, [
       composerWorkflow("image-review", "Review product images"),
-      composerWorkflow("report-review", "Review a report"),
     ]);
   });
   await setupPage({
     context,
     path,
-    featureSwitches: {
-      [FeatureSwitchKey.SlashActions]: slashActions,
-      [FeatureSwitchKey.ComposerReport]: report,
-    },
+    featureSwitches: { [FeatureSwitchKey.SlashActions]: slashActions },
   });
   await typeDraft(`${DRAFT} `);
   return {
-    chat,
     editor: await findComposerEditor(),
     user: userEvent.setup({ delay: null }),
   };
@@ -666,7 +659,6 @@ test.each([
       );
     });
     expectSlashShortcutConsumed(editor);
-    expect(queryFastControl("radio", "Report")).toBeNull();
 
     await user.paste("/image-review");
     await findFastControl("button", /\/image-review/);
@@ -684,10 +676,9 @@ test.each([
 );
 
 test("Create command prefixes offer their tabs and preserve the draft on selection", async () => {
-  const { chat, editor, user } = await setupCreateSlashShortcutPage({
+  const { editor, user } = await setupCreateSlashShortcutPage({
     path: "/",
     slashActions: true,
-    report: true,
   });
   for (const [command, tab] of [
     ["doc", "Document"],
@@ -711,29 +702,6 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
     });
     expectSlashShortcutConsumed(editor);
   }
-  await user.paste("/report");
-  const reportMatches = await findSettledSlashMenu();
-  await findFastControl("button", /\/report-review/u, reportMatches);
-  await user.keyboard("{Enter}");
-  await waitFor(() => {
-    expect(editor).toHaveTextContent(`${DRAFT} /report-review`);
-  });
-
-  await user.click(await findFastControl("radio", "Report"));
-  expect(
-    screen.getByText(
-      "Describe the topic, audience, and sources for your report.",
-    ),
-  ).toBeInTheDocument();
-  await user.keyboard("{Enter}");
-  await waitFor(() => {
-    expect(chat.sentMessages.at(-1)?.parts).toStrictEqual(
-      expect.arrayContaining([
-        { type: "additional_info", text: "Create a report." },
-        { type: "text", text: expect.stringMatching(/Plan the offsite/u) },
-      ]),
-    );
-  });
 });
 
 test.each(["Add menu", "slash menu"] as const)(

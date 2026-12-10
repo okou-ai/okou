@@ -2690,7 +2690,6 @@
       "add": "追加",
       "configureModel": "モデルの構成",
       "create": {
-        "reportPrompt": "レポートのテーマ、想定読者、参考資料を入力してください。",
         "slideCount": "スライド数",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}}枚"
@@ -3467,7 +3466,6 @@
         "document": "ドキュメント",
         "image": "画像",
         "presentation": "スライド",
-        "report": "レポート",
         "visualization": "可視化",
         "website": "ウェブサイト",
         "workflow": "ワークフロー"

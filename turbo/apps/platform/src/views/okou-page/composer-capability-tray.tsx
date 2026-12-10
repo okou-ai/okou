@@ -62,9 +62,9 @@ import {
   railItemEnterDelay,
 } from "./composer-rail.tsx";
 import {
+  CREATE_TASKS,
   WORKFLOW_KINDS,
   useComposerCapabilities,
-  useCreateTabs,
 } from "./composer-capabilities.ts";
 import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 
@@ -215,7 +215,6 @@ function CapabilityTabs({
   readonly selected: ComposerTask;
 }) {
   const { t } = useTranslation();
-  const tabs = useCreateTabs();
   const copy = t(
     ($) => {
       return $.chat.capabilityHome;
@@ -269,7 +268,7 @@ function CapabilityTabs({
         detach(openTask(task, pageSignal), Reason.DomCallback);
       }}
     >
-      {tabs.map(({ task }) => {
+      {CREATE_TASKS.map(({ task }) => {
         return (
           <SegmentControlItem
             key={task}
@@ -541,7 +540,6 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
     },
     { returnObjects: true },
   );
-  const createTabs = useCreateTabs();
   const openTask = useSet(signals.taskChips.home.openCreation$);
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
   const pageSignal = useGet(pageSignal$);
@@ -574,7 +572,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
     label: copy.create.title,
     tabs: {
       value: selected,
-      items: createTabs.map(({ task }) => {
+      items: CREATE_TASKS.map(({ task }) => {
         return {
           value: task,
           Icon: COMPOSER_CREATE_ICONS[task],
@@ -590,7 +588,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
 
 /**
  * The open kind's covers in the tray's window, keyed so each opens at its
- * top. Report has no covers, only its prompt.
+ * top.
  */
 function CapabilityChoices({
   signals,
@@ -601,16 +599,6 @@ function CapabilityChoices({
   readonly selected: Exclude<HomeTask, HomeExploreKind>;
   readonly quickActions: ReturnType<typeof useQuickActions>;
 }) {
-  const { t } = useTranslation();
-  if (selected === "report") {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.chat.composer.create.reportPrompt;
-        })}
-      </p>
-    );
-  }
   return (
     <CapabilityTrayBody
       key={

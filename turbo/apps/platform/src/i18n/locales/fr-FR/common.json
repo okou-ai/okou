@@ -2728,7 +2728,6 @@
       "add": "Ajouter",
       "configureModel": "Configurer le modèle",
       "create": {
-        "reportPrompt": "Décrivez le sujet, le public et les sources de votre rapport.",
         "slideCount": "Nombre de diapositives",
         "slideCountAuto": "Automatique",
         "slideCountRange": "{{range}} diapositives"
@@ -3548,7 +3547,6 @@
         "document": "Document",
         "image": "Image",
         "presentation": "Diapositives",
-        "report": "Rapport",
         "visualization": "Visualisation",
         "website": "Site web",
         "workflow": "Workflow"
