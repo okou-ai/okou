@@ -76,6 +76,15 @@ class ConversationRunDebugActionTest {
                 debugRunId = null,
             ),
         )
+        assertFalse(
+            hasVisibleReplyActions(
+                reply = null,
+                canShare = false,
+                usageHint = null,
+                usageResult = null,
+                debugRunId = "   ",
+            ),
+        )
         assertTrue(
             hasVisibleReplyActions(
                 reply = null,
@@ -85,6 +94,29 @@ class ConversationRunDebugActionTest {
                 debugRunId = SAMPLE_RUN_ID,
             ),
         )
+    }
+
+    @Test
+    fun blankDebugRunIdHidesRunLogsActionInCompose() {
+        compose.setContent {
+            OkouTheme {
+                ConversationReplyActions(
+                    reply = null,
+                    artifacts = null,
+                    onCopyFeedback = {},
+                    onShare = null,
+                    shareOpened = false,
+                    usageHint = null,
+                    usageResult = null,
+                    onUsage = {},
+                    usageOpened = false,
+                    debugRunId = "  ",
+                )
+            }
+        }
+
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
     }
 
     @Test

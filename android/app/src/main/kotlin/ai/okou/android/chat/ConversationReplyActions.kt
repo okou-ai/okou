@@ -100,9 +100,10 @@ internal fun hasVisibleReplyActions(
     usageResult: RunUsageResult?,
     debugRunId: String? = null,
 ): Boolean {
+    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
-    return debugRunId != null ||
+    return debugRun != null ||
         reply?.hasCopyableReplyText() == true ||
         canShare ||
         credits != null ||
@@ -123,10 +124,11 @@ internal fun ConversationReplyActions(
     active: Boolean = true,
     debugRunId: String? = null,
 ) {
+    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
-    if (debugRunId == null && copy == null && onShare == null && credits == null && !waiting) return
+    if (debugRun == null && copy == null && onShare == null && credits == null && !waiting) return
 
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
@@ -166,9 +168,9 @@ internal fun ConversationReplyActions(
             verticalArrangement = Arrangement.spacedBy(ReplyActionWrappedRowGap),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            if (debugRunId != null) {
+            if (debugRun != null) {
                 val context = LocalContext.current
-                val currentDebugRunId by rememberUpdatedState(debugRunId)
+                val currentDebugRunId by rememberUpdatedState(debugRun)
                 val currentBrowserUnavailable by
                     rememberUpdatedState(LocalConversationBrowserUnavailable.current)
                 ReplyIconButton(R.drawable.ic_monitoring, R.string.conversation_view_run_logs) {

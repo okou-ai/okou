@@ -221,6 +221,53 @@ class ConversationRunDebugRootTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun debugSwitchEnabledShowsRunDebugLinkDuringInProgressReplyingTurn() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val liveRunId = "33333333-3333-4333-8333-333333333333"
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000041",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Stream a response"}]}}""",
+                    run = liveRunId,
+                ),
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000042",
+                    2,
+                    payload = """{"content":${JsonPrimitive("Partial streamed reply")}}""",
+                    run = liveRunId,
+                ),
+            ),
+        )
+
+        openPersonalChat(expectedText = "Partial streamed reply")
+        waitForDebugState(expected = true)
+
+        val debugButton =
+            compose.onNode(hasContentDescription("View run logs") and hasClickAction())
+        val copyButton = compose.onNode(hasContentDescription("Copy reply") and hasClickAction())
+        debugButton.assertIsDisplayed()
+        copyButton.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
+        assertEquals(
+            32f,
+            (copyButton.getUnclippedBoundsInRoot().left -
+                    debugButton.getUnclippedBoundsInRoot().left)
+                .value,
+            1f,
+        )
+
+        debugButton.performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals("https://debug.okou.ai/runs/$liveRunId", intent.dataString)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun browserUnavailableShowsConversationSnackbar() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         openPersonalChat(expectedText = "Native history reply")
