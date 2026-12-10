@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.121.0](https://github.com/okou-ai/okou/compare/android-v0.120.0...android-v0.121.0) (2026-12-10)
+
+
+### Features
+
+* **android:** add native browser input requests ([#55412](https://github.com/okou-ai/okou/issues/55412)) ([0db2fd2](https://github.com/okou-ai/okou/commit/0db2fd2325d21e1e517d7e1d939135771cd4f2a2))
+* **android:** animate secondary conversation and tool pages ([#55316](https://github.com/okou-ai/okou/issues/55316)) ([a2aad8e](https://github.com/okou-ai/okou/commit/a2aad8e4deb8383c85092b90e12509b8195784d9))
+
 ## [0.120.0](https://github.com/okou-ai/okou/compare/android-v0.119.0...android-v0.120.0) (2026-12-10)
 
 

@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.15.0](https://github.com/okou-ai/okou/compare/api-v3.14.0...api-v3.15.0) (2026-12-10)
+
+
+### Features
+
+* favorite non-public websites from their site banner ([#55392](https://github.com/okou-ai/okou/issues/55392)) ([ca72f46](https://github.com/okou-ai/okou/commit/ca72f469111c84cd66ea091ff709bd512193d64d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.0
+    * @okouai/core bumped to 8.935.0
+    * @okouai/db bumped to 3.7.1
+    * @okouai/pi-agent-runtime bumped to 1.54.14
+
 ## [3.14.0](https://github.com/okou-ai/okou/compare/api-v3.13.0...api-v3.14.0) (2026-12-10)
 
 
