@@ -2400,6 +2400,39 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = ChatListApplication::class)
 internal class ChatSearchRootTest : ChatListRootTestFixture() {
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun findWaitsForTheInitialHistoryAndUsesTheEnteredQueryWhenItArrives() {
+        val app = compose.activity.application as ChatListApplication
+        val requests = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.fixture.beforeHistoryResponse = {
+            requests.countDown()
+            release.await()
+        }
+        try {
+            app.responseGate.countDown()
+            awaitListAndNames()
+            compose.onNodeWithText("Personal chat").performClick()
+            compose.waitUntil(10_000) { requests.count == 0L }
+            compose.onNodeWithContentDescription("Chat actions").performClick()
+            compose.onNodeWithText("Find messages").performClick()
+            val query = compose.onNodeWithTag("conversation_find_query")
+            query.performTextInput("Native history")
+            val loading =
+                hasContentDescription(app.getString(R.string.history_loading)) and
+                    hasAnyAncestor(hasTestTag("conversation_find"))
+            compose.waitUntilExactlyOneExists(loading, 5_000)
+            compose.onNodeWithText("No matching messages").assertDoesNotExist()
+            release.countDown()
+            compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
+            compose.onNodeWithText("Native history reply").assertIsDisplayed()
+        } finally {
+            release.countDown()
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun titleSearchRestoresTheQueryAfterOpeningAnArchivedChatAndRecreating() {
@@ -3014,7 +3047,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val draftQuery = "  FOLDED   STAGING  "
         query.performTextInput(draftQuery)
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("1 matching message").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasFindMatchCount(1)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(folded, substring = true).performClick()
         val hit = compose.onNodeWithTag("conversation_find_hit")
@@ -3053,7 +3086,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         compose.onNodeWithContentDescription("Clear search").performClick()
         query.assertIsFocused()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Browse turns").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Hello history").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Hello history").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -3109,7 +3142,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Find messages").performClick()
             compose.onNodeWithTag("conversation_find_query").performTextInput("launch checklist")
         }
-        val oneMatch = hasText("1 matching message")
+        val oneMatch = hasFindMatchCount(1)
         findChecklist()
         compose.waitUntilExactlyOneExists(oneMatch, 10_000)
         compose.onNodeWithText(prompt).assertIsDisplayed()
@@ -3155,7 +3188,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Find messages").performClick()
         val query = compose.onNodeWithTag("conversation_find_query")
         query.assertIsFocused().performTextInput("Native history")
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         val result = compose.onNodeWithText("Native history reply")
         result.performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
@@ -3163,7 +3196,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         actions.performClick()
         compose.onNodeWithText("Find messages").performClick()
         query.assertTextContains("Native history")
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         result.assertIsFocused()
 
         compose.onNodeWithContentDescription("Back").performClick()
@@ -3201,7 +3234,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
 
         openFind()
         query.performTextInput("Native history")
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         workspaceSearch.assertDoesNotExist()
         query.assertIsDisplayed().assertTextContains("Native history")
@@ -3226,7 +3259,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         } finally {
             compose.mainClock.autoAdvance = true
         }
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         workspaceSearch.assertIsDisplayed()
         query.assertIsDisplayed().assertTextContains("Native history")
 
@@ -3305,7 +3338,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Find messages").performClick()
         compose.onNodeWithTag("conversation_find_query").performTextInput("Native history")
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         val rows = fixture.historyRows
         val lastRead = compose.runOnIdle { history.uiState.value.confirmation }
         val refreshStarted = CountDownLatch(1)
@@ -3331,7 +3364,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                 current.phase == HistoryPhase.Ready && current.confirmation != lastRead
             }
         }
-        compose.onNodeWithText("1 matching message").assertIsDisplayed()
+        compose.onNode(hasFindMatchCount(1)).assertIsDisplayed()
 
         fixture.historyRows = { request ->
             if (request.requestUrl?.pathSegments?.getOrNull(2) == CHAT_PERSONAL)
@@ -3378,7 +3411,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Find messages").performClick()
         compose.onNodeWithTag("conversation_find_query").performTextInput(term)
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
 
         val snippet =
             compose.onNode(

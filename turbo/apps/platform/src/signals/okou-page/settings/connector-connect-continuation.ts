@@ -669,6 +669,9 @@ const continueCustomConnectorSucceeded$ = command(
       }
       case "composer": {
         set(plan.host.refreshConnectors$);
+        set(plan.host.connector.updateConnectorUiState$, {
+          showAddDialog: false,
+        });
         return;
       }
     }

@@ -314,7 +314,7 @@ private val relativeUrlHints =
     (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
         Regex.escape(it)
     }
-private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|$relativeUrlHints")
+private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")
 
 private val artifactHintRegex =
     Regex(

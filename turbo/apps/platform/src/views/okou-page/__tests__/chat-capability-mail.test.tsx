@@ -135,6 +135,41 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
+test("A delivery failure updates the single email chat card and its details", async () => {
+  const id = "a0000000-0000-4000-a000-000000000720";
+  const draft = gmailDraft({
+    status: "sent",
+    subject: "Delivery review",
+    bounces: [],
+  });
+  const drafts = new Map([[id, draft]]);
+  mockMailDrafts(drafts);
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  const card = await screen.findByTestId("mail-draft-card-shell");
+  await within(card).findByText("Sent");
+
+  drafts.set(id, {
+    ...draft,
+    bounces: [
+      {
+        recipient: "reviewer@example.com",
+        reason: "address_not_found",
+        bouncedAt: TIMESTAMP,
+      },
+    ],
+  });
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+
+  await expect(within(card).findByText("Bounced")).resolves.toBeInTheDocument();
+  const details = await openMail("Open sent email: Delivery review");
+  await within(details).findByText("Bounced");
+});
+
 test("Open a trusted email card with safe, complete details", async () => {
   const id = "a0000000-0000-4000-a000-000000000721";
   mockMailDrafts(

@@ -506,4 +506,69 @@ describe("chat thread workspace routes and prompt injection", () => {
       expect(revokedRead.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
   });
+
+  it("allows deleting a remote device even when a local-folder project references its Desktop connection", async () => {
+    const desktops = createComputerUseBddApi(context);
+    const owner = member();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+    const host = await desktops.startComputerUseHost(owner, {
+      hostName: "QingBuMBP",
+    });
+
+    signIn(owner);
+    const projectId = createProjectOperationId(now(), randomUUID());
+    await accept(
+      projectsApi.create({
+        headers,
+        body: {
+          id: projectId,
+          eventId: projectId,
+          name: "Local Folder Project",
+          connectionId: host.hostId,
+          path: "~/workspace/okou",
+        },
+      }),
+      [201],
+    );
+
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const deviceId = directory.body.devices.find((device) => {
+      return device.connections.some((connection) => {
+        return connection.kind === "desktop" && connection.id === host.hostId;
+      });
+    })?.id;
+    expect(deviceId).toBeDefined();
+    if (!deviceId) {
+      throw new Error("Expected Desktop device in directory");
+    }
+
+    await accept(
+      remoteDevicesApi.delete({
+        headers,
+        params: { deviceId },
+      }),
+      [204],
+    );
+
+    const [afterDirectory, listedProjects] = await Promise.all([
+      accept(remoteDevicesApi.list({ headers }), [200]),
+      accept(projectsApi.list({ headers }), [200]),
+    ]);
+    expect(
+      afterDirectory.body.devices.some((device) => {
+        return device.id === deviceId;
+      }),
+    ).toBeFalsy();
+    expect(
+      listedProjects.body.projects.find((project) => {
+        return project.id === projectId;
+      }),
+    ).toMatchObject({
+      id: projectId,
+      connectionId: host.hostId,
+      path: "~/workspace/okou",
+    });
+  });
 });

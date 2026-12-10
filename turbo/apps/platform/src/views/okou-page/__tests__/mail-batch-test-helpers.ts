@@ -123,6 +123,7 @@ function mockBatchReads(
           mailDraftId,
           provider: draft?.provider ?? null,
           status: draft?.status ?? null,
+          ...(draft?.bounces?.length ? { bounced: true } : {}),
         };
       }),
     });

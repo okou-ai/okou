@@ -42,17 +42,17 @@ val debugUnitTestShardIndex =
     providers.gradleProperty("okou.debugUnitTestShardIndex").map(String::toInt)
 val debugUnitTestShardCount =
     providers.gradleProperty("okou.debugUnitTestShardCount").map(String::toInt)
-val apiOrigin = providers.gradleProperty("okou.apiOrigin").getOrElse("https://api.okou.ai")
-val webOrigin = providers.gradleProperty("okou.webOrigin").getOrElse("https://app.okou.ai")
-val clerkPublishableKey =
+val appApiOrigin = providers.gradleProperty("okou.apiOrigin").getOrElse("https://api.okou.ai")
+val appWebOrigin = providers.gradleProperty("okou.webOrigin").getOrElse("https://app.okou.ai")
+val appClerkPublishableKey =
     providers.gradleProperty("okou.clerkPublishableKey").getOrElse("pk_live_Y2xlcmsub2tvdS5haSQ")
-val sentryDsn = providers.environmentVariable("SENTRY_DSN_ANDROID").getOrElse("")
+val releaseSentryDsn = providers.environmentVariable("SENTRY_DSN_ANDROID").getOrElse("")
 
-require(sentryDsn.matches(Regex("(https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+)?"))) {
+require(releaseSentryDsn.matches(Regex("(https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+)?"))) {
     "SENTRY_DSN_ANDROID must be a public HTTPS Sentry DSN"
 }
 
-for (origin in listOf(apiOrigin, webOrigin)) {
+for (origin in listOf(appApiOrigin, appWebOrigin)) {
     val uri = URI(origin)
     require(
         uri.scheme == "https" &&
@@ -66,7 +66,7 @@ for (origin in listOf(apiOrigin, webOrigin)) {
     }
 }
 
-require(Regex("pk_(live|test)_[A-Za-z0-9_-]+").matches(clerkPublishableKey)) {
+require(Regex("pk_(live|test)_[A-Za-z0-9_-]+").matches(appClerkPublishableKey)) {
     "okou.clerkPublishableKey must be a public Clerk publishable key"
 }
 
@@ -112,25 +112,15 @@ android {
         versionName = appVersion
         testInstrumentationRunner = "ai.okou.android.OkouTestRunner"
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
-        // Public client configuration, matching iOS; secret keys never belong in an APK.
-        buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
-        buildConfigField("String", "WEB_ORIGIN", "\"$webOrigin\"")
-        buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"$clerkPublishableKey\"")
     }
     buildTypes {
-        debug {
-            applicationIdSuffix = ".debug"
-            buildConfigField("String", "SENTRY_DSN", "\"\"")
-        }
-        release {
-            optimization { enable = true }
-            buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
-        }
+        debug { applicationIdSuffix = ".debug" }
+        release { optimization { enable = true } }
     }
     testBuildType = "debug"
     buildFeatures {
         compose = true
-        buildConfig = true
+        buildConfig = false
     }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
     sourceSets["test"]
@@ -207,6 +197,54 @@ tasks.withType<Test>().configureEach {
 }
 
 room { schemaDirectory("$projectDir/schemas") }
+
+// Stable variant configuration lets compilation outputs be reused across Git revisions.
+@CacheableTask
+abstract class GenerateAppBuildConfig : DefaultTask() {
+    @get:Input abstract val debuggable: Property<Boolean>
+    @get:Input abstract val applicationId: Property<String>
+    @get:Input abstract val versionName: Property<String>
+    @get:Input abstract val apiOrigin: Property<String>
+    @get:Input abstract val webOrigin: Property<String>
+    @get:Input abstract val clerkPublishableKey: Property<String>
+    @get:Input abstract val sentryDsn: Property<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val source = outputDirectory.file("ai/okou/android/BuildConfig.kt").get().asFile
+        source.parentFile.mkdirs()
+        source.writeText(
+            """
+            package ai.okou.android
+
+            public object BuildConfig {
+                public const val DEBUG: Boolean = ${debuggable.get()}
+                public const val APPLICATION_ID: String = "${applicationId.get()}"
+                public const val VERSION_NAME: String = "${versionName.get()}"
+                public const val API_ORIGIN: String = "${apiOrigin.get()}"
+                public const val WEB_ORIGIN: String = "${webOrigin.get()}"
+                public const val CLERK_PUBLISHABLE_KEY: String = "${clerkPublishableKey.get()}"
+                public const val SENTRY_DSN: String = "${sentryDsn.get()}"
+            }
+            """
+                .trimIndent() + "\n",
+        )
+    }
+}
+
+@CacheableTask
+abstract class GenerateBuildCommitSha : DefaultTask() {
+    @get:Input abstract val commitSha: Property<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val asset = outputDirectory.file("build_commit_sha.txt").get().asFile
+        asset.parentFile.mkdirs()
+        asset.writeText("${commitSha.get()}\n")
+    }
+}
 
 abstract class PrepareBrandFonts : DefaultTask() {
     @get:InputFiles
@@ -432,18 +470,33 @@ private fun pomParent(pom: Element): String? {
 
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
-    variant.buildConfigFields?.put(
-        "GIT_COMMIT_SHA",
-        gitCommitSha.map {
-            com.android.build.api.variant.BuildConfigField("String", "\"$it\"", null)
-        },
-    )
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
     }
-    variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val generateAppBuildConfig =
+        tasks.register<GenerateAppBuildConfig>("generate${variantName}AppBuildConfig") {
+            debuggable.set(variant.debuggable)
+            applicationId.set(variant.applicationId)
+            versionName.set(appVersion)
+            // Public client configuration, matching iOS. Keep secrets out of the APK.
+            apiOrigin.set(appApiOrigin)
+            webOrigin.set(appWebOrigin)
+            clerkPublishableKey.set(appClerkPublishableKey)
+            sentryDsn.set(if (variant.buildType == "release") releaseSentryDsn else "")
+        }
+    checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
+        it.outputDirectory
+    }
+    val generateBuildCommitSha =
+        tasks.register<GenerateBuildCommitSha>("generate${variantName}BuildCommitSha") {
+            commitSha.set(gitCommitSha)
+        }
+    checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(generateBuildCommitSha) {
+        it.outputDirectory
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val runtime = variant.runtimeConfiguration.incoming
     val licenseArtifacts = runtime.artifactView {}.artifacts
     val licenseMetadata =

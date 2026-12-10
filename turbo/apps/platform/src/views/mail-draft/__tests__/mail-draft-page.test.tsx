@@ -137,6 +137,39 @@ test("Sending from the standalone page shows the sent email on the same URL", as
   );
 });
 
+test("A sent email shows its bounce status when a recipient fails delivery", async () => {
+  const server = mockDraft(
+    gmailDraft({
+      status: "sent",
+      sentGmailMessageId: "sent-budget",
+      sentAt: TIMESTAMP,
+      to: ["finance@example.com", "invalid@example.com"],
+      bounces: [],
+    }),
+  );
+  await openDraftPage();
+  await expect(screen.findByText("Sent")).resolves.toBeInTheDocument();
+
+  server.draft = gmailDraft({
+    ...server.draft,
+    bounces: [
+      {
+        recipient: "invalid@example.com",
+        reason: "address_not_found",
+        bouncedAt: TIMESTAMP,
+      },
+    ],
+  });
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${DRAFT_ID}`,
+  );
+
+  await expect(screen.findByText("Bounced")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Sent")).not.toBeInTheDocument();
+  expect(providerLink("Gmail")).toBeInTheDocument();
+});
+
 test("Deleting from the standalone page removes the email without opening a chat", async () => {
   const server = mockDraft(gmailDraft());
   context.mocks.api(mailContract.deleteDraft, ({ respond }) => {

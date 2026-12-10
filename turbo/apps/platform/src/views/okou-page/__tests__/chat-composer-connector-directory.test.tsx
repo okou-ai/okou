@@ -1,3 +1,11 @@
+import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import {
+  customConnectorAccount,
+  mcpCustomConnector,
+  mockOAuthCompletions,
+  mockSavedConnectorAccounts,
+} from "./connector-page-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import userEvent from "@testing-library/user-event";
 import {
@@ -519,8 +527,28 @@ test("chat-composer-connector-status-001 Accounts requiring reconnection remain 
   await expect(screen.findByLabelText("Secret")).resolves.toBeEnabled();
 });
 
-test("Feishu still opens its managed connection flow when account inventory fails", async () => {
+test("Feishu opens managed provider authorization when account inventory fails", async () => {
   directoryData(true);
+  const popup = context.mocks.browser.authWindow();
+  const destination = { href: "about:blank" };
+  Object.defineProperty(popup, "location", { value: destination });
+  context.mocks.browser.open(popup);
+  const provider = "https://accounts.example.test/feishu";
+  context.mocks.api(
+    customConnectorOAuth2Contract.start,
+    ({ params, body, respond }) => {
+      expect(params.id).toBe(FEISHU_CONNECTOR_ID);
+      expect(body.account).toStrictEqual({
+        intent: "reconnect",
+        connectionId: `f${FEISHU_CONNECTOR_ID.slice(1)}`,
+      });
+      return respond(200, {
+        result: "authorization",
+        authorizationUrl: provider,
+        oauthAttemptId: crypto.randomUUID(),
+      });
+    },
+  );
   context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
     return respond(503, {
       error: { code: "UNAVAILABLE", message: "Saved account service offline" },
@@ -542,7 +570,13 @@ test("Feishu still opens its managed connection flow when account inventory fail
   await fill(search, "Feishu");
   const managed = await findFastControl("button", "Connect Feishu", catalog);
   click(managed);
-  await screen.findByRole("dialog", { name: /Feishu/i });
+  await waitFor(() => {
+    expect(destination.href).toBe(provider);
+  });
+  popup.close();
+  await waitFor(() => {
+    expect(queryFastControl("button", "Connect Feishu", catalog)).toBeEnabled();
+  });
 });
 
 const managed = () => {
@@ -689,4 +723,135 @@ test("chat-composer-connectors-009 the member finishes Analytics authorization f
   await expect(
     findFastControl("button", /^Google Analytics/u),
   ).resolves.toBeVisible();
+});
+
+async function startCustomDirectoryAuthorization(
+  authMode: "oauth" | "automatic",
+) {
+  const definition =
+    authMode === "oauth"
+      ? httpConnector({
+          id: ACME_CONNECTOR_ID,
+          slug: "_acme-search",
+          displayName: "Acme Search",
+          hasAccount: false,
+          authMode,
+        })
+      : mcpCustomConnector({ authMode, fields: [], headerInjections: [] });
+  const account = customConnectorAccount(definition.id, {
+    authMethod: "oauth",
+  });
+  let accepted = false;
+  gateway.installComposerConnectorFixture({
+    customConnectors: [definition],
+    accounts: [],
+    threadId: SCOUT_THREAD_ID,
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return accepted ? [account] : [];
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(account.id);
+      return respond(200, account);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(
+        200,
+        accepted
+          ? [
+              chatConnectorOverviewFixture({
+                target: account.target,
+                label: definition.displayName,
+                accounts: [account],
+              }),
+            ]
+          : [],
+      );
+    },
+  );
+  const completions = mockOAuthCompletions(context);
+  const provider = "https://provider.example.test/acme-consent";
+  const attemptId = crypto.randomUUID();
+  const popup = context.mocks.browser.authWindow();
+  const destination = { href: "about:blank" };
+  Object.defineProperty(popup, "location", { value: destination });
+  context.mocks.browser.open(popup);
+  context.mocks.api(
+    customConnectorOAuth2Contract.start,
+    ({ body, respond }) => {
+      expect(body.account).toStrictEqual({ intent: "add" });
+      return respond(200, {
+        result: "authorization",
+        authorizationUrl: provider,
+        oauthAttemptId: attemptId,
+      });
+    },
+  );
+  await setupPage({ context, path: "/chats/" + SCOUT_THREAD_ID });
+  click(await findFastControl("button", "Connectors"));
+  const directory = await openConversationConnectorDirectory();
+  click(await findFastControl("radio", "Custom", directory));
+  const connect = await findFastControl(
+    "button",
+    "Connect " + definition.displayName,
+    directory,
+  );
+  click(connect);
+  await waitFor(() => {
+    return expect(destination.href).toBe(provider);
+  });
+  expect(connect).toBeDisabled();
+  expect(
+    screen.queryByRole("dialog", {
+      name: "Connect " + definition.displayName,
+    }),
+  ).not.toBeInTheDocument();
+  return {
+    definition,
+    directory,
+    popup,
+    approve() {
+      accepted = true;
+      completions.set(attemptId, account.id);
+      popup.close();
+    },
+  };
+}
+
+test.each(["oauth", "automatic"] as const)(
+  "The composer directory opens custom %s consent directly and refreshes after approval",
+  async (authMode) => {
+    const { directory, approve } =
+      await startCustomDirectoryAuthorization(authMode);
+    approve();
+    await waitFor(() => {
+      expect(directory).not.toBeInTheDocument();
+    });
+    click(await findFastControl("button", "Connectors"));
+    const menu = await screen.findByRole("dialog", { name: "Connectors" });
+    await expect(
+      findFastControl("button", /Acme (?:Search|MCP)/u, menu),
+    ).resolves.toBeEnabled();
+  },
+);
+
+test("Dismissing the composer directory cancels pending custom consent and permits retry", async () => {
+  const { definition, directory, popup } =
+    await startCustomDirectoryAuthorization("automatic");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(directory).not.toBeInTheDocument();
+  });
+  expect(popup.closed).toBeTruthy();
+  click(await findFastControl("button", "Connectors"));
+  const reopened = await openConversationConnectorDirectory();
+  click(await findFastControl("radio", "Custom", reopened));
+  await expect(
+    findFastControl("button", "Connect " + definition.displayName, reopened),
+  ).resolves.toBeEnabled();
 });

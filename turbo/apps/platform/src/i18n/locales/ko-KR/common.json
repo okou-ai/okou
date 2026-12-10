@@ -2391,6 +2391,7 @@
       "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
       "sentToast": "이메일이 전송되었습니다",
       "status": {
+        "bounced": "반송됨",
         "deleted": "삭제됨",
         "draft": "초안",
         "queued": "대기 중",

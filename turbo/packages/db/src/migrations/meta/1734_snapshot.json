@@ -1,6 +1,6 @@
 {
-  "id": "f75ea525-5ea2-4e22-8843-f09032c280a4",
-  "prevId": "23de7c81-fa4e-4f36-ba33-0e12d2f5c802",
+  "id": "006f21ea-8679-403c-9009-d8bda533695d",
+  "prevId": "e8bd6c0c-270b-43f7-99d5-8a30e120f520",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -27795,21 +27795,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "projects_connection_id_computer_use_hosts_id_fk": {
-          "name": "projects_connection_id_computer_use_hosts_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "computer_use_hosts",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "projects_id_user_unique": {

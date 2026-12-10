@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomNode
@@ -14,7 +15,11 @@ import org.commonmark.parser.beta.ParsedInline
 import org.commonmark.parser.beta.Position
 import org.commonmark.parser.beta.Scanner
 
-internal class BareConversationLink(val destination: String, val terminated: Boolean) : CustomNode()
+internal class BareConversationLink(
+    val destination: String,
+    val terminated: Boolean,
+    val raw: String,
+) : CustomNode()
 
 private val inlineStart = Scanner.of(SourceLines.of(SourceLine.of("", null))).position()
 
@@ -59,7 +64,7 @@ internal class ConversationMarkdownLinks(
             }
         }
 
-    override fun getTriggerCharacters(): Set<Char> = setOf('h', 'H', '/', '<')
+    override fun getTriggerCharacters(): Set<Char> = setOf('h', 'H', 'w', 'W', '/', '<')
 
     override fun create(): InlineContentParser {
         var htmlTag: InlineHtmlTag? = null
@@ -88,7 +93,7 @@ internal class ConversationMarkdownLinks(
         val openingEmphasis = readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
         scanner.setPosition(prefixEnd)
 
-        if (prefix == UrlPrefix.WithBody) {
+        if (prefix != UrlPrefix.Complete) {
             val brackets = BareUrlBrackets()
             while (isBareUrlCharacter(scanner.peek()) && brackets.accept(scanner.peek())) {
                 scanner.next()
@@ -97,15 +102,21 @@ internal class ConversationMarkdownLinks(
         }
         val scanned = scanner.getSource(start, scanner.position())
         val raw = scanned.content
-        val destination = destination(raw, scanned, openingEmphasis)
-        if (destination.isEmpty()) return ParsedInline.none()
+        val label = trimUrl(raw, scanned, openingEmphasis)
+        if (label.isEmpty()) return ParsedInline.none()
+        val destination =
+            if (prefix == UrlPrefix.Www) wwwDestination(label) ?: return ParsedInline.none()
+            else label
         val terminated = hasTrailingBoundary(scanner, start, scanned, raw)
         scanner.setPosition(start)
-        if (!scanner.next(destination)) return ParsedInline.none()
-        return ParsedInline.of(BareConversationLink(destination, terminated), scanner.position())
+        if (!scanner.next(label)) return ParsedInline.none()
+        return ParsedInline.of(
+            BareConversationLink(destination, terminated, label),
+            scanner.position(),
+        )
     }
 
-    private fun destination(raw: String, scanned: SourceLines, openingEmphasis: String): String {
+    private fun trimUrl(raw: String, scanned: SourceLines, openingEmphasis: String): String {
         if (raw.last() !in TrailingSentencePunctuation && raw.last() !in "*_~") return raw
         val bracketEnd = raw.indexOfLast { it in ")]}" } + 1
         val withoutPunctuation = sentenceEnd(raw, raw.length, bracketEnd)
@@ -179,15 +190,18 @@ private data class EmphasisClosing(val opensAt: Int, val delimiter: String)
 
 private enum class UrlPrefix {
     WithBody,
+    Www,
     Complete,
 }
 
 private fun readUrlPrefix(scanner: Scanner): UrlPrefix? {
     if (scanner.peek() != '/') {
-        for (letter in "http") {
+        val www = scanner.peek().lowercaseChar() == 'w'
+        for (letter in if (www) "www." else "http") {
             if (scanner.peek().lowercaseChar() != letter) return null
             scanner.next()
         }
+        if (www) return UrlPrefix.Www
         if (scanner.peek().lowercaseChar() == 's') scanner.next()
         return if (scanner.next("://")) UrlPrefix.WithBody else null
     }
@@ -203,6 +217,21 @@ private fun readUrlPrefix(scanner: Scanner): UrlPrefix? {
     val following = scanner.peek()
     return if (following.isAsciiLetter() || following in '0'..'9' || following in "_/-") null
     else UrlPrefix.Complete
+}
+
+// GFM allows underscores in earlier domain labels, but not the last two.
+private val wwwDomainLabel = Regex("[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?")
+
+private fun wwwDestination(label: String): String? {
+    val authority = label.takeWhile { it !in "/?#" }
+    val host = authority.substringBefore(':')
+    if ('@' in authority) return null
+    val labels = host.split('.')
+    if (labels.takeLast(2).any { '_' in it } || labels.any { !wwwDomainLabel.matches(it) }) {
+        return null
+    }
+    val destination = "https://$label"
+    return destination.takeIf { it.toHttpUrlOrNull() != null }
 }
 
 /** The emphasis immediately before the URL, if the URL can start at this position. */

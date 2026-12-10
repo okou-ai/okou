@@ -350,7 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     if !model.signedIn {
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: !model.busy))
-    } else if !model.online {
+    } else {
       menu.addItem(
         item("Switch workspace", action: #selector(switchWorkspace), enabled: !model.busy))
       menu.addItem(item("Sign out", action: #selector(signOut), enabled: !model.busy))

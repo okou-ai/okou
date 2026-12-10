@@ -5,6 +5,7 @@ import {
 import {
   customConnector,
   customConnectorAccount,
+  mcpCustomConnector,
   mockOAuthCompletions,
   mockSavedConnectorAccounts,
 } from "./connector-page-test-helpers.ts";
@@ -1177,3 +1178,97 @@ test("chat-cards-019 a default-account receipt keeps the Work dialog open for re
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(screen.queryByText(prompt)).not.toBeInTheDocument();
 });
+
+test.each([
+  { authMode: "oauth", reconnecting: false },
+  { authMode: "automatic", reconnecting: false },
+  { authMode: "oauth", reconnecting: true },
+] as const)(
+  "A custom $authMode chat card authorizes directly (reconnecting: $reconnecting) and resumes after approval",
+  async ({ authMode, reconnecting }) => {
+    const provider = "https://provider.example.test/consent";
+    const connector =
+      authMode === "automatic"
+        ? mcpCustomConnector({ authMode, fields: [], headerInjections: [] })
+        : customConnector({
+            slug: "_acme-oauth",
+            displayName: "Acme OAuth",
+            fields: [],
+            authMode,
+            oauthConfig: {
+              providerAdapter: "standard",
+              clientId: "acme",
+              authorizationUrl: provider,
+              tokenUrl: "https://provider.example.test/token",
+              tokenEndpointAuthMethod: "client_secret_basic",
+              pkceMethod: "S256",
+              scopes: [],
+              authorizationParams: {},
+            },
+          });
+    const account = customConnectorAccount(connector.id, {
+      authMethod: "oauth",
+      connectionStatus: reconnecting ? "reconnect-required" : "connected",
+    });
+    let accepted = false;
+    context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+      return respond(200, { connectors: [connector] });
+    });
+    mockSavedConnectorAccounts(context, () => {
+      return accepted || reconnecting ? [account] : [];
+    });
+    context.mocks.api(
+      connectorAccountsContract.connection,
+      ({ params, respond }) => {
+        expect(params.connectionId).toBe(account.id);
+        return respond(200, account);
+      },
+    );
+    const attemptId = crypto.randomUUID();
+    const completions = mockOAuthCompletions(context);
+    const popup = context.mocks.browser.authWindow();
+    const destination = { href: "about:blank" };
+    Object.defineProperty(popup, "location", { value: destination });
+    context.mocks.browser.open(popup);
+    context.mocks.api(
+      customConnectorOAuth2Contract.start,
+      ({ body, respond }) => {
+        expect(body.account).toStrictEqual(
+          reconnecting
+            ? { intent: "reconnect", connectionId: account.id }
+            : { intent: "add" },
+        );
+        return respond(200, {
+          result: "authorization",
+          authorizationUrl: provider,
+          oauthAttemptId: attemptId,
+        });
+      },
+    );
+    const prompt = "Continue with Acme";
+    const sent = context.mocks.deferred<CallbackReceipt>();
+    const query = new URLSearchParams({
+      callbackPrompt: prompt,
+      threadId: RUN_THREAD_ID,
+    });
+    await open(
+      `${origin}/connectors/${connector.slug}/connect?${query}`,
+      sent.resolve,
+    );
+    const card = await screen.findByTestId("connector-action-card");
+    click(await findEnabledButton("Connect", card));
+    await waitFor(() => {
+      return expect(destination.href).toBe(provider);
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    accepted = true;
+    account.connectionStatus = "connected";
+    completions.set(attemptId, account.id);
+    popup.close();
+    await expect(sent.promise).resolves.toMatchObject({
+      prompt,
+      threadId: RUN_THREAD_ID,
+    });
+    await within(card).findByText("Connected");
+  },
+);

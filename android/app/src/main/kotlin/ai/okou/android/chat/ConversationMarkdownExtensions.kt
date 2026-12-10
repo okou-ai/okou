@@ -46,6 +46,7 @@ private val cjkEmphasisAndStrikeInlineParserFactory =
 internal class CachedCjkMarkdownParsers(
     private val extensions: List<Extension>,
     private val includeSourceSpans: IncludeSourceSpans,
+    private val normalizeInlineHtml: Boolean = false,
 ) {
     private val standard: Parser by lazy {
         Parser.builder().extensions(extensions).includeSourceSpans(includeSourceSpans).build()
@@ -77,22 +78,34 @@ internal class CachedCjkMarkdownParsers(
                 standard
             }
         val document = parser.parse(source)
-        return if (includeSourceSpans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
+        if (includeSourceSpans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
             fixTaskListSourceSpans(document, source)
-        } else {
-            document
         }
+        if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
+        return document
     }
 }
 
 private val historyMarkdownParsers =
-    CachedCjkMarkdownParsers(conversationMarkdownExtensions, IncludeSourceSpans.NONE)
+    CachedCjkMarkdownParsers(
+        conversationMarkdownExtensions,
+        IncludeSourceSpans.NONE,
+        normalizeInlineHtml = true,
+    )
 
 private val codeMarkdownParsers =
-    CachedCjkMarkdownParsers(conversationMarkdownExtensions, IncludeSourceSpans.BLOCKS)
+    CachedCjkMarkdownParsers(
+        conversationMarkdownExtensions,
+        IncludeSourceSpans.BLOCKS,
+        normalizeInlineHtml = true,
+    )
 
 private val workspaceSearchMarkdownParsers =
-    CachedCjkMarkdownParsers(conversationMarkdownExtensions, IncludeSourceSpans.BLOCKS_AND_INLINES)
+    CachedCjkMarkdownParsers(
+        conversationMarkdownExtensions,
+        IncludeSourceSpans.BLOCKS_AND_INLINES,
+        normalizeInlineHtml = true,
+    )
 
 internal fun parseHistoryMarkdownDocument(source: String): Node =
     historyMarkdownParsers.parse(source)
@@ -121,7 +134,9 @@ internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
             )
             .postProcessor(CjkDelimiterPostProcessor)
     }
-    return fixTaskListSourceSpans(builder.build().parse(source), source)
+    val document = fixTaskListSourceSpans(builder.build().parse(source), source)
+    if ('<' in source) normalizeSafeInlineHtml(document)
+    return document
 }
 
 internal fun Node.listItemContentBlocks(): Sequence<Node> =

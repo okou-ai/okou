@@ -2,7 +2,6 @@ import {
   mockAutoRunModel,
   mockSubscriptionRunModel,
 } from "../../../mocks/handlers/api-run-models.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
@@ -244,22 +243,7 @@ test("a member can remove an unavailable file and retry without sending previous
   expect(JSON.stringify(submitted)).not.toContain(missing.id);
 });
 
-test("an ordinary production member follows normal onboarding when opening a prefill link with the switch off", async () => {
-  context.mocks.data.onboardingStatus({
-    needsOnboarding: true,
-    onboardingComplete: false,
-  });
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path,
-    featureSwitches: { [FeatureSwitchKey.MarketingPrefill]: false },
-  });
-  await screen.findByRole("heading", { name: "What kind of work do you do?" });
-  expect(location.pathname + location.search).toBe("/onboarding");
-});
-
-test("an enabled production member can review the restored prompt", async () => {
+test("a production member can review the restored prompt", async () => {
   context.mocks.data.onboardingStatus({
     needsOnboarding: true,
     onboardingComplete: false,
@@ -269,7 +253,6 @@ test("an enabled production member can review the restored prompt", async () => 
     context,
     host: "app.okou.ai",
     path,
-    featureSwitches: { [FeatureSwitchKey.MarketingPrefill]: true },
   });
   const prompt = await screen.findByRole("textbox", {
     name: "Onboarding prompt",

@@ -1,3 +1,8 @@
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { hostRoutes } from "../host";
+import { createHostBddApi } from "./helpers/api-bdd-host";
+import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
@@ -820,6 +825,10 @@ describe("shared-thread-artifacts", () => {
         [404],
       );
       expect(outsiderFiles.status).toBe(404);
+      await accept(
+        artifactDownloads.publicFiles({ params: { reference: snapshotRef } }),
+        [404],
+      );
 
       const publicView = await accept(
         artifactRefs.publicUrl({ params: { reference: snapshotRef } }),
@@ -1420,6 +1429,95 @@ describe("shared-thread-artifacts", () => {
       expect(afterDeleteImage.headers.get("cache-control")).toBe(
         "private, no-store",
       );
+    },
+  );
+  it(
+    "lists every original hosted member linked in a conversation and refuses a restricted site",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const host = createHostBddApi(context);
+      const bodies = new Map([
+        ["/index.html", "<h1>Snapshot home</h1>"],
+        ["/about.html", "<h1>Snapshot about</h1>"],
+      ]);
+      const prepared = await host.prepareHostedSite(member, {
+        site: `download-${randomUUID().slice(0, 8)}`,
+        title: "Snapshot publication",
+        visibility: "public",
+        artifactKind: "hosted-site",
+        spaFallback: false,
+        files: [...bodies].map(([path, body]) => {
+          return hostedTextFile(path, body);
+        }),
+      });
+      for (const upload of prepared.uploads) {
+        const response = await fetch(upload.uploadUrl, {
+          method: "PUT",
+          headers: upload.headers,
+          body: bodies.get(upload.path),
+        });
+        expect(response.status).toBe(200);
+      }
+      const completed = await host.completeHostedSite(
+        member,
+        prepared.deploymentId,
+      );
+      const msg = await sendVisibleMessage(
+        member,
+        completed.aliasUrl ?? completed.url,
+      );
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+      // Current hosted links retain their website's own authority.
+      expect(read.body.messages[0]!.content).toBe(
+        completed.aliasUrl ?? completed.url,
+      );
+      const hosted = setupApp({ context, routes: hostRoutes })(hostContract);
+      const list = () => {
+        return hosted.publicFiles({
+          params: { publicSlug: prepared.publicSlug },
+          query: { hostname: `${prepared.publicSlug}.okou.app` },
+        });
+      };
+      signIn(null);
+      const listed = await accept(list(), [200]);
+      expect(listed.body.deploymentId).toBe(prepared.deploymentId);
+      expect(
+        listed.body.files.map((file) => {
+          return file.path;
+        }),
+      ).toStrictEqual(["/about.html", "/index.html"]);
+      expect(listed.body.downloadExpiresAt).toBeDefined();
+      for (const file of listed.body.files) {
+        expect(new URL(file.downloadUrl).pathname).toMatch(
+          /^\/\.okou\/download\/[a-f0-9]{48}$/u,
+        );
+        expect(new URL(file.downloadUrl).searchParams.get("path")).toBe(
+          file.path,
+        );
+        expect(file.size).toBe(Buffer.byteLength(bodies.get(file.path)!));
+      }
+      await accept(
+        app(artifactAccessContract).updateVisibility({
+          headers: signIn(member),
+          params: { artifactId: prepared.siteId },
+          body: { visibility: "private" },
+        }),
+        [200],
+      );
+      signIn(null);
+      await accept(list(), [404]);
     },
   );
 });

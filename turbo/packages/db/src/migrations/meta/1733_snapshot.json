@@ -1,5 +1,5 @@
 {
-  "id": "23de7c81-fa4e-4f36-ba33-0e12d2f5c802",
+  "id": "e8bd6c0c-270b-43f7-99d5-8a30e120f520",
   "prevId": "ecff7c37-a4b4-406e-92c4-d49f4ae2d76d",
   "version": "7",
   "dialect": "postgresql",
@@ -12817,18 +12817,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -27768,21 +27756,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "projects_connection_id_computer_use_hosts_id_fk": {
-          "name": "projects_connection_id_computer_use_hosts_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "computer_use_hosts",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "projects_id_user_unique": {
@@ -31427,12 +31401,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "billing_run_id": {
           "name": "billing_run_id",
           "type": "uuid",
@@ -31602,7 +31570,21 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "usage_event_hourly_rollup_run_id_agent_runs_id_fk": {
+          "name": "usage_event_hourly_rollup_run_id_agent_runs_id_fk",
+          "tableFrom": "usage_event_hourly_rollup",
+          "tableTo": "agent_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -31639,12 +31621,6 @@
         },
         "run_id": {
           "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "thread_id": {
-          "name": "thread_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -31909,7 +31885,21 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "usage_event_run_id_agent_runs_id_fk": {
+          "name": "usage_event_run_id_agent_runs_id_fk",
+          "tableFrom": "usage_event",
+          "tableTo": "agent_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

@@ -9,7 +9,6 @@ import {
   onboardingSourceItem,
 } from "../../onboarding-sources-first/__tests__/onboarding-catalog-test-helpers.ts";
 import { DetachedBrowserContext } from "happy-dom";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import {
   getStartedContract,
@@ -91,10 +90,10 @@ function serve(
     return respond(200, data);
   });
 }
-async function home(admin = true, nativeCheckin = false) {
+async function home(admin = true) {
   mockNow(new Date(clock), context.signal);
   const org = {
-    id: nativeCheckin ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_workshop",
+    id: "org_workshop",
     name: "Workshop",
   };
   context.mocks.api(orgContract.get, ({ respond }) => {
@@ -104,7 +103,6 @@ async function home(admin = true, nativeCheckin = false) {
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.DailyCheckins]: nativeCheckin },
     auth: {
       user: { id: "user_harbor", fullName: "Harbor reader" },
       organization: {
@@ -890,7 +888,7 @@ test("native check-in confirms completion with rewards unavailable and no credit
       checkin: { ...receipt, checkedInToday: true, streak: 5 },
     });
   });
-  await home(false, true);
+  await home(false);
   await open();
   click(await quest("checkin"));
   const confirmation = await rewardReceipt();
@@ -907,48 +905,6 @@ test("native check-in confirms completion with rewards unavailable and no credit
   const done = await screen.findByText("Checked in", { exact: true });
   expect(done).toBeVisible();
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
-});
-
-test("check-in confirms its receipt before the status refresh when DailyCheckins is disabled", async () => {
-  const data = rewards(["connector", "checkin"]);
-  data.checkinStreak = 4;
-  const refresh = context.mocks.deferred<void>();
-  serve(data, () => {
-    return data.claimedToday ? refresh.promise : undefined;
-  });
-  context.mocks.api(getStartedContract.checkin, ({ respond }) => {
-    data.claimedToday = true;
-    data.checkinStreak = 5;
-    Object.assign(record(data, "checkin"), { canEarnMore: false });
-    return respond(202, {
-      status: "pending",
-      requestId: "e9ab3599-56e2-4ed9-ab59-590fa0401efd",
-      checkin: { utcDay: "2026-09-10", checkedInToday: true, streak: 5 },
-    });
-  });
-  await home(false, false);
-  const entry = await open();
-  expect(entry).toHaveTextContent("1/2");
-  click(await quest("checkin"));
-  const confirmation = await rewardReceipt();
-  expect(confirmation).toHaveTextContent("5-day streak");
-  expect(confirmation).toHaveTextContent(
-    "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
-  );
-  expect(confirmation).not.toHaveTextContent("+100 credits");
-  refresh.resolve();
-  click(await findFastControl("button", "Back to work", confirmation));
-  await waitFor(() => {
-    expect(confirmation).not.toBeInTheDocument();
-    expect(entry).toHaveFocus();
-  });
-  await open();
-  const done = await screen.findByText("Checked in", { exact: true });
-  expect(done).toBeVisible();
-  await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
-  await waitFor(() => {
-    expect(entry).toHaveTextContent("2/2");
-  });
 });
 
 test("hides the invite quest on a limited-free workspace", async () => {

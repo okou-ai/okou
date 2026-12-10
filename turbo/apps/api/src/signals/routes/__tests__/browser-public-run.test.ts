@@ -28,6 +28,7 @@ import {
   MINUTE,
   PROVIDER_URL,
   START,
+  runnerBrowserRequest,
 } from "./helpers/browser-fixture";
 import { installBrowserWindowContentCommands } from "./helpers/browser-native-window";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
@@ -177,10 +178,7 @@ async function browserRecoveryScene(url: string) {
     throw new Error("Expected a provider session with an initial Browser page");
   }
   page.url = url;
-  const headers = {
-    authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-  };
-  return { provider, owned, chat, initial, page, sessionId, headers };
+  return { provider, owned, chat, initial, page, sessionId };
 }
 
 async function closeRecoveryWindow(
@@ -286,12 +284,11 @@ describe("Shared Browser public consumers (R79)", () => {
           "Native window unavailable",
         );
       }
+      const request = runnerBrowserRequest(source);
       const restart = () => {
-        return client.restart({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(source.execution)}`,
-          },
-          body: { instanceId },
+        return fixtures.runner.restart({
+          ...request,
+          body: { ...request.body, instanceId },
         });
       };
       await accept(restart(), [200]);
@@ -508,10 +505,10 @@ describe("Shared Browser public consumers (R79)", () => {
       const other = await scene.renewSiblingBeforeExpiry();
       scene.firstPage.url = "https://notes.example.com/unsaved";
       scene.provider.native.bridgeAvailable = false;
-      const headers = {
-        authorization: `Bearer ${okouTokenFromExecution(scene.source.execution)}`,
-      };
-      await accept(client.use({ headers, body: {} }), [502]);
+      await accept(
+        fixtures.runner.use(runnerBrowserRequest(scene.source)),
+        [502],
+      );
       await expect(scene.viewSibling()).resolves.toMatchObject({
         window: other.window,
         idleExpiresAt: other.idleExpiresAt,
@@ -598,11 +595,14 @@ describe("Shared Browser public consumers (R79)", () => {
       );
 
       mockNow(START + 9 * MINUTE);
-      await accept(client.use({ headers: scene.headers, body: {} }), [502]);
+      await accept(
+        fixtures.runner.use(runnerBrowserRequest(scene.chat)),
+        [502],
+      );
       expect(scene.provider.sessionRequests).toHaveLength(1);
       mockNow(START + 11 * MINUTE);
       const retiring = await accept(
-        client.use({ headers: scene.headers, body: {} }),
+        fixtures.runner.use(runnerBrowserRequest(scene.chat)),
         [409],
       );
       expect(retiring.body.error.code).toBe("BROWSER_RECLAIMING");
@@ -651,7 +651,10 @@ describe("Shared Browser public consumers (R79)", () => {
         }),
       );
       mockNow(START + 11 * MINUTE);
-      await accept(client.use({ headers: scene.headers, body: {} }), [502]);
+      await accept(
+        fixtures.runner.use(runnerBrowserRequest(scene.chat)),
+        [502],
+      );
       expect(scene.provider.createdIds).toStrictEqual([profileId]);
       expect(scene.provider.sessionRequests).toHaveLength(1);
 
@@ -737,7 +740,7 @@ describe("Shared Browser public consumers (R79)", () => {
       );
       mockNow(START + 11 * MINUTE);
       const reclaiming = await accept(
-        client.use({ headers: scene.headers, body: {} }),
+        fixtures.runner.use(runnerBrowserRequest(scene.chat)),
         [409],
       );
       expect(reclaiming.body.error.code).toBe("BROWSER_RECLAIMING");
@@ -826,12 +829,7 @@ describe("Shared Browser public consumers (R79)", () => {
       );
 
       const firstUsePromise = accept(
-        client.use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-          },
-          body: {},
-        }),
+        fixtures.runner.use(runnerBrowserRequest(chat)),
         [200],
       );
 
@@ -851,12 +849,7 @@ describe("Shared Browser public consumers (R79)", () => {
 
       mockEnv("OKOU_BROWSER_USE_EXTENSION_ID", updatedExtensionId);
       const secondUse = await accept(
-        client.use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-          },
-          body: {},
-        }),
+        fixtures.runner.use(runnerBrowserRequest(chat)),
         [200],
       );
       expect(secondUse.body.browser.status).toBe("active");
@@ -1067,13 +1060,8 @@ describe("Shared Browser public consumers (R79)", () => {
         expireDeadline();
       };
 
-      const runHeaders = {
-        authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-      };
-      const timedOut = await accept(
-        client.use({ headers: runHeaders, body: {} }),
-        [503],
-      );
+      const request = runnerBrowserRequest(chat);
+      const timedOut = await accept(fixtures.runner.use(request), [503]);
       expect(timedOut.body.error.code).toBe("BROWSER_USE_TIMEOUT");
       expect(provider.sessionRequests).toHaveLength(1);
       expect(provider.stoppedSessionIds.size).toBe(0);
@@ -1081,19 +1069,13 @@ describe("Shared Browser public consumers (R79)", () => {
       provider.native.windowReply = "reply";
       provider.native.onWithheldReply = undefined;
 
-      const immediateRetry = await accept(
-        client.use({ headers: runHeaders, body: {} }),
-        [409],
-      );
+      const immediateRetry = await accept(fixtures.runner.use(request), [409]);
       expect(immediateRetry.status).toBe(409);
       expect(provider.sessionRequests).toHaveLength(1);
       expect(provider.native.windowIds).toHaveLength(0);
 
       mockNow(START + 2 * MINUTE);
-      const recovered = await accept(
-        client.use({ headers: runHeaders, body: {} }),
-        [200],
-      );
+      const recovered = await accept(fixtures.runner.use(request), [200]);
       const active = activeBrowser(recovered.body.browser);
       expect(provider.stoppedSessionIds.size).toBe(1);
       expect(provider.sessionRequests).toHaveLength(2);
@@ -1150,15 +1132,7 @@ describe("Shared Browser public consumers (R79)", () => {
       server.use(missingConnection);
 
       mockNow(START + MINUTE);
-      await accept(
-        client.use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-          },
-          body: {},
-        }),
-        [409],
-      );
+      await accept(fixtures.runner.use(runnerBrowserRequest(chat)), [409]);
 
       expect(readCount).toBe(1);
       expect(provider.sessionRequests).toHaveLength(1);

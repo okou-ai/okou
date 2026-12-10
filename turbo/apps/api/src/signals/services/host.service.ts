@@ -252,7 +252,7 @@ interface CompleteDeploymentArgs {
 
 interface GetHostedSiteFilesArgs {
   readonly orgId?: string;
-  readonly userId: string;
+  readonly userId?: string;
   readonly publicSlug: string;
   readonly version?: number;
   readonly hostname?: string;
@@ -1793,7 +1793,11 @@ const loadPrivateHostedSiteFilesTarget$ = command(
     const db = get(db$);
     // Explicit site URLs name published content; owner editing uses bare slugs
     // or exact deployment identities.
-    if (!args.orgId || (!deploymentId && args.hostname !== undefined)) {
+    if (
+      !args.userId ||
+      !args.orgId ||
+      (!deploymentId && args.hostname !== undefined)
+    ) {
       return null;
     }
     const [target] = await db
@@ -1893,7 +1897,7 @@ const signAuthorizedHostedFiles$ = command(
   async (
     { set },
     target: Extract<HostedSiteFilesTargetResult, { status: "ok" }>,
-    viewerId: string,
+    viewerId: string | undefined,
     signal: AbortSignal,
   ): Promise<GetHostedSiteFilesResult> => {
     const { deployment, site } = target;

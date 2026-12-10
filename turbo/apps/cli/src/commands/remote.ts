@@ -575,6 +575,10 @@ remoteCommand
             remotePort,
             log,
             options.reason,
+            {
+              threadId: grant.threadId,
+              threadTitle: grant.threadTitle,
+            },
           );
         } catch (error) {
           connection.close("Could not bind local forward port");

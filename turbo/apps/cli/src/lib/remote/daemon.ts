@@ -19,7 +19,11 @@ import {
 } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { createDesktopShellPipeGrant } from "../api/domains/computer-use";
-import { buildSignedPipeUrl, connectPipe } from "../pipe/client";
+import {
+  buildSignedPipeUrl,
+  connectPipe,
+  type PipeThreadMetadata,
+} from "../pipe/client";
 import type { PipeConnection, PipeStream } from "../pipe/connection";
 import { PIPE_PROTOCOL_VERSION } from "../pipe/frames";
 import {
@@ -149,6 +153,7 @@ async function handleExecRequest(
   connectionId: string,
   req: Extract<DaemonRequest, { readonly type: "exec" }>,
   socket: Socket,
+  thread?: PipeThreadMetadata,
 ): Promise<void> {
   const jobId = req.jobId ?? randomUUID();
   const paths = jobFilePaths(connectionId, jobId);
@@ -364,6 +369,10 @@ async function handleExecRequest(
     command: req.command,
     ...(req.cwd !== undefined ? { cwd: req.cwd } : {}),
     ...(req.reason !== undefined ? { reason: req.reason } : {}),
+    ...(thread?.threadId !== undefined ? { threadId: thread.threadId } : {}),
+    ...(thread?.threadTitle !== undefined
+      ? { threadTitle: thread.threadTitle }
+      : {}),
     maxTransferBytes: req.maxTransferBytes,
   };
   try {
@@ -382,6 +391,7 @@ async function handleRsyncRequest(
   req: Extract<DaemonRequest, { readonly type: "rsync" }>,
   socket: Socket,
   initialRest: Buffer,
+  thread?: PipeThreadMetadata,
 ): Promise<void> {
   socket.pause();
   let stream: PipeStream;
@@ -392,6 +402,10 @@ async function handleRsyncRequest(
       service: "rsync",
       args: req.args,
       ...(req.reason !== undefined ? { reason: req.reason } : {}),
+      ...(thread?.threadId !== undefined ? { threadId: thread.threadId } : {}),
+      ...(thread?.threadTitle !== undefined
+        ? { threadTitle: thread.threadTitle }
+        : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -441,6 +455,7 @@ export interface RemoteDaemonHandle {
 export async function serveRemoteDaemon(
   connectionId: string,
   connection: PipeConnection,
+  thread?: PipeThreadMetadata,
 ): Promise<RemoteDaemonHandle> {
   const dir = connectionDir(connectionId);
   ensurePrivateDir(dir);
@@ -469,11 +484,17 @@ export async function serveRemoteDaemon(
           return;
         }
         if (req.type === "exec") {
-          await handleExecRequest(connection, connectionId, req, socket);
+          await handleExecRequest(
+            connection,
+            connectionId,
+            req,
+            socket,
+            thread,
+          );
           return;
         }
         if (req.type === "rsync") {
-          await handleRsyncRequest(connection, req, socket, rest);
+          await handleRsyncRequest(connection, req, socket, rest, thread);
           return;
         }
         writeLine(socket, { ok: false, error: "Unknown daemon request" });
@@ -547,7 +568,10 @@ export async function runRemoteDaemonProcess(
     },
     { log },
   );
-  const handle = await serveRemoteDaemon(connectionId, connection);
+  const handle = await serveRemoteDaemon(connectionId, connection, {
+    threadId: grant.threadId,
+    threadTitle: grant.threadTitle,
+  });
   const stop = () => {
     connection.close("Remote daemon terminated");
   };

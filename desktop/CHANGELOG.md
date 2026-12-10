@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/okou-ai/okou/compare/desktop-v1.3.0...desktop-v1.3.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **desktop:** keep sign out and workspace switch available while signed in ([#55524](https://github.com/okou-ai/okou/issues/55524)) ([6bb6bd4](https://github.com/okou-ai/okou/commit/6bb6bd4d92a98c6ed080620066813ec07d186da6))
+
 ## [1.3.0](https://github.com/okou-ai/okou/compare/desktop-v1.2.0...desktop-v1.3.0) (2026-12-10)
 
 

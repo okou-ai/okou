@@ -13,7 +13,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { WorkspaceSkillsColumn } from "@okouai/db/jsonb-contracts/workspace";
-import { computerUseHosts } from "./computer-use-host";
 
 /** Private project identity. Thread membership remains on chat_threads. */
 export const projects = pgTable(
@@ -27,9 +26,7 @@ export const projects = pgTable(
     archived: boolean("archived").default(false).notNull(),
     lastArchivedAt: timestamp("last_archived_at"),
     /** Immutable local Desktop host + folder binding set only at creation. */
-    connectionId: uuid("connection_id").references(() => {
-      return computerUseHosts.id;
-    }),
+    connectionId: uuid("connection_id"),
     path: text("path"),
     /** Desktop-synced workspace skills (omitted from project event sourcing). */
     skills: jsonb("skills")

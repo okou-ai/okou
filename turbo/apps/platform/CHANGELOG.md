@@ -14,6 +14,40 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1258.0](https://github.com/okou-ai/okou/compare/app-v0.1257.0...app-v0.1258.0) (2026-12-10)
+
+
+### Features
+
+* add nano banana 3 image generation ([#55473](https://github.com/okou-ai/okou/issues/55473)) ([22f7a6c](https://github.com/okou-ai/okou/commit/22f7a6c27b20c0930d4165128dea0b9535a61a12))
+* **app:** display cache hit rate in subscription token usage ([#55494](https://github.com/okou-ai/okou/issues/55494)) ([219361e](https://github.com/okou-ai/okou/commit/219361ec693f9f830a9695ff0d3c4b650246cb29))
+
+
+### Bug Fixes
+
+* **app:** align channel app illustrations and enable staff rollout ([#55504](https://github.com/okou-ai/okou/issues/55504)) ([294bc5f](https://github.com/okou-ai/okou/commit/294bc5fd806397b4da011f422c87c35c770737c9))
+* **app:** start custom connector authorization directly ([#55505](https://github.com/okou-ai/okou/issues/55505)) ([51fa4a7](https://github.com/okou-ai/okou/commit/51fa4a740df2f5acabe82dc4978d7fba16ce776a))
+* **app:** trim leading and trailing whitespace on sent draft messages ([#55501](https://github.com/okou-ai/okou/issues/55501)) ([c9e5ecb](https://github.com/okou-ai/okou/commit/c9e5ecb1040b601eb463cb6703a8c31b554cef6c))
+* **platform:** align workflow access control with paired selects and unified card ([#55491](https://github.com/okou-ai/okou/issues/55491)) ([120423c](https://github.com/okou-ai/okou/commit/120423cb518ab1afcee4fe4481f008be6216ad12))
+* preserve authorized hosted publication downloads ([#55496](https://github.com/okou-ai/okou/issues/55496)) ([2b76c69](https://github.com/okou-ai/okou/commit/2b76c69756161b1d6edafe9d18356eaeaefa7965))
+* show byte progress for parallel publication downloads ([#55489](https://github.com/okou-ai/okou/issues/55489)) ([325caa2](https://github.com/okou-ai/okou/commit/325caa2ba0cdf0e8dc49a39ed1dd98099c87f8e4))
+
+
+### Refactoring
+
+* remove audience restrictions on feature switch overrides ([#55508](https://github.com/okou-ai/okou/issues/55508)) ([5af30fa](https://github.com/okou-ai/okou/commit/5af30fa33973b37b92c54cc8d24750c83d7c65a0))
+* remove daily checkins feature switch ([#55515](https://github.com/okou-ai/okou/issues/55515)) ([2c106c3](https://github.com/okou-ai/okou/commit/2c106c3da1f89c886bd8b1bee90be65cca260bc1))
+* remove marketing prefill feature switch ([#55509](https://github.com/okou-ai/okou/issues/55509)) ([4e5a7bd](https://github.com/okou-ai/okou/commit/4e5a7bdaa262fb6f658b0346dbb475675bc5cb3a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.14.0
+    * @okouai/core bumped to 8.938.0
+    * @okouai/ui bumped to 1.28.4
+
 ## [0.1257.0](https://github.com/okou-ai/okou/compare/app-v0.1256.0...app-v0.1257.0) (2026-12-10)
 
 

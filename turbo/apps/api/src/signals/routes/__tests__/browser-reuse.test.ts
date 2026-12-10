@@ -22,6 +22,7 @@ import {
   MINUTE,
   PROVIDER_URL,
   START,
+  runnerBrowserRequest,
 } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 
@@ -271,12 +272,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
       mockNow(START + MINUTE);
       const failed = await accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [502],
       );
       expect(failed.status).toBe(502);
@@ -325,12 +321,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       };
       watching = true;
       const failed = await accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [502],
       );
       watching = false;
@@ -372,12 +363,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
       const commandsBefore = provider.native.commands.length;
       const failed = await accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [502],
       );
       const commandsDuringUse = provider.native.commands.slice(commandsBefore);
@@ -427,12 +413,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       };
 
       const failedUse = await accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [502],
       );
       expect(failedUse.status).toBe(502);
@@ -658,18 +639,23 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const runHeaders = {
         authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
       };
+      const request = runnerBrowserRequest(chat);
       const created = await accept(
-        api.create({ headers: runHeaders, body: { name: "Browser" } }),
+        browserFixtures.runner.create({
+          ...request,
+          body: { ...request.body, name: "Browser" },
+        }),
         [201],
       );
       const windowA = created.body.browser.window;
-      const used = await accept(
-        api.use({ headers: runHeaders, body: {} }),
-        [200],
-      );
+      const used = await accept(browserFixtures.runner.use(request), [200]);
       for (const connection of [created.body, used.body]) {
         expect(connection.cdpUrl).toBe(provider.cdpUrl);
         expect(connection.extension).toMatchObject(TEST_BROWSER_EXTENSION);
+        expect(connection.browser).toMatchObject({
+          window: windowA,
+          liveUrl: null,
+        });
       }
 
       const runViewerGet = await accept(
@@ -726,8 +712,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         [200],
       );
       for (const { body } of [
-        created,
-        used,
         runGet,
         runCurrent,
         runLease,
@@ -736,6 +720,9 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         runResize,
       ]) {
         expect(body.browser).toMatchObject({ window: windowA, liveUrl: null });
+        expect(body).not.toHaveProperty("cdpUrl");
+        expect(body).not.toHaveProperty("extension");
+        expect(body).not.toHaveProperty("viewer");
       }
 
       const viewer = {
@@ -766,6 +753,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         expect(body.viewer).toMatchObject({
           browser: { window: windowA },
           cdpUrl: provider.native.url,
+          extension: TEST_BROWSER_EXTENSION,
         });
       }
     },

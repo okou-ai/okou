@@ -33,6 +33,7 @@
     <string name="auth_switch_workspace_pending">워크스페이스 전환 중</string>
     <string name="auth_switch_workspace_failed">이 워크스페이스로 전환할 수 없습니다.</string>
     <string name="browser_unavailable">브라우저를 열지 못했습니다</string>
+    <string name="mail_app_unavailable">이메일 앱을 열지 못했습니다</string>
     <string name="preference_color_theme">컬러 테마</string>
     <string name="preference_language">언어</string>
     <string name="palette_default">기본</string>

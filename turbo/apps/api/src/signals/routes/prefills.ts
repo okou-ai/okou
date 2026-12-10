@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import { FeatureSwitchKey, isFeatureEnabled } from "@okouai/core";
 import {
   prefillManifestSchema,
   prefillsContract,
@@ -21,7 +20,6 @@ import {
   s3ObjectHead,
 } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { importMarketingFiles$ } from "../services/marketing-handoff.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import { safeJsonParse, settle } from "../utils";
@@ -43,20 +41,6 @@ const readPrefill$ = command(
     const bucket = env("R2_PREFILL_BUCKET_NAME");
     if (!bucket) {
       return unavailable();
-    }
-    // A preview deployment opts in by provisioning its own private reader.
-    if (env("ENV") === "production") {
-      const context = auth.orgId
-        ? await set(
-            loadUserFeatureSwitchContext$,
-            auth.orgId,
-            auth.userId,
-            signal,
-          )
-        : { userId: auth.userId };
-      if (!isFeatureEnabled(FeatureSwitchKey.MarketingPrefill, context)) {
-        return unavailable();
-      }
     }
     if (
       [

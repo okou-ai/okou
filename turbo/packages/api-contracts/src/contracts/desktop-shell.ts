@@ -102,6 +102,8 @@ export const desktopShellContract = initContract().router({
         exp: number().int().positive(),
         clientSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
         hostSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        threadId: string().optional(),
+        threadTitle: string().optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,

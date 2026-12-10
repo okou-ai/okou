@@ -989,6 +989,7 @@ internal fun ConversationRoute(
         }
         val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
         val avatarViewport = remember { LayoutBoundsHolder() }
+        val markdownTimeFormat = rememberMarkdownTimeFormat()
         Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -1108,17 +1109,21 @@ internal fun ConversationRoute(
                             is ConversationMessage -> {
                                 if (sharing != null && shareReady) {
                                     val message = entry.message
-                                    ConversationShareChoice(
-                                        message,
-                                        selected = message.id in sharing.selected,
-                                        onClick = { shareVisit.toggle(message.id) },
-                                        modifier =
-                                            Modifier.padding(
-                                                top =
-                                                    if (index == timeline.lastIndex) 0.dp
-                                                    else 20.dp,
-                                            ),
-                                    )
+                                    CompositionLocalProvider(
+                                        LocalMarkdownTimeFormat provides markdownTimeFormat,
+                                    ) {
+                                        ConversationShareChoice(
+                                            message,
+                                            selected = message.id in sharing.selected,
+                                            onClick = { shareVisit.toggle(message.id) },
+                                            modifier =
+                                                Modifier.padding(
+                                                    top =
+                                                        if (index == timeline.lastIndex) 0.dp
+                                                        else 20.dp,
+                                                ),
+                                        )
+                                    }
                                     return@itemsIndexed
                                 }
                                 val highlight =
@@ -1181,6 +1186,7 @@ internal fun ConversationRoute(
                                     CompositionLocalProvider(
                                         LocalConversationBrowserUnavailable provides
                                             browserUnavailable,
+                                        LocalMarkdownTimeFormat provides markdownTimeFormat,
                                     ) {
                                         val shareAction = shareReplyAction(entry)
                                         val usageRun = usageAnchors[entry.key]

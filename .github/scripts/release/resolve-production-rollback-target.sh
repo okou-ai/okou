@@ -1635,6 +1635,21 @@ if ! git merge-base --is-ancestor "$catalog_get_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi
 
+# The CLI shipped with Runner must use Browser RPC. The same cutover includes
+# the official-Runner Browser routes required by that RPC on the API.
+if ! runner_browser_rpc_floor=$(git show "origin/main:.github/rollback-floors/runner-browser-rpc"); then
+  fail "Cannot read the Runner Browser RPC rollback floor from main."
+fi
+if [[ ! "$runner_browser_rpc_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Runner Browser RPC rollback floor."
+fi
+if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" origin/main; then
+  fail "Runner Browser RPC rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
+fi
+
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath
 # required on runStorageOutputSchema. #54628 retired mountPath from both
 # /api/webhooks/run/complete request validation and Guest completion payloads,
@@ -1706,6 +1721,9 @@ if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_co
 fi
 if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
+fi
+if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')

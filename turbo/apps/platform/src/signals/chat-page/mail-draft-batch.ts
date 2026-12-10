@@ -52,9 +52,13 @@ export interface MailDraftBatchCardPreview {
   readonly drafts: number;
   readonly queued: number;
   readonly sent: number;
+  readonly bounced: boolean;
 }
 
-type MemberStatus = Pick<MailDraftBatchMember, "provider" | "status">;
+type MemberStatus = Pick<
+  MailDraftBatchMember,
+  "provider" | "status" | "bounced"
+>;
 
 function mailDraftBatchCardPreview(
   title: string,
@@ -63,6 +67,9 @@ function mailDraftBatchCardPreview(
   const provider = members[0]?.provider;
   return {
     title,
+    bounced: members.some((row) => {
+      return row.bounced;
+    }),
     count: members.length,
     provider:
       provider &&
@@ -88,11 +95,16 @@ function memberStatus(
   local: MailDraft | null | undefined,
 ): MemberStatus {
   if (local) {
-    return { provider: local.provider, status: local.status };
+    return {
+      provider: local.provider,
+      status: local.status,
+      bounced: stored?.bounced || Boolean(local.bounces?.length),
+    };
   }
   return {
     provider: stored?.provider ?? null,
     status: local === null ? "deleted" : (stored?.status ?? null),
+    bounced: stored?.bounced,
   };
 }
 

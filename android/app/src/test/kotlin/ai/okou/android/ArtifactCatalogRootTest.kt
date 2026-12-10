@@ -2387,26 +2387,26 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Find messages").performClick()
         val query = compose.onNodeWithTag("conversation_find_query")
         query.assertIsFocused().performTextReplacement("Native history")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
 
         val backToWorkspace = compose.onNodeWithContentDescription("Back")
         openArtifactsHub()
         assertToolbarButtonSize("Back")
         backToWorkspace.performClick()
         query.assertTextContains("Native history").assertIsNotFocused()
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
 
         val result = compose.onNodeWithText("Native history reply")
         result.performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
         compose.onNodeWithContentDescription("Back").performClick()
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         result.assertIsFocused()
 
         openArtifactsHub()
         backToWorkspace.performClick()
         query.assertTextContains("Native history").assertIsNotFocused()
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         result.assertIsNotFocused()
     }
 
@@ -2744,7 +2744,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         query.performTextReplacement("artifacts2.md")
         awaitText("No matching messages")
         query.performTextReplacement("launch summary")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         val cardLabel = hasText(fixture.summary.title) and hasClickAction()
         compose.onNode(cardLabel).performClick()
         val hit = hasTestTag("conversation_find_hit") and isFocused()
@@ -2763,7 +2763,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 
         compose.onNodeWithContentDescription("Back").performClick()
         query.assertTextContains("launch summary")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         assertTrue(fixture.catalogScopes.isEmpty())
     }
 
@@ -2810,7 +2810,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         find.performClick()
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("launch checklist")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         compose.onNodeWithText(target).performClick()
         val focusedHit = hasTestTag("conversation_find_hit") and isFocused()
         compose.waitUntil(10_000) {
@@ -2835,7 +2835,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 
         compose.onNodeWithContentDescription("Back").performClick()
         query.assertTextContains("launch checklist")
-        awaitText("1 matching message")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
     }
 
     @Test

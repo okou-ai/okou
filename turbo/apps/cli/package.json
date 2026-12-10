@@ -1,6 +1,6 @@
 {
   "name": "@okouai/cli",
-  "version": "11.5.0",
+  "version": "11.6.0",
   "private": true,
   "description": "Okou command-line interface",
   "repository": {
@@ -32,7 +32,6 @@
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@modelcontextprotocol/client": "^2.3.0",
     "@okouai/api-contracts": "workspace:*",
-    "@okouai/browser-extension-client": "workspace:*",
     "@okouai/connectors": "workspace:*",
     "@okouai/core": "workspace:*",
     "@okouai/eslint-config": "workspace:*",

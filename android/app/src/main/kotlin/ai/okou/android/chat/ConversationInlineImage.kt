@@ -169,7 +169,7 @@ internal fun ConversationInlineImage(
         val opensLink = outerArtifact != null || (outer != null && links != null)
         val externalBadge =
             outerArtifact == null &&
-                outer is ConversationLink.Web &&
+                (outer is ConversationLink.Web || outer is ConversationLink.Mail) &&
                 links != null &&
                 action != null
         val statusLabel =

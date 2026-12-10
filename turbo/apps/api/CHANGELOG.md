@@ -11,6 +11,40 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.18.0](https://github.com/okou-ai/okou/compare/api-v3.17.1...api-v3.18.0) (2026-12-10)
+
+
+### Features
+
+* add nano banana 3 image generation ([#55473](https://github.com/okou-ai/okou/issues/55473)) ([22f7a6c](https://github.com/okou-ai/okou/commit/22f7a6c27b20c0930d4165128dea0b9535a61a12))
+* **remote:** switch prompts to okou remote, fix expired access, add --stdin ([#55499](https://github.com/okou-ai/okou/issues/55499)) ([038129c](https://github.com/okou-ai/okou/commit/038129cb0e535fd0cdafb14b59bacaca9028dbce))
+
+
+### Bug Fixes
+
+* allow artifact references across projects ([#55481](https://github.com/okou-ai/okou/issues/55481)) ([7fdd95b](https://github.com/okou-ai/okou/commit/7fdd95b0bfa0819823929ac523c5050515c366cb))
+* **db:** drop projects.connection_id foreign key ([#55523](https://github.com/okou-ai/okou/issues/55523)) ([6563a1d](https://github.com/okou-ai/okou/commit/6563a1ddd4ad1ed6036eb8b148db81580b04f3c1))
+* preserve authorized hosted publication downloads ([#55496](https://github.com/okou-ai/okou/issues/55496)) ([2b76c69](https://github.com/okou-ai/okou/commit/2b76c69756161b1d6edafe9d18356eaeaefa7965))
+
+
+### Refactoring
+
+* **browser:** retire the legacy agent cdp proxy ([#55506](https://github.com/okou-ai/okou/issues/55506)) ([e46fa2f](https://github.com/okou-ai/okou/commit/e46fa2fb49b84bd0fb14638ea9e460af8e981316))
+* remove audience restrictions on feature switch overrides ([#55508](https://github.com/okou-ai/okou/issues/55508)) ([5af30fa](https://github.com/okou-ai/okou/commit/5af30fa33973b37b92c54cc8d24750c83d7c65a0))
+* remove daily checkins feature switch ([#55515](https://github.com/okou-ai/okou/issues/55515)) ([2c106c3](https://github.com/okou-ai/okou/commit/2c106c3da1f89c886bd8b1bee90be65cca260bc1))
+* remove marketing prefill feature switch ([#55509](https://github.com/okou-ai/okou/issues/55509)) ([4e5a7bd](https://github.com/okou-ai/okou/commit/4e5a7bdaa262fb6f658b0346dbb475675bc5cb3a))
+* remove okou admin connector feature switch ([#55503](https://github.com/okou-ai/okou/issues/55503)) ([69d08e1](https://github.com/okou-ai/okou/commit/69d08e19a66117049d87e53162163058d0c7d788))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.14.0
+    * @okouai/core bumped to 8.938.0
+    * @okouai/db bumped to 3.8.0
+    * @okouai/pi-agent-runtime bumped to 1.54.18
+
 ## [3.17.1](https://github.com/okou-ai/okou/compare/api-v3.17.0...api-v3.17.1) (2026-12-10)
 
 

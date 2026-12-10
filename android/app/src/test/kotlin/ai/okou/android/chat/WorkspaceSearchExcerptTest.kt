@@ -5,6 +5,24 @@ import org.junit.Test
 
 class WorkspaceSearchExcerptTest {
     @Test
+    fun richInlineLabelsKeepSourceOffsetsAfterStrippingTags() {
+        val source =
+            """
+            || Plan |
+            || --- |
+            || Draft<br>**<b>review</b>** at <time datetime="2026-02-02T09:30Z">tomorrow</time>, www.example.org. |
+            """
+                .trimMargin()
+        val terms = listOf("review", "tomorrow", "www.example.org")
+        val ranges = terms.map { source.indexOf(it) until source.indexOf(it) + it.length }
+        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
+
+        assertEquals("Draft review at tomorrow, www.example.org.", excerpt.text)
+        assertEquals(terms, excerpt.ranges.map { excerpt.text.substring(it) })
+        assertEquals(ranges.first(), excerpt.sourceRange)
+    }
+
+    @Test
     fun formattedPassageUsesTheIndexedOccurrence() {
         val source =
             "Launch in the first paragraph.\r\n\r\n📣 Read [**Launch**](/artifacts/brief) before Launch."

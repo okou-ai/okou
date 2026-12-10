@@ -136,7 +136,9 @@ export const recordRunnerUsageBatch$ = command(
         modelUsageProvider: args.modelUsageProvider ?? null,
       });
     } else {
-      // Temporary Release 1 fallback for pre-deploy sandbox JWTs; remove in PR 2.
+      // Rollout fallback (existing runner/sandbox): pre-Release-1 sandbox JWTs
+      // lack billing claims. Remove in PR 2 after Release 1 serves >= 3h past
+      // the 3h sandbox JWT TTL and draining sandboxes exit.
       const [run] = await db
         .select({
           triggerSource: agentRuns.triggerSource,

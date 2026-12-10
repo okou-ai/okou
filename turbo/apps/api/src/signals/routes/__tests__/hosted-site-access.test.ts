@@ -992,4 +992,56 @@ describe("hosted site access", () => {
       redeemDownload(downloadUrl, site.deploymentId),
     ).resolves.toBeNull();
   });
+  it("lists only anonymously readable original files and re-authorizes renewal after expiry", async () => {
+    host.captureHostedSitesS3();
+    const owner = await proOwner();
+    const site = await publishSite(owner);
+    const read = () => {
+      return hostApi().publicFiles({
+        params: { publicSlug: site.publicSlug },
+        query: { hostname: `${site.publicSlug}.okou.app` },
+      });
+    };
+    anonymous();
+    await accept(read(), [404]);
+    await setVisibility(owner, site.siteId, "organization");
+    anonymous();
+    await accept(read(), [404]);
+    await setVisibility(owner, site.siteId, "public");
+    const start = new Date("2026-12-10T00:00:00Z");
+    mockNow(start);
+    anonymous();
+    const listed = await accept(read(), [200]);
+    expect(
+      listed.body.files.map((file) => {
+        return file.path;
+      }),
+    ).toStrictEqual(["/index.html"]);
+    expect(listed.body.downloadExpiresAt).toBe("2026-12-10T00:05:00.000Z");
+    expect(listed.headers.get("cache-control")).toBe("private, no-store");
+    const first = new URL(listed.body.files[0]!.downloadUrl);
+    await expect(
+      redeemDownload(first, site.deploymentId),
+    ).resolves.not.toBeNull();
+    mockNow(new Date("2026-12-10T00:05:01Z"));
+    await expect(redeemDownload(first, site.deploymentId)).resolves.toBeNull();
+    const renewed = await accept(read(), [200]);
+    expect(renewed.body.deploymentId).toBe(listed.body.deploymentId);
+    expect(renewed.body.files[0]!.sha256).toBe(listed.body.files[0]!.sha256);
+    await expect(
+      redeemDownload(
+        new URL(renewed.body.files[0]!.downloadUrl),
+        site.deploymentId,
+      ),
+    ).resolves.not.toBeNull();
+    await setVisibility(owner, site.siteId, "private");
+    anonymous();
+    await accept(read(), [404]);
+    await expect(
+      redeemDownload(
+        new URL(renewed.body.files[0]!.downloadUrl),
+        site.deploymentId,
+      ),
+    ).resolves.toBeNull();
+  });
 });

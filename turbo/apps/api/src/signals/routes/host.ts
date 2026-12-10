@@ -372,6 +372,33 @@ export const hostRoutes: readonly RouteEntry[] = [
     ),
   },
   {
+    route: hostContract.publicFiles,
+    handler: command(async ({ get, set }, signal: AbortSignal) => {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      set(setResHeader$, "Referrer-Policy", "no-referrer");
+      const result = await set(
+        getHostedSiteFiles$,
+        {
+          ...get(pathParamsOf(hostContract.publicFiles)),
+          ...get(queryOf(hostContract.publicFiles)),
+        },
+        signal,
+      );
+      if (result.status === "bad_request") {
+        return badRequestMessage(result.message);
+      }
+      if (result.status === "conflict") {
+        return conflict(result.message);
+      }
+      if (result.status === "config_error") {
+        return internalError(result.message);
+      }
+      return result.status === "ok"
+        ? { status: 200 as const, body: result.body }
+        : notFound("Hosted site not found");
+    }),
+  },
+  {
     route: hostContract.files,
     handler: authRoute(
       {

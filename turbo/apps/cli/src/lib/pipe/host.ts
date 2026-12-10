@@ -102,7 +102,11 @@ export function serveOpenRequest(
   allowedPort?: number,
   mode: PipeHostMode = "forward",
   activityLogPath?: string,
-  onForwardReason?: (reason: string) => void,
+  onForwardMeta?: (meta: {
+    readonly reason?: string;
+    readonly threadId?: string;
+    readonly threadTitle?: string;
+  }) => void,
 ): void {
   if (!request || request.v !== PIPE_PROTOCOL_VERSION) {
     stream.reset("Unsupported okou pipe request");
@@ -121,6 +125,8 @@ export function serveOpenRequest(
         log,
         activityLogPath,
         request.reason,
+        request.threadId,
+        request.threadTitle,
       );
       return;
     }
@@ -135,8 +141,12 @@ export function serveOpenRequest(
     stream.reset("Port not authorized by pipe grant");
     return;
   }
-  if (request.reason) {
-    onForwardReason?.(request.reason);
+  if (request.reason || request.threadId || request.threadTitle) {
+    onForwardMeta?.({
+      reason: request.reason,
+      threadId: request.threadId,
+      threadTitle: request.threadTitle,
+    });
   }
   startTcp(connection, stream, request.port, log);
 }
@@ -166,6 +176,8 @@ export async function runPipeHost(
   let forwardActivityId: string | null = null;
   let forwardStartedAt = "";
   let forwardReason: string | undefined;
+  let forwardThreadId: string | undefined;
+  let forwardThreadTitle: string | undefined;
 
   connection.onOpenRequest = (stream, request) => {
     serveOpenRequest(
@@ -176,15 +188,30 @@ export async function runPipeHost(
       allowedPort,
       mode,
       options.activityLogPath,
-      (reason) => {
-        if (forwardReason || !forwardActivityId) return;
-        forwardReason = reason;
+      (meta) => {
+        if (!forwardActivityId) return;
+        let updated = false;
+        if (!forwardReason && meta.reason) {
+          forwardReason = meta.reason;
+          updated = true;
+        }
+        if (!forwardThreadId && meta.threadId) {
+          forwardThreadId = meta.threadId;
+          updated = true;
+        }
+        if (!forwardThreadTitle && meta.threadTitle) {
+          forwardThreadTitle = meta.threadTitle;
+          updated = true;
+        }
+        if (!updated) return;
         appendPipeActivityRecord(
           {
             id: forwardActivityId,
             kind: "pipe",
             status: "running",
-            reason,
+            ...(forwardReason ? { reason: forwardReason } : {}),
+            ...(forwardThreadId ? { threadId: forwardThreadId } : {}),
+            ...(forwardThreadTitle ? { threadTitle: forwardThreadTitle } : {}),
             host: "localhost",
             port: allowedPort,
             startedAt: forwardStartedAt,
@@ -209,6 +236,8 @@ export async function runPipeHost(
       kind: "pipe",
       status: "running",
       ...(forwardReason ? { reason: forwardReason } : {}),
+      ...(forwardThreadId ? { threadId: forwardThreadId } : {}),
+      ...(forwardThreadTitle ? { threadTitle: forwardThreadTitle } : {}),
       host: "localhost",
       port: allowedPort,
       startedAt: forwardStartedAt,
@@ -224,6 +253,8 @@ export async function runPipeHost(
         kind: "pipe",
         status: "succeeded",
         ...(forwardReason ? { reason: forwardReason } : {}),
+        ...(forwardThreadId ? { threadId: forwardThreadId } : {}),
+        ...(forwardThreadTitle ? { threadTitle: forwardThreadTitle } : {}),
         host: "localhost",
         port: allowedPort,
         startedAt: forwardStartedAt,

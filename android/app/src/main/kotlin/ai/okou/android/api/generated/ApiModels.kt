@@ -5886,6 +5886,7 @@ data class ArtifactDownloadVariant2Site(
     val `deploymentVersion`: Long? = null,
     val `artifactUrl`: String? = null,
     val `aliasUrl`: String? = null,
+    val `downloadExpiresAt`: String? = null,
     val `fileCount`: Long,
     val `size`: Long,
     val `files`: List<ArtifactDownloadVariant2SiteFilesItem>,

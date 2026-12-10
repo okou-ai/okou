@@ -9,8 +9,6 @@ import type {
   GetStartedStatus,
   GetStartedClaim,
 } from "@okouai/api-contracts/contracts/get-started";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
@@ -50,9 +48,6 @@ const completedCheckin$ = state<{
 } | null>(null);
 const observedCheckin$ = computed(async (get) => {
   get(reloadVersion$);
-  if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
-    return null;
-  }
   await get(authenticatedIdentity$);
   const response = await accept(
     get(apiClient$)(getStartedContract).dailyCheckin(),
@@ -415,10 +410,6 @@ const claimGetStartedCheckin$ = command(
           pageVersion: get(pageVersion$),
           open: true,
         });
-      }
-      if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
-        signal.throwIfAborted();
-        set(reloadGetStarted$);
       }
       return;
     }

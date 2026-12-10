@@ -4,9 +4,9 @@ import chalk from "chalk";
 import { Command, Option } from "commander";
 import {
   BROWSER_IDLE_LEASE_MINUTES,
-  browserCreateRequestSchema,
   type BrowserSession,
 } from "@okouai/api-contracts/contracts/browser";
+import { runnerBrowserCreateInputSchema } from "@okouai/api-contracts/contracts/runner-browser";
 import {
   BROWSER_USER_ACTION_MAX_CALLBACK_PROMPT_LENGTH,
   BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH,
@@ -488,7 +488,7 @@ const newCommand = new Command()
   .option("--json", "Print machine-readable output without connection secrets")
   .action(
     withErrorHandler(async (options: NewOptions) => {
-      const request = browserCreateRequestSchema.parse({
+      const request = runnerBrowserCreateInputSchema.parse({
         name: options.name,
       });
       const loginGuidance = await getConnectedEmailLoginGuidance(

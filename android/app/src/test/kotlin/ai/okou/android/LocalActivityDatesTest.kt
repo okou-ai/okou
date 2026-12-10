@@ -1,4 +1,4 @@
-package ai.okou.android.artifacts
+package ai.okou.android
 
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 35])
-class ArtifactDatesTest {
+class LocalActivityDatesTest {
     @Test
     fun bothOccurrencesOfLocalMidnightBelongToTheSameDay() {
         val previousDate = Instant.parse("2024-11-03T03:59:59.999Z").toEpochMilli()
@@ -21,18 +21,18 @@ class ArtifactDatesTest {
         val sameDay = havanaDatesAt("2024-11-03T15:00:00Z")
         val nextDay = havanaDatesAt("2024-11-04T15:00:00Z")
 
-        assertEquals(ArtifactDay.Yesterday, sameDay.group(previousDate))
-        assertEquals(ArtifactDay.Earlier, nextDay.group(previousDate))
+        assertEquals(LocalActivityDay.Yesterday, sameDay.group(previousDate))
+        assertEquals(LocalActivityDay.Earlier, nextDay.group(previousDate))
         for (createdAt in listOf(firstHalfPastMidnight, secondHalfPastMidnight)) {
-            assertEquals(ArtifactDay.Today, sameDay.group(createdAt))
+            assertEquals(LocalActivityDay.Today, sameDay.group(createdAt))
             assertEquals("Today 00:30", sameDay.timestamp(createdAt, showDay = true))
-            assertEquals(ArtifactDay.Yesterday, nextDay.group(createdAt))
+            assertEquals(LocalActivityDay.Yesterday, nextDay.group(createdAt))
             assertEquals("Yesterday 00:30", nextDay.timestamp(createdAt, showDay = true))
         }
     }
 
     private fun havanaDatesAt(now: String) =
-        ArtifactDates(
+        LocalActivityDates(
             nowMillis = Instant.parse(now).toEpochMilli(),
             zone = TimeZone.getTimeZone("America/Havana"),
             formatTime = SimpleDateFormat("HH:mm", Locale.ROOT),

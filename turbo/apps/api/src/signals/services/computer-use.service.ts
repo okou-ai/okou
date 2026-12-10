@@ -26,6 +26,7 @@ import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   queuedShellCommandAllowed,
   queuedShellCommandCondition,
@@ -944,7 +945,56 @@ function serializeHost(row: ComputerUseHostRow, online: boolean) {
   };
 }
 
-function serializeCommand(row: ComputerUseCommandRow, hostName: string | null) {
+export interface RunThreadContext {
+  readonly threadId: string;
+  readonly threadTitle: string | null;
+}
+
+export const resolveRunThreadContext$ = command(
+  async (
+    { get },
+    params: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<RunThreadContext | null> => {
+    if (!uuid().safeParse(params.runId).success) {
+      return null;
+    }
+    const [row] = await get(db$)
+      .select({
+        threadId: chatThreads.id,
+        threadTitle: chatThreads.title,
+      })
+      .from(agentRuns)
+      .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+      .where(
+        and(
+          eq(agentRuns.id, params.runId),
+          eq(agentRuns.orgId, params.orgId),
+          eq(agentRuns.userId, params.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!row) {
+      return null;
+    }
+    const trimmedTitle = row.threadTitle?.trim() || null;
+    return {
+      threadId: row.threadId,
+      threadTitle: trimmedTitle,
+    };
+  },
+);
+
+function serializeCommand(
+  row: ComputerUseCommandRow,
+  hostName: string | null,
+  thread?: RunThreadContext | null,
+) {
   const result = row.status === "succeeded" ? row.result : null;
   return {
     id: row.id,
@@ -958,6 +1008,9 @@ function serializeCommand(row: ComputerUseCommandRow, hostName: string | null) {
       : {}),
     ...(row.status === "failed" ? { error: commandErrorFromRow(row) } : {}),
     timeoutMs: row.timeoutMs,
+    ...(thread
+      ? { threadId: thread.threadId, threadTitle: thread.threadTitle }
+      : {}),
     createdAt: row.createdAt.toISOString(),
     claimedAt: row.claimedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
@@ -2670,9 +2723,21 @@ export const claimNextComputerUseHostCommand$ = command(
     if (!updated) {
       return { status: "idle" };
     }
+    const thread = updated.runId
+      ? await set(
+          resolveRunThreadContext$,
+          {
+            orgId: host.orgId,
+            userId: host.userId,
+            runId: updated.runId,
+          },
+          signal,
+        )
+      : null;
+    signal.throwIfAborted();
     return {
       status: "command",
-      command: serializeCommand(updated, host.displayName),
+      command: serializeCommand(updated, host.displayName, thread),
     };
   },
 );

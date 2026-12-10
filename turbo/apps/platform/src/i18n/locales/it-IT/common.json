@@ -2453,6 +2453,7 @@
       "sendingDescription": "Non è stato possibile confermare l’invio. Controlla Outlook prima di riprovare.",
       "sentToast": "E-mail inviata",
       "status": {
+        "bounced": "Respinto",
         "deleted": "Eliminato",
         "draft": "Bozza",
         "queued": "In coda",
