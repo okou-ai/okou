@@ -35,6 +35,7 @@ const FORBIDDEN_BUNDLED_PACKAGES = [
   "@solana",
   "@wallet-standard",
   APPLICATION_LAZY_CHUNK.name,
+  "recharts",
   "rehype-katex",
   "remark-math",
   "tr46",

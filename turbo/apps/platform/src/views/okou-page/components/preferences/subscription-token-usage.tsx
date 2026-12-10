@@ -1,14 +1,5 @@
-import { useGet, useLastLoadable } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import type { UsageRecordRange } from "@okouai/api-contracts/contracts/usage-record";
 import type {
   UsageSubscriptionTokenBucket,
@@ -20,7 +11,11 @@ import {
   compactNumberFormat$,
   numberFormat$,
 } from "../../../../signals/locale-formatters.ts";
-import { mySubscriptionTokenUsageAsync$ } from "../../../../signals/okou-page/settings/personal-usage-record.ts";
+import {
+  hoveredSubscriptionTokenBucketKey$,
+  mySubscriptionTokenUsageAsync$,
+  setHoveredSubscriptionTokenBucketKey$,
+} from "../../../../signals/okou-page/settings/personal-usage-record.ts";
 
 const SERIES_COLORS = [
   "#e1701a",
@@ -53,46 +48,52 @@ function formatTokenCount(
   return numberFormat.format(value);
 }
 
-function buildChartRows(
-  buckets: readonly UsageSubscriptionTokenBucket[],
-): readonly Record<string, string | number>[] {
-  return buckets.map((bucket) => {
-    const row: Record<string, string | number> = {
-      bucketKey: bucket.bucketKey,
-      label: bucket.label,
-    };
-    for (const model of bucket.byModel) {
-      row[model.modelKey] = model.totalTokens;
-    }
-    return row;
-  });
+const Y_AXIS_SEGMENTS = 4;
+const MAX_X_AXIS_LABELS = 7;
+
+function computeNiceYAxis(maxValue: number): {
+  readonly max: number;
+  readonly ticks: readonly number[];
+} {
+  if (maxValue <= 0) {
+    return { max: 1, ticks: [0, 1] };
+  }
+  const rawStep = maxValue / Y_AXIS_SEGMENTS;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const normalized = rawStep / magnitude;
+  let niceFactor = 10;
+  if (normalized <= 1) {
+    niceFactor = 1;
+  } else if (normalized <= 2) {
+    niceFactor = 2;
+  } else if (normalized <= 2.5 && magnitude >= 10) {
+    niceFactor = 2.5;
+  } else if (normalized <= 5) {
+    niceFactor = 5;
+  }
+  const step = Math.max(1, niceFactor * magnitude);
+  const count = Math.max(1, Math.ceil(maxValue / step));
+  const ticks: number[] = [];
+  for (let i = 0; i <= count; i += 1) {
+    ticks.push(i * step);
+  }
+  return { max: step * count, ticks };
 }
 
 interface ChartTooltipProps {
-  readonly active?: boolean;
-  readonly label?: string | number;
-  readonly bucketByKey: ReadonlyMap<string, UsageSubscriptionTokenBucket>;
+  readonly bucket: UsageSubscriptionTokenBucket;
   readonly series: readonly ModelSeries[];
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
 }
 
 function SubscriptionTokenChartTooltip({
-  active,
-  label,
-  bucketByKey,
+  bucket,
   series,
   compactFormat,
   numberFormat,
 }: ChartTooltipProps) {
   const { t } = useTranslation();
-  if (!active || typeof label !== "string") {
-    return null;
-  }
-  const bucket = bucketByKey.get(label);
-  if (!bucket) {
-    return null;
-  }
 
   const byModelMap = new Map(
     bucket.byModel.map((entry) => {
@@ -191,82 +192,259 @@ function SubscriptionTokenUsageSkeleton() {
   );
 }
 
-function SubscriptionTokenChart({
-  chartData,
-  bucketByKey,
+interface ChartBarSegment {
+  readonly key: string;
+  readonly color: string;
+  readonly tokens: number;
+}
+
+interface ChartColumn {
+  readonly bucket: UsageSubscriptionTokenBucket;
+  readonly segments: readonly ChartBarSegment[];
+  readonly stackedTotal: number;
+}
+
+function buildChartColumns(
+  buckets: readonly UsageSubscriptionTokenBucket[],
+  series: readonly ModelSeries[],
+): readonly ChartColumn[] {
+  return buckets.map((bucket) => {
+    const byModelMap = new Map(
+      bucket.byModel.map((entry) => {
+        return [entry.modelKey, entry.totalTokens];
+      }),
+    );
+    const segments = series
+      .map((item) => {
+        const tokens = byModelMap.get(item.model.modelKey) ?? 0;
+        return tokens > 0
+          ? { key: item.model.modelKey, color: item.color, tokens }
+          : null;
+      })
+      .filter((segment): segment is ChartBarSegment => {
+        return segment !== null;
+      });
+    const stackedTotal = segments.reduce((sum, segment) => {
+      return sum + segment.tokens;
+    }, 0);
+    return { bucket, segments, stackedTotal };
+  });
+}
+
+function SubscriptionTokenChartYAxis({
+  ticks,
+  yMax,
+  compactFormat,
+}: {
+  readonly ticks: readonly number[];
+  readonly yMax: number;
+  readonly compactFormat: Intl.NumberFormat;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className="relative w-14 shrink-0 pr-2 text-right text-xs text-muted-foreground tabular-nums"
+    >
+      {ticks.map((tick) => {
+        const bottomPct = (tick / yMax) * 100;
+        return (
+          <span
+            key={tick}
+            className="absolute right-2 translate-y-1/2 leading-none"
+            style={{ bottom: `${bottomPct}%` }}
+          >
+            {compactFormat.format(tick)}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function SubscriptionTokenChartXAxis({
+  buckets,
+}: {
+  readonly buckets: readonly UsageSubscriptionTokenBucket[];
+}) {
+  const labelStep = Math.max(1, Math.ceil(buckets.length / MAX_X_AXIS_LABELS));
+  return (
+    <div
+      aria-hidden="true"
+      className="relative mt-2 ml-14 h-4 text-xs text-muted-foreground"
+    >
+      {buckets.map((bucket, index) => {
+        if (index % labelStep !== 0) {
+          return null;
+        }
+        const leftPct = ((index + 0.5) / buckets.length) * 100;
+        return (
+          <span
+            key={bucket.bucketKey}
+            className="absolute -translate-x-1/2 leading-none whitespace-nowrap"
+            style={{ left: `${leftPct}%` }}
+          >
+            {bucket.label}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function SubscriptionTokenChartPlot({
+  columns,
+  yTicks,
+  yMax,
   series,
   compactFormat,
   numberFormat,
 }: {
-  readonly chartData: readonly Record<string, string | number>[];
-  readonly bucketByKey: ReadonlyMap<string, UsageSubscriptionTokenBucket>;
+  readonly columns: readonly ChartColumn[];
+  readonly yTicks: readonly number[];
+  readonly yMax: number;
   readonly series: readonly ModelSeries[];
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
 }) {
+  const hoveredBucketKey = useGet(hoveredSubscriptionTokenBucketKey$);
+  const setHoveredBucketKey = useSet(setHoveredSubscriptionTokenBucketKey$);
+  const activeIndex =
+    hoveredBucketKey === null
+      ? -1
+      : columns.findIndex((column) => {
+          return column.bucket.bucketKey === hoveredBucketKey;
+        });
+  const activeColumn = activeIndex >= 0 ? (columns[activeIndex] ?? null) : null;
+  const tooltipOnLeft = activeIndex >= columns.length / 2;
+
   return (
-    <div className="h-56 w-full" data-testid="subscription-token-usage-chart">
-      <ResponsiveContainer
-        width="100%"
-        height="100%"
-        minWidth={0}
-        minHeight={224}
+    <div
+      className="relative flex-1"
+      data-testid="subscription-token-usage-plot"
+      onMouseLeave={() => {
+        setHoveredBucketKey(null);
+      }}
+    >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        {yTicks.map((tick) => {
+          const bottomPct = (tick / yMax) * 100;
+          return (
+            <div
+              key={tick}
+              className="absolute inset-x-0 border-t border-dashed border-border"
+              style={{ bottom: `${bottomPct}%` }}
+            />
+          );
+        })}
+      </div>
+
+      <div
+        className="relative grid h-full"
+        style={{
+          gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(0, 1fr))`,
+        }}
       >
-        <BarChart
-          data={chartData}
-          margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+        {columns.map(({ bucket, segments, stackedTotal }, index) => {
+          const isActive = activeIndex === index;
+          const barHeightPct =
+            stackedTotal > 0 ? Math.min(100, (stackedTotal / yMax) * 100) : 0;
+
+          return (
+            <div
+              key={bucket.bucketKey}
+              className={`relative flex h-full items-end justify-center px-0.5 sm:px-1${isActive ? " bg-state-hover" : ""}`}
+              data-testid={`subscription-token-usage-bar-${bucket.bucketKey}`}
+              onMouseEnter={() => {
+                setHoveredBucketKey(bucket.bucketKey);
+              }}
+            >
+              {barHeightPct > 0 && (
+                <div
+                  className="flex w-full max-w-9 flex-col-reverse overflow-hidden rounded-t-xs"
+                  style={{ height: `${barHeightPct}%` }}
+                >
+                  {segments.map((segment) => {
+                    return (
+                      <div
+                        key={segment.key}
+                        style={{
+                          flexGrow: segment.tokens,
+                          backgroundColor: segment.color,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {activeColumn !== null && (
+        <div
+          className={`pointer-events-none absolute top-2 z-10 ${tooltipOnLeft ? "mr-2" : "ml-2"}`}
+          data-testid="subscription-token-usage-tooltip"
+          style={
+            tooltipOnLeft
+              ? {
+                  right: `${((columns.length - activeIndex) / columns.length) * 100}%`,
+                }
+              : {
+                  left: `${((activeIndex + 1) / columns.length) * 100}%`,
+                }
+          }
         >
-          <CartesianGrid
-            vertical={false}
-            strokeDasharray="3 3"
-            className="stroke-border"
+          <SubscriptionTokenChartTooltip
+            bucket={activeColumn.bucket}
+            series={series}
+            compactFormat={compactFormat}
+            numberFormat={numberFormat}
           />
-          <XAxis
-            dataKey="bucketKey"
-            tickFormatter={(value: string) => {
-              return bucketByKey.get(value)?.label ?? value;
-            }}
-            tickLine={false}
-            axisLine={false}
-            tickMargin={8}
-            minTickGap={16}
-            className="fill-muted-foreground text-xs"
-          />
-          <YAxis
-            width={54}
-            tickLine={false}
-            axisLine={false}
-            tickFormatter={(val: number) => {
-              return compactFormat.format(val);
-            }}
-            className="fill-muted-foreground text-xs"
-          />
-          <RechartsTooltip
-            cursor={{ fill: "var(--color-state-hover)" }}
-            content={
-              <SubscriptionTokenChartTooltip
-                bucketByKey={bucketByKey}
-                series={series}
-                compactFormat={compactFormat}
-                numberFormat={numberFormat}
-              />
-            }
-          />
-          {series.map(({ model, color }) => {
-            return (
-              <Bar
-                key={model.modelKey}
-                dataKey={model.modelKey}
-                name={model.label}
-                stackId="subscription-tokens"
-                fill={color}
-                maxBarSize={36}
-                isAnimationActive={false}
-              />
-            );
-          })}
-        </BarChart>
-      </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubscriptionTokenChart({
+  buckets,
+  series,
+  compactFormat,
+  numberFormat,
+}: {
+  readonly buckets: readonly UsageSubscriptionTokenBucket[];
+  readonly series: readonly ModelSeries[];
+  readonly compactFormat: Intl.NumberFormat;
+  readonly numberFormat: Intl.NumberFormat;
+}) {
+  const columns = buildChartColumns(buckets, series);
+  const maxBucketTokens = columns.reduce((max, column) => {
+    return Math.max(max, column.stackedTotal, column.bucket.totalTokens);
+  }, 0);
+  const { max: yMax, ticks: yTicks } = computeNiceYAxis(maxBucketTokens);
+
+  return (
+    <div
+      className="flex h-56 w-full flex-col pt-2 pr-2 select-none"
+      data-testid="subscription-token-usage-chart"
+    >
+      <div className="flex min-h-0 flex-1">
+        <SubscriptionTokenChartYAxis
+          ticks={yTicks}
+          yMax={yMax}
+          compactFormat={compactFormat}
+        />
+        <SubscriptionTokenChartPlot
+          columns={columns}
+          yTicks={yTicks}
+          yMax={yMax}
+          series={series}
+          compactFormat={compactFormat}
+          numberFormat={numberFormat}
+        />
+      </div>
+      <SubscriptionTokenChartXAxis buckets={buckets} />
     </div>
   );
 }
@@ -401,12 +579,6 @@ function SubscriptionTokenUsageCard({
       color: SERIES_COLORS[index % SERIES_COLORS.length] ?? SERIES_COLORS[0],
     };
   });
-  const bucketByKey = new Map(
-    data.buckets.map((bucket) => {
-      return [bucket.bucketKey, bucket];
-    }),
-  );
-  const chartData = buildChartRows(data.buckets);
   const emptyMessage =
     range === "billingPeriod" && !data.period
       ? t(($) => {
@@ -436,8 +608,7 @@ function SubscriptionTokenUsageCard({
       ) : (
         <>
           <SubscriptionTokenChart
-            chartData={chartData}
-            bucketByKey={bucketByKey}
+            buckets={data.buckets}
             series={series}
             compactFormat={compactFormat}
             numberFormat={numberFormat}
