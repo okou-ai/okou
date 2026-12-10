@@ -7,7 +7,10 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.resolvePalette
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -16,13 +19,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,8 +46,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,6 +59,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -76,6 +95,76 @@ class MailReviewPanelTest {
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
         } finally {
             compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h620dp")
+    fun returningFromDraftRestoresBatchScrollAndFocusedRowAtBothMotionScales() {
+        val fixture =
+            Fixture(
+                batchEnabled = true,
+                precedingUnavailable = List(16) { index -> "unavailable-$index" },
+            )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val resolver = compose.activity.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalScale = Settings.Global.getString(resolver, setting)
+        instrumentation.setInTouchMode(false)
+        try {
+            Settings.Global.putFloat(resolver, setting, 1f)
+            content(fixture)
+            val batchCard =
+                hasTestTag("mail-review-card") and hasText("Release campaign") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(batchCard, 10_000)
+            compose.onNode(batchCard).performClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            val draftRow = hasTestTag("mail-review-batch-row") and hasText("Quarterly follow-up")
+            compose.waitUntilAtLeastOneExists(draftRow, 10_000)
+            val row = compose.onNode(draftRow)
+            row.performScrollTo().assertIsDisplayed()
+            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val rowBounds = row.getUnclippedBoundsInRoot()
+            val detail = compose.onNodeWithText("Review this email before sending.")
+            val back = compose.onNodeWithContentDescription("Back")
+
+            for (scale in listOf(1f, 0f)) {
+                compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                compose.waitForIdle()
+                compose.mainClock.autoAdvance = false
+                try {
+                    row.performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    row.assertDoesNotExist()
+                    val enteringLeft = detail.getUnclippedBoundsInRoot().left
+                    compose.mainClock.advanceTimeBy(300)
+                    val settledLeft = detail.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(settledLeft, enteringLeft)
+                    else assertTrue(enteringLeft > settledLeft)
+
+                    back.performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    detail.assertDoesNotExist()
+                    val popLeft = row.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(rowBounds.left, popLeft)
+                    else assertTrue(popLeft < rowBounds.left)
+                    compose.mainClock.advanceTimeBy(300)
+                    row.assertIsDisplayed().assertIsFocused()
+                    assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        } finally {
+            try {
+                Settings.Global.putString(resolver, setting, originalScale)
+            } finally {
+                try {
+                    instrumentation.resetInTouchMode()
+                } finally {
+                    compose.runOnIdle { fixture.close() }
+                }
+            }
         }
     }
 
@@ -266,21 +355,33 @@ class MailReviewPanelTest {
     }
 
     @Test
-    fun deletedDraftWithoutDetailsOmitsNoRecipients() {
-        val deletedWithoutDetails =
-            mailDraft()
-                .copy(
-                    to = emptyList(),
-                    status = MailDraftStatus.DELETED,
-                    detailAvailable = false,
-                )
-        val deletedFixture = Fixture(batchEnabled = false, draft = deletedWithoutDetails)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun draftCardKeepsItsHeightAndLosesItsChevronAndActionWhenDeleted() {
+        val draft = mailDraft().copy(to = emptyList(), detailAvailable = false)
+        val fixture = Fixture(batchEnabled = false, draft = draft)
         try {
-            content(deletedFixture)
+            content(fixture)
+            compose.waitUntilAtLeastOneExists(hasText("Draft"), 10_000)
+            val card = compose.onNodeWithTag("mail-review-card")
+            card.assertHeightIsEqualTo(60.dp).assertHasClickAction()
+            val chevron =
+                compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+            chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+            val tint = resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurfaceVariant
+            assertTrue(
+                "Mail chevron should render in OnSurfaceVariant",
+                tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
+            )
+
+            compose.runOnIdle {
+                fixture.replaceFirstDraft(draft.copy(status = MailDraftStatus.DELETED))
+            }
             compose.waitUntilAtLeastOneExists(hasText("Deleted"), 10_000)
+            card.assertHeightIsEqualTo(60.dp).assertHasNoClickAction().assert(isFocusable())
+            chevron.assertDoesNotExist()
             compose.onNodeWithText("No recipients").assertDoesNotExist()
         } finally {
-            compose.runOnIdle { deletedFixture.close() }
+            compose.runOnIdle { fixture.close() }
         }
     }
 
@@ -434,6 +535,7 @@ class MailReviewPanelTest {
         authorization: ConnectorModel? = null,
         var readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
+        private val precedingUnavailable: List<String> = emptyList(),
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val changes =
@@ -484,7 +586,9 @@ class MailReviewPanelTest {
         override suspend fun getBatch(id: String): MailDraftBatch {
             batchReads += id
             batchFailure?.let { throw it }
-            return mailBatch(drafts + (unavailableMailId to null))
+            return mailBatch(
+                precedingUnavailable.associateWith { null } + drafts + (unavailableMailId to null),
+            )
         }
 
         override suspend fun send(id: String): MailDraft = error("Unexpected send")

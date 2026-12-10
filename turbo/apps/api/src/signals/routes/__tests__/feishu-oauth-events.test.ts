@@ -1,3 +1,5 @@
+import { createStore } from "ccstate";
+import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   createCipheriv,
   createHash,
@@ -44,6 +46,7 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+const memberships = createStore();
 
 const FEISHU_API = "https://open.feishu.cn";
 
@@ -74,7 +77,12 @@ interface Actor {
   readonly role?: "org:admin" | "org:member";
 }
 
-function signIn(actor: Actor): { authorization: string } {
+async function signIn(actor: Actor): Promise<{ authorization: string }> {
+  await memberships.set(
+    seedOrgMembership$,
+    { ...actor, role: actor.role === "org:member" ? "member" : "admin" },
+    context.signal,
+  );
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -185,7 +193,7 @@ async function installFeishuBot(
   });
   const configured = await accept(
     feishuClient(platform).setup({
-      headers: signIn(admin),
+      headers: await signIn(admin),
       body: {
         appId,
         appSecret: "app-secret",
@@ -222,7 +230,7 @@ async function completeSetup(
 ): Promise<void> {
   await accept(
     feishuClient(platform).updateInstallation({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       params: { installationId: bot.installationId },
       body: { setupCompleted: true },
     }),
@@ -232,7 +240,7 @@ async function completeSetup(
 
 async function readStatus(admin: Actor) {
   const status = await accept(
-    feishuClient().getStatus({ headers: signIn(admin) }),
+    feishuClient().getStatus({ headers: await signIn(admin) }),
     [200],
   );
   return status.body;
@@ -265,7 +273,13 @@ async function startAuthorization(connectUrl: string): Promise<URL> {
 type CallbackQuery = ReturnType<typeof feishuOauthCallbackQuerySchema.parse>;
 
 async function completeAuthorization(query: CallbackQuery) {
-  return await accept(oauthClient().callback({ query }), [200, 307]);
+  return await accept(
+    oauthClient().callback({
+      headers: { authorization: "Bearer clerk-session" },
+      query,
+    }),
+    [200, 307],
+  );
 }
 
 interface TokenExchange {
@@ -414,7 +428,7 @@ async function connectFromMessageLink(platform: Platform) {
 
   const connected = await accept(
     browserConnectClient().connectFromApp({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       body: {
         installationId: link.searchParams.get("installationId") ?? "",
         openId: link.searchParams.get("openId") ?? "",
@@ -564,7 +578,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
   const apiPrefix = `${PLATFORMS[platform].apiOrigin}/open-apis/`;
 
   const listed = await accept(
-    customConnectorsClient().list({ headers: signIn(bot.admin) }),
+    customConnectorsClient().list({ headers: await signIn(bot.admin) }),
     [200],
   );
   expect(listed.body.connectors).toHaveLength(1);
@@ -585,7 +599,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
 
   const bundle = await accept(
     customConnectorByIdClient().permissions({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       params: { id: connector.id },
     }),
     [200],
@@ -593,13 +607,13 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
   expect(bundle.body.ref).toBe("builtin:feishu@1");
 
   const adminBriefs = await accept(
-    connectedConnectorsClient().list({ headers: signIn(bot.admin) }),
+    connectedConnectorsClient().list({ headers: await signIn(bot.admin) }),
     [200],
   );
   expect(adminBriefs.body.customConnectors).toStrictEqual([]);
 
   const adminStatus = await accept(
-    feishuClient(platform).getStatus({ headers: signIn(bot.admin) }),
+    feishuClient(platform).getStatus({ headers: await signIn(bot.admin) }),
     [200],
   );
   expect(adminStatus.body).toMatchObject({
@@ -612,7 +626,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
   };
   const oauthStart = await accept(
     customConnectorOAuth2Client().start({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       params: { id: connector.id },
       body: { account: { intent: "add" } },
     }),
@@ -622,7 +636,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
 
   const updated = await accept(
     customConnectorByIdClient().update({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       params: { id: connector.id },
       body: {
         kind: "http",
@@ -640,7 +654,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
 
   const deleted = await accept(
     customConnectorByIdClient().delete({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       params: { id: connector.id },
     }),
     [403],
@@ -649,7 +663,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
 
   const valuesSet = await accept(
     customConnectorValuesClient().set({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       params: { id: connector.id },
       body: {
         values: [],
@@ -662,7 +676,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
 
   const proposalSaved = await accept(
     customConnectorProposalClient().save({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       body: {
         proposal: {
           operation: "update",
@@ -704,7 +718,7 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
   };
 }
 
-async function assertSignedOutOAuthConnectAndWelcome(platform: Platform) {
+async function assertAuthenticatedOAuthConnectAndWelcome(platform: Platform) {
   const { bot, member, appCallback } = await installBotWithMember(platform);
   const memberOpenId = `ou_member_${randomUUID()}`;
   const { exchanges, welcomes } = acceptFeishuAuthorizationWithWelcome(
@@ -713,7 +727,7 @@ async function assertSignedOutOAuthConnectAndWelcome(platform: Platform) {
   );
 
   const memberStatus = await accept(
-    feishuClient(platform).getStatus({ headers: signIn(member) }),
+    feishuClient(platform).getStatus({ headers: await signIn(member) }),
     [200],
   );
   const connectUrl = memberStatus.body.connectUrl;
@@ -778,14 +792,14 @@ async function assertSignedOutOAuthConnectAndWelcome(platform: Platform) {
   ]);
 
   const customList = await accept(
-    customConnectorsClient().list({ headers: signIn(member) }),
+    customConnectorsClient().list({ headers: await signIn(member) }),
     [200],
   );
   expect(customList.body.connectors).toMatchObject([{ connected: true }]);
   const connectorId = customList.body.connectors[0]?.id;
 
   const briefs = await accept(
-    connectedConnectorsClient().list({ headers: signIn(member) }),
+    connectedConnectorsClient().list({ headers: await signIn(member) }),
     [200],
   );
   expect(briefs.body.customConnectors).toMatchObject([
@@ -818,7 +832,7 @@ async function completeMemberOAuth(connectUrl: string, code: string) {
 
 async function memberConnectUrl(platform: Platform, member: Actor) {
   const status = await accept(
-    feishuClient(platform).getStatus({ headers: signIn(member) }),
+    feishuClient(platform).getStatus({ headers: await signIn(member) }),
     [200],
   );
   const connectUrl = status.body.connectUrl;
@@ -858,11 +872,11 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
   await flushWaitUntilForTest();
 
   await accept(
-    feishuClient(platform).disconnect({ headers: signIn(member) }),
+    feishuClient(platform).disconnect({ headers: await signIn(member) }),
     [200],
   );
   const afterDisconnect = await accept(
-    feishuClient(platform).getStatus({ headers: signIn(member) }),
+    feishuClient(platform).getStatus({ headers: await signIn(member) }),
     [200],
   );
   expect(afterDisconnect.body).toMatchObject({
@@ -870,24 +884,24 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
     isConnected: false,
   });
   const connectorsAfterDisconnect = await accept(
-    customConnectorsClient().list({ headers: signIn(member) }),
+    customConnectorsClient().list({ headers: await signIn(member) }),
     [200],
   );
   expect(connectorsAfterDisconnect.body.connectors).toMatchObject([
     { connected: false },
   ]);
   const briefsAfterDisconnect = await accept(
-    connectedConnectorsClient().list({ headers: signIn(member) }),
+    connectedConnectorsClient().list({ headers: await signIn(member) }),
     [200],
   );
   expect(briefsAfterDisconnect.body.customConnectors).toStrictEqual([]);
 
   await accept(
-    feishuClient(platform).remove({ headers: signIn(bot.admin) }),
+    feishuClient(platform).remove({ headers: await signIn(bot.admin) }),
     [200],
   );
   const afterRemove = await accept(
-    feishuClient(platform).getStatus({ headers: signIn(bot.admin) }),
+    feishuClient(platform).getStatus({ headers: await signIn(bot.admin) }),
     [200],
   );
   expect(afterRemove.body).toMatchObject({
@@ -895,15 +909,24 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
     installations: [],
   });
   const connectorsAfterRemove = await accept(
-    customConnectorsClient().list({ headers: signIn(bot.admin) }),
+    customConnectorsClient().list({ headers: await signIn(bot.admin) }),
     [200],
   );
-  expect(connectorsAfterRemove.body.connectors).toStrictEqual([]);
+  expect(connectorsAfterRemove.body.connectors).toMatchObject([
+    { connected: false },
+  ]);
   return {
     afterDisconnectInstalled: afterDisconnect.body.isInstalled,
     afterDisconnectConnected: afterDisconnect.body.isConnected,
     afterRemoveInstalled: afterRemove.body.isInstalled,
-    afterRemoveConnectors: connectorsAfterRemove.body.connectors,
+    afterRemoveConnectors: connectorsAfterRemove.body.connectors.map(
+      (connector) => {
+        if (!("connected" in connector)) {
+          throw new Error("Expected the retained OAuth connector");
+        }
+        return { connected: connector.connected };
+      },
+    ),
   };
 }
 
@@ -1115,9 +1138,9 @@ describe("feishu integration", () => {
     });
   });
 
-  it("feishu-oauth-events-001 (2/4) connects a signed-out Feishu member with pinned callback and sends interactive welcome", async () => {
+  it("feishu-oauth-events-001 (2/4) connects an authenticated Feishu member with pinned callback and sends interactive welcome", async () => {
     await expect(
-      assertSignedOutOAuthConnectAndWelcome("feishu"),
+      assertAuthenticatedOAuthConnectAndWelcome("feishu"),
     ).resolves.toMatchObject({
       completionOrigin: PLATFORMS.feishu.appLinkOrigin,
       connectedCustomBriefCount: 1,
@@ -1140,7 +1163,7 @@ describe("feishu integration", () => {
       afterDisconnectInstalled: true,
       afterDisconnectConnected: false,
       afterRemoveInstalled: false,
-      afterRemoveConnectors: [],
+      afterRemoveConnectors: [{ connected: false }],
     });
   });
 });
@@ -1169,9 +1192,9 @@ describe("lark integration", () => {
     });
   });
 
-  it("feishu-oauth-events-008 (2/4) connects a signed-out Lark member with pinned callback and sends interactive welcome", async () => {
+  it("feishu-oauth-events-008 (2/4) connects an authenticated Lark member with pinned callback and sends interactive welcome", async () => {
     await expect(
-      assertSignedOutOAuthConnectAndWelcome("lark"),
+      assertAuthenticatedOAuthConnectAndWelcome("lark"),
     ).resolves.toMatchObject({
       completionOrigin: PLATFORMS.lark.appLinkOrigin,
       connectedCustomBriefCount: 1,
@@ -1192,7 +1215,7 @@ describe("lark integration", () => {
       afterDisconnectInstalled: true,
       afterDisconnectConnected: false,
       afterRemoveInstalled: false,
-      afterRemoveConnectors: [],
+      afterRemoveConnectors: [{ connected: false }],
     });
   });
 });

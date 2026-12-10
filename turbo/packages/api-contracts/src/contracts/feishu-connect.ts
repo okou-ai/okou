@@ -21,6 +21,7 @@ export {
 } from "../validators/feishu-connect";
 
 const feishuInstallationStatusSchema = object({
+  canManage: boolean().optional(),
   id: uuid(),
   platform: feishuPlatformSchema.optional(),
   isConnected: boolean(),

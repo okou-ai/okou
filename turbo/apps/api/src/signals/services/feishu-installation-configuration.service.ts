@@ -2,7 +2,7 @@ import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { command } from "ccstate";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import { isUniqueViolation } from "../../lib/pg-errors";
@@ -171,6 +171,23 @@ type FeishuInstallationTargetResult =
   | { readonly kind: "app_in_use" }
   | { readonly kind: "installation_exists" };
 
+function feishuAppTargetIsOwned(
+  args: ConfigureFeishuArgs,
+  owner:
+    | Pick<
+        typeof feishuOrgInstallations.$inferSelect,
+        "id" | "orgId" | "platform"
+      >
+    | undefined,
+): boolean {
+  return (
+    !owner ||
+    (owner.orgId === args.orgId &&
+      owner.platform === (args.platform ?? "feishu") &&
+      (!args.installationId || owner.id === args.installationId))
+  );
+}
+
 const resolveFeishuInstallationTarget$ = command(
   async (
     { get },
@@ -185,6 +202,7 @@ const resolveFeishuInstallationTarget$ = command(
         platform: feishuOrgInstallations.platform,
         installationType: feishuOrgInstallations.installationType,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(
@@ -195,23 +213,14 @@ const resolveFeishuInstallationTarget$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (
-      appOwner &&
-      (appOwner.orgId !== args.orgId ||
-        appOwner.platform !== (args.platform ?? "feishu"))
-    ) {
+    if (!feishuAppTargetIsOwned(args, appOwner)) {
       return { kind: "app_in_use" };
     }
-    if (
-      args.installationId &&
-      appOwner &&
-      appOwner.id !== args.installationId
-    ) {
-      return { kind: "app_in_use" };
-    }
+    const reactivating = Boolean(appOwner?.removedAt);
     let targetInstallationId =
-      args.installationId ?? (args.createNew ? undefined : appOwner?.id);
-    if (!targetInstallationId) {
+      args.installationId ??
+      (args.createNew && !reactivating ? undefined : appOwner?.id);
+    if (!targetInstallationId || reactivating) {
       const [existingInstallation] = await db
         .select({ id: feishuOrgInstallations.id })
         .from(feishuOrgInstallations)
@@ -220,15 +229,16 @@ const resolveFeishuInstallationTarget$ = command(
             eq(feishuOrgInstallations.orgId, args.orgId),
             eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
             eq(feishuOrgInstallations.installationType, "custom"),
+            isNull(feishuOrgInstallations.removedAt),
           ),
         )
         .orderBy(asc(feishuOrgInstallations.createdAt))
         .limit(1);
       signal.throwIfAborted();
-      if (existingInstallation && args.createNew) {
+      if (existingInstallation && (args.createNew || reactivating)) {
         return { kind: "installation_exists" };
       }
-      targetInstallationId = existingInstallation?.id;
+      targetInstallationId ??= existingInstallation?.id;
     }
     if (targetInstallationId) {
       const [installation] = await db
@@ -346,6 +356,8 @@ const persistFeishuInstallation$ = command(
     const [updated] = await db
       .update(feishuOrgInstallations)
       .set({
+        removedAt: null,
+        ownerUserId: args.input.userId,
         ...(args.prepared.kind === "changed"
           ? {
               encryptedAppSecret: args.prepared.encryptedAppSecret,

@@ -49,11 +49,14 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings                                                                             |
 | `labelSmall`     | 11/16sp, 500                                                          | Numeric `Badge` counts (For You unread and queue count)                                                                                                                                     |
 
-Use 600 for the Okou name above replies, artifact card titles, conversation
-links and Markdown table headers to distinguish them from nearby body copy.
+Use 600 for the Okou name above replies,
+[conversation resource card titles](../features/conversation.md#conversation-resource-cards)
+(artifacts, mail drafts, and Cloud Browser previews), conversation links, and
+Markdown table headers to distinguish them from nearby body copy.
 Use 600 for integration and automation names in their detail sections, the
-account being disconnected, and the plain preview failure title. These use
-their existing type role and line height.
+account being disconnected, the plain preview failure title, and
+`Currently in use` on active Model account headers. These use their existing
+type role and line height.
 
 Three deliberate text-size exceptions apply beyond the 15 default roles: the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
@@ -72,8 +75,8 @@ Use `SemiBold` and `0sp` tracking for both monogram variants.
 Common compact gaps are 4, 6, and 8dp. Content and group spacing use 12, 16,
 24, and 32dp. Use 1dp for separators and thin borders, and 2dp for an independent
 focus outline. Standard fields, menus and Snackbar use 4dp corners. Settings
-groups and artifact cards use 16dp. Standard panels and confirmations use
-28dp, and pill-shaped search uses half its measured height.
+groups and conversation resource cards use 16dp. Standard panels and
+confirmations use 28dp, and pill-shaped search uses half its measured height.
 
 Use at least 48 × 48dp of touch area for standalone actions, using
 `minimumInteractiveComponentSize()` where appropriate. Center the icon inside
@@ -526,6 +529,31 @@ translation, accelerating fade-out for the first 90ms and decelerating
 fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
 return follows the same visual path from the current progress.
 
+### Adaptive panel transitions
+
+Within a `SettingsSheet`, a child level and its parent use
+`WorkspacePageMotion.Compact`. Supply the actual hierarchy as
+`navigationDepth`. A depth increase pushes the source 20dp toward start and
+brings the destination in from 20dp toward end. A depth decrease reverses
+those directions. At 1×, run the horizontal shared-axis transition over
+200ms (Short4) with standard translation easing `(0.2, 0, 0, 1)`, 72ms of
+accelerating fade-out, and 128ms of decelerating fade-in. Mirror in RTL and
+reverse an interrupted return from the current progress.
+
+Only the active level receives touch, keyboard focus, accessibility actions,
+and Snackbar feedback during the transition. Keep the heading and footer
+with that level. When Back appears or disappears, fade it in its fixed slot
+in the sheet or centered dialog. Keep the short-window full-screen Back
+visible during the transition. If the header must scroll with the content
+to keep controls reachable, replace the body in place.
+
+Replace same-level states or substeps in place without horizontal
+translation. This includes changes between equal depths and panels with a
+single level. For either kind of change, use `animateSize = true` to animate
+necessary height changes, anchored to the sheet bottom or the dialog center.
+The full-screen panel keeps its window bounds. At zero animation scale,
+settle both content and height immediately.
+
 ## Icons
 
 Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
@@ -534,11 +562,12 @@ Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
 `android:autoMirrored` setting. Directional navigation mirrors in RTL.
 A toolbar icon is 24dp and the stop icon is 20dp. Trailing disclosure
 chevrons (`chevron_right`) and expand arrows (`expand_more`) follow three
-Material 3 host-default tiers: 24dp on standard list rows, directory/resource
-rows, settings rows, workspace rows, artifact cards, and outlined selection
-fields; 18dp (`ButtonDefaults.IconSize` / `InputChipDefaults.IconSize`, with
-`ButtonDefaults.IconSpacing` inside buttons) on `TextButton` and `InputChip`
-controls; and 16dp on compact inline text actions and Project group-header
+Material 3 host-default tiers. Use 24dp on standard list rows, directory rows,
+resource rows, settings rows, workspace rows, conversation resource cards
+with in-app navigation, and outlined selection fields. Use 18dp on
+`TextButton` and `InputChip` controls (`ButtonDefaults.IconSize` and
+`InputChipDefaults.IconSize`, with `ButtonDefaults.IconSpacing` inside
+buttons). Use 16dp on compact inline text actions and for Project group-header
 collapse chevrons paired with 16dp leading icons.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
@@ -570,6 +599,7 @@ visible label or parent semantics.
 | Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |
+| Open source licenses                                                           | `description`                                                                                |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
 

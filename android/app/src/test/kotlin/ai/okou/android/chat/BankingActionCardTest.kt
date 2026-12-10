@@ -14,8 +14,11 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -692,22 +695,28 @@ class BankingActionCardTest {
                 compose.onNodeWithText("Second checking").assertIsOff().performClick()
                 compose.onNodeWithText("Second checking").assertIsOn()
                 api.mutationStatus = 400
-                compose.onNodeWithText("Allow access").performClick()
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t update access. Your selection is kept."),
-                    5_000,
-                )
-                compose.onNodeWithText("Allow access").assertIsDisplayed().assertIsEnabled()
+                val allowAccess = compose.onNodeWithText("Allow access")
+                allowAccess.performClick()
+                val failureInSheet =
+                    compose.onNode(
+                        hasText("Couldn’t update access. Your selection is kept.") and
+                            hasAnyAncestor(isDialog()),
+                    )
+                // The error can appear while the status read still keeps the save action busy.
+                compose.waitUntil("the error and retry action are visible in the sheet", 5_000) {
+                    failureInSheet.isDisplayed() && allowAccess.isDisplayed()
+                }
+                allowAccess.assertIsEnabled()
                 compose.onNodeWithText("Second checking").assertIsOn()
                 api.mutationStatus = 200
-                compose.onNodeWithText("Allow access").performClick()
+                allowAccess.performClick()
                 compose.waitUntil(5_000) {
                     compose
                         .onAllNodesWithText("Accounts with access: 2")
                         .fetchSemanticsNodes()
                         .size == 2
                 }
-                compose.onNodeWithText("Allow access").assertDoesNotExist()
+                allowAccess.assertDoesNotExist()
                 compose.onNodeWithText("Change").assertIsDisplayed()
             } finally {
                 compose.runOnIdle { store.clear() }

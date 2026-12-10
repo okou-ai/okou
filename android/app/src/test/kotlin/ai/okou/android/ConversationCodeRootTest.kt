@@ -458,7 +458,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     private fun rejectClipboardWrites() {
         compose.runOnIdle {
             val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
-            Shadow.extract<ConversationClipboardShadow>(clipboard).rejectWrites = true
+            Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
+                SecurityException("Clipboard blocked by fixture")
         }
     }
 
@@ -469,11 +470,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
 @Implements(ClipboardManager::class)
 class ConversationClipboardShadow : ShadowClipboardManager() {
-    var rejectWrites = false
+    var rejection: RuntimeException? = null
 
     @Implementation
     public override fun setPrimaryClip(clip: ClipData) {
-        if (rejectWrites) throw SecurityException("Clipboard blocked by fixture")
+        rejection?.let { throw it }
         super.setPrimaryClip(clip)
     }
 }

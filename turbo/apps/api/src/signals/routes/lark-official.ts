@@ -46,16 +46,22 @@ const configured$ = computed(async (get) => {
 });
 const installation$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
+  const status = await get(
+    feishuConnectStatus({
+      platform: "lark",
+      orgId: auth.orgId,
+      userId: auth.userId,
+      isAdmin: false,
+      installationType: "official",
+    }),
+  );
+  if (!status.installationId) {
+    return undefined;
+  }
   const [installation] = await get(db$)
     .select()
     .from(feishuOrgInstallations)
-    .where(
-      and(
-        eq(feishuOrgInstallations.orgId, auth.orgId),
-        eq(feishuOrgInstallations.platform, "lark"),
-        eq(feishuOrgInstallations.installationType, "official"),
-      ),
-    )
+    .where(eq(feishuOrgInstallations.id, status.installationId))
     .limit(1);
   return installation;
 });
@@ -139,13 +145,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
       callbackVerifiedAt: nowDate(),
       setupCompletedAt: nowDate(),
     })
-    .onConflictDoNothing({
-      target: [
-        feishuOrgInstallations.orgId,
-        feishuOrgInstallations.platform,
-        feishuOrgInstallations.installationType,
-      ],
-    });
+    .onConflictDoNothing();
   signal.throwIfAborted();
   const [installation] = await db
     .select()

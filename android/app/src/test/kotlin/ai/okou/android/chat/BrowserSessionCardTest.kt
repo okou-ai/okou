@@ -5,20 +5,31 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
 import ai.okou.android.testImageContext
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -29,6 +40,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -54,6 +67,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -61,6 +75,8 @@ class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun pendingSummaryDoesNotBlockTheNativeFrameAndForegroundRefreshesIt() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -97,12 +113,14 @@ class BrowserSessionCardTest {
                         }
                     OkouTheme(dark = false) {
                         CompositionLocalProvider(LocalBrowserSessions provides model) {
-                            BrowserSessionCard(
-                                ConversationActionBlock.BrowserSession(
-                                    "/browsers/$CHAT_PERSONAL",
-                                    CHAT_PERSONAL,
-                                ),
-                            )
+                            Box(Modifier.fillMaxWidth()) {
+                                BrowserSessionCard(
+                                    ConversationActionBlock.BrowserSession(
+                                        "/browsers/$CHAT_PERSONAL",
+                                        CHAT_PERSONAL,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -113,7 +131,23 @@ class BrowserSessionCardTest {
                 release.countDown()
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                 compose.waitUntilAtLeastOneExists(hasText("Current browser"), 5_000)
-                compose.onNodeWithText("Live").assertIsDisplayed()
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, false)
+                assertStatusColor("Live", colors.primary)
+                compose
+                    .onNodeWithTag("browser-session-header", useUnmergedTree = true)
+                    .assertHeightIsEqualTo(60.dp)
+                val trailingIcon =
+                    compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+                trailingIcon.assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
+                assertTrue(
+                    "Browser trailing icon should render in OnSurfaceVariant",
+                    colors.onSurfaceVariant.toArgb() in
+                        trailingIcon.captureToImage().toPixelMap().buffer,
+                )
+                compose
+                    .onNodeWithTag("browser-session-card")
+                    .assertWidthIsEqualTo(480.dp)
+                    .assertHeightIsEqualTo(360.dp)
                 compose.onNodeWithText("Old browser").assertDoesNotExist()
             } finally {
                 release.countDown()
@@ -235,6 +269,10 @@ class BrowserSessionCardTest {
                         }
                     }
                     compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
+                    assertStatusColor(
+                        "Stopped",
+                        resolvePalette(UserPreferencesColorTheme.DEFAULT, true).onSurfaceVariant,
+                    )
                     compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                     compose.onNodeWithTag("browser-session-card").performSemanticsAction(
                         SemanticsActions.RequestFocus,
@@ -459,6 +497,7 @@ class BrowserSessionCardTest {
 
     @Test
     fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, false)
         ChatListApiFixture().use { api ->
             val phase = AtomicInteger(0)
             val reads = AtomicInteger(0)
@@ -518,7 +557,7 @@ class BrowserSessionCardTest {
                         }
                     }
                 }
-                compose.onNodeWithText("Couldn’t load browser details.").assertIsDisplayed()
+                assertStatusColor("Couldn’t load browser details.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 compose
                     .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
@@ -538,6 +577,7 @@ class BrowserSessionCardTest {
                             .fetchSemanticsNodes()
                             .isNotEmpty()
                 }
+                assertStatusColor("Couldn’t load browser details.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertEquals(
@@ -550,6 +590,7 @@ class BrowserSessionCardTest {
                     changes.tryEmit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL))),
                 )
                 compose.waitUntilAtLeastOneExists(hasText("Authorization required"), 5_000)
+                assertStatusColor("Authorization required", colors.error)
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertEquals(
                     "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
@@ -570,5 +611,16 @@ class BrowserSessionCardTest {
                 compose.runOnIdle { store.clear() }
             }
         }
+    }
+
+    private fun assertStatusColor(label: String, expected: Color) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose
+            .onNodeWithText(label, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+        assertEquals(expected, layouts.single().layoutInput.style.color)
     }
 }

@@ -4440,14 +4440,35 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun unavailableWebsiteCoverLeavesMetadataAndBrowserActionInPlace() {
         val fixture = ArtifactApiFixture(app.fixture, websiteCover = byteArrayOf(1))
+        val release = CountDownLatch(1)
+        fixture.siteCoverResponse = {
+            check(release.await(10, TimeUnit.SECONDS))
+            MockResponse().setResponseCode(404)
+        }
         fixture.install()
-        fixture.siteCoverResponse = { MockResponse().setResponseCode(404) }
-        openWebsite(fixture)
-        awaitSource()
-        waitUntilMainIdle(10_000) { fixture.requestedSiteCovers.isNotEmpty() }
+        val loading = hasTestTag("artifact_preview_surface")
+        try {
+            openWebsite(fixture)
+            waitUntilMainIdle(10_000) { fixture.requestedSiteCovers.isNotEmpty() }
+            compose.waitUntilExactlyOneExists(loading, 10_000)
+        } finally {
+            release.countDown()
+        }
+
+        compose.waitUntilDoesNotExist(loading, 10_000)
         compose.onNodeWithTag("artifact_website_cover").assertDoesNotExist()
-        compose.onNodeWithTag("artifact_preview_surface").assertDoesNotExist()
+        compose
+            .onNodeWithTag("artifact_preview_title")
+            .assertTextContains(fixture.site.title)
+            .assertIsDisplayed()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").assertIsDisplayed()
         assertNull(websiteView())
+
+        compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+        val browser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, browser.action)
+        assertEquals("https://fixture.okou.app/", browser.dataString)
         assertTrue(fixture.requestedSiteGrants.isEmpty())
     }
 

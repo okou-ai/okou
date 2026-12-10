@@ -1,3 +1,5 @@
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import type { FeishuDisconnectArgs } from "./feishu-disconnect-plan";
 import { feishuDisconnectPublicationSql } from "./feishu-disconnect-publication";
 import { object, uuid } from "zod";
@@ -8,7 +10,7 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, exists, or, asc, eq, inArray, isNull } from "drizzle-orm";
 import {
   FEISHU_OAUTH_SCOPES,
   type FeishuConnectStatus,
@@ -17,6 +19,7 @@ import {
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
+import { encryptPersistentSecretValue } from "./crypto.utils";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
@@ -28,7 +31,6 @@ import {
 } from "../external/feishu-client";
 import { tapError } from "../utils";
 import {
-  deleteFeishuInstallationAndCustomConnector$,
   ensureManagedFeishuConnector$,
   feishuOAuthMemberReadPlan,
   feishuOAuthMemberFromRows,
@@ -58,7 +60,11 @@ function feishuStatusResponse(
   const installation =
     installations.find((candidate) => {
       return candidate.id === args.preferredInstallationId;
-    }) ?? installations[0];
+    }) ??
+    installations.find((candidate) => {
+      return candidate.isConnected;
+    }) ??
+    installations[0];
   if (!installation) {
     return {
       platform: args.platform ?? "feishu",
@@ -105,12 +111,14 @@ function feishuStatusResponse(
 
 function feishuStatusInstallationReadPlan(args: {
   readonly orgId: string;
+  readonly userId: string;
   readonly platform?: FeishuPlatform;
   readonly installationType?: "custom" | "official";
 }) {
   return {
     columns: {
       id: feishuOrgInstallations.id,
+      orgId: feishuOrgInstallations.orgId,
       appId: feishuOrgInstallations.appId,
       platform: feishuOrgInstallations.platform,
       installationType: feishuOrgInstallations.installationType,
@@ -120,10 +128,29 @@ function feishuStatusInstallationReadPlan(args: {
       tenantName: feishuOrgInstallations.feishuTenantName,
       callbackVerifiedAt: feishuOrgInstallations.callbackVerifiedAt,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
     },
     condition: and(
-      eq(feishuOrgInstallations.orgId, args.orgId),
+      isNull(feishuOrgInstallations.removedAt),
+      or(
+        eq(feishuOrgInstallations.orgId, args.orgId),
+        exists(
+          new QueryBuilder()
+            .select({ id: feishuOrgConnections.id })
+            .from(feishuOrgConnections)
+            .where(
+              and(
+                eq(
+                  feishuOrgConnections.installationId,
+                  feishuOrgInstallations.id,
+                ),
+                eq(feishuOrgConnections.userId, args.userId),
+                eq(feishuOrgConnections.orgId, args.orgId),
+              ),
+            ),
+        ),
+      ),
       eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
       eq(
         feishuOrgInstallations.installationType,
@@ -136,6 +163,7 @@ function feishuStatusInstallationReadPlan(args: {
 type FeishuStatusInstallationRow = Pick<
   typeof feishuOrgInstallations.$inferSelect,
   | "id"
+  | "orgId"
   | "appId"
   | "platform"
   | "botName"
@@ -151,10 +179,15 @@ type FeishuStatusInstallationRow = Pick<
 function feishuInstallationStatusFromRow(
   installation: FeishuStatusInstallationRow,
   connectedUserNameByInstallationId: ReadonlyMap<string, string | null>,
-  args: { readonly orgId: string; readonly userId: string },
+  args: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly isAdmin: boolean;
+  },
 ): FeishuInstallationStatus {
   return {
     id: installation.id,
+    canManage: args.isAdmin && installation.orgId === args.orgId,
     platform: installation.platform,
     isConnected: connectedUserNameByInstallationId.has(installation.id),
     connectedUserName:
@@ -183,7 +216,7 @@ function feishuInstallationStatusFromRow(
 
 function feishuStatusMemberReadPlan(
   installations: readonly { readonly id: string }[],
-  userId: string,
+  args: { readonly userId: string; readonly orgId: string },
 ) {
   return {
     columns: {
@@ -199,7 +232,7 @@ function feishuStatusMemberReadPlan(
           return installation.id;
         }),
       ),
-      eq(feishuOrgConnections.userId, userId),
+      feishuAccountOwnerCondition(args),
     ),
   };
 }
@@ -226,7 +259,7 @@ export const feishuConnectStatus = (args: {
     if (installations.length === 0) {
       connectedUserNameByInstallationId = new Map();
     } else {
-      const memberPlan = feishuStatusMemberReadPlan(installations, userId);
+      const memberPlan = feishuStatusMemberReadPlan(installations, args);
       const rows = await db
         .select(memberPlan.columns)
         .from(feishuOrgConnections)
@@ -336,22 +369,39 @@ export const removeFeishuInstallation$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const [installation] = await db
-      .select({ id: feishuOrgInstallations.id })
-      .from(feishuOrgInstallations)
+    const emptySecret = await encryptPersistentSecretValue(
+      "",
+      { orgId: args.orgId },
+      signal,
+    );
+    signal.throwIfAborted();
+    const removed = await db
+      .update(feishuOrgInstallations)
+      .set({
+        removedAt: nowDate(),
+        encryptedAppSecret: emptySecret,
+        encryptedVerificationToken: emptySecret,
+        encryptedEncryptKey: emptySecret,
+        encryptedTenantAccessToken: null,
+        tenantAccessTokenExpiresAt: null,
+        callbackVerifiedAt: null,
+        setupCompletedAt: null,
+        messageReceivedAt: null,
+        botOpenId: null,
+        updatedAt: nowDate(),
+      })
       .where(
         and(
           eq(feishuOrgInstallations.id, args.installationId),
           eq(feishuOrgInstallations.orgId, args.orgId),
           eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
           eq(feishuOrgInstallations.installationType, "custom"),
+          isNull(feishuOrgInstallations.removedAt),
         ),
       )
-      .limit(1);
+      .returning({ id: feishuOrgInstallations.id });
     signal.throwIfAborted();
-    return installation
-      ? await set(deleteFeishuInstallationAndCustomConnector$, args, signal)
-      : false;
+    return removed.length > 0;
   },
 );
 
@@ -477,6 +527,7 @@ export const updateFeishuInstallationAgent$ = command(
         platform: feishuOrgInstallations.platform,
         installationType: feishuOrgInstallations.installationType,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(

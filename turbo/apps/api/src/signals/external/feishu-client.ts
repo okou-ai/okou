@@ -443,6 +443,9 @@ export const resolveFeishuRequestCredentials$ = command(
     installation: typeof feishuOrgInstallations.$inferSelect,
     signal: AbortSignal,
   ): Promise<FeishuRequestCredentials> => {
+    if (installation.removedAt) {
+      throw new FeishuApiError("This bot installation has been removed", 403);
+    }
     if (installation.installationType === "official") {
       requireOfficialTenantKey(installation);
       const plan = feishuInstallationAvailabilityReadPlan(installation);

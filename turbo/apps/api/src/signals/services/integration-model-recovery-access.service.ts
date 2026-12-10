@@ -1,3 +1,4 @@
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { command } from "ccstate";
 import { and, eq, or } from "drizzle-orm";
 import { uuid } from "zod";
@@ -75,7 +76,7 @@ function feishuRecoveryCondition(
     eq(feishuChatThreadRoutes.chatThreadId, event.threadId),
     eq(feishuChatThreadRoutes.chatId, actor.conversationId),
     eq(feishuChatThreadRoutes.userId, event.userId),
-    eq(feishuOrgConnections.userId, event.userId),
+    feishuAccountOwnerCondition(event),
     eq(feishuOrgConnections.installationId, actor.installationId),
     eq(feishuOrgConnections.feishuOpenId, actor.platformUserId),
   );

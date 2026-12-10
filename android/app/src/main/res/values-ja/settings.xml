@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">オープンソースライセンス</string>
     <string name="settings_licenses_search">ライセンスを検索</string>
     <string name="settings_licenses_empty">一致するライセンスがありません</string>
-    <string name="settings_licenses_unavailable">同梱のライセンスを読み込めませんでした。</string>
+    <string name="settings_licenses_unavailable">同梱のライセンスを読み込めませんでした</string>
     <string name="settings_license_name">ライセンス</string>
     <string name="settings_license_copyright">著作権</string>
     <string name="settings_license_artifacts">アーティファクト</string>

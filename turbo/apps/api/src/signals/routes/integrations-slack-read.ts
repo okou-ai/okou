@@ -1,4 +1,4 @@
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { integrationsSlackReadContract } from "@okouai/api-contracts/contracts/integrations-slack-read";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 
@@ -7,33 +7,38 @@ import {
   isSlackConversationShared,
   listSharedSlackChannelsPage,
   readSlackHistoryPage,
+  readSlackSourceChannel,
   readSlackRepliesPage,
 } from "../../lib/slack-client";
 import { OFFICIAL_SLACK_APP_NAME } from "../../lib/slack-official-app";
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
-import { slackUserInstallation } from "../services/slack-data.service";
+import { resolveSlackReadInstallation$ } from "../services/slack-read-access.service";
 import type { RouteEntry } from "../route-entry";
 import { settle } from "../utils";
 
-const slackInstallationInput$ = computed((get) => {
-  const auth = get(organizationAuthContext$);
-  return { orgId: auth.orgId, userId: auth.userId } as const;
-});
-
-const slackInstallation$ = slackUserInstallation(slackInstallationInput$);
-
-const readInstallation$ = computed(async (get) => {
-  const installation = await get(slackInstallation$);
-  if (installation.kind === "not-connected") {
-    return createErrorResponse(
-      "NOT_FOUND",
-      "Your Slack account is not connected to this organization. Connect it from Settings > Slack before reading conversations.",
+const readInstallation$ = command(
+  async ({ set }, args: { readonly channel?: string }, signal: AbortSignal) => {
+    const result = await settle(
+      set(resolveSlackReadInstallation$, args, signal),
+      signal,
     );
-  }
-  return installation;
-});
+    if (!result.ok) {
+      return slackReadError(result.error);
+    }
+    const installation = result.value;
+    if ("status" in installation) {
+      return installation;
+    }
+    if (installation.kind === "not-connected") {
+      return createErrorResponse(
+        "NOT_FOUND",
+        "Your Slack account is not connected to this organization. Connect it from Settings > Slack before reading conversations.",
+      );
+    }
+    return installation;
+  },
+);
 
 function channelLink(workspaceId: string, channel: string): string {
   const url = new URL("https://slack.com/app_redirect");
@@ -161,12 +166,51 @@ function slackReadError(error: unknown, channel?: { id: string; url: string }) {
   };
 }
 
-const listChannels$ = command(async ({ get }, signal: AbortSignal) => {
+const listChannels$ = command(async ({ get, set }, signal: AbortSignal) => {
   const query = get(queryOf(integrationsSlackReadContract.listChannels));
-  const installation = await get(readInstallation$);
+  const installation = await set(readInstallation$, {}, signal);
   signal.throwIfAborted();
   if ("status" in installation) {
     return installation;
+  }
+
+  if (installation.source) {
+    const id = installation.source.channelId;
+    if (id.startsWith("D")) {
+      return { status: 200 as const, body: { channels: [], nextCursor: null } };
+    }
+    const result = await settle(
+      readSlackSourceChannel(installation.botToken, id, signal),
+      signal,
+    );
+    if (!result.ok) {
+      return slackReadError(result.error);
+    }
+    const channel = result.value;
+    if (channel.id !== id) {
+      return createErrorResponse(
+        "NOT_FOUND",
+        "The Slack source conversation is unavailable.",
+      );
+    }
+    return {
+      status: 200 as const,
+      body: {
+        channels:
+          channel.is_im || channel.is_mpim
+            ? []
+            : [
+                {
+                  id,
+                  name: channel.name ?? id,
+                  isPrivate: channel.is_private === true,
+                  isMember: true,
+                  channelUrl: channelLink(installation.workspaceId, id),
+                },
+              ],
+        nextCursor: null,
+      },
+    };
   }
 
   const result = await settle(
@@ -199,10 +243,14 @@ const listChannels$ = command(async ({ get }, signal: AbortSignal) => {
 });
 
 const sharedInstallation$ = command(
-  async ({ get }, channel: string, signal: AbortSignal) => {
-    const installation = await get(readInstallation$);
+  async ({ set }, channel: string, signal: AbortSignal) => {
+    const installation = await set(readInstallation$, { channel }, signal);
     signal.throwIfAborted();
     if ("status" in installation) {
+      return installation;
+    }
+
+    if (installation.source) {
       return installation;
     }
 

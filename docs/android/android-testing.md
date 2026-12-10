@@ -70,6 +70,9 @@ measured duration and the reason in the PR. Keep waits bounded and preserve
 fixture cleanup on failure.
 
 JVM CI assigns each top-level test class and its nested classes to one shard.
+The class-name hash assigns classes by default. The CI layout can override the
+placement of measured high-cost classes to balance elapsed test time.
+
 Each group can have at most **20 JUnit cases**, counting each parameterized
 invocation. Split larger groups along behavior or fixture boundaries. Put
 independent expensive journeys in separate top-level classes, and keep cheap

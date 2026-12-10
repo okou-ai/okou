@@ -158,6 +158,14 @@ describe("external MCP authentication and transport", () => {
     ).resolves.toStrictEqual(invalidToken);
   });
 
+  it("accepts an OAuth token without an aud claim", async () => {
+    const identity = await member();
+
+    await expect(
+      listToolsOutcome(accessToken(identity, { claims: { aud: undefined } })),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
   it("mcp-server-001 advertises native-client scopes without adding them to the default consent", async () => {
     configureMcp();
 

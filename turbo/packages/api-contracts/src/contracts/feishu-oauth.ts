@@ -1,6 +1,6 @@
 import { literal, object, string, url } from "zod";
 
-import { initContract } from "./base";
+import { authHeadersSchema, initContract } from "./base";
 
 const c = initContract();
 
@@ -31,6 +31,7 @@ export const feishuOauthContract = c.router({
     summary: "Start Feishu user OAuth connect",
   },
   callback: {
+    headers: authHeadersSchema,
     method: "GET",
     path: "/api/integrations/feishu/oauth/callback",
     query: feishuOauthCallbackQuerySchema,

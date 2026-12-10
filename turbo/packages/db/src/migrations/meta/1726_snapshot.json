@@ -1,5 +1,5 @@
 {
-  "id": "dd1c3d77-4350-46a7-9edc-b40cd7aea4a1",
+  "id": "07effdeb-e570-49b5-a054-afe175d81b92",
   "prevId": "6792bbdb-44ce-4fb5-b1a2-038df12c1b8e",
   "version": "7",
   "dialect": "postgresql",
@@ -15991,6 +15991,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "connector_id": {
           "name": "connector_id",
           "type": "uuid",
@@ -27462,18 +27468,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "reorder_target_id": {
           "name": "reorder_target_id",
           "type": "uuid",
@@ -27548,12 +27542,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "project_events_local_folder_pair_check": {
-          "name": "project_events_local_folder_pair_check",
-          "value": "(\"project_events\".\"connection_id\" IS NULL AND \"project_events\".\"path\" IS NULL) OR (\"project_events\".\"connection_id\" IS NOT NULL AND \"project_events\".\"path\" IS NOT NULL AND char_length(\"project_events\".\"path\") > 0)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.project_snapshots": {
@@ -27675,44 +27664,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "skills": {
-          "name": "skills",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "skills_hash": {
-          "name": "skills_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "skills_revision": {
-          "name": "skills_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "skills_synced_at": {
-          "name": "skills_synced_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -27761,73 +27712,9 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "uq_projects_org_user_connection_path": {
-          "name": "uq_projects_org_user_connection_path",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "connection_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"projects\".\"connection_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_projects_connection_active": {
-          "name": "idx_projects_connection_active",
-          "columns": [
-            {
-              "expression": "connection_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"projects\".\"connection_id\" IS NOT NULL AND \"projects\".\"archived\" = false",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
-      "foreignKeys": {
-        "projects_connection_id_computer_use_hosts_id_fk": {
-          "name": "projects_connection_id_computer_use_hosts_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "computer_use_hosts",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "projects_id_user_unique": {
@@ -27840,12 +27727,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "projects_local_folder_pair_check": {
-          "name": "projects_local_folder_pair_check",
-          "value": "(\"projects\".\"connection_id\" IS NULL AND \"projects\".\"path\" IS NULL) OR (\"projects\".\"connection_id\" IS NOT NULL AND \"projects\".\"path\" IS NOT NULL AND char_length(\"projects\".\"path\") > 0)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.push_subscriptions": {

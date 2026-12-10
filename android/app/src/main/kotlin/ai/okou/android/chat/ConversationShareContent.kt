@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
+import ai.okou.android.LatestCopyJob
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -10,8 +12,7 @@ import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
-import ai.okou.android.copyPlainText
-import ai.okou.android.hasSystemClipboardFeedback
+import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -19,6 +20,7 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,9 +40,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +64,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 @Composable
 internal fun ConversationShareSelectAll(visit: ConversationShareVisit) {
@@ -237,12 +241,14 @@ internal fun ConversationShareSheet(
     val close =
         if (
             panel == ConversationSharePanel.Link ||
+                panel == ConversationSharePanel.Access ||
                 state.outcomeUnconfirmed ||
                 panel == ConversationSharePanel.Review && visit.replyId != null
         )
             onDone
         else visit::backFromPanel
-    var linkNotice by remember(panel, state.link?.id) { mutableStateOf<Int?>(null) }
+    val back = if (panel == ConversationSharePanel.Access) visit::backFromPanel else null
+    var linkNotice by remember(panel, state.link?.id) { mutableStateOf<ShareLinkNotice?>(null) }
     val actionLabels =
         when (panel) {
             ConversationSharePanel.Review ->
@@ -270,6 +276,7 @@ internal fun ConversationShareSheet(
             ConversationSharePanel.Link ->
                 listOf(
                     R.string.artifact_link_copied,
+                    R.string.artifact_link_copy_failed,
                     R.string.artifact_link_handoff_failed,
                     R.string.artifact_link_unavailable,
                 )
@@ -291,55 +298,8 @@ internal fun ConversationShareSheet(
                 state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
             else -> actionLabels.first()
         }
-    SettingsSheet(
-        title =
-            stringResource(
-                when (panel) {
-                    ConversationSharePanel.Review -> R.string.conversation_share_preview
-                    ConversationSharePanel.Link ->
-                        if (state.link != null) R.string.conversation_share_link_ready
-                        else R.string.conversation_share_title
-                    ConversationSharePanel.Access -> R.string.artifact_manage_access
-                },
-            ),
-        onDismiss = close,
-        showBack = true,
-        dismissible = !busy,
-        fullScreenInShortWindow = true,
-        contentKey = panel,
-        scroll =
-            if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
-            else SettingsSheetScroll.Body,
-        pinActions = true,
-        backFocus = panelFocus,
-        modifier = Modifier.testTag("conversation_share_panel"),
-        actions = {
-            ShareLinkPanelActions(
-                action = label,
-                actionLabels = actionLabels,
-                status = state.problem?.label() ?: linkNotice,
-                statusLabels = statusLabels,
-                statusIsError =
-                    if (state.problem != null) !state.outcomeUnconfirmed
-                    else linkNotice == R.string.artifact_link_handoff_failed,
-                pending = busy,
-                onClick =
-                    when (panel) {
-                        ConversationSharePanel.Review -> visit::create
-                        ConversationSharePanel.Link -> onDone
-                        ConversationSharePanel.Access -> visit::saveAccess
-                    },
-                enabled =
-                    !busy &&
-                        when (panel) {
-                            ConversationSharePanel.Review -> state.canCreate
-                            ConversationSharePanel.Link -> true
-                            ConversationSharePanel.Access ->
-                                state.link != null && state.audience != state.link.audience
-                        },
-            )
-        },
-    ) {
+    // Create a body for this page's values so its last composition can finish drawing on exit.
+    fun pageContent(): @Composable ColumnScope.() -> Unit = {
         when (panel) {
             ConversationSharePanel.Review -> {
                 val selected =
@@ -377,13 +337,20 @@ internal fun ConversationShareSheet(
                 }
             }
             ConversationSharePanel.Link -> {
-                LaunchedEffect(busy) {
-                    if (!busy && inputMode.inputMode == InputMode.Keyboard)
-                        panelFocus.requestFocus()
+                if (LocalWorkspacePaneInteractive.current) {
+                    LaunchedEffect(busy) {
+                        if (!busy && inputMode.inputMode == InputMode.Keyboard)
+                            panelFocus.requestFocus()
+                    }
                 }
-                state.link?.let {
-                    ConversationShareResult(it, workspaceName, visit::manageAccess) { notice ->
-                        linkNotice = notice
+                state.link?.let { link ->
+                    key(link.id) {
+                        ConversationShareResult(
+                            link,
+                            workspaceName,
+                            visit::manageAccess,
+                            showNotice = { linkNotice = it },
+                        )
                     }
                 }
             }
@@ -400,6 +367,59 @@ internal fun ConversationShareSheet(
             }
         }
     }
+    SettingsSheet(
+        title =
+            stringResource(
+                when (panel) {
+                    ConversationSharePanel.Review -> R.string.conversation_share_preview
+                    ConversationSharePanel.Link ->
+                        if (state.link != null) R.string.conversation_share_link_ready
+                        else R.string.conversation_share_title
+                    ConversationSharePanel.Access -> R.string.artifact_manage_access
+                },
+            ),
+        onDismiss = close,
+        showBack = true,
+        onBack = back,
+        dismissible = !busy,
+        fullScreenInShortWindow = true,
+        contentKey = panel,
+        animateSize = true,
+        navigationDepth = if (panel == ConversationSharePanel.Access) 1 else 0,
+        scroll =
+            if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
+            else SettingsSheetScroll.Body,
+        pinActions = true,
+        backFocus = panelFocus,
+        modifier = Modifier.testTag("conversation_share_panel"),
+        actions = {
+            ShareLinkPanelActions(
+                action = label,
+                actionLabels = actionLabels,
+                status = state.problem?.label() ?: linkNotice?.message,
+                statusLabels = statusLabels,
+                statusIsError =
+                    if (state.problem != null) !state.outcomeUnconfirmed
+                    else linkNotice?.isError == true,
+                pending = busy,
+                onClick =
+                    when (panel) {
+                        ConversationSharePanel.Review -> visit::create
+                        ConversationSharePanel.Link -> onDone
+                        ConversationSharePanel.Access -> visit::saveAccess
+                    },
+                enabled =
+                    !busy &&
+                        when (panel) {
+                            ConversationSharePanel.Review -> state.canCreate
+                            ConversationSharePanel.Link -> true
+                            ConversationSharePanel.Access ->
+                                state.link != null && state.audience != state.link.audience
+                        },
+            )
+        },
+        content = pageContent(),
+    )
 }
 
 @Composable
@@ -423,16 +443,20 @@ private fun ShareAudienceOptions(
     )
 }
 
+private data class ShareLinkNotice(@param:StringRes val message: Int, val isError: Boolean)
+
 @Composable
 private fun ConversationShareResult(
     link: ConversationShareLink,
     workspaceName: String?,
     manage: () -> Unit,
-    showNotice: (Int?) -> Unit,
+    showNotice: (ShareLinkNotice?) -> Unit,
 ) {
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val copyJob = remember { LatestCopyJob() }
+    val reportNotice by rememberUpdatedState(showNotice)
     val url = remember(link.id) { conversationShareUrl(link.id).toString() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
@@ -442,11 +466,15 @@ private fun ConversationShareResult(
         }
         TextButton(
             onClick = {
-                scope.launch {
-                    clipboard.copyPlainText(url)
-                    showNotice(
-                        R.string.artifact_link_copied.takeUnless { hasSystemClipboardFeedback },
-                    )
+                copyJob.launch(scope) {
+                    val notice =
+                        clipboard.copyPlainTextWithFeedback(
+                            url,
+                            R.string.artifact_link_copied,
+                            R.string.artifact_link_copy_failed,
+                        )
+                    ensureActive()
+                    reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
                 }
             },
         ) {
@@ -455,26 +483,38 @@ private fun ConversationShareResult(
         if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
             TextButton(
                 onClick = {
+                    copyJob.cancel()
                     val intent =
                         Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, url)
                         }
-                    showNotice(
+                    val handoffFailed =
                         try {
                             context.startActivity(Intent.createChooser(intent, null))
-                            null
+                            false
                         } catch (_: ActivityNotFoundException) {
-                            R.string.artifact_link_handoff_failed
+                            true
                         } catch (_: SecurityException) {
-                            R.string.artifact_link_handoff_failed
-                        },
+                            true
+                        }
+                    reportNotice(
+                        if (handoffFailed) {
+                            ShareLinkNotice(R.string.artifact_link_handoff_failed, isError = true)
+                        } else null,
                     )
                 },
             ) {
                 Text(stringResource(R.string.artifact_share_link))
             }
-        TextButton(onClick = manage) { Text(stringResource(R.string.artifact_manage_access)) }
+        TextButton(
+            onClick = {
+                copyJob.cancel()
+                manage()
+            },
+        ) {
+            Text(stringResource(R.string.artifact_manage_access))
+        }
     }
 }
 

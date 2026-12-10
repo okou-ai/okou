@@ -1,3 +1,4 @@
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -8,7 +9,14 @@ import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { command } from "ccstate";
-import { and, countDistinct, eq, inArray, isNotNull } from "drizzle-orm";
+import {
+  and,
+  countDistinct,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+} from "drizzle-orm";
 import { buildFeishuAgentResponseMessage } from "../../lib/feishu-message-card";
 import { logger } from "../../lib/log";
 import {
@@ -137,6 +145,7 @@ const loadFeishuChatDeliveryContext$ = command(
     const [binding] = await db
       .select({
         feishuOpenId: feishuOrgConnections.feishuOpenId,
+        installationOrgId: feishuOrgInstallations.orgId,
       })
       .from(feishuChatThreadRoutes)
       .innerJoin(
@@ -155,8 +164,10 @@ const loadFeishuChatDeliveryContext$ = command(
           eq(feishuChatThreadRoutes.userId, run.userId),
           eq(feishuChatThreadRoutes.connectionId, payload.connectionId),
           eq(feishuOrgConnections.userId, run.userId),
+          isNotNull(feishuOrgConnections.connectorId),
           eq(feishuOrgInstallations.id, payload.installationId),
-          eq(feishuOrgInstallations.orgId, run.orgId),
+          isNull(feishuOrgInstallations.removedAt),
+          feishuAccountOwnerCondition(run),
         ),
       )
       .limit(1);
@@ -247,7 +258,8 @@ const loadFeishuAdmissionFailureContext$ = command(
             eq(feishuOrgConnections.userId, args.userId),
             eq(feishuOrgConnections.installationId, args.target.installationId),
             eq(feishuOrgInstallations.id, args.target.installationId),
-            eq(feishuOrgInstallations.orgId, args.orgId),
+            isNull(feishuOrgInstallations.removedAt),
+            feishuAccountOwnerCondition(args),
           ),
         )
         .limit(1),
@@ -391,13 +403,23 @@ const buildFeishuChatReplyMessage$ = command(
       readonly content: string;
       readonly error: string | null;
       readonly runId: string;
-      readonly replyToMention?: string;
+      readonly target: FeishuDeliveryTarget;
+      readonly senderOpenId: string;
     },
     signal: AbortSignal,
   ) => {
+    const mentionerCount = await set(countFeishuMentioners$, {
+      installationId: args.target.installationId,
+      chatId: args.target.chatId,
+      threadId: args.target.threadId,
+    });
+    signal.throwIfAborted();
     const presentation = integrationAgentResponsePresentation({
       agentLabel: undefined,
-      replyToMention: args.replyToMention,
+      replyToMention:
+        args.target.replyInThread && mentionerCount > 1
+          ? `<at id=${args.senderOpenId}></at>`
+          : undefined,
     });
     const content = await set(formatIntegrationChatMessage$, args, signal);
     const recovery = await set(
@@ -434,12 +456,6 @@ const deliverClaimedFeishuChatCallback$ = command(
       return "skipped_revoked";
     }
 
-    const mentionerCount = await set(countFeishuMentioners$, {
-      installationId: payload.installationId,
-      chatId: payload.chatId,
-      threadId: payload.threadId,
-    });
-    signal.throwIfAborted();
     const message = await set(
       buildFeishuChatReplyMessage$,
       {
@@ -449,10 +465,8 @@ const deliverClaimedFeishuChatCallback$ = command(
         content: messageContent,
         error: messageError,
         runFailureId,
-        replyToMention:
-          payload.replyInThread && mentionerCount > 1
-            ? `<at id=${binding.feishuOpenId}></at>`
-            : undefined,
+        target: payload,
+        senderOpenId: binding.feishuOpenId,
       },
       signal,
     );

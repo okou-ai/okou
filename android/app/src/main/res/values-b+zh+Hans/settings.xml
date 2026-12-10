@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">开源许可</string>
     <string name="settings_licenses_search">搜索许可</string>
     <string name="settings_licenses_empty">未找到匹配的许可</string>
-    <string name="settings_licenses_unavailable">无法读取应用内的开源许可。</string>
+    <string name="settings_licenses_unavailable">无法读取应用内的开源许可</string>
     <string name="settings_license_name">许可证</string>
     <string name="settings_license_copyright">版权</string>
     <string name="settings_license_artifacts">构件</string>

@@ -1,3 +1,4 @@
+import { deleteFeishuOwnerAccounts$ } from "./feishu-account-cleanup.service";
 import { departedMemberProactiveAutomations } from "./proactive-workflow-owner";
 import { deleteOnboardingDraft$ } from "./onboarding-draft.service";
 import { deleteTeamsOwnerAccounts$ } from "./teams-workspace-identity.service";
@@ -85,6 +86,7 @@ const cleanupMemberMessageIntegrations$ = command(
     await set(eraseMailNotifications$, args, signal);
     signal.throwIfAborted();
     await set(deleteTeamsOwnerAccounts$, { kind: "owner", ...args }, signal);
+    await set(deleteFeishuOwnerAccounts$, { kind: "owner", ...args }, signal);
     await set(deleteDiscordOrgMemberData$, args, signal);
     await set(deleteWechatOwnerData$, { kind: "owner", ...args }, signal);
     await set(deleteEmailOwnerData$, { kind: "owner", ...args }, signal);

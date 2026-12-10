@@ -721,7 +721,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
 
             compose.runOnIdle {
-                Shadow.extract<ConversationClipboardShadow>(clipboard).rejectWrites = true
+                Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
+                    SecurityException("Clipboard blocked by fixture")
             }
             copy.performClick()
             compose.waitUntilExactlyOneExists(failed, 5_000)
