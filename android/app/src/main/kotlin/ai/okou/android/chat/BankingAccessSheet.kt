@@ -54,6 +54,9 @@ internal fun BankingAccessSheet(
     val needsCheck =
         state.unconfirmed != null ||
             (!showEditor && continuation == BankingContinuation.Unconfirmed)
+    LaunchedEffect(state.activeGrant == null) {
+        if (state.activeGrant == null) confirmingRevoke = false
+    }
     LaunchedEffect(state.busy, state.unconfirmed, state.writeFailed, submitting) {
         if (submitting && !state.busy) {
             if (state.unconfirmed == null && !state.writeFailed && state.matches(request))
@@ -212,7 +215,7 @@ internal fun BankingAccessSheet(
                     }
                 TextButton(
                     onClick = { confirmingRevoke = true },
-                    enabled = enabled && state.activeGrant != null,
+                    enabled = enabled,
                 ) {
                     Text(stringResource(R.string.banking_revoke))
                 }

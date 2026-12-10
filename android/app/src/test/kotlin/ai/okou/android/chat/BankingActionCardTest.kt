@@ -115,7 +115,8 @@ class BankingActionCardTest {
                 render(api, store, changes)
                 compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
                 compose.onNodeWithText("Manage").performClick()
-                compose.onNodeWithText("Revoke").assertIsDisplayed()
+                compose.onNodeWithText("Revoke").assertIsDisplayed().performClick()
+                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
                 api.status =
                     api.status.copy(
                         grant =
@@ -127,8 +128,12 @@ class BankingActionCardTest {
                     )
                 compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
                 compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
+                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
                 compose.onNodeWithText("Allow access").assertIsEnabled()
                 compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
+                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
             } finally {
                 compose.runOnIdle { store.clear() }
             }

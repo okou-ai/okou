@@ -199,6 +199,7 @@ internal constructor(
         if (visible.keys.isEmpty()) {
             invalidated = false
             settleUnconfirmedFollowups = false
+            preserveWriteFailedOnNextRead = false
             read?.cancel()
             read = null
         }
@@ -210,10 +211,11 @@ internal constructor(
         settleUnconfirmed: Boolean,
         preserveWriteFailed: Boolean = false,
     ) {
+        if (visible.keys.isEmpty()) return
         invalidated = true
         if (settleUnconfirmed) settleUnconfirmedFollowups = true
         if (preserveWriteFailed) preserveWriteFailedOnNextRead = true
-        if (mutable.value.busy || read?.isActive == true || visible.keys.isEmpty()) return
+        if (mutable.value.busy || read?.isActive == true) return
         lateinit var job: Job
         job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {

@@ -152,4 +152,54 @@ class BankingActionConcurrencyTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun backgroundedUnsafeConnectDoesNotRetainStaleWriteFailedOnReturn() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                val release = CountDownLatch(1)
+                val entered = CompletableDeferred<Unit>()
+                api.status = bankingStatusFixture(connected = false)
+                api.connectUrl = "https://credential@connect.finicity.com/fixture"
+                api.beforeWrite = {
+                    entered.complete(Unit)
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                }
+                try {
+                    val model =
+                        BankingActionModel(
+                            api.service,
+                            api.composer.service,
+                            MutableSharedFlow(),
+                            {},
+                            { throw it },
+                        )
+                    track(store, model)
+                    model.activate(key, bankingRequest)
+                    model.state.first { !it.reading }
+                    model.startConnect(key)
+                    entered.await()
+                    model.deactivate(key)
+                    release.countDown()
+                    model.state.first { !it.busy }
+                    assertTrue(model.state.value.writeFailed)
+                    assertNull(model.state.value.connectLaunch)
+
+                    model.activate(key, bankingRequest)
+                    model.state.first { !it.reading && !it.writeFailed }
+                    assertFalse(model.state.value.writeFailed)
+                    store.clear()
+                } finally {
+                    release.countDown()
+                    store.clear()
+                }
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }
