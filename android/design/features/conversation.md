@@ -875,11 +875,10 @@ Promote a trusted `/browsers/<chat-id>` link for the current conversation to
 a native resource card, including bare and Markdown links. Keep malformed and
 other-chat browser links as ordinary links. Table links remain in the table.
 
-Use the [conversation resource card](#conversation-resource-cards) header
-and media width cap, with a leading `language` symbol and an `open_in_new`
-trailing symbol. Use `Primary` for `Live`, `Error` for
-`Authorization required`, and `OnSurfaceVariant` for `Stopped` and
-`Couldn’t load browser details.`.
+Use the [conversation resource card](#conversation-resource-cards) with its
+media width cap, a leading `language` symbol, and an `open_in_new` trailing
+symbol. Use `Primary` for `Live`, `Error` for `Authorization required`, and
+`OnSurfaceVariant` for `Stopped` and `Couldn’t load browser details.`.
 
 Reserve a 16:10 `SurfaceContainerHigh` screenshot frame below the header in
 every state. While the first summary is pending, use the shared 250ms delayed

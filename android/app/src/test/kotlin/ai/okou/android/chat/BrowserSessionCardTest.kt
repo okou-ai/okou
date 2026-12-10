@@ -20,6 +20,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -128,13 +131,19 @@ class BrowserSessionCardTest {
                 release.countDown()
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                 compose.waitUntilAtLeastOneExists(hasText("Current browser"), 5_000)
-                assertStatusColor(
-                    "Live",
-                    resolvePalette(UserPreferencesColorTheme.DEFAULT, false).primary,
-                )
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, false)
+                assertStatusColor("Live", colors.primary)
                 compose
                     .onNodeWithTag("browser-session-header", useUnmergedTree = true)
                     .assertHeightIsEqualTo(60.dp)
+                val trailingIcon =
+                    compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+                trailingIcon.assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
+                assertTrue(
+                    "Browser trailing icon should render in OnSurfaceVariant",
+                    colors.onSurfaceVariant.toArgb() in
+                        trailingIcon.captureToImage().toPixelMap().buffer,
+                )
                 compose
                     .onNodeWithTag("browser-session-card")
                     .assertWidthIsEqualTo(480.dp)
@@ -548,7 +557,7 @@ class BrowserSessionCardTest {
                         }
                     }
                 }
-                compose.onNodeWithText("Couldn’t load browser details.").assertIsDisplayed()
+                assertStatusColor("Couldn’t load browser details.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 compose
                     .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)

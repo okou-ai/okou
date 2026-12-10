@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -299,7 +301,7 @@ class MailReviewPanelTest {
                 fixture.replaceFirstDraft(draft.copy(status = MailDraftStatus.DELETED))
             }
             compose.waitUntilAtLeastOneExists(hasText("Deleted"), 10_000)
-            card.assertHeightIsEqualTo(60.dp).assertHasNoClickAction()
+            card.assertHeightIsEqualTo(60.dp).assertHasNoClickAction().assert(isFocusable())
             chevron.assertDoesNotExist()
             compose.onNodeWithText("No recipients").assertDoesNotExist()
         } finally {
