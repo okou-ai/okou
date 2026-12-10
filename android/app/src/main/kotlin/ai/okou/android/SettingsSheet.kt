@@ -191,11 +191,6 @@ internal fun SettingsSheet(
             (compactBottomPadding: Dp, pageFrame: WorkspacePageFrame<SettingsSheetPage>?) -> Unit =
             { compactBottomPadding, pageFrame ->
                 Box(Modifier.fillMaxWidth()) {
-                    val titleFocusModifier =
-                        if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
-                        else Modifier
-                    val backFocusModifier =
-                        if (backFocus != null) Modifier.focusRequester(backFocus) else Modifier
                     if (fullScreen) {
                         Box(Modifier.padding(bottom = compactBottomPadding)) {
                             CompactPanelTopAppBar(
@@ -211,8 +206,8 @@ internal fun SettingsSheet(
                             pageFrame,
                             onBack = headerBackAction,
                             backEnabled = dismissible,
-                            backModifier = backFocusModifier,
-                            titleModifier = titleFocusModifier,
+                            backFocus = backFocus,
+                            titleFocus = titleFocus,
                             titleMaxLines = titleMaxLines,
                         )
                     } else if (hasHeaderBack) {
@@ -225,22 +220,18 @@ internal fun SettingsSheet(
                             SettingsSheetBackButton(
                                 headerBackAction,
                                 dismissible,
-                                backFocusModifier,
+                                backFocus,
                             )
                             SettingsSheetHeading(
                                 title,
-                                Modifier.weight(1f).then(titleFocusModifier).semantics {
-                                    heading()
-                                },
+                                Modifier.weight(1f).settingsSheetHeading(titleFocus),
                                 titleMaxLines,
                             )
                         }
                     } else {
                         SettingsSheetHeading(
                             title,
-                            Modifier.padding(bottom = 8.dp).then(titleFocusModifier).semantics {
-                                heading()
-                            },
+                            Modifier.padding(bottom = 8.dp).settingsSheetHeading(titleFocus),
                             titleMaxLines,
                         )
                     }
@@ -510,8 +501,8 @@ private fun PagedSettingsSheetHeader(
     frame: WorkspacePageFrame<SettingsSheetPage>,
     onBack: () -> Unit,
     backEnabled: Boolean,
-    backModifier: Modifier,
-    titleModifier: Modifier,
+    backFocus: FocusRequester?,
+    titleFocus: FocusRequester?,
     titleMaxLines: Int,
 ) {
     val target = frame.target
@@ -545,7 +536,7 @@ private fun PagedSettingsSheetHeader(
                 .then(rowModifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (target.hasBack) SettingsSheetBackButton(onBack, backEnabled, backModifier)
+            if (target.hasBack) SettingsSheetBackButton(onBack, backEnabled, backFocus)
             SettingsSheetHeaderTransition(
                 Modifier.weight(1f),
                 outgoing =
@@ -566,7 +557,7 @@ private fun PagedSettingsSheetHeader(
                     else Modifier.workspacePageLayer(frame, target)
                 SettingsSheetHeading(
                     target.title,
-                    motion.then(titleModifier).semantics { heading() },
+                    motion.settingsSheetHeading(titleFocus),
                     titleMaxLines,
                 )
             }
@@ -603,10 +594,16 @@ private fun SettingsSheetHeaderTransition(
 }
 
 @Composable
-private fun SettingsSheetBackButton(onBack: () -> Unit, enabled: Boolean, modifier: Modifier) {
+private fun SettingsSheetBackButton(onBack: () -> Unit, enabled: Boolean, focus: FocusRequester?) {
+    val modifier = if (focus == null) Modifier else Modifier.focusRequester(focus)
     IconButton(onBack, modifier.size(48.dp), enabled = enabled) {
         Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
     }
+}
+
+private fun Modifier.settingsSheetHeading(focus: FocusRequester?): Modifier {
+    val focusableHeading = if (focus == null) this else focusRequester(focus).focusable()
+    return focusableHeading.semantics { heading() }
 }
 
 @Composable
