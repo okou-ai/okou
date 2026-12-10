@@ -3847,7 +3847,6 @@
         "shop": "Acquisti"
       },
       "categoryLabel": "Scopo del sito",
-      "defaultPrompt": "Crea un sito web con questo modello.",
       "empty": "Nessun esempio corrispondente",
       "items": {
         "black-slabs": {

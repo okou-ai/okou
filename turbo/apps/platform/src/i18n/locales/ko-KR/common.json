@@ -3766,7 +3766,6 @@
         "shop": "쇼핑"
       },
       "categoryLabel": "웹사이트 용도",
-      "defaultPrompt": "이 템플릿으로 웹사이트를 만들어 줘.",
       "empty": "일치하는 예시가 없습니다",
       "items": {
         "black-slabs": {

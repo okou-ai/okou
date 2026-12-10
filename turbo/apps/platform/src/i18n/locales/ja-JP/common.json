@@ -3766,7 +3766,6 @@
         "shop": "商品紹介"
       },
       "categoryLabel": "サイトの用途",
-      "defaultPrompt": "このテンプレートでウェブサイトを作って。",
       "empty": "一致する作例がありません",
       "items": {
         "black-slabs": {

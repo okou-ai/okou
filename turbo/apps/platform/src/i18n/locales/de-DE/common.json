@@ -3789,7 +3789,6 @@
         "shop": "Einkaufen"
       },
       "categoryLabel": "Zweck der Website",
-      "defaultPrompt": "Erstelle eine Website mit dieser Vorlage.",
       "empty": "Keine passenden Beispiele",
       "items": {
         "black-slabs": {

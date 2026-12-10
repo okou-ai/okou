@@ -133,12 +133,14 @@ test("switching examples updates the suggested template and brief while retainin
   });
 });
 
-test("a new catalog entry is visible and selectable before it has localized example copy", async () => {
-  const chat = mockTemplateChat();
+test("the examples wait for the catalog and list only its websites with example copy", async () => {
+  mockTemplateChat();
   const payload = buildBuiltinTemplatesResponse();
-  const source = payload.websites[0]!;
-  const item = {
-    ...source,
+  const court = payload.websites.find((item) => {
+    return item.slug === "blueprint-grid";
+  })!;
+  const uncopied = {
+    ...court,
     id: "website-template:future",
     slug: "future",
     title: "Future catalog entry",
@@ -146,20 +148,17 @@ test("a new catalog entry is visible and selectable before it has localized exam
   const gate = context.mocks.deferred<void>();
   context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
     await gate.promise;
-    return respond(200, { ...payload, websites: [item] });
+    return respond(200, { ...payload, websites: [uncopied, court] });
   });
   await setupWebsitePage();
   const gallery = await openWebsite();
   expect(gallery).toHaveAttribute("aria-busy", "true");
   gate.resolve();
-  click(await findAction("button", item.title, gallery));
-  await expectInlineTemplate(item.title);
-  click(getNamedButton("Send"));
-  await waitFor(() => {
-    expect(chat.selectedTemplates).toStrictEqual([
-      { type: "website", selection: { websiteTemplateId: item.id } },
-    ]);
-  });
+  await within(gallery).findByText("Court and lesson booking");
+  expect(
+    within(gallery).queryByLabelText(`Preview template ${uncopied.title}`),
+  ).not.toBeInTheDocument();
+  expect(within(gallery).queryByText(uncopied.title)).not.toBeInTheDocument();
 });
 
 test("Create reopens on Website among its type tabs after Research", async () => {

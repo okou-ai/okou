@@ -17,7 +17,9 @@ export const WEBSITE_EXAMPLE_CATEGORIES = [
 
 type WebsiteExampleCategory = (typeof WEBSITE_EXAMPLE_CATEGORIES)[number];
 
-// Only presentation metadata. The API catalog owns the templates, order and media.
+// Only presentation metadata. The API catalog owns the templates, order and
+// media; a catalog website is an example once it has a purpose here and its
+// localized copy.
 export const WEBSITE_EXAMPLE_PURPOSES = {
   "black-slabs": "product",
   "blueprint-grid": "booking",

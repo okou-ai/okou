@@ -3766,7 +3766,6 @@
         "shop": "Belanja"
       },
       "categoryLabel": "Tujuan situs",
-      "defaultPrompt": "Buat situs web dengan templat ini.",
       "empty": "Tidak ada contoh yang cocok",
       "items": {
         "black-slabs": {

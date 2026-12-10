@@ -3847,7 +3847,6 @@
         "shop": "Compras"
       },
       "categoryLabel": "Finalidad del sitio",
-      "defaultPrompt": "Crea un sitio web con esta plantilla.",
       "empty": "No hay ejemplos que coincidan",
       "items": {
         "black-slabs": {

@@ -3789,7 +3789,6 @@
         "shop": "Shopping"
       },
       "categoryLabel": "Website purpose",
-      "defaultPrompt": "Create a website using this template.",
       "empty": "No matching examples",
       "items": {
         "black-slabs": {

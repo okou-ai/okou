@@ -127,8 +127,8 @@ export function ComposerWebsiteExamples({
 }
 
 /**
- * The catalog's websites under the chosen purpose whose titles, descriptions
- * or example copy contain every word of the search.
+ * The catalog's websites that have example copy, under the chosen purpose,
+ * whose titles, descriptions or example copy contain every word of the search.
  */
 function useWebsiteExampleMatches(
   websites: readonly BuiltinWebsiteTemplateItem[],
@@ -145,25 +145,21 @@ function useWebsiteExampleMatches(
   const query = useGet(filters.query$);
   const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   return websites.flatMap((item) => {
-    const example = hasWebsiteExampleCopy(item.slug)
-      ? {
-          ...copy.items[item.slug],
-          purpose: WEBSITE_EXAMPLE_PURPOSES[item.slug],
-        }
-      : { title: item.title, prompt: copy.defaultPrompt, purpose: null };
-    if (category !== "all" && category !== example.purpose) {
+    if (!hasWebsiteExampleCopy(item.slug)) {
       return [];
     }
-    const categoryLabel = example.purpose
-      ? copy.categories[example.purpose]
-      : "";
+    const example = copy.items[item.slug];
+    const purpose = WEBSITE_EXAMPLE_PURPOSES[item.slug];
+    if (category !== "all" && category !== purpose) {
+      return [];
+    }
     const searchable = [
       item.title,
       item.slug,
       item.description,
       example.title,
       example.prompt,
-      categoryLabel,
+      copy.categories[purpose],
     ]
       .join(" ")
       .toLocaleLowerCase();
