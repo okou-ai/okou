@@ -959,7 +959,10 @@ describe("Axiom telemetry and run observation transport", () => {
         launched.runId,
       );
       expect(currentRun.status).toBe("running");
-      expect(launched.execution.appendSystemPrompt ?? "").toContain(
+      expect(launched.execution.prompt).toContain(
+        "Selected document template:",
+      );
+      expect(launched.execution.appendSystemPrompt ?? "").not.toContain(
         "Selected document template:",
       );
     },
