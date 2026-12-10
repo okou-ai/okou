@@ -221,12 +221,44 @@ function captureDownloads() {
   return downloads;
 }
 
-it("downloads every publication member as a ZIP without leaving the Site", async () => {
+it("downloads publication members concurrently with a busy button and saves the complete ZIP", async () => {
   mockPublication();
+  const release = Promise.withResolvers<void>();
+  const requested = new Set<string>();
+  server.use(
+    http.get(
+      new URL("/.okou/download", location.origin).href,
+      async ({ request }) => {
+        const path = new URL(request.url).searchParams.get("path")!;
+        requested.add(path);
+        const member = members.find((member) => {
+          return member.path === path;
+        })!;
+        if (path === "/index.html") await release.promise;
+        return HttpResponse.arrayBuffer(new Uint8Array(member.bytes).buffer);
+      },
+    ),
+  );
   const downloads = captureDownloads();
   const { download } = controls();
   const before = location.href;
   download.click();
+  try {
+    await vi.waitFor(() => {
+      expect(requested).toEqual(
+        new Set(
+          members.map((member) => {
+            return member.path;
+          }),
+        ),
+      );
+    });
+    expect(download.disabled).toBe(true);
+    expect(download.getAttribute("aria-busy")).toBe("true");
+    download.click();
+  } finally {
+    release.resolve();
+  }
   await vi.waitFor(() => {
     return expect(downloads).toHaveLength(1);
   });
@@ -242,6 +274,7 @@ it("downloads every publication member as a ZIP without leaving the Site", async
     expect(archive[member.path.slice(1)]).toStrictEqual(member.bytes);
   }
   expect(download.disabled).toBe(false);
+  expect(download.hasAttribute("aria-busy")).toBe(false);
   expect(location.href).toBe(before);
 });
 

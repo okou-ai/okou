@@ -4,6 +4,7 @@ import {
   CircleCheck,
   CircleX,
   Download,
+  Loader2,
   Maximize2,
   Share2,
   Star,
@@ -106,9 +107,17 @@ export function HostedSiteBannerActions({
           type="button"
           data-okou-banner-download=""
           aria-label="Download"
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "icon-sm" }),
+            "group",
+          )}
         >
-          <Download size={16} aria-hidden />
+          <Download size={16} aria-hidden className="group-aria-busy:hidden" />
+          <Loader2
+            size={16}
+            aria-hidden
+            className="hidden animate-spin group-aria-busy:block"
+          />
         </button>
       )}
       <button

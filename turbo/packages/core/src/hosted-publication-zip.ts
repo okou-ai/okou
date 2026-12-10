@@ -3,11 +3,9 @@ import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 /**
  * Stream a hosted publication into a ZIP.
  *
- * Members arrive one chunk at a time and leave the same way, so neither the
- * sources nor the finished archive is ever held whole. Compressing everything
- * is what makes a browser-side archive expensive, and it buys almost nothing on
- * a publication of images and fonts, so only the members whose media type still
- * has redundancy to remove are deflated.
+ * Read up to four members concurrently, streaming each response into its ZIP
+ * entry. Compressing everything makes a browser-side archive expensive and buys
+ * almost nothing on images and fonts, so only redundant media types are deflated.
  */
 
 export interface HostedPublicationMember {
@@ -62,19 +60,25 @@ async function pushMember(
 
   const reader = response.body.getReader();
   let closed = false;
-  let pending = await reader.read();
-  while (!pending.done) {
-    const chunk = pending.value;
-    pending = await reader.read();
-    signal.throwIfAborted();
-    args.entry.push(chunk, pending.done);
-    closed ||= pending.done;
-    await args.flush();
-  }
-  // An empty member still needs the terminating push that closes its entry.
-  if (!closed) {
-    args.entry.push(new Uint8Array(0), true);
-    await args.flush();
+  try {
+    let pending = await reader.read();
+    while (!pending.done) {
+      const chunk = pending.value;
+      pending = await reader.read();
+      signal.throwIfAborted();
+      args.entry.push(chunk, pending.done);
+      closed ||= pending.done;
+      await args.flush();
+    }
+    // An empty member still needs the terminating push that closes its entry.
+    if (!closed) {
+      signal.throwIfAborted();
+      args.entry.push(new Uint8Array(0), true);
+      await args.flush();
+    }
+  } finally {
+    if (!closed) await reader.cancel();
+    reader.releaseLock();
   }
 }
 
@@ -95,6 +99,8 @@ export async function writeHostedPublicationZip(
   },
   signal: AbortSignal,
 ): Promise<boolean> {
+  const controller = new AbortController();
+  const downloadSignal = AbortSignal.any([signal, controller.signal]);
   const produced: Uint8Array[] = [];
   let streamError: Error | null = null;
   const zip = new Zip((error, chunk) => {
@@ -105,30 +111,49 @@ export async function writeHostedPublicationZip(
     produced.push(chunk);
   });
 
-  const flush = async (): Promise<void> => {
-    if (streamError) {
-      throw streamError;
-    }
-    // Splice rather than iterate: the ZIP keeps appending while we await.
-    for (const chunk of produced.splice(0, produced.length)) {
-      signal.throwIfAborted();
-      await args.write(chunk);
-      signal.throwIfAborted();
+  let writing = Promise.resolve();
+  const flush = (): Promise<void> => {
+    // Concurrent readers share one ordered sink, including async writers.
+    writing = writing.then(async () => {
+      downloadSignal.throwIfAborted();
+      if (streamError) throw streamError;
+      for (const chunk of produced.splice(0, produced.length)) {
+        downloadSignal.throwIfAborted();
+        await args.write(chunk);
+        downloadSignal.throwIfAborted();
+      }
+    });
+    return writing;
+  };
+
+  const members = args.members.values();
+  const worker = async () => {
+    try {
+      for (const member of members) {
+        downloadSignal.throwIfAborted();
+        const entry = deflates(member.contentType)
+          ? new ZipDeflate(zipEntryName(member.path))
+          : new ZipPassThrough(zipEntryName(member.path));
+        zip.add(entry);
+        await pushMember(
+          { member, baseUrl: args.baseUrl, entry, flush, read: args.read },
+          downloadSignal,
+        );
+      }
+    } catch (error) {
+      // One missing member invalidates the archive. Stop its sibling readers.
+      controller.abort(error);
+      throw error;
     }
   };
 
   try {
-    for (const member of args.members) {
-      signal.throwIfAborted();
-      const entry = deflates(member.contentType)
-        ? new ZipDeflate(zipEntryName(member.path))
-        : new ZipPassThrough(zipEntryName(member.path));
-      zip.add(entry);
-      await pushMember(
-        { member, baseUrl: args.baseUrl, entry, flush, read: args.read },
-        signal,
-      );
-    }
+    signal.throwIfAborted();
+    // Await cancellation cleanup for every reader before returning to the caller.
+    await Promise.allSettled(
+      Array.from({ length: Math.min(4, args.members.length) }, worker),
+    );
+    downloadSignal.throwIfAborted();
     zip.end();
     await flush();
     return true;
