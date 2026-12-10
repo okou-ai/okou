@@ -9,8 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   SPUUpdaterDelegate
 {
   private static let wordmarkItem = NSToolbarItem.Identifier("okou.wordmark")
+  private static let modeSwitchItem = NSToolbarItem.Identifier("okou.modeSwitch")
   private static let backgroundUpdateVersionKey = "desktopBackgroundUpdateRelaunchVersion"
   private var wordmarkView: NSImageView?
+  private var modeSwitchControl: NSSegmentedControl?
   private var window: NSWindow!
   private var model: DesktopModel!
   private var statusItem: NSStatusItem!
@@ -27,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
   private lazy var developerToolsItem = item(
     "Developer Tools", action: #selector(toggleDeveloper))
+  private lazy var statusViewItem = item("Status", action: #selector(showStatus), key: "1")
+  private lazy var logsViewItem = item("Logs", action: #selector(showLogs), key: "2")
   private lazy var mainMenu = makeMainMenu()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -68,8 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         at: profileDirectory.appendingPathComponent("native-desktop.lock"))
       window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
-        styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
+        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        backing: .buffered,
         defer: false)
+      window.minSize = NSSize(width: 840, height: 580)
       window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Okou"
       window.titleVisibility = .hidden
       window.toolbarStyle = .unifiedCompact
@@ -77,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       let toolbar = NSToolbar(identifier: "okou.main")
       toolbar.delegate = self
       toolbar.displayMode = .iconOnly
+      toolbar.centeredItemIdentifiers = [Self.modeSwitchItem]
       window.toolbar = toolbar
       window.isReleasedWhenClosed = false
       window.isMovableByWindowBackground = true
@@ -138,12 +145,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     [Self.wordmarkItem, .flexibleSpace]
   }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    toolbarDefaultItemIdentifiers(toolbar)
+    [Self.wordmarkItem, Self.modeSwitchItem, .flexibleSpace]
   }
   func toolbar(
     _ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
+    if itemIdentifier == Self.modeSwitchItem {
+      let control = NSSegmentedControl(
+        labels: ["Status", "Logs"],
+        trackingMode: .selectOne,
+        target: self,
+        action: #selector(modeSwitchChanged(_:)))
+      control.segmentStyle = .automatic
+      control.setWidth(72, forSegment: 0)
+      control.setWidth(72, forSegment: 1)
+      control.selectedSegment = model?.windowMode.rawValue ?? WindowMode.status.rawValue
+      modeSwitchControl = control
+      let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+      item.label = "View"
+      item.view = control
+      return item
+    }
     guard itemIdentifier == Self.wordmarkItem,
       let url = Bundle.main.url(forResource: "wordmark", withExtension: "png"),
       let image = NSImage(contentsOf: url)
@@ -166,6 +189,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     // Keep the decorative wordmark off the toolbar's automatic Liquid Glass background.
     item.isBordered = false
     return item
+  }
+  private func syncToolbarModeSwitch() {
+    guard let toolbar = window?.toolbar, model != nil else { return }
+    let shouldShow = model.ready && !model.preparing && !model.compatibility.required
+    let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
+    if shouldShow {
+      if existingIndex == nil {
+        toolbar.insertItem(withItemIdentifier: Self.modeSwitchItem, at: toolbar.items.count)
+        toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: toolbar.items.count)
+      }
+      if modeSwitchControl?.selectedSegment != model.windowMode.rawValue {
+        modeSwitchControl?.selectedSegment = model.windowMode.rawValue
+      }
+    } else if let existingIndex {
+      toolbar.removeItem(at: existingIndex)
+      if existingIndex < toolbar.items.count,
+        toolbar.items[existingIndex].itemIdentifier == .flexibleSpace
+      {
+        toolbar.removeItem(at: existingIndex)
+      }
+      modeSwitchControl = nil
+    }
   }
   func windowDidUpdate(_ notification: Notification) {
     guard let contentView = window?.contentView else { return }
@@ -294,6 +339,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         enabled: false))
     menu.addItem(.separator())
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
+    if model.ready {
+      menu.addItem(item("Logs", action: #selector(showLogs)))
+    }
     if !model.signedIn {
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: !model.busy))
     } else if !model.online {
@@ -323,19 +371,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let permissions = item("Permissions")
     permissions.submenu = permissionMenu
     menu.addItem(permissions)
-    if !model.runtime.commands.isEmpty {
-      let commands = NSMenu()
-      for command in model.runtime.commands.prefix(5) {
-        commands.addItem(item("\(command.kind) · \(command.status)", enabled: false))
-      }
-      let recent = item("Recent commands")
-      recent.submenu = commands
-      menu.addItem(recent)
-    }
     menu.addItem(.separator())
     menu.addItem(item("Quit Okou", action: #selector(quit)))
     statusItem?.menu = menu
 
+    syncToolbarModeSwitch()
     updateMainMenu()
   }
   private func updateMainMenu() {
@@ -352,6 +392,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     if developerToolsItem.state != developerToolsState {
       developerToolsItem.state = developerToolsState
     }
+    let modeSwitchEnabled = model.ready && !model.preparing && !model.compatibility.required
+    if statusViewItem.isEnabled != modeSwitchEnabled {
+      statusViewItem.isEnabled = modeSwitchEnabled
+    }
+    if logsViewItem.isEnabled != modeSwitchEnabled {
+      logsViewItem.isEnabled = modeSwitchEnabled
+    }
+    let statusState: NSControl.StateValue = model.windowMode == .status ? .on : .off
+    if statusViewItem.state != statusState { statusViewItem.state = statusState }
+    let logsState: NSControl.StateValue = model.windowMode == .logs ? .on : .off
+    if logsViewItem.state != logsState { logsViewItem.state = logsState }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
     // Permission polls and heartbeats only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
@@ -382,6 +433,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let editing = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
     editing.submenu = edit
     main.addItem(editing)
+    let viewMenu = NSMenu(title: "View")
+    viewMenu.autoenablesItems = false
+    viewMenu.addItem(statusViewItem)
+    viewMenu.addItem(logsViewItem)
+    let view = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+    view.submenu = viewMenu
+    main.addItem(view)
     let windowMenu = NSMenu(title: "Window")
     windowMenu.addItem(
       NSMenuItem(
@@ -412,6 +470,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func accessibilitySettings() { model.openPermissionSettings("Accessibility") }
   @objc private func screenSettings() { model.openPermissionSettings("ScreenCapture") }
+  @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
+    guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
+    model.setWindowMode(mode)
+  }
+  @objc private func showStatus() {
+    model.setWindowMode(.status)
+    showWindow()
+  }
+  @objc private func showLogs() {
+    model.setWindowMode(.logs)
+    showWindow()
+  }
   @objc private func toggleDeveloper() {
     model.developerToolsEnabled.toggle()
     scheduleMenus()
