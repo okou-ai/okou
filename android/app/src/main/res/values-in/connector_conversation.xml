@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">Mengirim pesan lanjutan…</string>
     <string name="chat_connector_followup_failed">Pesan lanjutan tidak dapat dikonfirmasi.</string>
     <string name="chat_connector_access_duration">Durasi akses</string>
+    <string name="chat_connector_already_allowed">Sudah diizinkan</string>
+    <string name="chat_connector_already_denied">Sudah ditolak</string>
+    <string name="chat_connector_grant_expires">Akses berakhir pada %1$s</string>
+    <string name="chat_connector_default_account_changed">Akun yang diotorisasi bukan akun default. Tinjau akun default saat ini sebelum melanjutkan.</string>
 </resources>

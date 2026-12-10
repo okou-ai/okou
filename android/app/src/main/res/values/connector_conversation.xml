@@ -11,6 +11,9 @@
     <string name="chat_connector_deny">Deny</string>
     <string name="chat_connector_currently_allowed">Currently allowed</string>
     <string name="chat_connector_currently_denied">Currently denied</string>
+    <string name="chat_connector_already_allowed">Already allowed</string>
+    <string name="chat_connector_already_denied">Already denied</string>
+    <string name="chat_connector_grant_expires">Access expires %1$s</string>
     <string name="chat_connector_duration_hour">1 hour</string>
     <string name="chat_connector_duration_day">24 hours</string>
     <string name="chat_connector_duration_week">7 days</string>
@@ -21,5 +24,6 @@
     <string name="chat_connector_saving">Saving request…</string>
     <string name="chat_connector_sending">Sending follow-up…</string>
     <string name="chat_connector_followup_failed">Couldn’t confirm the follow-up.</string>
+    <string name="chat_connector_default_account_changed">The authorized account isn’t the default. Review the current default account before continuing.</string>
     <string name="chat_connector_access_duration">Access duration</string>
 </resources>

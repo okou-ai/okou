@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
@@ -174,12 +175,13 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
-    fun unresolvedBrowserApprovalSurvivesRepeatedReadFailureAndContinuesOnResume() {
+    fun unresolvedBrowserApprovalOffersStatusCheckAndContinuesOnResync() {
         ChatListApiFixture().use { fixture ->
             val writes = AtomicInteger()
             val failedReads = AtomicInteger()
             val authorizedReadAvailable = AtomicBoolean(false)
             val releaseFailedRefresh = CountDownLatch(1)
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val sent = CopyOnWriteArrayList<String?>()
             fixture.commandResponse = { request ->
                 when (request.path) {
@@ -209,22 +211,20 @@ class WorkspaceConversationActionCardTest {
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             try {
-                render(fixture, "[Enable browser]($link)", composer)
+                render(fixture, "[Enable browser]($link)", composer, invalidations = changes)
                 tap("Allow Cloud Browser")
                 waitFor("Cloud Browser access is unconfirmed.")
                 compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
 
-                val scenario = compose.activityRule.scenario
-                scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
+                tap("Check status")
                 waitFor("Checking Cloud Browser access…")
+                compose.onNodeWithText("Check status").assertIsNotEnabled()
                 releaseFailedRefresh.countDown()
                 waitFor("Cloud Browser access is unconfirmed.")
                 compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
 
                 authorizedReadAvailable.set(true)
-                scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
                 waitFor("Follow-up sent")
                 assertEquals(1, writes.get())
                 assertEquals(listOf(authorizationId), sent.toList())
@@ -432,6 +432,7 @@ class WorkspaceConversationActionCardTest {
         ChatListApiFixture().use { fixture ->
             val writes = CopyOnWriteArrayList<Pair<String, String>>()
             val credits = AtomicInteger(1)
+            val releaseRetry = CountDownLatch(1)
             fixture.commandResponse = { request ->
                 when (val path = request.path) {
                     "/api/me/subscriptions/$accountId" -> subscriptionResponse(credits.get())
@@ -446,7 +447,10 @@ class WorkspaceConversationActionCardTest {
                         writes += path to key
                         credits.set(0)
                         if (writes.size == 1) MockResponse().setResponseCode(503)
-                        else jsonResponse("""{"outcome":"alreadyRedeemed"}""")
+                        else {
+                            check(releaseRetry.await(5, TimeUnit.SECONDS))
+                            jsonResponse("""{"outcome":"alreadyRedeemed"}""")
+                        }
                     }
                     else -> null
                 }
@@ -465,8 +469,16 @@ class WorkspaceConversationActionCardTest {
             tap("Reset usage")
             tap("Reset usage", fromDialog = true)
             waitFor("The original reset is still unconfirmed.")
-            tap("Check original reset")
+            compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
+            try {
+                tap("Check original reset")
+                compose.waitUntil(5_000) { writes.size == 2 }
+                compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
+            } finally {
+                releaseRetry.countDown()
+            }
             waitFor("This reset request has already been redeemed.")
+            compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
             assertEquals(
                 List(2) {
                     "/api/me/model-provider-accounts/$accountId/subscription-reset" to resetKey
@@ -559,6 +571,7 @@ class WorkspaceConversationActionCardTest {
             try {
                 tap("Reset usage", fromDialog = true)
                 assertTrue(preflightStarted.await(5, TimeUnit.SECONDS))
+                compose.onNodeWithText(identity).assertIsDisplayed()
                 compose.runOnIdle {
                     email.set(replacement)
                     check(changes.tryEmit(Unit))
@@ -571,8 +584,12 @@ class WorkspaceConversationActionCardTest {
 
             tap("Reset usage")
             waitFor("This uses one reset credit for $replacement.")
-            tap("Reset usage", fromDialog = true)
+            compose
+                .onNode(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
+                .assertIsEnabled()
+                .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             waitFor("Codex usage reset")
+            compose.onNodeWithText(replacement).assertIsDisplayed()
             assertEquals(1, writes.get())
         }
     }
@@ -593,6 +610,7 @@ class WorkspaceConversationActionCardTest {
         composer: ChatComposerService = TestChatComposerService(),
         fontScale: Float = 1f,
         resetInvalidations: Flow<Unit> = emptyFlow(),
+        invalidations: Flow<ChatChanges> = emptyFlow(),
         dark: Boolean = false,
     ) {
         compose.setContent {
@@ -602,6 +620,7 @@ class WorkspaceConversationActionCardTest {
                     composer,
                     {},
                     {},
+                    invalidations = invalidations,
                     resetInvalidations = resetInvalidations,
                 )
             }
@@ -647,6 +666,65 @@ class WorkspaceConversationActionCardTest {
         }
     }
 
+    @Test
+    fun nonCodexResetLinkShowsUnsupportedEvenWhenTheAccountReportsCredits() {
+        ChatListApiFixture().use { fixture ->
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/me/subscriptions/$accountId")
+                    subscriptionResponse(
+                        1,
+                        type = "claude-code-oauth-token",
+                        framework = "claude-code",
+                    )
+                else null
+            }
+            render(fixture, "[Reset usage]($resetLink)")
+            waitFor("Usage resets are unavailable for this account.")
+            compose.onNodeWithText("Action unavailable").assertDoesNotExist()
+            compose.onNode(hasText("Reset usage") and hasClickAction()).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun visiblePlanShowsDisplayNamesAndRefreshesOnBillingChangeAndResync() {
+        ChatListApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val tier = AtomicReference("limited-free-1")
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/billing/status")
+                    jsonResponse(
+                        RecoveryApiFixture.billing.replace(
+                            "\"tier\":\"free\"",
+                            "\"tier\":\"${tier.get()}\"",
+                        ),
+                    )
+                else null
+            }
+            render(
+                fixture,
+                "[Upgrade](/?settings=billing&billingView=plans)",
+                invalidations = changes,
+            )
+            waitFor("Current plan: Free")
+            compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+            compose.onNodeWithText("Compare plans").assertDoesNotExist()
+
+            compose.runOnIdle {
+                tier.set("pro")
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            waitFor("Current plan: Pro")
+            compose.onNodeWithText("Compare plans").assertIsEnabled()
+
+            compose.runOnIdle {
+                tier.set("team")
+                check(changes.tryEmit(ChatChanges(resync = true)))
+            }
+            waitFor("Current plan: Team")
+            compose.onNodeWithText("Compare plans").assertIsEnabled()
+        }
+    }
+
     private fun waitFor(value: String) = compose.waitUntilAtLeastOneExists(hasText(value), 10_000)
 
     private fun tap(value: String, fromDialog: Boolean = false) {
@@ -665,8 +743,13 @@ class WorkspaceConversationActionCardTest {
         )
     }
 
-    private fun subscriptionResponse(credits: Int, email: String = identity): MockResponse =
+    private fun subscriptionResponse(
+        credits: Int,
+        email: String = identity,
+        type: String = "codex-oauth-token",
+        framework: String = "codex",
+    ): MockResponse =
         jsonResponse(
-            """{"id":"$accountId","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":62,"usedPercent":38,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
+            """{"id":"$accountId","type":"$type","framework":"$framework","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":62,"usedPercent":38,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
         )
 }

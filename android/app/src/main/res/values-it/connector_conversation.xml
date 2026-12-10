@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">Invio del messaggio di seguito…</string>
     <string name="chat_connector_followup_failed">Impossibile confermare il messaggio di seguito.</string>
     <string name="chat_connector_access_duration">Durata dell’accesso</string>
+    <string name="chat_connector_already_allowed">Già consentito</string>
+    <string name="chat_connector_already_denied">Già negato</string>
+    <string name="chat_connector_grant_expires">L’accesso scade il %1$s</string>
+    <string name="chat_connector_default_account_changed">L’account autorizzato non è quello predefinito. Controlla l’account predefinito attuale prima di continuare.</string>
 </resources>

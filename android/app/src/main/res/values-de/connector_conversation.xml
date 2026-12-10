@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">Folgenachricht wird gesendet…</string>
     <string name="chat_connector_followup_failed">Die Folgenachricht konnte nicht bestätigt werden.</string>
     <string name="chat_connector_access_duration">Zugriffsdauer</string>
+    <string name="chat_connector_already_allowed">Bereits erlaubt</string>
+    <string name="chat_connector_already_denied">Bereits verweigert</string>
+    <string name="chat_connector_grant_expires">Zugriff läuft am %1$s ab</string>
+    <string name="chat_connector_default_account_changed">Das autorisierte Konto ist nicht das Standardkonto. Prüfe das aktuelle Standardkonto, bevor du fortfährst.</string>
 </resources>

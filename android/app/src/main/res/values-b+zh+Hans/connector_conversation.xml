@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">正在发送后续消息…</string>
     <string name="chat_connector_followup_failed">无法确认后续消息是否送达。</string>
     <string name="chat_connector_access_duration">授权时长</string>
+    <string name="chat_connector_already_allowed">已允许</string>
+    <string name="chat_connector_already_denied">已拒绝</string>
+    <string name="chat_connector_grant_expires">访问权限于 %1$s 到期</string>
+    <string name="chat_connector_default_account_changed">已授权的账号不是默认账号。请查看当前默认账号后再继续。</string>
 </resources>

@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">正在傳送後續訊息…</string>
     <string name="chat_connector_followup_failed">無法確認後續訊息是否送達。</string>
     <string name="chat_connector_access_duration">授權時長</string>
+    <string name="chat_connector_already_allowed">已允許</string>
+    <string name="chat_connector_already_denied">已拒絕</string>
+    <string name="chat_connector_grant_expires">存取權限於 %1$s 到期</string>
+    <string name="chat_connector_default_account_changed">已授權的帳號不是預設帳號。請查看目前的預設帳號後再繼續。</string>
 </resources>

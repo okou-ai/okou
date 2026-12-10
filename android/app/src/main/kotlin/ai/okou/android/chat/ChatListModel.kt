@@ -435,12 +435,10 @@ class ChatListModel(
     internal val forYouChanges = feedChanges.asSharedFlow()
     private val deviceChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val remoteDeviceChanges = deviceChanges.asSharedFlow()
-    private val walletChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val walletInvalidations = walletChanges.asSharedFlow()
     private val bankingChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val bankingInvalidations = bankingChanges.asSharedFlow()
-    private val connectorAccessChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val connectorAccessInvalidations = connectorAccessChanges.asSharedFlow()
+    private val actionCardChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val actionCardInvalidations = actionCardChanges.asSharedFlow()
     private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
     internal val mailDraftInvalidations = mailChanges.asSharedFlow()
     private val browserChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
@@ -701,10 +699,19 @@ class ChatListModel(
             if (current()) {
                 if (changes.resync || changes.forYou) invalidateForYou()
                 if (changes.resync || changes.remoteDevices) deviceChanges.tryEmit(Unit)
-                if (changes.resync || changes.wallet) walletChanges.tryEmit(Unit)
                 if (changes.resync || changes.bankingAccess) bankingChanges.tryEmit(Unit)
-                if (changes.resync || changes.connectorAccountAccess)
-                    connectorAccessChanges.tryEmit(Unit)
+                if (
+                    changes.resync ||
+                        changes.wallet ||
+                        changes.billing ||
+                        changes.connectorAccountAccess ||
+                        changes.connectorPermissions ||
+                        changes.connectorSlugs.isNotEmpty()
+                ) {
+                    if (!actionCardChanges.tryEmit(changes)) {
+                        viewModelScope.launch { actionCardChanges.emit(changes) }
+                    }
+                }
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
                 if (changes.resync || changes.messageThreads.isNotEmpty()) {
                     if (!elicitationChanges.tryEmit(changes)) {

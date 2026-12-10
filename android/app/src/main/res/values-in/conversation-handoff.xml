@@ -19,4 +19,7 @@
     <string name="handoff_wallet_stopped">Penantian otomatis telah berakhir.</string>
     <string name="handoff_wallet_authorize">Izinkan</string>
     <string name="handoff_wallet_review">Tinjau</string>
+    <string name="handoff_plan_free">Gratis</string>
+    <string name="handoff_plan_pro">Pro</string>
+    <string name="handoff_plan_team">Tim</string>
 </resources>

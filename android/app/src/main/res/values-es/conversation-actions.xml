@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">Uso de Codex restablecido</string>
     <string name="conversation_reset_nothing">No había uso que restablecer.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitud de restablecimiento ya se ha canjeado.</string>
+    <string name="conversation_browser_check_status">Comprobar estado</string>
 </resources>

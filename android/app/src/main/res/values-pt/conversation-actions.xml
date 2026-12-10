@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">Uso do Codex redefinido</string>
     <string name="conversation_reset_nothing">Não havia uso para redefinir.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitação de redefinição já foi resgatada.</string>
+    <string name="conversation_browser_check_status">Verificar status</string>
 </resources>

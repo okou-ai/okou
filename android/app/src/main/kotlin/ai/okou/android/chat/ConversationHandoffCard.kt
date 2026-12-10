@@ -70,9 +70,17 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             else -> null
         }
     FailureFeedbackCard(title, modifier, testTag = "conversation_handoff") {
-        entry.result?.tier?.let {
+        val planLabel =
+            when (entry.result?.tier) {
+                "free",
+                "limited-free-1" -> R.string.handoff_plan_free
+                "pro" -> R.string.handoff_plan_pro
+                "team" -> R.string.handoff_plan_team
+                else -> null
+            }
+        if (planLabel != null) {
             ConversationActionText(
-                stringResource(R.string.handoff_plan_current, it.replaceFirstChar(Char::titlecase)),
+                stringResource(R.string.handoff_plan_current, stringResource(planLabel)),
             )
         }
         if (entry.busy && entry.result == null) {

@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">Utilisation de Codex réinitialisée</string>
     <string name="conversation_reset_nothing">Aucune utilisation à réinitialiser.</string>
     <string name="conversation_reset_already_redeemed">Cette demande de réinitialisation a déjà été utilisée.</string>
+    <string name="conversation_browser_check_status">Vérifier l’état</string>
 </resources>

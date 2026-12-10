@@ -15,4 +15,5 @@
     <string name="conversation_reset_done">Penggunaan Codex direset</string>
     <string name="conversation_reset_nothing">Tidak ada penggunaan yang perlu direset.</string>
     <string name="conversation_reset_already_redeemed">Permintaan reset ini sudah digunakan.</string>
+    <string name="conversation_browser_check_status">Periksa status</string>
 </resources>

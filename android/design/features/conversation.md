@@ -1106,11 +1106,17 @@ again on reopening, foreground return or a device access change.
 Use `Action unavailable` when the device is absent or the request is invalid.
 Refresh the directory on return to the foreground and when device access
 changes while a card is visible. Use the current grant and expiry to show
-`Access allowed` or restore the approval controls.
+`Access allowed` or restore the approval controls when the grant expires,
+even while the card stays visible.
 
 Disable actions while submitting. `Cancel` ends this request in the current
 workspace session. Show `Access allowed` after the server confirms the grant.
-Send the optional follow-up in the same chat. Retain the confirmed grant when
+Send the optional follow-up in the same chat. When the card finds an existing
+grant and an unsent follow-up, offer `Continue`. Confirm that the grant is
+still active before sending. If access expires while checking Continue, ask
+the user to approve again. When access changes during an Allow action,
+finish checking the current directory before approving or continuing.
+Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
 grant and its expiry before resending. On reopening or returning to the
@@ -1131,11 +1137,17 @@ That page owns authorization and its status feedback.
 Show native connect and reconnect [conversation action
 cards](#conversation-action-cards) for builtin connectors. A connect card can
 continue with the healthy default account shown on the card.
-Refresh the card when that default or its connection status changes before
-activation. When a default account needs attention, authorize that account in
+Show `Connected` without a Continue action when the request has no follow-up.
+Refresh mounted cards on return to the foreground, on a matching account
+change, and when realtime reconnects and needs to catch up.
+When a default account needs attention, authorize that account in
 the existing connector panel. Use its verified receipt and check that the same
-account is still the default before continuing a connect request. Open custom
-connect and reconnect with their original URLs and parameters using the
+account is still the default before continuing a connect request. If it is
+not the default, explain the change beside the current account and wait for
+another explicit action. When verification needs to be retried, keep the
+originating panel open and keep its Verify action available. Title custom
+handoff cards `Connect account` or `Reauthorize` as appropriate. Open their
+original URLs and parameters using the
 [external link rule](../shared/layout-and-navigation.md#external-links).
 Label the action `Continue authorization`.
 
@@ -1159,7 +1171,12 @@ and dismissal return keyboard focus to the row. Keep the row at least 48dp
 high and allow both row and menu labels to wrap at 320dp and 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry.
+during retry. Show the local expiration date and time for each active timed
+grant. When it expires in an open review, update the decision and available
+actions. Keep the review open during a policy refresh, with confirmation
+disabled until the current decisions arrive. If all decisions already match
+and there is no follow-up to send, show the satisfied status and let the user
+close the review.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
@@ -1304,11 +1321,16 @@ request inert in the current workspace session. After authorization, use the
 request ID to send or reconcile the optional follow-up under shared automatic
 backoff while active. Recheck pending delivery on reopen or foreground return.
 Read back an uncertain authorization by the same request ID before offering
-another action. When the request can still be submitted, use Allow Cloud Browser.
+another write. Offer `Check status` for an unconfirmed approval and check it
+again when realtime reconnects and needs to catch up. When the request can
+still be submitted, use Allow Cloud Browser.
 If an already-completed request has no recorded follow-up and no pending
 Android submission, use its original Continue action.
 
-Show the linked Codex account's live usage windows, renewal and reset credits.
+Show the linked Codex account's usage windows, renewal and reset credits.
+Keep the account summary visible while checking, applying, or recovering a
+reset and when showing its outcome. Explain that usage resets are unavailable
+for a linked non-Codex account.
 Refresh visible reset cards after model account changes and on return to the
 foreground.
 Keep the last account details visible during refresh and on a retryable read
@@ -1325,7 +1347,8 @@ a distinct outcome when the request was already redeemed.
 Use [conversation action cards](#conversation-action-cards) for workspace plan
 and Link Wallet handoffs. Show the workspace plan card for trusted billing
 plan links. Presentation-paywall links retain their own destination. Read
-the current plan and open plan comparison
+the current plan, show its display name, and refresh while visible on a
+billing change or realtime catch-up. Open plan comparison
 using the [external link rule](../shared/layout-and-navigation.md#external-links)
 when upgrades are available.
 
@@ -1714,6 +1737,21 @@ are reached through Find.
   Verify that Link Wallet continues only after tapping Continue, and that
   Continue stays visible and disabled with checking status during verification
   and submission.
+- Open a device request with an active grant and no follow-up receipt. Tap
+  Continue and verify that the original follow-up settles without another
+  grant. Let a timed grant expire with its card visible and verify the
+  approval controls return. Refresh the device directory during Allow and
+  verify the action uses the new access state.
+- Hold connector verification after authorization and check that the same
+  panel owns the receipt and can verify it again. Change the default account
+  or the permission policy while cards are visible. Verify that the card
+  uses the current account and the open permission review updates in place.
+  Let a timed permission expire and check that the sheet updates its decision.
+- Lose the Cloud Browser approval response and its first readback. Verify
+  Check status and realtime catch-up recover the original request. During
+  Codex reset checks, submission and readback, verify the account summary
+  stays visible. Check the unsupported-account notice and verify that billing
+  changes update the current plan name and available plan action.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue
   remains available with no paid reset offered. Verify `Open Model accounts`

@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">Enviando mensagem de acompanhamento…</string>
     <string name="chat_connector_followup_failed">Não foi possível confirmar a mensagem de acompanhamento.</string>
     <string name="chat_connector_access_duration">Duração do acesso</string>
+    <string name="chat_connector_already_allowed">Já permitido</string>
+    <string name="chat_connector_already_denied">Já negado</string>
+    <string name="chat_connector_grant_expires">O acesso expira em %1$s</string>
+    <string name="chat_connector_default_account_changed">A conta autorizada não é a conta padrão. Confira a conta padrão atual antes de continuar.</string>
 </resources>

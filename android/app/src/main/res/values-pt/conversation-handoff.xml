@@ -19,4 +19,7 @@
     <string name="handoff_wallet_stopped">A espera automática terminou.</string>
     <string name="handoff_wallet_authorize">Autorizar</string>
     <string name="handoff_wallet_review">Revisar</string>
+    <string name="handoff_plan_free">Grátis</string>
+    <string name="handoff_plan_pro">Pro</string>
+    <string name="handoff_plan_team">Team</string>
 </resources>

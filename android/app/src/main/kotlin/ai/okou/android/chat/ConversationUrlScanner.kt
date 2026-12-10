@@ -711,7 +711,7 @@ internal fun classifyConversationActionUrl(
         return connector(
             if (isValidConnectorSlug(slug))
                 ConnectorConversationAction.Authorize(slug, connectionId?.lowercase(Locale.ROOT))
-            else ConnectorConversationAction.Browser,
+            else ConnectorConversationAction.Browser(reconnect = connectionId != null),
         )
     }
 

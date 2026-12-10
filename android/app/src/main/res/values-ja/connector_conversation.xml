@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">フォローアップを送信中…</string>
     <string name="chat_connector_followup_failed">フォローアップの送信を確認できませんでした。</string>
     <string name="chat_connector_access_duration">アクセス期間</string>
+    <string name="chat_connector_already_allowed">許可済み</string>
+    <string name="chat_connector_already_denied">拒否済み</string>
+    <string name="chat_connector_grant_expires">アクセスの有効期限：%1$s</string>
+    <string name="chat_connector_default_account_changed">認証したアカウントは既定のアカウントではありません。続行する前に、現在の既定のアカウントを確認してください。</string>
 </resources>

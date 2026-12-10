@@ -45,6 +45,9 @@ data class ChatChanges(
     val browserSessionThreads: Set<String> = emptySet(),
     val bankingAccess: Boolean = false,
     val browserUserActionThreads: Set<String> = emptySet(),
+    val connectorSlugs: Set<String> = emptySet(),
+    val connectorPermissions: Boolean = false,
+    val billing: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -65,6 +68,9 @@ data class ChatChanges(
             browserSessionThreads + other.browserSessionThreads,
             bankingAccess || other.bankingAccess,
             browserUserActionThreads + other.browserUserActionThreads,
+            connectorSlugs + other.connectorSlugs,
+            connectorPermissions || other.connectorPermissions,
+            billing || other.billing,
         )
 }
 
@@ -85,6 +91,8 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
         "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
         "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
+        "connectorPermissionUpdated" -> return ChatChanges(connectorPermissions = true)
+        "billing:changed" -> return ChatChanges(billing = true)
         "runModelsChanged" -> return ChatChanges(runModels = true)
         "bankingAccessChanged" -> return ChatChanges(bankingAccess = true)
     }

@@ -5,13 +5,19 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorService
 import androidx.lifecycle.ViewModelStore
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,12 +28,141 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
+    @Test
+    fun visibleTimedGrantFallsBackToTheDefaultAtExpiryWithoutSendingOrPolling() =
+        runTest(timeout = 5.seconds) {
+            val now = Instant.parse("2026-12-10T00:00:00Z")
+            val clock =
+                object : Clock {
+                    override fun now() = now + testScheduler.currentTime.milliseconds
+                }
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(
+                    json(
+                        """{"permissions":{"connectorSlug":"github","label":"GitHub","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"repo:read"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"ask"}}}""",
+                    ),
+                )
+                val expiresAt = now + 1.seconds
+                server.enqueue(
+                    json(
+                        """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"$expiresAt"}]}""",
+                    ),
+                )
+                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                    withModel(ConnectorService(api), TestChatComposerService(), clock) { model ->
+                        val request =
+                            ConnectorConversationRequest(
+                                "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                                null,
+                                ConnectorConversationAction.Permissions(
+                                    listOf(Permission("github", "repo:read")),
+                                    allow = true,
+                                    duration = PermissionDuration.Hour,
+                                    batch = false,
+                                ),
+                            )
+                        model.activate("permission", request)
+                        val active =
+                            model.state.first { it.entries["permission"]?.phase == Phase.Ready }
+                        assertEquals(
+                            expiresAt,
+                            active.entries
+                                .getValue("permission")
+                                .permissions
+                                .single()
+                                .grant
+                                ?.expiresAt,
+                        )
+                        assertEquals(false, active.entries.getValue("permission").needsPolicyChange)
+
+                        advanceTimeBy(1_000)
+                        runCurrent()
+                        val expired = model.state.value.entries.getValue("permission")
+                        assertEquals(false, expired.permissions.single().allowed)
+                        assertEquals(null, expired.permissions.single().grant)
+                        assertTrue(expired.needsPolicyChange)
+                        assertEquals(2, server.requestCount)
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun customMemberContinuationUsesTheQualifiedSelectorAndOriginalId() =
+        runTest(timeout = 5.seconds) {
+            val connectorId = "44444444-4444-4444-8444-444444444444"
+            val connectionId = "33333333-3333-4333-8333-333333333333"
+            val requestId = "22222222-2222-4222-8222-222222222222"
+            val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+            val sent = mutableListOf<SendRequestVariant1>()
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request
+                        return AcceptedInput(threadId)
+                    }
+                }
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) {
+                    server.enqueue(
+                        json(
+                            """{"missingRequiredFields":[],"configuredFieldKeys":[],"id":"$connectionId","target":{"kind":"custom","customConnectorId":"$connectorId"},"authMethod":"manual","displayName":"Shared calendar","isDefault":false,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"connected","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z"}""",
+                        ),
+                    )
+                    server.enqueue(
+                        json(
+                            """[{"connectionId":"$connectionId","allowed":true,"enabled":true,"expiresAt":null}]""",
+                        ),
+                    )
+                }
+                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                    withModel(ConnectorService(api), composer, Clock.System) { model ->
+                        model.activate(
+                            requestId,
+                            ConnectorConversationRequest(
+                                threadId,
+                                "Read the calendar",
+                                ConnectorConversationAction.MemberApproval(
+                                    connectorId,
+                                    true,
+                                    connectionId,
+                                    requestId,
+                                ),
+                            ),
+                        )
+                        val review =
+                            model.state.first { it.entries[requestId]?.phase == Phase.Ready }
+                        model.confirmPolicy(requestId, review.entries.getValue(requestId))
+                        model.state.first { it.entries[requestId]?.phase == Phase.Sent }
+                        assertEquals(requestId, sent.single().clientEventId)
+                        assertTrue(
+                            sent
+                                .single()
+                                .prompt
+                                .orEmpty()
+                                .contains(
+                                    "switch custom:$connectorId --connection-id $connectionId",
+                                ),
+                        )
+                        assertEquals(4, server.requestCount)
+                    }
+                }
+            }
+        }
+
     @Test
     fun historyReceiptSettlesMemberFollowupDuringBackoff() =
         runTest(timeout = 5.seconds) {
@@ -154,4 +289,29 @@ class ConnectorConversationModelTest {
                 }
             }
         }
+
+    private fun json(body: String) =
+        MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+    private suspend fun kotlinx.coroutines.test.TestScope.withModel(
+        service: ConnectorService,
+        composer: ChatComposerService,
+        clock: Clock,
+        verify: suspend (ConnectorConversationModel) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val auth = ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            val model =
+                ConnectorConversationModel(service, composer, auth, {}, { throw it }, clock = clock)
+            store.put("auth", auth)
+            store.put("conversation", model)
+            verify(model)
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
 }

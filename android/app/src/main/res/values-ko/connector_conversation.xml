@@ -22,4 +22,8 @@
     <string name="chat_connector_sending">후속 메시지 전송 중…</string>
     <string name="chat_connector_followup_failed">후속 메시지 전송을 확인하지 못했습니다.</string>
     <string name="chat_connector_access_duration">액세스 기간</string>
+    <string name="chat_connector_already_allowed">이미 허용됨</string>
+    <string name="chat_connector_already_denied">이미 거부됨</string>
+    <string name="chat_connector_grant_expires">액세스 만료: %1$s</string>
+    <string name="chat_connector_default_account_changed">인증된 계정이 기본 계정이 아닙니다. 계속하기 전에 현재 기본 계정을 확인하세요.</string>
 </resources>
