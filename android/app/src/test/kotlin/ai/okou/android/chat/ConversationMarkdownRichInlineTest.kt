@@ -52,6 +52,7 @@ class ConversationMarkdownRichInlineTest {
         for (attributes in
             listOf(
                 "",
+                " ".repeat(10_000),
                 """ datetime="2026-02-30T12:15Z"""",
                 """ datetime="2026-02-02T12:15:00"""",
                 """ datetime="2026-02-02T12:15+20:00"""",

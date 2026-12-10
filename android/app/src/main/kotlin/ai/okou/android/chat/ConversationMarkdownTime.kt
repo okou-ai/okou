@@ -63,7 +63,8 @@ internal fun rememberMarkdownTimeFormat(): MarkdownTimeFormat {
             context,
             receiver,
             filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            // Both actions are protected broadcasts that only Android can send.
+            ContextCompat.RECEIVER_EXPORTED,
         )
         val resolver = context.contentResolver
         resolver.registerContentObserver(

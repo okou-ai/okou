@@ -42,7 +42,7 @@ private val lineBreakTag = Regex("""<br[ \t\r\n]*/?>""", RegexOption.IGNORE_CASE
 private val tagPrefix = Regex("""<(/?)([A-Za-z][A-Za-z0-9-]*)(?=[\s>]|/>)""")
 private val htmlAttribute =
     Regex(
-        """\s+([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?""",
+        """([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?""",
     )
 private val isoInstant =
     Regex(
@@ -160,12 +160,24 @@ private fun htmlSpanTag(literal: String): HtmlSpanTag? {
     return HtmlSpanTag(name, closing, attributes)
 }
 
+private fun dateTimeAttribute(attributes: String): String? {
+    var offset = 0
+    while (offset < attributes.length) {
+        if (attributes[offset].isWhitespace()) {
+            offset++
+            continue
+        }
+        val attribute = htmlAttribute.matchAt(attributes, offset) ?: return null
+        if (attribute.groupValues[1].equals("datetime", ignoreCase = true)) {
+            return (2..4).firstNotNullOfOrNull { attribute.groups[it]?.value }
+        }
+        offset = attribute.range.last + 1
+    }
+    return null
+}
+
 private fun parseTimeAttribute(attributes: String): Long? {
-    val attribute =
-        htmlAttribute.findAll(attributes).firstOrNull {
-            it.groupValues[1].equals("datetime", ignoreCase = true)
-        } ?: return null
-    val value = (2..4).firstNotNullOfOrNull { attribute.groups[it]?.value } ?: return null
+    val value = dateTimeAttribute(attributes) ?: return null
     val parts = isoInstant.matchEntire(value) ?: return null
     val normalized = buildString {
         append(parts.groupValues[1])

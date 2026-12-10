@@ -108,6 +108,7 @@ class ConversationMarkdownRichInlineLayoutTest {
     }
 
     @Test
+    @Config(sdk = [32, 35])
     fun clockSettingAndTimeZoneChangesRefreshTheVisibleTimestamp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val setting = Settings.System.TIME_12_24

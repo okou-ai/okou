@@ -2043,7 +2043,9 @@ private fun renderHistoryMarkdownNode(
             private var copiedImages = 0
             private var linkDepth = 0
             private var imageFallbackDepth = 0
-            private val timeFormatter by lazy(LazyThreadSafetyMode.NONE) { timeFormat?.formatter() }
+            private val timeFormatter = timeFormat?.let { format ->
+                lazy(LazyThreadSafetyMode.NONE) { format.formatter() }
+            }
             private val showColors: Boolean
                 get() = colorPreviews && linkDepth == 0 && imageFallbackDepth == 0
 
@@ -2125,7 +2127,7 @@ private fun renderHistoryMarkdownNode(
                     }
                     is MarkdownTimeNode -> {
                         val formatted =
-                            node.epochMillis?.let { timeFormatter?.formatMarkdownTime(it) }
+                            node.epochMillis?.let { timeFormatter?.value?.formatMarkdownTime(it) }
                         if (formatted == null) visitChildren(node) else append(formatted)
                     }
                     is Strikethrough -> {

@@ -110,7 +110,7 @@ internal fun conversationLink(
     return ConversationLink.Web(url, parsed.hasParentTraversal)
 }
 
-private val mailLocalAtom = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
+private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
 private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
 private fun parseMailtoUri(value: String): String? {
@@ -137,7 +137,7 @@ private fun parseMailtoUri(value: String): String? {
 private fun isMailAddress(value: String): Boolean {
     val at = value.indexOf('@')
     if (at !in 1..64 || value.length - at - 1 !in 1..253) return false
-    return value.substring(0, at).split('.').all { mailLocalAtom.matches(it) } &&
+    return value.substring(0, at).split('.').all { mailLocalPartSegment.matches(it) } &&
         value.substring(at + 1).split('.').all { mailDomainLabel.matches(it) }
 }
 
