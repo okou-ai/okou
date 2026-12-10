@@ -139,11 +139,14 @@ Full-screen code, an inline artifact, and Find results to the conversation.
 It also returns from a resource preview to the resource list, from a document
 image sequence to the document, and from a chat detour to its originating
 chat, For You, artifact, or recovery source. Direct workflow and connector
-details preview their source. A clean workflow editor previews its detail page,
-and a chat started from a direct workflow can preview that workflow on return.
+details preview their source. Connector permissions without pending changes
+preview Connector Detail, or return to the Chat Options entry when opened
+directly. A clean workflow editor previews its detail page, and a chat
+started from a direct workflow can preview that workflow on return.
 In a wide layout, clip detail motion to the detail pane and keep the start
-pane stationary. Wide For You and search detail deselection keep their
-existing Back behavior on release.
+pane stationary. Closing expanded Full Code finishes its exit across the
+window as the split layout returns. Wide For You and search detail deselection
+keep their existing Back behavior on release.
 
 The preview is a visual snapshot with no controls or focus.
 Use the themed background when the source has yet to be drawn, including
@@ -163,12 +166,14 @@ If Home has no compatible preview, including after reopening or a layout or
 appearance change, keep the Search toolbar and results fully visible and
 stationary while dragging. Cancelling keeps the search field, selection, query
 and result position. Completing closes Search using the same return behavior
-as its toolbar Back button. Returning from a selected Find match to results,
-same-chat anchor jumps, share selection, and the composer's workflow picker
-keep their Back behavior on release. A dirty workflow editor asks to discard
-changes on release. A workflow write or handoff keeps its existing Back guard.
-Connector permissions handle Back on release with their discard confirmation
-and save lock. These actions show no page preview.
+as its toolbar Back button. In a wide layout Search keeps this priority when
+Conversation Find shows results or a selected match. Returning from a selected
+Find match to results, same-chat anchor jumps, share selection, and the
+composer's workflow picker keep their Back behavior on release. A dirty
+workflow editor asks to discard changes on release. A workflow write or
+handoff keeps its existing Back guard. Connector permissions with pending
+changes ask to discard on release. While saving, Back keeps the page open.
+These guarded actions show no page preview.
 The IME, menus, dialogs, full-screen image viewer and sheets, including
 Personal Instructions, take precedence. IME insets
 pause the page preview. Once Android delivers Back to the page, complete the

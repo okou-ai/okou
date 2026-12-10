@@ -1609,8 +1609,11 @@ ordering, and line breaks. Inline code stays with body text.
   the conversation pane on wide with expand/collapse to full screen.
   Preserve the code viewport on resize and clamp to reachable edges.
   If a resize hides the fullscreen control, move its focus to Back.
-  Back restores the source block's horizontal position and action
-  focus, or the originating reply when removed.
+  Back closes the reader and restores the source block's horizontal position
+  and action focus, or the originating reply when removed. Toolbar and
+  predictive Back from expanded Full Code finish a full-window exit before
+  settling in the two-pane layout. The expand and collapse controls reflow
+  the same reader in place.
 - Copy full received fence contents at the time of tap with original
   spacing and line breaks. Android 13+ shows system feedback. Earlier
   versions show `Code copied` in the reading region. Show `Couldn’t copy code.`
@@ -1634,7 +1637,8 @@ Predictive Back from Find results uses the fixed-position fade in
 [Motion](../shared/components.md#motion). Cancelling keeps the query, selection
 and result position. Back from an open match returns to Find results on release.
 When Workspace Search and Find are both open in a wide layout, system Back
-closes Workspace Search first. Find's toolbar Back still acts within Find.
+previews and closes Workspace Search first. Find keeps its results or selected
+match while Search moves. Find's toolbar Back still acts within Find.
 
 Search the loaded snapshot at entry, covering current chat user and
 Okou text (including displayed feedback quotes, suggestion summaries, feedback
@@ -1827,6 +1831,12 @@ are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- In a wide window, expand Full Code. Cancel a Back gesture and verify the
+  reader stays expanded. Commit the gesture or use toolbar Back and verify
+  the exit continues as the list and conversation return.
+- In a wide window, open Workspace Search alongside Find results, then repeat
+  with a selected match. Cancel and commit predictive Back. Verify Search
+  moves, Find stays in place, and the same results or match remain on commit.
 - Open supported diagrams from the latest and earlier replies. In light and
   dark appearance check CJK labels, chart axes, categorical colors and
   percentages, then open a preview, zoom, and verify focus on Back. For an
