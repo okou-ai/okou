@@ -89,7 +89,6 @@ const COMMAND_CAPABILITY_MAP: Record<
   whoami: null,
   "phone-use": "phone-use:read",
   "computer-use": "computer-use:write",
-  pipe: "computer-use:shell:write",
   browser: ["browser:read", "browser:write"],
   intro: null,
   generate: null,
@@ -429,34 +428,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   {
     name: "computer-use",
     description: "Desktop app computer use through Okou CLI",
-    load: async (argv) => {
-      const desktop = await import("./commands/computer-use");
-      const [command, subcommand, operation] = getNonOptionArgs(argv);
-      const optionTerminator = argv.indexOf("--", 2);
-      const options = argv.slice(
-        2,
-        optionTerminator < 0 ? undefined : optionTerminator,
-      );
-      const helpRequested =
-        command === "help" ||
-        subcommand === "help" ||
-        subcommand === undefined ||
-        (subcommand === "shell" &&
-          (operation === undefined || operation === "help")) ||
-        options.some((arg) => {
-          return arg === "--help" || arg === "-h";
-        });
-      return helpRequested
-        ? desktop.computerUseCommandForHelp()
-        : desktop.computerUseCommand;
-    },
-  },
-  {
-    name: "pipe",
-    description:
-      "Stream files and ports between the sandbox and a Desktop computer",
     load: async () => {
-      return (await import("./commands/pipe")).pipeCommand;
+      return (await import("./commands/computer-use")).computerUseCommand;
     },
   },
   {

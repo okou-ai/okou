@@ -1199,16 +1199,18 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
       for (const expectedSnippet of [
         "okou ssh host list --json",
-        "okou ssh exec",
+        "okou ssh check",
         "okou ssh session",
-        "okou ssh upload",
-        "okou ssh download",
         "okou ssh --help",
         "the relevant subcommand's `--help` before use",
         "okou ssh diagnose",
         "okou vnc diagnose",
         "okou remote list --json",
         "okou remote request-access",
+        "okou remote exec",
+        "`--stdin`",
+        "okou remote upload",
+        "okou remote download",
       ]) {
         expect(prompt).toContain(expectedSnippet);
       }

@@ -124,7 +124,6 @@ export function createWebThreadPrompt(
           threadId: pickedEvent.chatThreadId,
           context: {
             projectContext: buildProjectContext(projectContext),
-            computerUseHostDisplayName: null,
             integrationNote: resolveIntegrationNotePrompt({
               triggerSource,
               featureSwitchContext,

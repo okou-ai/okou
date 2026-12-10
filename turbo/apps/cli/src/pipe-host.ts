@@ -1,4 +1,4 @@
-// Self-contained `okou pipe` host for a user's computer. `okou pipe forward`
+// Self-contained `okou pipe` host for a user's computer. `okou remote`
 // copies this bundle through Desktop Shell and passes the signed pipe URL over
 // stdin (never in process argv); it needs only Node.js 22+ and exits when the
 // pipe closes.

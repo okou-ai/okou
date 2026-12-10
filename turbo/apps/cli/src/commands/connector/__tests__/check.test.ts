@@ -1111,9 +1111,8 @@ describe("okou connector check command", () => {
         "Computer Use access is not managed as a connector permission.",
       );
       expect(getOutput()).toContain("okou remote list --json");
-      expect(getOutput()).toContain(
-        "With Remote Devices disabled, select the Computer Use host",
-      );
+      expect(getOutput()).toContain("okou remote request-access");
+      expect(getOutput()).toContain("okou remote commands");
       expect(getOutput()).not.toContain("Step 1");
     });
 

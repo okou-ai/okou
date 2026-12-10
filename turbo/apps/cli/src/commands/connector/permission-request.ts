@@ -11,7 +11,6 @@ import {
 } from "./browser-guidance";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { createBrowserAuthorizationRequest } from "../../lib/api/domains/browser";
-import { createComputerUseAuthorizationRequest } from "../../lib/api/domains/computer-use";
 import { getOkouToken } from "../../lib/okou-env";
 import {
   currentPermissionCallbackThread,
@@ -127,60 +126,11 @@ function printPermissionRequestMessage(args: {
   );
 }
 
-function printComputerUseAuthorizationLink(args: {
-  readonly authorizationUrl: string;
-  readonly expiresAt: string;
-}): void {
-  console.log(
-    "Computer Use needs an Okou Desktop host selected before a run starts.",
-  );
-  console.log(
-    "Ask the user to authorize a host for future runs in this chat or Slack thread:",
-  );
-  console.log(args.authorizationUrl);
-  console.log(
-    `This link expires at ${args.expiresAt}. Existing run tokens cannot be upgraded in place; start a new run after authorization.`,
-  );
-}
-
-async function printComputerUsePermissionRequestMessage(
+function printComputerUsePermissionRequestMessage(
   callbackPrompt: string | undefined,
-): Promise<void> {
+): void {
   finalizePermissionActionUrl(new URL("https://app.okou.ai"), callbackPrompt);
-  if (!getOkouToken()) {
-    printComputerUsePermissionGuidance();
-    return;
-  }
-
-  try {
-    const request = await createComputerUseAuthorizationRequest();
-    printComputerUseAuthorizationLink({
-      authorizationUrl: finalizePermissionActionUrl(
-        new URL(request.authorizationUrl),
-        callbackPrompt,
-      ),
-      expiresAt: request.expiresAt,
-    });
-    if (callbackPrompt !== undefined) printCallbackTurnInstruction();
-  } catch (error) {
-    if (error instanceof ApiRequestError) {
-      if (
-        error.status === 409 &&
-        error.code === "REMOTE_DEVICE_ACCESS_REQUIRED"
-      ) {
-        console.log(error.message);
-        return;
-      }
-      console.log(
-        `Computer Use authorization link unavailable: ${error.message}`,
-      );
-      printComputerUsePermissionGuidance();
-      return;
-    }
-    const message = error instanceof Error ? error.message : "Unknown error";
-    console.log(`Computer Use authorization link unavailable: ${message}`);
-    printComputerUsePermissionGuidance();
-  }
+  printComputerUsePermissionGuidance();
 }
 
 function printBrowserAuthorizationLink(args: {
@@ -418,7 +368,7 @@ accounts never resets permissions. Browser/Computer Use consent remains separate
             permission: opts.permission,
           })
         ) {
-          await printComputerUsePermissionRequestMessage(opts.callbackPrompt);
+          printComputerUsePermissionRequestMessage(opts.callbackPrompt);
           return;
         }
 
