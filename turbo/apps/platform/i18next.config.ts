@@ -28,7 +28,6 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
-      "chat.capabilityHome.quickActions.catalog.*",
       // Host review cards select effects, states and blockers at runtime.
       "hostAuthorization.effect.*",
       "hostAuthorization.status.*",

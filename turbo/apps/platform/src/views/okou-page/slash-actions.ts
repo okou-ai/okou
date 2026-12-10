@@ -1,4 +1,3 @@
-import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 // The chat actions the slash menu offers when the slash-actions switch is on.
@@ -69,7 +68,6 @@ import {
 } from "./components/model-provider-picker.tsx";
 
 export interface SlashAction {
-  readonly brand?: PublicConnectorCatalogIcon;
   readonly id: string;
   readonly Icon: LucideIcon;
   readonly label: string;

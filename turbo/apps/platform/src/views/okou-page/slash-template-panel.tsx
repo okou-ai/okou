@@ -15,7 +15,6 @@ import { SlashWorkflowName, slashWorkflowOptionId } from "./slash-workflow.tsx";
 import { ROUTES } from "../../signals/route-paths.ts";
 import type { ComposerSlashWorkflowMatch } from "../../signals/okou-page/workflow-composer-domain.ts";
 import { Link } from "../router/link.tsx";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import type { SlashAction } from "./slash-actions.ts";
 
 // The overview lists the four most recent workflows and reveals the rest in
@@ -55,7 +54,6 @@ function workflowSummary(description: string): string {
 interface SlashTemplatePanelProps {
   /** The capability and chat actions indexed before the workflows. */
   readonly actions: readonly SlashAction[];
-  readonly quickActions: readonly SlashAction[];
   readonly workflows: readonly ComposerSlashWorkflowMatch[];
   readonly workflowsLoading: boolean;
   readonly collapseWorkflows: boolean;
@@ -441,21 +439,8 @@ export function SlashActionRow({
       }}
       onClick={onOpen ?? action.run}
     >
-      {action.brand ? (
-        <ConnectorIcon icon={action.brand} size={16} loading="eager" />
-      ) : (
-        <Icon
-          size={16}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden
-        />
-      )}
-      <span
-        className={cn(
-          "min-w-0 flex-1",
-          action.brand ? "break-words" : "truncate",
-        )}
-      >
+      <Icon size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">
         {action.label}
         {action.hint && (
           <>
@@ -485,15 +470,11 @@ function SlashPanelActionList({
   selectedIndex,
   reversed,
   onPreview,
-  offset = 0,
-  heading,
 }: Pick<
   SlashTemplatePanelProps,
   "actions" | "selectedIndex" | "reversed" | "onPreview"
 > & {
   readonly markedIndex: number;
-  readonly offset?: number;
-  readonly heading?: string;
 }) {
   const { t } = useTranslation();
   if (actions.length === 0) {
@@ -502,17 +483,16 @@ function SlashPanelActionList({
   return (
     <div>
       <SectionLabel>
-        {heading ??
-          t(($) => {
-            return $.chat.composer.slashActions.actions;
-          })}
+        {t(($) => {
+          return $.chat.composer.slashActions.actions;
+        })}
       </SectionLabel>
       <div className="px-1">
         {(reversed ? [...actions].reverse() : actions).map(
           (action, visualIndex) => {
-            const index =
-              offset +
-              (reversed ? actions.length - 1 - visualIndex : visualIndex);
+            const index = reversed
+              ? actions.length - 1 - visualIndex
+              : visualIndex;
             return (
               <SlashActionRow
                 key={action.id}
@@ -532,7 +512,6 @@ function SlashPanelActionList({
 
 export function SlashTemplatePanel({
   actions,
-  quickActions,
   workflows,
   workflowsLoading,
   collapseWorkflows,
@@ -549,7 +528,6 @@ export function SlashTemplatePanel({
   onSelectWorkflow,
   workflowOptionId,
 }: SlashTemplatePanelProps) {
-  const { t } = useTranslation();
   // Pointer marking is separate from the keyboard's selected row.
   const markedIndex = previewIndex ?? selectedIndex;
   const actionSection = (
@@ -614,17 +592,6 @@ export function SlashTemplatePanel({
           {reversed
             ? [workflowSection, actionSection]
             : [actionSection, workflowSection]}
-          <SlashPanelActionList
-            actions={quickActions}
-            offset={headCount + workflows.length}
-            heading={t(($) => {
-              return $.chat.capabilityHome.quickActions.title;
-            })}
-            markedIndex={markedIndex}
-            selectedIndex={selectedIndex}
-            reversed={false}
-            onPreview={onPreview}
-          />
         </div>
       </div>
     </div>

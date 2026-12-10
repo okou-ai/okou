@@ -22,7 +22,6 @@ export const connectorCatalogContract: ClientDescriptor<
     path: "/api/connector-catalog/status",
     statuses: {
       200: true,
-      400: true,
       401: true,
       403: true,
       503: true,

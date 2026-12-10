@@ -1,16 +1,8 @@
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  LayoutGrid,
-  Route,
-  Shapes,
-  Telescope,
-  UserRoundSearch,
-} from "lucide-react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { Route, Shapes, Telescope, UserRoundSearch } from "lucide-react";
 import type { HomeCapability } from "../../signals/okou-page/composer-home.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -33,14 +25,7 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   const { t } = useTranslation();
   const open = useSet(signals.taskChips.home.openCapability$);
   const focusEditor = useSet(signals.editor.focus$);
-  const selectQuickActionTool = useSet(
-    signals.connectorCompletion.quickActions.selectTool$,
-  );
   const pageSignal = useGet(pageSignal$);
-  const quickActionsEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ComposerQuickActions
-    ] === true;
   const labels = {
     search: t(($) => {
       return $.chat.capabilityHome.search.title;
@@ -51,17 +36,11 @@ export function useComposerCapabilities(signals: ComposerSignals) {
     create: t(($) => {
       return $.chat.capabilityHome.create.title;
     }),
-    quickActions: t(($) => {
-      return $.chat.capabilityHome.quickActions.title;
-    }),
   };
   const workflow = t(($) => {
     return $.chat.taskChips.tasks.workflow;
   });
   const activate = async (capability: HomeCapability) => {
-    if (capability === "quickActions") {
-      selectQuickActionTool(null);
-    }
     await open(capability, pageSignal);
     focusEditor();
   };
@@ -99,16 +78,5 @@ export function useComposerCapabilities(signals: ComposerSignals) {
       keywords: ["workflow"],
       run: run("workflow"),
     },
-    ...(quickActionsEnabled
-      ? [
-          {
-            id: "quickActions",
-            Icon: LayoutGrid,
-            label: labels.quickActions,
-            keywords: ["quick", "actions", "tools"],
-            run: run("quickActions"),
-          } as const,
-        ]
-      : []),
   ] as const;
 }
