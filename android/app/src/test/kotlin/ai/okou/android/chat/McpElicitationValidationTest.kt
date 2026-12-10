@@ -1,9 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -147,6 +149,83 @@ class McpElicitationValidationTest {
         for ((expected, value) in inputs) {
             assertEquals(if (expected == "-0") "0" else expected, formatElicitationNumber(value))
         }
+    }
+
+    @Test
+    fun validatesEmailDateAndCollectionBounds() {
+        val schema =
+            elicitationFixtureRequest(
+                    """
+                    "email":{"type":"string","format":"email"},
+                    "day":{"type":"string","format":"date"},
+                    "code":{"type":"string","minLength":3,"maxLength":6},
+                    "tags":{"type":"array","minItems":2,"maxItems":3,"items":{"type":"string","enum":["a","b","c","d"]}}
+                    """
+                        .trimIndent(),
+                    """"email","code"""",
+                )
+                .payload
+                .schema
+        val valid =
+            validateElicitationDraft(
+                schema,
+                json("""{"email":"user@example.com","day":"2024-02-29","code":"OKOU","tags":[]}"""),
+            )
+        assertTrue(valid.issues.isEmpty())
+        assertEquals(
+            json("""{"email":"user@example.com","day":"2024-02-29","code":"OKOU"}"""),
+            valid.content,
+        )
+        val invalid =
+            validateElicitationDraft(
+                schema,
+                json(
+                    """{"email":"user'@example.com","day":"2026-02-29","code":"OK","tags":["a"]}""",
+                ),
+            )
+        assertEquals(ElicitationIssueCode.InvalidFormat, invalid.issues["email"]?.code)
+        assertEquals(ElicitationStringFormat.Email, invalid.issues["email"]?.format)
+        assertEquals(ElicitationIssueCode.InvalidFormat, invalid.issues["day"]?.code)
+        assertEquals(ElicitationStringFormat.Date, invalid.issues["day"]?.format)
+        assertEquals(ElicitationIssueCode.StringTooShort, invalid.issues["code"]?.code)
+        assertEquals("3", invalid.issues["code"]?.limit)
+        assertEquals(ElicitationIssueCode.TooFewOptions, invalid.issues["tags"]?.code)
+        assertEquals("2", invalid.issues["tags"]?.limit)
+        val tooMany =
+            validateElicitationDraft(
+                schema,
+                json("""{"email":"a@b.co","code":"OKOU","tags":["a","b","c","d"]}"""),
+            )
+        assertEquals(ElicitationIssueCode.TooManyOptions, tooMany.issues["tags"]?.code)
+        assertEquals("3", tooMany.issues["tags"]?.limit)
+    }
+
+    @Test
+    fun formatsSingleFieldDefaultSubjectAndEscapesFencedContent() {
+        val raw =
+            """{"v":1,"message":"Provide code","requestedSchema":{"type":"object","properties":{"snippet":{"type":"string","title":"Code\nsnippet"}}}}"""
+        val link =
+            "/elicitation/$ElicitationTestId?payload=${raw.encodeUtf8().base64Url().trimEnd('=')}&threadId=$CHAT_PERSONAL"
+        val request =
+            (classifyConversationActionUrl(link, ConversationActionContext(CHAT_PERSONAL))
+                    as ConversationActionBlock.Elicitation)
+                .request
+        val wire =
+            formatElicitationIntentMessage(
+                request,
+                json("""{"snippet":"line1\n```js\nalert(1)\n```"}"""),
+            )
+        assertTrue(
+            wire.startsWith(
+                """Submitted response for "form request": line1 ```js alert(1) ```.""",
+            ),
+        )
+        assertEquals(
+            json(
+                """{"elicitationId":"$ElicitationTestId","action":"accept","content":{"snippet":"line1\n```js\nalert(1)\n```"}}""",
+            ),
+            json(wire.lines()[3]),
+        )
     }
 
     private fun json(input: String) = Json.parseToJsonElement(input).jsonObject

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,11 +22,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.*
@@ -147,11 +150,78 @@ class ElicitationActionCardTest {
         }
     }
 
-    private fun render(content: @Composable () -> Unit) {
+    @Test
+    fun sheetHandlesChoiceMenuCheckboxesAndClearControls() {
+        val form =
+            elicitationFixtureRequest(
+                """
+                "region":{"type":"string","title":"Region","enum":["us","eu","ap","sa","af"],"enumNames":["US","EU","APAC","SA","Africa"]},
+                "tags":{"type":"array","title":"Tags","items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}},
+                "notify":{"type":"boolean","title":"Notify me"}
+                """
+                    .trimIndent(),
+                """"region","tags"""",
+            )
+        render { ElicitationActionCard(form, "card") }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        compose.onNodeWithText("Select an option").performScrollTo().performClick()
+        await("APAC")
+        compose.onNodeWithText("APAC").performClick()
+        compose.onNodeWithText("Work").performScrollTo().performClick()
+        compose.onNodeWithText("Home").performScrollTo().performClick()
+        compose.onNodeWithText("Notify me").performScrollTo().performClick()
+        compose.onNodeWithText("Clear").performScrollTo().performClick()
+        compose.onNodeWithText("Submit").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val prompt = api.writes.single().prompt.orEmpty()
+            assertTrue(prompt.contains(""""region":"ap""""))
+            assertTrue(prompt.contains(""""tags":["work","home"]"""))
+            assertFalse(prompt.contains(""""notify""""))
+        }
+    }
+
+    @Test
+    fun unconfirmedSheetWriteUsesCheckStatusBeforeAllowingRetry() {
+        val form =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"}""",
+                """"name"""",
+            )
+        render { ElicitationActionCard(form, "card") }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+        compose.onNodeWithText("Submit").performClick()
+        await("Check status")
+        compose.onNodeWithText("Check status").performClick()
+        await("Submit")
+        api.send = {}
+        compose.onNodeWithText("Submit").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            assertEquals(2, api.writes.size)
+            assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
+        }
+    }
+
+    @Test
+    fun disabledFeatureShowsUnavailableCard() {
+        render(enabled = { false }) {
+            ElicitationActionCard(elicitationFixtureRequest(), "disabled")
+        }
+        await("Action unavailable")
+        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
+    }
+
+    private fun render(enabled: suspend () -> Boolean = { true }, content: @Composable () -> Unit) {
         val model =
             ElicitationActionModel(
                 api,
-                { true },
+                enabled,
                 MutableStateFlow(ConversationUiState()),
                 {},
                 { throw it },
