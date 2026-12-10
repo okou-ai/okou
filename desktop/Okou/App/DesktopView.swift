@@ -15,6 +15,9 @@ struct DesktopView: View {
   @State private var copiedLogId: String?
   @State private var expandedCommandLogId: String?
   @State private var copiedCommandLogId: String?
+  @State private var logsSidebarDragStartWidth: CGFloat?
+  @State private var logsSidebarDragWidth: CGFloat?
+  @State private var isHoveringLogsDivider = false
   var body: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
@@ -283,27 +286,84 @@ struct DesktopView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        HStack(spacing: 0) {
-          ScrollView {
-            LazyVStack(spacing: 2) {
-              ForEach(entries) { entry in
-                logRow(entry, selected: entry.id == selectedEntry?.id)
+        GeometryReader { geometry in
+          let dividerThickness = 1 / displayScale
+          let containerWidth = Double(geometry.size.width)
+          let sidebarWidth = CGFloat(
+            LogsSidebarLayout.clampedWidth(
+              Double(logsSidebarDragWidth ?? model.logsSidebarWidth),
+              containerWidth: containerWidth))
+          ZStack(alignment: .leading) {
+            HStack(spacing: 0) {
+              ScrollView {
+                LazyVStack(spacing: 2) {
+                  ForEach(entries) { entry in
+                    logRow(entry, selected: entry.id == selectedEntry?.id)
+                  }
+                }
+                .padding(8)
+              }
+              .frame(width: sidebarWidth)
+              .background(Color(red: 0.980, green: 0.976, blue: 0.969))
+
+              Rectangle()
+                .fill(
+                  (isHoveringLogsDivider || logsSidebarDragStartWidth != nil)
+                    ? foreground.opacity(0.22)
+                    : foreground.opacity(0.085)
+                )
+                .frame(width: dividerThickness)
+
+              if let selectedEntry {
+                logDetail(selectedEntry)
               }
             }
-            .padding(8)
+            .background(.white)
+
+            LogsSplitResizeHandle(
+              onDragStart: {
+                logsSidebarDragStartWidth = sidebarWidth
+                logsSidebarDragWidth = sidebarWidth
+              },
+              onDragChanged: { deltaX in
+                let start = logsSidebarDragStartWidth ?? sidebarWidth
+                logsSidebarDragWidth = CGFloat(
+                  LogsSidebarLayout.clampedWidth(
+                    Double(start + deltaX),
+                    containerWidth: containerWidth))
+              },
+              onDragEnded: { deltaX in
+                let start = logsSidebarDragStartWidth ?? sidebarWidth
+                let finalWidth = CGFloat(
+                  LogsSidebarLayout.clampedWidth(
+                    Double(start + deltaX),
+                    containerWidth: containerWidth))
+                logsSidebarDragStartWidth = nil
+                logsSidebarDragWidth = nil
+                model.setLogsSidebarWidth(finalWidth)
+              },
+              onDragCancelled: {
+                logsSidebarDragStartWidth = nil
+                logsSidebarDragWidth = nil
+              },
+              onDoubleClick: {
+                logsSidebarDragStartWidth = nil
+                logsSidebarDragWidth = nil
+                model.setLogsSidebarWidth(CGFloat(LogsSidebarLayout.defaultWidth))
+              },
+              onHoverChanged: { hovering in
+                isHoveringLogsDivider = hovering
+              }
+            )
+            .frame(width: 9, height: geometry.size.height)
+            .padding(.leading, max(0, sidebarWidth + dividerThickness / 2 - 4.5))
           }
-          .frame(width: 300)
-          .background(Color(red: 0.980, green: 0.976, blue: 0.969))
-
-          Rectangle()
-            .fill(foreground.opacity(0.085))
-            .frame(width: 1 / displayScale)
-
-          if let selectedEntry {
-            logDetail(selectedEntry)
+          .onDisappear {
+            logsSidebarDragStartWidth = nil
+            logsSidebarDragWidth = nil
+            isHoveringLogsDivider = false
           }
         }
-        .background(.white)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -945,5 +1005,138 @@ extension View {
     padding(10).frame(minHeight: 58).background(
       Color(red: 0.977, green: 0.980, blue: 0.984), in: RoundedRectangle(cornerRadius: 7)
     ).overlay { RoundedRectangle(cornerRadius: 7).stroke(foreground.opacity(0.08), lineWidth: 1) }
+  }
+}
+
+private struct LogsSplitResizeHandle: NSViewRepresentable {
+  let onDragStart: () -> Void
+  let onDragChanged: (CGFloat) -> Void
+  let onDragEnded: (CGFloat) -> Void
+  let onDragCancelled: () -> Void
+  let onDoubleClick: () -> Void
+  let onHoverChanged: (Bool) -> Void
+
+  func makeNSView(context: Context) -> LogsSplitResizeHandleView {
+    let view = LogsSplitResizeHandleView()
+    applyCallbacks(to: view)
+    return view
+  }
+
+  func updateNSView(_ nsView: LogsSplitResizeHandleView, context: Context) {
+    applyCallbacks(to: nsView)
+  }
+
+  private func applyCallbacks(to view: LogsSplitResizeHandleView) {
+    view.onDragStart = onDragStart
+    view.onDragChanged = onDragChanged
+    view.onDragEnded = onDragEnded
+    view.onDragCancelled = onDragCancelled
+    view.onDoubleClick = onDoubleClick
+    view.onHoverChanged = onHoverChanged
+  }
+}
+
+private final class LogsSplitResizeHandleView: NSView {
+  var onDragStart: (() -> Void)?
+  var onDragChanged: ((CGFloat) -> Void)?
+  var onDragEnded: ((CGFloat) -> Void)?
+  var onDragCancelled: (() -> Void)?
+  var onDoubleClick: (() -> Void)?
+  var onHoverChanged: ((Bool) -> Void)?
+
+  private var trackingArea: NSTrackingArea?
+  private var dragStartScreenX: CGFloat?
+  private var didDrag = false
+  private var isHovered = false
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.splitter)
+    setAccessibilityLabel("Resize logs sidebar")
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    addCursorRect(bounds, cursor: .resizeLeftRight)
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let existing = trackingArea { removeTrackingArea(existing) }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self,
+      userInfo: nil)
+    addTrackingArea(area)
+    trackingArea = area
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
+    if newWindow == nil {
+      dragStartScreenX = nil
+      didDrag = false
+      isHovered = false
+    }
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    isHovered = true
+    onHoverChanged?(true)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    isHovered = false
+    if dragStartScreenX == nil {
+      onHoverChanged?(false)
+    }
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2 {
+      dragStartScreenX = nil
+      didDrag = false
+      onDoubleClick?()
+      return
+    }
+    dragStartScreenX = NSEvent.mouseLocation.x
+    didDrag = false
+    NSCursor.resizeLeftRight.set()
+    onDragStart?()
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let startX = dragStartScreenX else { return }
+    didDrag = true
+    NSCursor.resizeLeftRight.set()
+    onDragChanged?(NSEvent.mouseLocation.x - startX)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard let startX = dragStartScreenX else { return }
+    let dragged = didDrag
+    dragStartScreenX = nil
+    didDrag = false
+    if dragged {
+      onDragEnded?(NSEvent.mouseLocation.x - startX)
+    } else {
+      onDragCancelled?()
+    }
+    let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+    isHovered = inside
+    onHoverChanged?(inside)
+    window?.invalidateCursorRects(for: self)
+    if !inside {
+      NSCursor.arrow.set()
+    }
   }
 }

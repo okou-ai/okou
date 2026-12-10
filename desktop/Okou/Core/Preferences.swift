@@ -48,3 +48,28 @@ public final class Preferences {
     values = updated
   }
 }
+
+public enum LogsSidebarLayout {
+  public static let preferenceKey = "logsSidebarWidth"
+  public static let defaultWidth: Double = 300
+  public static let minWidth: Double = 200
+  public static let minDetailWidth: Double = 360
+
+  public static func persistedWidth(from preferences: Preferences) -> Double {
+    guard let saved = preferences.number(preferenceKey), saved.isFinite else {
+      return defaultWidth
+    }
+    return max(minWidth, saved.rounded())
+  }
+
+  public static func clampedWidth(_ proposed: Double, containerWidth: Double) -> Double {
+    let target = proposed.isFinite ? proposed : defaultWidth
+    let maxAllowed: Double
+    if containerWidth.isFinite && containerWidth > 0 {
+      maxAllowed = max(minWidth, containerWidth - minDetailWidth)
+    } else {
+      maxAllowed = max(minWidth, target)
+    }
+    return min(maxAllowed, max(minWidth, target)).rounded()
+  }
+}

@@ -365,4 +365,28 @@ final class CommandLogEntryTests: XCTestCase {
     XCTAssertEqual(entries[2].command, "pnpm test\necho ok\necho done")
     XCTAssertTrue(entries[2].canExpandCommand)
   }
+
+  func testLogsSidebarLayoutClampsAndPersistsWidth() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let preferences = try Preferences(directory: dir)
+    XCTAssertEqual(LogsSidebarLayout.persistedWidth(from: preferences), LogsSidebarLayout.defaultWidth)
+
+    // Clamps to min sidebar width and preserves min detail width.
+    XCTAssertEqual(LogsSidebarLayout.clampedWidth(120, containerWidth: 1024), 200)
+    XCTAssertEqual(LogsSidebarLayout.clampedWidth(900, containerWidth: 1024), 664)
+    XCTAssertEqual(LogsSidebarLayout.clampedWidth(600, containerWidth: 840), 480)
+    XCTAssertEqual(LogsSidebarLayout.clampedWidth(432.6, containerWidth: 1600), 433)
+    XCTAssertEqual(LogsSidebarLayout.clampedWidth(.nan, containerWidth: 500), 200)
+    XCTAssertEqual(LogsSidebarLayout.clampedWidth(150, containerWidth: 0), 200)
+
+    try preferences.set(LogsSidebarLayout.preferenceKey, .number(440))
+    let reloaded = try Preferences(directory: dir)
+    XCTAssertEqual(LogsSidebarLayout.persistedWidth(from: reloaded), 440)
+
+    try reloaded.set(LogsSidebarLayout.preferenceKey, .number(80))
+    let clampedReload = try Preferences(directory: dir)
+    XCTAssertEqual(LogsSidebarLayout.persistedWidth(from: clampedReload), LogsSidebarLayout.minWidth)
+  }
 }

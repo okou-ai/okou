@@ -62,6 +62,7 @@ final class DesktopModel: ObservableObject {
   @Published var floatingPreviewEnabled = true
   @Published var showDiagnostics = false
   @Published var windowMode: WindowMode = .status
+  @Published var logsSidebarWidth: CGFloat = CGFloat(LogsSidebarLayout.defaultWidth)
   @Published var remoteActivityEntries: [CommandLogEntry] = []
   private var remoteActivityWatcher: RemoteActivityWatcher?
   private var remoteActivityRefreshTask: Task<Void, Never>?
@@ -122,6 +123,7 @@ final class DesktopModel: ObservableObject {
       rejected: preferences.bool("desktopUpdateRequired")
         && preferences.string("desktopRejectedVersion") == version)
     keepAwake = preferences.bool("keepAwakeEnabled")
+    logsSidebarWidth = CGFloat(LogsSidebarLayout.persistedWidth(from: preferences))
     let previewEnabled = preferences.bool("floatingPreviewEnabled", default: true)
     floatingPreviewEnabled = previewEnabled
     let preview = FloatingPreviewController(
@@ -451,6 +453,13 @@ final class DesktopModel: ObservableObject {
     windowMode = mode
     if mode == .logs { refreshRemoteActivity() }
     didChange?()
+  }
+  func setLogsSidebarWidth(_ width: CGFloat) {
+    let sanitized = CGFloat(LogsSidebarLayout.clampedWidth(Double(width), containerWidth: 0))
+    if logsSidebarWidth != sanitized {
+      logsSidebarWidth = sanitized
+    }
+    try? preferences.set(LogsSidebarLayout.preferenceKey, .number(Double(sanitized)))
   }
   func refreshRemoteActivity() {
     if remoteActivityWatcher?.isWatching != true {
