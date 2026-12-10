@@ -100,12 +100,6 @@ and [update check/download](../features/app-updates.md#check-and-download-states
 Forms reuse Save whenever the current edit can be submitted. Access and
 verification actions continue from their original feature controls.
 
-Manual status checks use the original operation and its bounded
-reconciliation path. Offer `Check status` for an unconfirmed send or delete
-or a queued or sending [mail draft](../features/conversation.md#mail-draft-review).
-Offer `Check original reset` for an unresolved [Codex usage reset](../features/conversation.md#cloud-browser-authorization-and-usage-resets).
-Keep new writes on the affected target unavailable during reconciliation.
-
 [For You custom directions](../features/for-you.md#directions-and-send-outcomes)
 use the shared backoff while checking an unresolved send. A definitive
 failure restores editing and the ordinary Send action with an actionless
@@ -270,7 +264,6 @@ write budget intact.
 | [Standalone Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                                       | Original Project ID in both flows to confirm creation without creating a duplicate.                                                                  |
 | [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                                                      | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts.                                                   |
 | [Share conversation](../features/conversation.md#share-conversation)                                                                                                                                                                                                             | Original share ID, selection, and audience. A resend keeps the original request.                                                                     |
-| [Mail draft send and delete](../features/conversation.md#mail-draft-review)                                                                                                                                                                                                    | Original draft status, including an Outlook readback after delete acknowledgment. Keep writes unavailable until the canonical result resolves the outcome.                           |
 | Codex usage reset from [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery), an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets), or [Model accounts](../features/settings.md#model-accounts-and-quota) | Original idempotency key for the same account, consuming at most one allowance across retries.                                                       |
 | [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                                               | Original OAuth or device-code attempt and its confirmed account                                                                                      |
 | [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets)                                                                                                                                                                          | Original request ID scoped to its source chat, with verified completion and authorization status.                                                    |
