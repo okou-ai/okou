@@ -145,17 +145,24 @@ describe("/api/feature-switches", () => {
     expect(updated.effectiveSwitches).toMatchObject({
       [realAgent]: false,
       [dummy]: false,
+      marketingPrefill: true,
       batchConnectorPermissions: true,
       memberConnectorAccountAccess: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
         ...Object.values(FeatureSwitchKey),
+        "marketingPrefill",
         "batchConnectorPermissions",
         "memberConnectorAccountAccess",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
+    const enabled = await accept(
+      api().enabled({ headers, extraHeaders: app }),
+      [200],
+    );
+    expect(enabled.body.enabled).toContain("marketingPrefill");
   });
 
   it("feature-switches-015 deletes the caller's overrides and organization keys without deleting a peer's personal override", async () => {
