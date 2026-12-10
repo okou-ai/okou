@@ -48,11 +48,11 @@ class ConversationShareMessageTest {
     fun assistantMarkdownPreservesReadableLabelsAndKeepsSelectionRowToggleable() {
         val markdown =
             """
-            Read the [release notes](https://example.org/releases), <https://example.org/changelog>, and [](https://example.org/docs).
+            Read the [release notes](https://example.org/releases), <https://example.org/changelog>, [](https://example.org/docs), [previous thread](/chats/11111111-2222-3333-4444-555555555555), and [mail draft](/mail/drafts/draft-1).
 
             Artifacts: [Q1 deck](/artifacts/ab12cd34ef.pdf), [/artifacts/ab12cd34ef.pdf](/artifacts/ab12cd34ef.pdf), and [](/api/web/file-url?file_id=f1&filename=budget.xlsx).
 
-            Images: ![Release chart](https://example.org/chart.png), ![](https://example.org/photo.png), ![](/api/web/file-url?file_id=f2&filename=diagram.png), [![Architecture](https://example.org/arch.png)](https://example.org/specs), and [![](https://example.org/thumb.png)](https://example.org/specs).
+            Images: ![Release chart](https://example.org/chart.png), ![](https://example.org/photo.png), ![](/api/web/file-url?file_id=f2&filename=diagram.png), ![](/api/web/file-url?file_id=f3), ![](/artifacts/ab12cd34ef), ![](/artifacts/ab12cd34ef.png), ![](/artifacts/ab12cd34ef.pdf), ![](https://cdn.okou.io/artifacts/user_1/dir/hero.png), [![Architecture](https://example.org/arch.png)](https://example.org/specs), and [![](https://example.org/thumb.png)](https://example.org/specs).
 
             | Item | Target |
             | --- | --- |
@@ -74,10 +74,11 @@ class ConversationShareMessageTest {
                 blocks = listOf(HistoryBlock(HistoryBlockKind.Text, markdown)),
                 sourceSeqId = 2L,
             )
+        var dark by mutableStateOf(false)
         var selected by mutableStateOf(false)
 
         compose.setContent {
-            OkouTheme(dark = false) {
+            OkouTheme(dark = dark) {
                 ConversationShareChoice(
                     message = message,
                     selected = selected,
@@ -87,9 +88,10 @@ class ConversationShareMessageTest {
         }
 
         val linksLine =
-            "Read the release notes, https://example.org/changelog, and https://example.org/docs."
+            "Read the release notes, https://example.org/changelog, https://example.org/docs, previous thread, and mail draft."
         val artifactsLine = "Artifacts: Q1 deck, ab12cd34ef.pdf, and budget.xlsx."
-        val imagesLine = "Images: Release chart, Image, diagram.png, Architecture, and Image."
+        val imagesLine =
+            "Images: Release chart, Image, diagram.png, Image, Image, Image, ab12cd34ef.pdf, hero.png, Architecture, and Image."
         val unsupportedLine = "Unsupported: Script (javascript:alert(1))."
 
         for (expected in listOf(linksLine, artifactsLine, imagesLine, unsupportedLine)) {
@@ -122,13 +124,38 @@ class ConversationShareMessageTest {
         compose
             .onNodeWithText("(/artifacts/", substring = true, useUnmergedTree = true)
             .assertDoesNotExist()
+        compose
+            .onNodeWithText("(/chats/", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+        compose
+            .onNodeWithText("(/mail/", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        fun assertAssistantForeground(isDark: Boolean, isSelected: Boolean) {
+            val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+            val expected = if (isSelected) palette.onSecondaryContainer else palette.onSurface
+            assertEquals(
+                expected,
+                textLayout(compose.onNodeWithText(linksLine, useUnmergedTree = true))
+                    .layoutInput
+                    .style
+                    .color,
+            )
+        }
 
         val row = compose.onNodeWithTag("conversation_share_choice_reply-markdown")
         row.assertIsOff()
+        assertAssistantForeground(isDark = false, isSelected = false)
         compose.onNodeWithText(linksLine, useUnmergedTree = true).performClick()
         row.assertIsOn()
-        compose.onNodeWithText(imagesLine, useUnmergedTree = true).performClick()
+        assertAssistantForeground(isDark = false, isSelected = true)
+        compose.runOnIdle { dark = true }
+        assertAssistantForeground(isDark = true, isSelected = true)
+        compose.onNodeWithText("Spec", useUnmergedTree = true).performClick()
         row.assertIsOff()
+        assertAssistantForeground(isDark = true, isSelected = false)
+        compose.onNodeWithText(imagesLine, useUnmergedTree = true).performClick()
+        row.assertIsOn()
     }
 
     @Test

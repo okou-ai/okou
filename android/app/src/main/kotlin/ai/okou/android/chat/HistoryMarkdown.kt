@@ -2206,11 +2206,19 @@ private fun renderHistoryMarkdownNode(
                     }
                 }
                 if (readOnlyImageLabel != null && images == null) {
-                    append(
-                        node.imageDescription().ifBlank {
-                            artifact?.defaultTitle ?: readOnlyImageLabel
-                        },
-                    )
+                    val fallbackLabel =
+                        when (artifact) {
+                            is MessageArtifact.AuthenticatedFile ->
+                                artifact.filename ?: readOnlyImageLabel
+                            is MessageArtifact.Reference ->
+                                if (artifact.mayRenderInlineMedia) readOnlyImageLabel
+                                else artifact.defaultTitle
+                            is MessageArtifact.PublishedFile,
+                            is MessageArtifact.PublishedSite,
+                            is MessageArtifact.HostedSite -> artifact.defaultTitle
+                            null -> readOnlyImageLabel
+                        }
+                    append(node.imageDescription().ifBlank { fallbackLabel })
                     return
                 }
                 visitChildren(node)
