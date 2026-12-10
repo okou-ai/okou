@@ -148,6 +148,9 @@ pub mod runners {
     /// Canonical complete-input Runner contract constant.
     pub const DISPATCH_MAX_VALIDITY_MS: u32 = 60000;
 
+    /// Canonical complete-input Runner contract constant.
+    pub const EPHEMERAL_TASK_MAX_BODY_BYTES: u32 = 131072;
+
     /// Maximum Guest stdout/stderr drain time after child exit.
     pub const GUEST_EXEC_OUTPUT_DRAIN_DEADLINE_MS: u64 = 5000;
 

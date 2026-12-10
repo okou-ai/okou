@@ -17,6 +17,12 @@ async fn single_flight_drains_duplicate_crashes_and_retries_startup_failure() {
     let (mut mitm, _) = MitmProxy::noop();
     let (tx, mut crash_rx) = mpsc::channel(1);
     let mut recovery = MitmRecovery::new();
+    assert!(!recovery.is_recovering());
+    recovery.on_crash();
+    assert!(
+        recovery.is_recovering(),
+        "admission closes during the initial backoff"
+    );
     tx.try_send(()).unwrap();
     recovery.restart_at = Some(Instant::now() + Duration::from_secs(60));
     let future_deadline = recovery.retry_deadline();
@@ -29,6 +35,10 @@ async fn single_flight_drains_duplicate_crashes_and_retries_startup_failure() {
     recovery.restart_at = Some(Instant::now() - Duration::from_secs(1));
     recovery.maybe_start(&mut mitm, &mut crash_rx);
     assert!(recovery.retry_deadline().is_none());
+    assert!(
+        recovery.is_recovering(),
+        "admission closes while replacement starts"
+    );
     assert_eq!(crash_rx.try_recv(), Err(mpsc::error::TryRecvError::Empty));
     let id = recovery.task.as_ref().unwrap().id();
     tx.try_send(()).unwrap();
@@ -66,6 +76,7 @@ async fn cancelled_wait_retains_in_flight_replacement() {
     tx.send(()).unwrap();
     recovery.wait(&mut mitm).await.unwrap();
     assert!(recovery.task.is_none());
+    assert!(!recovery.is_recovering());
     mitm.stop().await.unwrap();
 }
 

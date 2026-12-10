@@ -185,6 +185,203 @@ pub mod runners {
         }
     }
 
+    /// Private control DTOs for disposable Runner tasks.
+    pub mod ephemeral_tasks {
+        /// Workload execution limit independent of sandbox preparation.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct RequestLimits {
+            /// Maximum workload duration in milliseconds.
+            pub timeout_ms: u64,
+        }
+
+        /// One bounded workload input.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct RequestWorkloadFile {
+            /// Task-relative path with normal components.
+            pub path: String,
+            /// Standard base64 bytes.
+            pub content_base64: String,
+            /// Unix permission bits, 0600 or 0700.
+            pub mode: u32,
+        }
+
+        /// Input delivered to the Guest after host admission.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct RequestWorkload {
+            /// Absolute executable followed by literal arguments.
+            pub argv: Vec<String>,
+            /// Additional workload environment entries.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub env: Option<std::collections::BTreeMap<String, String>>,
+            /// Input files written under the task's working directory.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub files: Option<Vec<RequestWorkloadFile>>,
+        }
+
+        /// Upstream scheme supported by the host proxy.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        pub enum RequestEgressRuleScheme {
+            /// TLS to the named upstream.
+            #[serde(rename = "https")]
+            Https,
+        }
+
+        /// One rule with credentials that stay on the Runner host.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct RequestEgressRule {
+            /// HTTPS only.
+            pub scheme: RequestEgressRuleScheme,
+            /// Canonical DNS hostname.
+            pub host: String,
+            /// Exact destination port, defaulting to 443.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub port: Option<u16>,
+            /// Allowed uppercase HTTP methods.
+            pub methods: Vec<String>,
+            /// Allowed paths with component boundary matching.
+            pub path_prefixes: Vec<String>,
+            /// Host-only headers injected into matched requests.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub inject_headers:
+                Option<std::collections::BTreeMap<String, crate::SecretUtf8Text<8192>>>,
+            /// Headers stripped from matched requests.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub strip_headers: Option<Vec<String>>,
+        }
+
+        /// Policy installed in the Runner's host proxy.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct RequestEgress {
+            /// Allowed HTTPS destinations, checked in order.
+            pub rules: Vec<RequestEgressRule>,
+        }
+
+        /// Workload outputs to retain in the control response.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct RequestCapture {
+            /// Raw stdout byte cap. Zero drains without retaining.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub stdout_max_bytes: Option<u32>,
+            /// Raw stderr byte cap. Zero drains without retaining.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub stderr_max_bytes: Option<u32>,
+            /// Task-relative capture paths in priority order.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub files: Option<Vec<String>>,
+        }
+
+        /// Official Runner request for one disposable, non-Run workload.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct Request {
+            /// Canonical task UUID.
+            pub task_id: String,
+            /// Workload execution budget.
+            pub limits: RequestLimits,
+            /// Literal arguments, environment and task-relative inputs.
+            pub workload: RequestWorkload,
+            /// Host-only TCP/HTTPS proxy policy and credential injection.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub egress: Option<RequestEgress>,
+            /// Optional output limits and task-relative paths.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub capture: Option<RequestCapture>,
+        }
+
+        /// Workload outcome reported by the Guest helper.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        pub enum ResponseStatus {
+            /// The workload exited within its budget.
+            #[serde(rename = "completed")]
+            Completed,
+            /// The helper terminated the workload at its deadline.
+            #[serde(rename = "timed_out")]
+            TimedOut,
+        }
+
+        /// One retained file capture.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseFile {
+            /// Task-relative capture path.
+            pub path: String,
+            /// Standard base64 bytes, or null if missing.
+            pub content_base64: Option<String>,
+            /// Whether the retained bytes were clipped.
+            pub truncated: bool,
+        }
+
+        /// One admitted proxy request, excluding headers and query.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgressRequest {
+            /// Matched DNS hostname.
+            pub host: String,
+            /// Matched HTTP method.
+            pub method: String,
+            /// Request path, without query.
+            pub path: String,
+            /// Observed HTTP status, or null without a response.
+            pub status: Option<u64>,
+        }
+
+        /// Bounded host-side proxy observations.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgress {
+            /// Admitted requests in observed order.
+            pub requests: Vec<ResponseEgressRequest>,
+            /// Whether admitted requests exceeded the observation cap.
+            pub requests_truncated: bool,
+            /// Number of denied requests, saturating at the proxy limit.
+            pub denied_count: u64,
+        }
+
+        /// Host-side timings for one admitted workload.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseTimings {
+            /// Elapsed time through the teardown attempt.
+            pub total_ms: u64,
+            /// Elapsed setup before Guest execution.
+            pub sandbox_ready_ms: u64,
+            /// Elapsed Guest execution including output capture.
+            pub exec_ms: u64,
+        }
+
+        /// Bounded outcome after a disposable workload has stopped.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct Response {
+            /// Canonical UUID of the request.
+            pub task_id: String,
+            /// Whether the workload settled within its execution budget.
+            pub status: ResponseStatus,
+            /// Process exit code when available.
+            pub exit_code: Option<i64>,
+            /// Retained standard output, decoded as UTF-8 with replacement.
+            pub stdout: String,
+            /// Retained standard error, decoded as UTF-8 with replacement.
+            pub stderr: String,
+            /// Whether standard output capture was incomplete.
+            pub stdout_truncated: bool,
+            /// Whether standard error capture was incomplete.
+            pub stderr_truncated: bool,
+            /// File captures in request order.
+            pub files: Vec<ResponseFile>,
+            /// Observed proxy traffic, or null without a cleanup receipt.
+            pub egress: Option<ResponseEgress>,
+            /// Elapsed durations in milliseconds.
+            pub timings: ResponseTimings,
+        }
+    }
+
     /// Run-scoped DTOs exchanged between runners, guests, and the API.
     pub mod runs {
         /// API-owned provider configuration forwarded to Codex in the sandbox.

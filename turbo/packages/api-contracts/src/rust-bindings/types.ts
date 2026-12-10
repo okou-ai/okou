@@ -26,6 +26,7 @@ import {
   webhookStoragesPrepareContract,
 } from "../contracts/webhooks";
 import { browserTypeBindings } from "./browser-types";
+import { ephemeralTaskTypeBindings } from "./ephemeral-task-types";
 import { sshTypeBindings } from "./ssh-types";
 import { vncTypeBindings } from "./vnc-types";
 
@@ -78,6 +79,10 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["runners", "vnc"],
     rustDoc: ["Private Runner VNC credentials and current authorization DTOs."],
+  },
+  {
+    rustModulePath: ["runners", "ephemeral_tasks"],
+    rustDoc: ["Private control DTOs for disposable Runner tasks."],
   },
   {
     rustModulePath: ["runners"],
@@ -242,6 +247,7 @@ export const rustTypeBindings = [
     ],
   },
   ...browserTypeBindings,
+  ...ephemeralTaskTypeBindings,
   ...sshTypeBindings,
   ...vncTypeBindings,
   {

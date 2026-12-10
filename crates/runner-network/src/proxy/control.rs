@@ -21,7 +21,7 @@ use super::registry_application::{
     observer::{ObservationTask, PendingObservation},
 };
 
-const MAX_FRAME_BYTES: usize = 64 * 1024;
+pub(super) const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub(super) const SOCKET_NAME: &str = "control.sock";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +157,51 @@ pub(super) fn is_busy(error: &io::Error) -> bool {
             .and_then(|error| error.downcast_ref::<ErrorCode>()),
         Some(ErrorCode::Busy)
     )
+}
+
+/// A correlated rejection from the addon occurred before it committed the operation.
+pub(super) fn rejected_without_mutation(error: &io::Error) -> bool {
+    matches!(
+        error
+            .get_ref()
+            .and_then(|error| error.downcast_ref::<ErrorCode>()),
+        Some(
+            ErrorCode::InvalidRequest
+                | ErrorCode::StaleGeneration
+                | ErrorCode::UnknownMethod
+                | ErrorCode::Busy
+                | ErrorCode::NotReady
+        )
+    )
+}
+
+/// Production launch and request identities are both canonical UUIDs.
+pub(super) fn request_fits_frame(method: &str, params: impl Serialize) -> bool {
+    struct FrameBudget(usize);
+    impl io::Write for FrameBudget {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0 = self
+                .0
+                .checked_sub(bytes.len())
+                .ok_or_else(|| invalid("addon control request exceeds frame limit"))?;
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let id = Uuid::nil().to_string();
+    serde_json::to_writer(
+        FrameBudget(MAX_FRAME_BYTES),
+        &Request {
+            request_id: &id,
+            generation: &id,
+            method,
+            params,
+        },
+    )
+    .is_ok()
 }
 
 #[derive(Deserialize)]

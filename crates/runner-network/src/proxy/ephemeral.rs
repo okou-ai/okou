@@ -7,6 +7,7 @@ use std::net::Ipv4Addr;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::control::{self, ControlHandle, ControlTarget};
 
@@ -28,7 +29,7 @@ pub struct EphemeralEgressRule {
     pub methods: Vec<String>,
     pub path_prefixes: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub inject_headers: BTreeMap<String, String>,
+    pub inject_headers: BTreeMap<String, Zeroizing<String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub strip_headers: Vec<String>,
 }
@@ -98,6 +99,35 @@ impl MitmEphemeralControl {
             control: control.clone(),
             target: control.target()?,
         })
+    }
+
+    /// Check the registration's independent control-frame budget at intake.
+    pub fn registration_fits_frame(ttl_ms: u32, rules: &[EphemeralEgressRule]) -> bool {
+        control::request_fits_frame(
+            "ephemeral.register",
+            RegisterParams {
+                identity: TaskIdentity {
+                    task_id: Uuid::nil(),
+                    // Use the longest representation before the VM has an address.
+                    client_ip: Ipv4Addr::BROADCAST,
+                },
+                ttl_ms,
+                egress: EgressPolicy { rules },
+            },
+        )
+    }
+
+    /// A verified replacement implies the old proxy exited before it started.
+    /// A withdrawn control target alone does not prove process exit.
+    pub fn has_replacement(&self) -> bool {
+        self.control
+            .target()
+            .is_some_and(|target| target != self.target)
+    }
+
+    /// True only for an explicit rejection, never a transport or receipt error.
+    pub fn registration_was_rejected(error: &io::Error) -> bool {
+        control::rejected_without_mutation(error)
     }
 
     /// Registers before the guest workload starts. A lost receipt leaves the
