@@ -356,14 +356,6 @@ internal constructor(
                 ?.let { ComposerTarget(projectId = key.removePrefix("new:").ifEmpty { null }) }
         }
 
-    internal fun pendingNewChats(): List<ProvisionalChat> =
-        journal?.entries.orEmpty().entries.toList().asReversed().mapNotNull { (key, entry) ->
-            if (key.startsWith(SuggestionDraftPrefix)) return@mapNotNull null
-            val pending = entry.pending ?: return@mapNotNull null
-            val create = pending.create ?: return@mapNotNull null
-            ProvisionalChat(pending.threadId, create.projectId)
-        }
-
     fun canSend(target: ComposerTarget): Boolean {
         val entry = entry(target)
         val draftKey = draftKey(target)

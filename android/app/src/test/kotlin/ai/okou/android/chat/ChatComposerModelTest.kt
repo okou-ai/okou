@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.TestOkouApplication
@@ -1100,6 +1101,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val model = create(false, identity)
             val threadId = checkNotNull(existing.threadId)
             val target = ComposerTarget(suggestionId = "card")
+            model.edit(target, "Direction")
             val observations = mutableListOf<Pair<String, String>>()
             service.write = {
                 if (service.requests.size == 1) throw ApiFailure.Http(503, null, null, 7)
@@ -1240,6 +1242,130 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             model.uiState.value.entry(existing).receipt!!.disposition,
         )
     }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() {
+    @Test
+    fun presetRetriesTheFrozenInputAfterCheckingItsStatus() = check { service, _, create ->
+        val model = create(false, identity)
+        val target = ComposerTarget(suggestionId = "card")
+        val accept = service.write
+        val observations = mutableListOf<Pair<String, String>>()
+        service.write = { request ->
+            if (service.requests.size == 1) throw ApiFailure.Http(503, null, null, 7)
+            assertEquals(listOf(request.threadId to request.clientEventId), observations)
+            accept(request)
+        }
+        service.read = { thread, event ->
+            observations += thread to event
+            InputObservation(thread, event, null)
+        }
+
+        val result = async {
+            model.sendSuggestion(target, null, "Recommendation", "preset") {
+                listOf(textDraftPart("Follow the recommendation"))
+            }
+        }
+        runCurrent()
+        val original = service.requests.single()
+        advanceTimeBy(6_999)
+        runCurrent()
+        assertEquals(listOf(original), service.requests)
+        assertTrue(observations.isEmpty())
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(result.isCompleted)
+        assertEquals(TextDisposition.Accepted, result.await()?.disposition)
+        assertEquals(listOf(original, original), service.requests)
+        assertEquals(1, service.creates.size)
+        assertEquals(listOf(original), service.accepted.values.toList())
+    }
+
+    @Test
+    fun presetUsesTheReadReceiptAfterLosingAnAcceptedResponse() = check { service, _, create ->
+        val model = create(false, identity)
+        val target = ComposerTarget(suggestionId = "card")
+        service.write = { request ->
+            service.accepted[checkNotNull(request.clientEventId)] = request
+            throw ApiFailure.Network(IOException("Response was disconnected"))
+        }
+
+        val result = async {
+            model.sendSuggestion(target, null, "Recommendation", "preset") {
+                listOf(textDraftPart("Follow the recommendation"))
+            }
+        }
+        runCurrent()
+        val original = service.requests.single()
+        advanceTimeBy(3_000)
+        runCurrent()
+
+        assertTrue(result.isCompleted)
+        assertEquals(
+            TextReceipt(
+                checkNotNull(original.threadId),
+                checkNotNull(original.clientEventId),
+                TextDisposition.Queued,
+            ),
+            result.await(),
+        )
+        assertEquals(listOf(original), service.requests)
+        assertEquals(1, service.creates.size)
+    }
+
+    @Test
+    fun restoredPresetWithUnknownDispatchTimeCanConfirmButCannotReplay() =
+        check { service, store, create ->
+            val target = ComposerTarget(suggestionId = "card")
+            val eventId = CHAT_EVENT
+            val prompt = "Follow the recommendation"
+            val input =
+                SendRequestVariant1(
+                    prompt = prompt,
+                    threadId = CHAT_PERSONAL,
+                    clientEventId = eventId,
+                    userMessage = wireMessage(listOf(textDraftPart(prompt))),
+                    hasTextContent = true,
+                )
+            val pending = PendingText(eventId, CHAT_PERSONAL, null, input, TextStage.Sending)
+            store
+                .persist(
+                    identity,
+                    ComposerJournal(
+                        format = 5,
+                        entries =
+                            mapOf(
+                                target.key to
+                                    ComposerEntry(pending = pending, suggestionOption = "preset"),
+                            ),
+                    ),
+                )
+                .await()
+            val model = create(false, identity)
+
+            val result = async {
+                model.sendSuggestion(target, null, "Recommendation", "preset") {
+                    error("A restored attempt must use its saved input")
+                }
+            }
+            runCurrent()
+            assertFalse(result.isCompleted)
+            assertTrue(service.requests.isEmpty())
+
+            service.accepted[eventId] = input
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertTrue(result.isCompleted)
+            assertEquals(
+                TextReceipt(CHAT_PERSONAL, eventId, TextDisposition.Queued),
+                result.await(),
+            )
+            assertTrue(service.requests.isEmpty())
+        }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

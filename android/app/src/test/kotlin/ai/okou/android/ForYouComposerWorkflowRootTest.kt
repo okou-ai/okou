@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,6 +45,20 @@ import org.robolectric.shadows.ShadowDialog
 @Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouComposerWorkflowRootTest : ForYouRootFixture() {
+    @Test
+    fun acceptedDirectionRecordsItsWorkflowInRecentHistory() {
+        val workflows = ComposerWorkflowApiFixture(feed.composer)
+        workflows.recent = listOf(ComposerWorkflowApiFixture.ReviewId)
+        openDirection()
+        compose.onNodeWithTag("message_input").performTextInput("/release-check ")
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        compose.waitUntil(5_000) {
+            workflows.recent.first() == ComposerWorkflowApiFixture.ReleaseId
+        }
+        assertEquals(listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)), workflows.recentWrites)
+    }
+
     @Test
     fun composerTouchesKeepSuggestionsAndCardTouchesDismissWithoutChangingTheDraft() {
         ComposerWorkflowApiFixture(feed.composer)
