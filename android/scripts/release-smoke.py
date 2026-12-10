@@ -19,7 +19,7 @@ SERIAL = f"emulator-{PORT}"
 IMAGE = "system-images;android-35;default;x86_64"
 UI_DUMP = "/data/local/tmp/okou-release-smoke.xml"
 APP_DATA = f"/data/user/0/{PACKAGE}"
-UPDATE_STATE = "files/updates/state.json"
+UPDATE_STATE = "no_backup/updates/state.json"
 AUTH_HEADINGS = {
     "Couldn’t load your session or workspace",
     "Continue to Okou",
@@ -53,10 +53,10 @@ def seed_required_update(device, version, artifacts):
     device("shell", "am", "force-stop", PACKAGE)
     # Write the same state FileUpdateStore would restore after an upgrade-required response.
     command = (
-        f"cd {APP_DATA} && umask 077 && mkdir -p files/updates && "
+        f"cd {APP_DATA} && umask 077 && mkdir -p no_backup/updates && "
         f"printf '%s\\n' {shlex.quote(record)} > {UPDATE_STATE} && "
-        f'chown "$(stat -c %u:%g .)" files files/updates {UPDATE_STATE} && '
-        f"restorecon -F files files/updates {UPDATE_STATE}"
+        f'chown "$(stat -c %u:%g .)" no_backup no_backup/updates {UPDATE_STATE} && '
+        f"restorecon -F no_backup no_backup/updates {UPDATE_STATE}"
     )
     device("shell", "su", "0", "sh", "-c", shlex.quote(command))
     (artifacts / "required-update-fixture.json").write_text(record + "\n")
