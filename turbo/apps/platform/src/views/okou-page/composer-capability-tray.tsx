@@ -455,7 +455,7 @@ function KindTabsTray({
       </>
     );
   const close = (
-    <div className="ml-auto flex h-10 shrink-0 items-center pl-2">
+    <div className="ml-auto flex h-10 shrink-0 items-center pl-2 pr-4 sm:pr-5">
       {closeButton}
     </div>
   );
