@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1254.0](https://github.com/okou-ai/okou/compare/app-v0.1253.2...app-v0.1254.0) (2026-12-10)
+
+
+### Features
+
+* merge desktop workspace bindings into event-sourced projects ([#55408](https://github.com/okou-ai/okou/issues/55408)) ([e0feb1c](https://github.com/okou-ai/okou/commit/e0feb1ce0c35744ad444810dc0db8e9ff17f2973))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.11.0
+    * @okouai/core bumped to 8.933.0
+    * @okouai/ui bumped to 1.27.32
+
 ## [0.1253.2](https://github.com/okou-ai/okou/compare/app-v0.1253.1...app-v0.1253.2) (2026-12-10)
 
 

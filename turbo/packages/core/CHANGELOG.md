@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.933.0](https://github.com/okou-ai/okou/compare/core-v8.932.4...core-v8.933.0) (2026-12-10)
+
+
+### Features
+
+* merge desktop workspace bindings into event-sourced projects ([#55408](https://github.com/okou-ai/okou/issues/55408)) ([e0feb1c](https://github.com/okou-ai/okou/commit/e0feb1ce0c35744ad444810dc0db8e9ff17f2973))
+
+
+### Bug Fixes
+
+* **api:** filter subscription models by account permissions ([#55390](https://github.com/okou-ai/okou/issues/55390)) ([6bfa3b8](https://github.com/okou-ai/okou/commit/6bfa3b87c43d1dea8a15b5d1710939ae481c4269))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.11.0
+
 ## [8.932.4](https://github.com/okou-ai/okou/compare/core-v8.932.3...core-v8.932.4) (2026-12-10)
 
 

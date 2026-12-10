@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.13.0](https://github.com/okou-ai/okou/compare/api-v3.12.1...api-v3.13.0) (2026-12-10)
+
+
+### Features
+
+* merge desktop workspace bindings into event-sourced projects ([#55408](https://github.com/okou-ai/okou/issues/55408)) ([e0feb1c](https://github.com/okou-ai/okou/commit/e0feb1ce0c35744ad444810dc0db8e9ff17f2973))
+
+
+### Bug Fixes
+
+* **api:** filter subscription models by account permissions ([#55390](https://github.com/okou-ai/okou/issues/55390)) ([6bfa3b8](https://github.com/okou-ai/okou/commit/6bfa3b87c43d1dea8a15b5d1710939ae481c4269))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.11.0
+    * @okouai/core bumped to 8.933.0
+    * @okouai/db bumped to 3.6.0
+    * @okouai/pi-agent-runtime bumped to 1.54.12
+
 ## [3.12.1](https://github.com/okou-ai/okou/compare/api-v3.12.0...api-v3.12.1) (2026-12-10)
 
 
