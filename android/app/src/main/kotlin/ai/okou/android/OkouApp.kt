@@ -3301,6 +3301,12 @@ internal fun OkouApp(
                 !managingChatConnectors &&
                 !workflowGuardActive ->
                 WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::closeHubWorkflowDetail)
+            phonePage &&
+                searchActive &&
+                managingChatConnectors &&
+                selectedHubDetail == null &&
+                !workflowGuardActive ->
+                WorkspacePredictiveBackSpec(WorkspacePhonePane.Detail, ::closeSearch)
             phoneDetailReturnsToStart ->
                 WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::back)
             else -> null
@@ -3427,6 +3433,11 @@ internal fun OkouApp(
                         (chats != null && listWidth != null && !managingChatConnectors),
                 contextualHub = managingChatConnectors,
                 hubDetail = phoneHubDetailVisible,
+                composerKey =
+                    if (managingChatConnectors) chatConnectorVisit?.composerKey
+                    else activeComposerKey,
+                captureDetailBackPreview =
+                    newChat != null && detailConversationId == null && detailPage == mainDetailPage,
                 animateNavigation = animateNavigation,
                 predictiveBack = phonePredictiveBack,
                 startPreview = phoneStartPreview,

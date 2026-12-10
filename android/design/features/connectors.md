@@ -227,6 +227,16 @@ scroll body independently, and transition only the affected content.
    accounts for services with firewall rules. Returning from the full-window
    permissions page restores this service view and focuses that row.
 
+On phones, the contextual directory pushes from the conversation or new-chat
+draft and pops back with the 250ms
+[horizontal shared-axis transition](../shared/components.md#motion). Opening a
+connector detail pushes one level deeper. [Predictive Back](../shared/layout-and-navigation.md#primary-page-transitions)
+from the directory previews the originating draft when a safe snapshot is
+available and uses the themed background for confirmed or provisional
+conversations. Cancelling keeps the query, filters and list position.
+Completing returns to the same conversation or draft and restores the
+Connectors overview in Chat Options. Wide windows keep the two-pane layout.
+
 ### Access policy row
 
 Use the same Material 3 list geometry in the chat picker and the account panel.
@@ -335,6 +345,12 @@ directly to the input, restoring draft, caret and keyboard.
   to the trailing filter button and open the combined scope/category menu. Each
   focused chip stays fully visible outside the 16dp fade, and changing scope or
   category preserves the other filter and query.
+- On a phone, open `Manage connectors` from a conversation and from New Chat.
+  Check the push into the directory and into a connector detail. Return to
+  the directory and verify the query, filters, list position and opening row.
+  Cancel Back from the directory, then complete it and verify that Chat
+  Options returns to the Connectors overview. Check toolbar Back, RTL,
+  reduced motion, and the wide two-pane layout.
 - Connect with browser, device code, and protected code input.
   Verify provider links use Custom Tabs. Fail the browser launch and verify
   the error stays in the authorization panel. Verify the current attempt

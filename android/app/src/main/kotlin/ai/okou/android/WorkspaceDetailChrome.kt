@@ -191,6 +191,8 @@ internal fun WorkspaceTwoPaneLayout(
     modifier: Modifier = Modifier,
     contextualHub: Boolean = false,
     hubDetail: Boolean = false,
+    composerKey: String? = null,
+    captureDetailBackPreview: Boolean = false,
     animateNavigation: Boolean = true,
     predictiveBack: WorkspacePredictiveBackSpec? = null,
     startPreview: WorkspaceBackPreview? = null,
@@ -211,20 +213,22 @@ internal fun WorkspaceTwoPaneLayout(
         } else null
     val frame =
         rememberWorkspacePageFrame(
-            target,
+            WorkspacePhonePage(target, composerKey),
             viewport,
             enabled = animateNavigation && listWidth == null,
+            pageKey = WorkspacePhonePage::pane,
             predictiveBack = gesture,
-            direction = ::workspacePhoneDirection,
+            transition = ::workspacePhoneTransition,
         )
     val snapshots =
         rememberWorkspaceSnapshots(
             target,
-            frame.outgoing,
+            frame.outgoing?.pane,
             enabled = animateNavigation && listWidth == null,
             viewport = viewport,
             retainBackPreviews = listWidth == null,
-            captureBackPreview = target.start,
+            captureBackPreview =
+                target.start || (target == WorkspacePhonePane.Detail && captureDetailBackPreview),
             sharedBackPreview = startPreview,
             direction = frame.direction,
             underlayKey = gesture?.previousKey,
@@ -266,14 +270,25 @@ internal enum class WorkspacePhonePane(val start: Boolean) {
     HubDetail(false),
 }
 
-private fun workspacePhoneDirection(
-    from: WorkspacePhonePane,
-    to: WorkspacePhonePane,
-): WorkspacePageDirection? =
-    when {
-        from.start == to.start -> null
-        from == WorkspacePhonePane.ContextualHub && to == WorkspacePhonePane.Detail -> null
-        from == WorkspacePhonePane.Detail && to == WorkspacePhonePane.ContextualHub -> null
-        from.start -> WorkspacePageDirection.Push
-        else -> WorkspacePageDirection.Pop
-    }
+private data class WorkspacePhonePage(val pane: WorkspacePhonePane, val composerKey: String?)
+
+private fun workspacePhoneTransition(
+    from: WorkspacePhonePage,
+    to: WorkspacePhonePage,
+): WorkspacePageTransition? {
+    val direction =
+        when {
+            from.pane == WorkspacePhonePane.Detail && to.pane == WorkspacePhonePane.ContextualHub ->
+                WorkspacePageDirection.Push
+            from.pane == WorkspacePhonePane.ContextualHub &&
+                to.pane == WorkspacePhonePane.Detail -> {
+                // A search result can leave the contextual hub for a different conversation.
+                if (from.composerKey == null || from.composerKey != to.composerKey) return null
+                WorkspacePageDirection.Pop
+            }
+            from.pane.start == to.pane.start -> return null
+            from.pane.start -> WorkspacePageDirection.Push
+            else -> WorkspacePageDirection.Pop
+        }
+    return WorkspacePageTransition(direction)
+}

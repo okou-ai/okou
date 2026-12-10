@@ -1168,18 +1168,87 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
 )
 class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
     @Test
-    fun contextualHubKeepsItsPositionAndReturnsToChatOptionsOnRelease() {
+    fun contextualHubPredictiveBackRestoresTheNewChatDraftAndOptions() {
         openNewChat()
-        openOverview()
-        compose.onNodeWithTag("chat-connector-manage").performClick()
-        waitTag("connector_filter")
+        val draft = compose.onNodeWithTag("message_input")
+        draft.performTextInput("Keep this draft")
+        openContextualConnectors()
         val search = compose.onNodeWithTag("chat_search_query")
         val bounds = search.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
-        back.start()
+        back.assertShrinks(search)
+        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+        back.cancel()
         assertEquals(bounds, search.getUnclippedBoundsInRoot())
+        back.assertShrinks(search)
         back.commit()
         waitTag("connector-sheet")
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        dismissSheet()
+        draft.assertTextContains("Keep this draft")
+    }
+
+    @Test
+    fun connectorDetailAndContextualHubBackRetainTheDirectoryAndReturnToTheChat() {
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        openContextualConnectors()
+        val query = compose.onNodeWithTag("chat_search_query")
+        val filter = compose.onNodeWithTag("connector_filter")
+        val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
+        query.performTextReplacement("Calendar")
+        filter.performClick()
+        compose.onNodeWithText("Meetings and scheduling").performClick()
+        filter.performClick()
+        compose.onNodeWithText("Connected only").performClick()
+        waitTag("connector-$CONNECTOR_CALENDAR")
+        val rowBounds = calendar.getUnclippedBoundsInRoot()
+        val selectedFilters =
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                "Connected only · Meetings and scheduling",
+            )
+
+        calendar.performClick()
+        waitTag("connector-detail")
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithTag("connector-detail"))
+        back.commit()
+        query.assertTextContains("Calendar")
+        filter.assert(selectedFilters)
+        assertEquals(rowBounds, calendar.getUnclippedBoundsInRoot())
+
+        back.assertShrinks(compose.onNodeWithTag("chat_search"))
+        back.cancel()
+        query.assertTextContains("Calendar")
+        filter.assert(selectedFilters)
+        assertEquals(rowBounds, calendar.getUnclippedBoundsInRoot())
+        back.assertShrinks(compose.onNodeWithTag("chat_search"))
+        back.commit()
+        waitTag(calendarTag)
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        dismissSheet()
+        compose.onNodeWithText("Personal chat").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideContextualDirectoryKeepsTheTwoPanesStationaryDuringBack() {
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        openContextualConnectors()
+        val detailPrompt = "Select a connector to see details"
+        waitText(detailPrompt)
+        val searchPane = compose.onNodeWithTag("chat_search")
+        val detail = compose.onNodeWithText(detailPrompt)
+        val searchBounds = searchPane.getUnclippedBoundsInRoot()
+        val detailBounds = detail.getUnclippedBoundsInRoot()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(searchBounds, searchPane.getUnclippedBoundsInRoot())
+        assertEquals(detailBounds, detail.getUnclippedBoundsInRoot())
+        back.commit()
+        waitTag(calendarTag)
         compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
     }
 
@@ -1203,5 +1272,11 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag(repairTag)
+    }
+
+    private fun openContextualConnectors() {
+        openOverview()
+        compose.onNodeWithTag("chat-connector-manage").performClick()
+        waitTag("connector_filter")
     }
 }
