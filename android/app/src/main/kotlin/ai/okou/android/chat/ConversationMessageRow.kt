@@ -513,7 +513,7 @@ internal fun ConversationActivity(
 }
 
 @Composable
-private fun ConversationMeta(
+internal fun ConversationMeta(
     text: String,
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
@@ -789,7 +789,7 @@ private fun MessageBody(
 }
 
 @Composable
-private fun UserMessageBlocks(
+internal fun UserMessageBlocks(
     blocks: List<HistoryBlock>,
     style: TextStyle,
     foreground: Color,
