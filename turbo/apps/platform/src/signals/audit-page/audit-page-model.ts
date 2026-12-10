@@ -497,16 +497,10 @@ export function combineResourceOptions(
     });
 }
 
-type AuditJourneyKind = "thread" | "run" | "user_changes" | "system_activity";
-
 export type AuditJourneyScopeKind = "connector" | "remote_device" | "mixed";
 
-export interface AuditJourneyGroup {
+interface AuditJourneyGroupBase {
   readonly key: string;
-  readonly kind: AuditJourneyKind;
-  readonly threadId: string | null;
-  readonly threadTitle: string | null;
-  readonly runIds: readonly string[];
   readonly scopeKind: AuditJourneyScopeKind;
   readonly latestOccurredAt: string;
   readonly earliestOccurredAt: string;
@@ -514,13 +508,40 @@ export interface AuditJourneyGroup {
   readonly steps: readonly AuditEvent[];
 }
 
-interface MutableJourneyGroup {
-  readonly key: string;
-  readonly kind: AuditJourneyKind;
-  readonly threadId: string | null;
-  threadTitle: string | null;
-  readonly newestFirst: AuditEvent[];
-}
+export type AuditJourneyGroup =
+  | (AuditJourneyGroupBase & {
+      readonly kind: "thread";
+      readonly threadId: string;
+      readonly threadTitle: string | null;
+      readonly runIds: readonly string[];
+    })
+  | (AuditJourneyGroupBase & {
+      readonly kind: "run";
+      readonly runId: string;
+    })
+  | (AuditJourneyGroupBase & {
+      readonly kind: "user_changes" | "system_activity";
+    });
+
+type MutableJourneyGroup =
+  | {
+      readonly key: string;
+      readonly kind: "thread";
+      readonly threadId: string;
+      threadTitle: string | null;
+      readonly newestFirst: [AuditEvent, ...AuditEvent[]];
+    }
+  | {
+      readonly key: string;
+      readonly kind: "run";
+      readonly runId: string;
+      readonly newestFirst: [AuditEvent, ...AuditEvent[]];
+    }
+  | {
+      readonly key: string;
+      readonly kind: "user_changes" | "system_activity";
+      readonly newestFirst: [AuditEvent, ...AuditEvent[]];
+    };
 
 function resolveScopeKind(steps: readonly AuditEvent[]): AuditJourneyScopeKind {
   let hasConnector = false;
@@ -539,23 +560,40 @@ function resolveScopeKind(steps: readonly AuditEvent[]): AuditJourneyScopeKind {
 }
 
 function finalizeJourneyGroup(group: MutableJourneyGroup): AuditJourneyGroup {
+  const newest = group.newestFirst[0];
   const steps = [...group.newestFirst].reverse();
-  const runIdSet = new Set<string>();
-  for (const step of steps) {
-    if (step.runId) {
-      runIdSet.add(step.runId);
+  const base: AuditJourneyGroupBase = {
+    key: group.key,
+    scopeKind: resolveScopeKind(steps),
+    latestOccurredAt: newest.occurredAt,
+    earliestOccurredAt: steps[0].occurredAt,
+    steps,
+  };
+  if (group.kind === "thread") {
+    const runIdSet = new Set<string>();
+    for (const step of steps) {
+      if (step.runId) {
+        runIdSet.add(step.runId);
+      }
     }
+    return {
+      ...base,
+      kind: "thread",
+      threadId: group.threadId,
+      threadTitle: group.threadTitle,
+      runIds: [...runIdSet],
+    };
+  }
+  if (group.kind === "run") {
+    return {
+      ...base,
+      kind: "run",
+      runId: group.runId,
+    };
   }
   return {
-    key: group.key,
+    ...base,
     kind: group.kind,
-    threadId: group.threadId,
-    threadTitle: group.threadTitle,
-    runIds: [...runIdSet],
-    scopeKind: resolveScopeKind(steps),
-    latestOccurredAt: group.newestFirst[0]?.occurredAt ?? "",
-    earliestOccurredAt: steps[0]?.occurredAt ?? "",
-    steps,
   };
 }
 
@@ -568,49 +606,58 @@ export function buildAuditJourneyGroups(
   events: readonly AuditEvent[],
 ): readonly AuditJourneyGroup[] {
   const ordered: MutableJourneyGroup[] = [];
-  const keyed = new Map<string, MutableJourneyGroup>();
+  const threads = new Map<
+    string,
+    Extract<MutableJourneyGroup, { readonly kind: "thread" }>
+  >();
+  const runs = new Map<
+    string,
+    Extract<MutableJourneyGroup, { readonly kind: "run" }>
+  >();
   let standaloneIndex = 0;
 
   for (const event of events) {
     if (event.threadId) {
-      const key = `thread:${event.threadId}`;
-      let group = keyed.get(key);
-      if (!group) {
-        group = {
-          key,
-          kind: "thread",
-          threadId: event.threadId,
-          threadTitle: event.threadTitle?.trim() || null,
-          newestFirst: [],
-        };
-        keyed.set(key, group);
+      const existing = threads.get(event.threadId);
+      if (existing) {
+        const title = nonEmptyTrimmed(event.threadTitle);
+        if (!existing.threadTitle && title) {
+          existing.threadTitle = title;
+        }
+        existing.newestFirst.push(event);
+      } else {
+        const group: Extract<MutableJourneyGroup, { readonly kind: "thread" }> =
+          {
+            key: `thread:${event.threadId}`,
+            kind: "thread",
+            threadId: event.threadId,
+            threadTitle: nonEmptyTrimmed(event.threadTitle),
+            newestFirst: [event],
+          };
+        threads.set(event.threadId, group);
         ordered.push(group);
-      } else if (!group.threadTitle && event.threadTitle?.trim()) {
-        group.threadTitle = event.threadTitle.trim();
       }
-      group.newestFirst.push(event);
       continue;
     }
 
     if (event.runId) {
-      const key = `run:${event.runId}`;
-      let group = keyed.get(key);
-      if (!group) {
-        group = {
-          key,
+      const existing = runs.get(event.runId);
+      if (existing) {
+        existing.newestFirst.push(event);
+      } else {
+        const group: Extract<MutableJourneyGroup, { readonly kind: "run" }> = {
+          key: `run:${event.runId}`,
           kind: "run",
-          threadId: null,
-          threadTitle: null,
-          newestFirst: [],
+          runId: event.runId,
+          newestFirst: [event],
         };
-        keyed.set(key, group);
+        runs.set(event.runId, group);
         ordered.push(group);
       }
-      group.newestFirst.push(event);
       continue;
     }
 
-    const kind: AuditJourneyKind =
+    const kind =
       event.actorType === "user" ? "user_changes" : "system_activity";
     const previous = ordered.at(-1);
     if (previous?.kind === kind) {
@@ -620,8 +667,6 @@ export function buildAuditJourneyGroups(
       ordered.push({
         key: `${kind}:${String(standaloneIndex)}`,
         kind,
-        threadId: null,
-        threadTitle: null,
         newestFirst: [event],
       });
     }

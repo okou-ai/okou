@@ -6,6 +6,7 @@ import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import { pageSignal$ } from "../page-signal.ts";
 import { replaceSearchParams$ } from "../route.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import {
@@ -140,6 +141,7 @@ const fetchAuditPage$ = command(
           fetchOptions: { signal: fetchSignal },
         }),
         [200],
+        fetchSignal,
       );
       fetchSignal.throwIfAborted();
       const fallbackConnector = i18n.t(($) => {
@@ -187,13 +189,14 @@ const applyFilters$ = command(
 );
 
 const commitDebouncedSearch$ = debounceCommand(
-  command(({ get, set }, raw: string, signal: AbortSignal) => {
+  command(({ get, set }, raw: string, debounceSignal: AbortSignal) => {
+    debounceSignal.throwIfAborted();
     const current = get(internalFilters$);
     const clipped = raw.slice(0, 200);
     if (current.q.trim() === clipped.trim()) {
       return Promise.resolve(get(internalPageRequest$));
     }
-    return set(applyFilters$, { ...current, q: clipped }, signal);
+    return set(applyFilters$, { ...current, q: clipped }, get(pageSignal$));
   }),
   SEARCH_DEBOUNCE_MS,
 );

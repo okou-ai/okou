@@ -412,18 +412,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.audit,
     setup: setupAuthSidebarPageWrapper(setupAuditPage$),
-    inPlaceSearchParams: [
-      "type",
-      "action",
-      "outcome",
-      "actor",
-      "range",
-      "resource",
-      "q",
-      "threadId",
-      "runId",
-      "limit",
-    ],
   },
   {
     path: ROUTES.settingsSlack,

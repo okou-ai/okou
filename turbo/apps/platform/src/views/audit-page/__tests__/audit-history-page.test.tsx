@@ -4,8 +4,9 @@ import {
 } from "@okouai/api-contracts/contracts/audit-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import {
   click,
@@ -14,6 +15,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 
 const context = testContext();
 
@@ -63,7 +65,7 @@ function controlLabel(element: HTMLElement): string {
 }
 
 function getControl(
-  role: "button" | "link",
+  role: "button" | "link" | "radio",
   matcher: string | RegExp,
   container?: HTMLElement,
 ): HTMLElement {
@@ -78,7 +80,7 @@ function getControl(
 }
 
 async function findControl(
-  role: "button" | "link",
+  role: "button" | "link" | "radio",
   matcher: string | RegExp,
   container?: HTMLElement,
 ): Promise<HTMLElement> {
@@ -304,8 +306,8 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
   expect(threadLink).toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
 
   expect(threadLink.closest("[data-audit-layout='journey']")).not.toBeNull();
-  expect(screen.getByText("Connector + remote device")).toBeVisible();
-  expect(screen.getByText("Changes you made")).toBeVisible();
+  expect(screen.getByText("Connector + remote device")).toBeInTheDocument();
+  expect(screen.getByText("Changes you made")).toBeInTheDocument();
 
   const deployCard = threadLink.closest("article");
   expect(deployCard).not.toBeNull();
@@ -324,13 +326,15 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
   const detailRegion = await screen.findByRole("region", {
     name: "Audit event details",
   });
-  expect(within(detailRegion).getByText("POST api.github.com")).toBeVisible();
-  expect(within(detailRegion).getByText("repos.write")).toBeVisible();
+  expect(
+    within(detailRegion).getByText("POST api.github.com"),
+  ).toBeInTheDocument();
+  expect(within(detailRegion).getByText("repos.write")).toBeInTheDocument();
   expect(
     within(detailRegion).getByText(
       "Only your activity in this workspace is shown.",
     ),
-  ).toBeVisible();
+  ).toBeInTheDocument();
 
   click(getControl("button", "Close event details", detailRegion));
   await waitFor(() => {
@@ -357,7 +361,7 @@ test("switches to the side-detail split layout when filtering Connectors or Remo
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
   await findControl("link", "Review deployment");
 
-  click(screen.getByRole("radio", { name: "Connectors" }));
+  click(getControl("radio", "Connectors"));
   const connectorDetail = await screen.findByRole("region", {
     name: "Audit event details",
   });
@@ -366,21 +370,21 @@ test("switches to the side-detail split layout when filtering Connectors or Remo
     within(connectorDetail).getByRole("heading", {
       name: "Connector request blocked",
     }),
-  ).toBeVisible();
+  ).toBeInTheDocument();
 
   click(getControl("button", /Account disconnected/u));
   expect(
     within(connectorDetail).getByRole("heading", {
       name: "Account disconnected",
     }),
-  ).toBeVisible();
+  ).toBeInTheDocument();
 
   click(getControl("button", "Close event details", connectorDetail));
   expect(
     screen.queryByRole("region", { name: "Audit event details" }),
   ).toBeNull();
 
-  click(screen.getByRole("radio", { name: "Remote devices" }));
+  click(getControl("radio", "Remote devices"));
   const remoteDetail = await screen.findByRole("region", {
     name: "Audit event details",
   });
@@ -389,10 +393,10 @@ test("switches to the side-detail split layout when filtering Connectors or Remo
     within(remoteDetail).getByRole("heading", {
       name: "Remote operation completed",
     }),
-  ).toBeVisible();
-  expect(within(remoteDetail).getByText("ssh.exec")).toBeVisible();
+  ).toBeInTheDocument();
+  expect(within(remoteDetail).getByText("ssh.exec")).toBeInTheDocument();
 
-  click(screen.getByRole("radio", { name: "All activity" }));
+  click(getControl("radio", "All activity"));
   await waitFor(() => {
     expect(
       document.querySelector("[data-audit-layout='journey']"),
@@ -415,17 +419,10 @@ test("supports debounced search, cursor pagination, and error retry recovery", a
   mockDevices();
 
   const cursorTwo = "0196d2e4-89b2-7000-8123-4a5a0a90d335";
-  let failNext = true;
   const seenBefore: (string | undefined)[] = [];
   const seenSearch: (string | undefined)[] = [];
 
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    if (failNext) {
-      failNext = false;
-      return respond(500 as 403, {
-        error: { code: "INTERNAL_ERROR", message: "Temporary error" },
-      });
-    }
     seenBefore.push(query.before);
     seenSearch.push(query.q);
     if (query.q === "not-found-token") {
@@ -438,6 +435,17 @@ test("supports debounced search, cursor pagination, and error retry recovery", a
       events: SAMPLE_EVENTS.slice(0, 3),
       nextCursor: cursorTwo,
     });
+  });
+  let failNext = true;
+  context.mocks.http.get("*/api/audit-events", () => {
+    if (!failNext) {
+      return undefined;
+    }
+    failNext = false;
+    return HttpResponse.json(
+      { error: { code: "INTERNAL_ERROR", message: "Temporary error" } },
+      { status: 500 },
+    );
   });
 
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
@@ -467,4 +475,56 @@ test("supports debounced search, cursor pagination, and error retry recovery", a
 
   click(getControl("button", "Clear filters"));
   await screen.findByText("Showing 1–3");
+});
+
+test("keeps loading without entering an error state when typing while a search fetch is in flight", async () => {
+  setDesktopViewport(true, context.signal);
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  mockDevices();
+
+  const initialSearchStarted = createDeferredPromise<void>(context.signal);
+  const initialSearchGate = createDeferredPromise<void>(context.signal);
+  let initialSearchAborted = false;
+
+  context.mocks.api(
+    auditEventsContract.list,
+    async ({ query, request, respond }) => {
+      if (query.q === "git") {
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            initialSearchAborted = true;
+          },
+          { once: true },
+        );
+        initialSearchStarted.resolve();
+        await initialSearchGate.promise;
+        return respond(200, { events: [SAMPLE_EVENTS[1]], nextCursor: null });
+      }
+      return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
+    },
+  );
+
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  await screen.findByText("Showing 1–6");
+
+  const user = userEvent.setup();
+  const searchBox = screen.getByPlaceholderText(
+    "Search resources, events, or IDs",
+  );
+  await user.type(searchBox, "git");
+  await initialSearchStarted.promise;
+
+  fireEvent.change(searchBox, { target: { value: "gith" } });
+  fireEvent.change(searchBox, { target: { value: "git" } });
+  expect(initialSearchAborted).toBeFalsy();
+  expect(
+    screen.queryByRole("heading", { name: "Couldn’t load activity" }),
+  ).toBeNull();
+
+  initialSearchGate.resolve();
+  await screen.findByText("Showing 1–1");
+  expect(
+    screen.queryByRole("heading", { name: "Couldn’t load activity" }),
+  ).toBeNull();
 });

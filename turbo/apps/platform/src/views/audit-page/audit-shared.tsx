@@ -118,7 +118,7 @@ export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-muted-foreground"
+      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
     >
       <Icon className="size-4" />
     </span>

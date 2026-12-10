@@ -1,5 +1,12 @@
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
-import { Button, Skeleton, surfaceVariants, useMediaQuery } from "@okouai/ui";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Skeleton,
+  surfaceVariants,
+  useMediaQuery,
+} from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
@@ -186,18 +193,17 @@ function AuditStateMessageBody({
           })}
         </Button>
       ) : (
-        <Button
-          variant="neutral"
-          className="mt-2"
-          nativeButton={false}
-          render={
-            <Link pathname={ROUTES.connectors} className="no-underline" />
-          }
+        <Link
+          pathname={ROUTES.connectors}
+          className={cn(
+            buttonVariants({ variant: "neutral" }),
+            "mt-2 no-underline",
+          )}
         >
           {t(($) => {
             return $.auditHistory.states.viewConnectors;
           })}
-        </Button>
+        </Link>
       )}
     </div>
   );
@@ -346,7 +352,8 @@ function AuditPageBody({
       />
     );
   }
-  if (pageData.events.length === 0) {
+  const firstEvent = pageData.events[0];
+  if (!firstEvent) {
     return (
       <AuditStateSurface
         kind={filtered || pageData.pageIndex > 0 ? "no-results" : "empty"}
@@ -366,9 +373,7 @@ function AuditPageBody({
 
   if (splitMode) {
     const inlineSelectedEvent =
-      isDesktop && !detailDismissed
-        ? (explicitSelected ?? pageData.events[0] ?? null)
-        : null;
+      isDesktop && !detailDismissed ? (explicitSelected ?? firstEvent) : null;
     return (
       <AuditSplitView
         events={pageData.events}
@@ -421,7 +426,7 @@ function PinnedJourneyPagination({
   readonly onPageSizeChange: (size: AuditPageSize) => void;
 }) {
   return (
-    <div className="shrink-0 border-t border-divider/50 bg-background px-4 sm:px-6">
+    <div className="shrink-0 border-t border-divider/50 px-4 sm:px-6">
       <div className="mx-auto w-full max-w-[1000px]">
         <AuditPaginationFooter
           pageIndex={pageData.pageIndex}
@@ -561,7 +566,7 @@ export function AuditHistoryPage() {
         )}
       </main>
 
-      <div className="shrink-0 border-t border-divider/50 bg-background px-4 py-2.5 md:hidden">
+      <div className="shrink-0 border-t border-divider/50 px-4 py-2.5 md:hidden">
         <ScopeIndicator orgName={org?.name} />
       </div>
 

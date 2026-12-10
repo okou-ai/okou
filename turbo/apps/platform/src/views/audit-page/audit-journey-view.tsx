@@ -28,7 +28,7 @@ function useJourneyHeading(group: AuditJourneyGroup): string {
           ($) => {
             return $.auditHistory.fallbacks.conversation;
           },
-          { id: formatShortId(group.threadId ?? group.key, 4, 4) },
+          { id: formatShortId(group.threadId, 4, 4) },
         )
       );
     }
@@ -37,7 +37,7 @@ function useJourneyHeading(group: AuditJourneyGroup): string {
         ($) => {
           return $.auditHistory.journey.backgroundRun;
         },
-        { id: formatShortId(group.runIds[0] ?? group.key, 4, 4) },
+        { id: formatShortId(group.runId, 4, 4) },
       );
     }
     case "user_changes": {
@@ -192,7 +192,7 @@ function MultiStepJourneyCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          {group.kind === "thread" && group.threadId ? (
+          {group.kind === "thread" ? (
             <Link
               pathname={ROUTES.chat}
               options={{ pathParams: { threadId: group.threadId } }}
@@ -241,7 +241,7 @@ function MultiStepJourneyCard({
               key={step.id}
               event={step}
               formatters={formatters}
-              showRunTag={group.runIds.length > 1}
+              showRunTag={group.kind === "thread" && group.runIds.length > 1}
               selected={selectedEventId === step.id}
               onSelect={onSelectEvent}
             />
@@ -300,7 +300,7 @@ function SingleStepJourneyCard({
       })}
     >
       <div className="min-w-0 flex-1">
-        {group.kind === "thread" && group.threadId ? (
+        {group.kind === "thread" ? (
           <Link
             pathname={ROUTES.chat}
             options={{ pathParams: { threadId: group.threadId } }}

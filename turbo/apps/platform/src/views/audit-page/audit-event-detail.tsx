@@ -3,6 +3,7 @@ import {
   CopyButton,
   IconButton,
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetTitle,
@@ -328,18 +329,58 @@ function AuditEventTraceRows({
   );
 }
 
+function DetailCloseButton({
+  inSheet,
+  onClose,
+}: {
+  readonly inSheet: boolean;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = t(($) => {
+    return $.auditHistory.detail.close;
+  });
+  if (inSheet) {
+    return (
+      <SheetClose
+        render={
+          <IconButton
+            type="button"
+            aria-label={label}
+            className="size-7 shrink-0 text-muted-foreground"
+          />
+        }
+      >
+        <X className="size-4" aria-hidden="true" />
+      </SheetClose>
+    );
+  }
+  return (
+    <IconButton
+      type="button"
+      onClick={onClose}
+      aria-label={label}
+      className="size-7 shrink-0 text-muted-foreground"
+    >
+      <X className="size-4" aria-hidden="true" />
+    </IconButton>
+  );
+}
+
 export function AuditEventDetailPanel({
   event,
   formatters,
   onClose,
   onFilterByRun,
   bordered = true,
+  inSheet = false,
 }: {
   readonly event: AuditEvent;
   readonly formatters: AuditFormatters;
   readonly onClose: () => void;
   readonly onFilterByRun: (runId: string) => void;
   readonly bordered?: boolean;
+  readonly inSheet?: boolean;
 }) {
   const { t } = useTranslation();
   const heading = auditEventHeading(event);
@@ -364,16 +405,7 @@ export function AuditEventDetailPanel({
             {resource.line}
           </p>
         </div>
-        <IconButton
-          type="button"
-          onClick={onClose}
-          aria-label={t(($) => {
-            return $.auditHistory.detail.close;
-          })}
-          className="size-7 shrink-0 text-muted-foreground"
-        >
-          <X className="size-4" aria-hidden="true" />
-        </IconButton>
+        <DetailCloseButton inSheet={inSheet} onClose={onClose} />
       </div>
 
       <AuditOutcome outcome={event.outcome} />
@@ -494,6 +526,7 @@ export function AuditDetailSheet({
             onClose={onClose}
             onFilterByRun={onFilterByRun}
             bordered={false}
+            inSheet
           />
         )}
       </SheetContent>
