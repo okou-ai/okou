@@ -1,6 +1,14 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
-import * as execClient from "../../lib/remote/exec-client";
+import {
+  connectionDir,
+  daemonSocketPath,
+  ensurePrivateDir,
+} from "../../lib/remote/paths";
 import { server } from "../../mocks/server";
 import { buildHostLaunchCommand } from "../pipe/wake";
 import { remoteCommand } from "../remote";
@@ -43,6 +51,12 @@ const devices = [
 ];
 
 afterEach(() => {
+  remoteCommand.commands
+    .find((cmd) => {
+      return cmd.name() === "exec";
+    })
+    ?.setOptionValue("stdin", undefined);
+  process.exitCode = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -283,33 +297,110 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
       return undefined;
     },
   );
-  const execSpy = vi
-    .spyOn(execClient, "runDesktopRemoteExec")
-    .mockResolvedValue({
-      exitCode: 0,
-      detached: false,
-      jobId: "job-stdin",
-      stdoutPath: "/tmp/out",
-      stderrPath: "/tmp/err",
-      statusPath: "/tmp/status.json",
-    });
 
-  await remoteCommand.parseAsync(
-    [
-      "exec",
-      "--connection-id",
-      desktopConnectionId,
-      "--reason",
-      "Run multiline script",
-      "--stdin",
-    ],
-    { from: "user" },
-  );
-  expect(execSpy).toHaveBeenCalledWith(
-    expect.objectContaining({
-      connectionId: desktopConnectionId,
-      command: script,
-      reason: "Run multiline script",
-    }),
-  );
+  const tempDir = mkdtempSync(join(tmpdir(), "okou-remote-stdin-"));
+  vi.stubEnv("TMPDIR", tempDir);
+  ensurePrivateDir(connectionDir(desktopConnectionId));
+  const sockPath = daemonSocketPath(desktopConnectionId);
+
+  let receivedExec: {
+    readonly command?: string;
+    readonly reason?: string;
+  } | null = null;
+  const daemonServer = createServer((socket) => {
+    let buf = "";
+    socket.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      const newlineIdx = buf.indexOf("\n");
+      if (newlineIdx === -1) return;
+      const req = JSON.parse(buf.slice(0, newlineIdx)) as {
+        readonly type: string;
+        readonly command?: string;
+        readonly reason?: string;
+      };
+      if (req.type === "ping") {
+        socket.end(`${JSON.stringify({ ok: true })}\n`);
+        return;
+      }
+      if (req.type === "exec") {
+        receivedExec = req;
+        const jobId = "job-stdin";
+        const stdoutPath = join(tempDir, "stdout");
+        const stderrPath = join(tempDir, "stderr");
+        const statusPath = join(tempDir, "status.json");
+        const output = Buffer.from("ran-from-stdin\n", "utf8");
+        socket.write(
+          `${JSON.stringify({ type: "created", jobId, stdoutPath, stderrPath, statusPath })}\n`,
+        );
+        socket.write(
+          `${JSON.stringify({ type: "data", stream: "stdout", base64: output.toString("base64") })}\n`,
+        );
+        socket.end(
+          `${JSON.stringify({
+            type: "exited",
+            status: {
+              jobId,
+              connectionId: desktopConnectionId,
+              pid: 1234,
+              state: "exited",
+              exitCode: 0,
+              signal: null,
+              stdoutBytes: output.byteLength,
+              stderrBytes: 0,
+              stdoutTruncatedRemote: false,
+              stderrTruncatedRemote: false,
+              remoteStdoutPath: null,
+              remoteStderrPath: null,
+              startedAt: "2026-12-10T10:00:00.000Z",
+              finishedAt: "2026-12-10T10:00:01.000Z",
+              error: null,
+            },
+          })}\n`,
+        );
+      }
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    daemonServer.once("error", reject);
+    daemonServer.listen(sockPath, () => {
+      resolve();
+    });
+  });
+
+  const stdoutChunks: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    stdoutChunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  });
+
+  try {
+    await remoteCommand.parseAsync(
+      [
+        "exec",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Run multiline script",
+        "--stdin",
+      ],
+      { from: "user" },
+    );
+  } finally {
+    await new Promise<void>((resolve) => {
+      daemonServer.close(() => {
+        resolve();
+      });
+    });
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  expect(receivedExec).toMatchObject({
+    command: script,
+    reason: "Run multiline script",
+  });
+  expect(stdoutChunks.join("")).toBe("ran-from-stdin\n");
+  expect(process.exitCode).toBe(0);
 });
