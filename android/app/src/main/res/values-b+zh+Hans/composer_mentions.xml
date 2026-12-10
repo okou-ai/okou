@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">引用对话或项目</string>
+    <string name="composer_mention_search">搜索对话和项目</string>
+    <string name="composer_mention_empty">没有可引用的对话或项目</string>
+    <string name="composer_mention_no_match">没有匹配的对话或项目</string>
+    <string name="composer_mention_chat_item">%1$s，对话</string>
+    <string name="composer_mention_project_item">%1$s，项目</string>
+</resources>

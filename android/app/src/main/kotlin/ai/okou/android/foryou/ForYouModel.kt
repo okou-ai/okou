@@ -16,6 +16,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerEntry
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.composerMessageParts
 import ai.okou.android.chat.messageParts
 import ai.okou.android.chat.stringField
 import ai.okou.android.markContentReadStart
@@ -492,7 +493,7 @@ internal constructor(
         check(
             composer.sendSuggestion(target, chat?.id, card.content.title, "custom", skip) { draft ->
                 card.customMessage(
-                    draft.entry(target).text,
+                    composerMessageParts(draft.entry(target).text, draft.mentions(target)),
                     draft.attachments(target).mapNotNull {
                         it.reference
                     },

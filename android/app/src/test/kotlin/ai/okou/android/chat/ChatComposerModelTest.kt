@@ -54,6 +54,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -114,6 +115,10 @@ internal abstract class ChatComposerModelTestFixture {
         override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
             saves += target to text
             draftWrite(target, text)
+        }
+
+        override suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) {
+            drafts[target] = document
         }
 
         override suspend fun createThread(request: CreateThreadRequest): CreatedThread {

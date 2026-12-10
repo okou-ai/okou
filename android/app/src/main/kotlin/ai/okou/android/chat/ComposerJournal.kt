@@ -215,7 +215,11 @@ data class ComposerTarget(
 }
 
 internal sealed interface OpeningComposerAction {
-    data class Edit(val target: ComposerTarget, val text: String) : OpeningComposerAction
+    data class Edit(
+        val target: ComposerTarget,
+        val text: String,
+        val mentions: List<ComposerInlineMention>,
+    ) : OpeningComposerAction
 
     data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
 }
@@ -273,15 +277,16 @@ internal constructor(
 ) {
     fun draftKey(target: ComposerTarget) = target.draftKey(journal)
 
-    internal fun openingText(target: ComposerTarget): String? =
-        openingActions.asReversed().firstNotNullOfOrNull {
-            if (
-                it is OpeningComposerAction.Edit &&
-                    it.target.draftKey(null) == target.draftKey(null)
-            )
-                it.text
-            else null
-        }
+    private fun openingEdit(target: ComposerTarget): OpeningComposerAction.Edit? =
+        openingActions.lastOrNull {
+            it is OpeningComposerAction.Edit && it.target.draftKey(null) == target.draftKey(null)
+        } as? OpeningComposerAction.Edit
+
+    internal fun openingText(target: ComposerTarget): String? = openingEdit(target)?.text
+
+    internal fun mentions(target: ComposerTarget): List<ComposerInlineMention> =
+        if (journal == null) openingEdit(target)?.mentions.orEmpty()
+        else journal.drafts[draftKey(target)]?.mentions.orEmpty()
 
     fun entry(target: ComposerTarget): ComposerEntry {
         val journal = journal ?: return ComposerEntry(text = openingText(target).orEmpty())
@@ -376,6 +381,7 @@ internal constructor(
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
             attachments.all { it.reference != null || it.failure != null } &&
             (!entry.text.isBlankWebDraft() ||
+                mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||
                 journal.drafts[draftKey]?.hasStructuredContent == true)
     }

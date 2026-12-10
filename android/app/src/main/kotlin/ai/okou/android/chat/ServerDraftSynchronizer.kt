@@ -123,6 +123,7 @@ internal class ServerDraftSynchronizer(
                             !local.dirty &&
                                 local.revision == before.revision &&
                                 (local.text != remote.text ||
+                                    local.mentions != remote.mentions ||
                                     localReferences != remote.attachments ||
                                     local.structuredParts != remote.structuredParts)
                         ) {
@@ -144,6 +145,7 @@ internal class ServerDraftSynchronizer(
                                             (target.key to
                                                 local.copy(
                                                     text = remote.text,
+                                                    mentions = remote.mentions,
                                                     attachments = attachments,
                                                     structuredParts = remote.structuredParts,
                                                 )),
@@ -187,7 +189,7 @@ internal class ServerDraftSynchronizer(
                         // Web flushes explicit clears immediately; ordinary edits use its 500ms
                         // debounce.
                         if (
-                            (draft.text.isNotEmpty() || draft.attachments.isNotEmpty()) &&
+                            (draft.text.isNotEmpty() || draft.hasContent) &&
                                 withTimeoutOrNull(500) {
                                     state.first { it.journal?.drafts?.get(target.key) != draft }
                                 } != null
@@ -204,13 +206,14 @@ internal class ServerDraftSynchronizer(
                         var failures = 0
                         while (current() && state.value.journal?.drafts?.get(target.key) == draft) {
                             try {
-                                if (draft.structuredParts != null)
+                                if (draft.structuredParts != null || draft.mentions.isNotEmpty())
                                     connection.service.saveComposerDocument(
                                         target,
                                         plainDraftDocument(
                                             draft.text,
                                             attachments,
                                             draft.structuredParts,
+                                            draft.mentions,
                                         ),
                                     )
                                 else if (attachments.isEmpty())

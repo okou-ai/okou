@@ -471,7 +471,7 @@ internal fun ChatConnectorOptionsButton(
         if (showingWorkflow) {
             ComposerWorkflowPickerContent(
                 checkNotNull(workflowCatalog),
-                rememberComposerWorkflowPickerState(),
+                rememberComposerSuggestionPickerState(),
             ) { workflow ->
                 checkNotNull(selectWorkflow)(workflow)
                 restoreEntry = null

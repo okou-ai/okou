@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">Sebutkan chat atau proyek</string>
+    <string name="composer_mention_search">Cari chat dan proyek</string>
+    <string name="composer_mention_empty">Tidak ada chat atau proyek yang tersedia</string>
+    <string name="composer_mention_no_match">Tidak ada chat atau proyek yang cocok</string>
+    <string name="composer_mention_chat_item">%1$s, chat</string>
+    <string name="composer_mention_project_item">%1$s, proyek</string>
+</resources>
