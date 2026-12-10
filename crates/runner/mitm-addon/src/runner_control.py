@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import addon_process_logging
+import ephemeral_registry
 import jsonl_writer
 import registry_observation
 
@@ -90,6 +91,7 @@ class ControlServer:
         registry_owner: registry_control.RegistryControl | None = None,
         delivery_owner: runner_flush_lifecycle.DeliveryControl | None = None,
         *,
+        ephemeral_owner: ephemeral_registry.EphemeralRegistry | None = None,
         usage_snapshot: Callable[[str], dict[str, object]] | None = None,
         listener_ready: Callable[[], bool] | None = None,
     ) -> None:
@@ -97,6 +99,7 @@ class ControlServer:
         self._generation = _identifier(generation)
         self._registry_owner = registry_owner
         self._delivery_owner = delivery_owner
+        self._ephemeral_owner = ephemeral_owner
         self._usage_snapshot = usage_snapshot
         self._listener_ready = listener_ready
         self._started: Future[None] = Future()
@@ -216,6 +219,8 @@ class ControlServer:
                 return self._error(request_id, "invalid_request")
             if generation != self._generation:
                 return self._error(request_id, "stale_generation")
+            if method in {"ephemeral.register", "ephemeral.unregister"}:
+                return self._ephemeral(request_id, method, request["params"])
             if method == "usage.snapshot":
                 params = request["params"]
                 if set(params) != {"runId"}:
@@ -268,6 +273,22 @@ class ControlServer:
             "type": "result",
             "data": data,
         }
+
+    def _ephemeral(
+        self, request_id: str, method: str, params: dict[str, object]
+    ) -> dict[str, object]:
+        owner = self._ephemeral_owner
+        if owner is None:
+            return self._error(request_id, "not_ready")
+        try:
+            operation = owner.register if method == "ephemeral.register" else owner.unregister
+            return self._result(request_id, operation(params))
+        except TypeError:
+            return self._error(request_id, "invalid_request")
+        except ephemeral_registry.RegistrationConflictError:
+            return self._error(request_id, "conflict")
+        except ephemeral_registry.RegistryFullError:
+            return self._error(request_id, "busy")
 
     async def _delivery(
         self, request_id: str, method: str, params: dict[str, object]

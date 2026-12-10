@@ -167,6 +167,15 @@ impl Dir {
         }
     }
 
+    /// Own a new directory, rejecting an existing file, directory, or symlink.
+    pub(crate) fn create_new_child_dir(&self, name: &OsStr) -> io::Result<Self> {
+        let child = child_name_c_string(name)?;
+        rustix::fs::mkdirat(&self.0, child.as_c_str(), rustix::fs::Mode::RWXU)?;
+        self.open_child_dir(name).inspect_err(|_| {
+            let _ = self.unlink_child_dir(name);
+        })
+    }
+
     /// Create a fresh regular file without following or truncating an existing leaf.
     pub(crate) fn create_child_file(&self, name: &OsStr) -> io::Result<File> {
         use rustix::fs::{Mode, OFlags, openat};
@@ -190,6 +199,10 @@ impl Dir {
 
     pub(crate) fn unlink_child_file(&self, name: &OsStr) -> io::Result<()> {
         unlink_child(&self.0, name, AtFlags::empty())
+    }
+
+    pub(crate) fn unlink_child_dir(&self, name: &OsStr) -> io::Result<()> {
+        unlink_child(&self.0, name, AtFlags::REMOVEDIR)
     }
 
     pub(crate) fn remove_children_except(

@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from mitmproxy import connection, ctx, http, tls
+from mitmproxy.proxy import commands, events, layer, layers
 
 import connection_endpoints
+import ephemeral_registry
 import flow_metadata
 import http_header_syntax
 import matching
@@ -20,6 +22,7 @@ from runtime_url_parsing import strip_url_query_and_fragment
 TLS_ADMISSION_VALID_REGISTRY_SANDBOX: Final = "valid_registry_sandbox"
 TLS_ADMISSION_INVALID_REGISTRY_SANDBOX: Final = "invalid_registry_sandbox"
 TLS_ADMISSION_REGISTRY_UNAVAILABLE: Final = "registry_unavailable"
+TLS_ADMISSION_EPHEMERAL: Final = "ephemeral_sandbox"
 
 _TEST_ENDPOINT_PATH_PREFIX: Final = "/api/test/"
 _PLATFORM_CONNECTOR_AUTH_PATH_ALLOWLIST: Final = frozenset(("/mcp",))
@@ -32,6 +35,7 @@ TlsAdmissionKind = Literal[
     "valid_registry_sandbox",
     "invalid_registry_sandbox",
     "registry_unavailable",
+    "ephemeral_sandbox",
 ]
 PlatformRequestPathDecision = Literal["api_allow", "firewall", "deny"]
 PlatformConnectorAuthPathDecision = Literal["allow", "deny"]
@@ -44,6 +48,7 @@ class TlsAdmission:
     kind: TlsAdmissionKind
     run_id: str | None = None
     sni: str | None = None
+    ephemeral_registration: int | None = None
 
 
 _api_destination_cache: tuple[str, platform_api_url.PlatformApiUrl | None] | None = None
@@ -326,6 +331,91 @@ def _bind_privileged_upstream_destination(
     )
 
 
+def ephemeral_entry_for_client(client: object) -> ephemeral_registry.Entry | None:
+    if not ephemeral_registry.registry:
+        return None
+    peer = connection_endpoints.client_peername(client)
+    return ephemeral_registry.registry.lookup(peer[0]) if peer is not None else None
+
+
+class _RejectEphemeralTransport(layer.Layer):
+    def _handle_event(self, event: events.Event) -> layer.CommandGenerator[None]:
+        if isinstance(event, events.Start):
+            yield commands.CloseConnection(self.context.client)
+
+
+def handle_next_layer(data: layer.NextLayer) -> None:
+    """Keep a non-HTTP protocol from falling through to a raw upstream relay."""
+    selected = data.layer
+    client = data.context.client
+    entry = ephemeral_entry_for_client(client)
+    admission = tls_admission_for_client(client)
+    if entry is None and (admission is None or admission.ephemeral_registration is None):
+        return
+    if entry is not None and admission is None:
+        record_tls_admission(
+            client,
+            TlsAdmission(
+                entry.client_ip,
+                TLS_ADMISSION_EPHEMERAL,
+                ephemeral_registration=entry.registration,
+            ),
+        )
+    if isinstance(
+        selected, (layers.TCPLayer, layers.UDPLayer, layers.DNSLayer, layers.RawQuicLayer)
+    ):
+        if entry is not None:
+            ephemeral_registry.registry.deny(entry)
+        data.context.layers.remove(selected)
+        data.layer = _RejectEphemeralTransport(data.context)
+
+
+def _bind_ephemeral_origin(
+    client: object,
+    server: connection.Server,
+    entry: ephemeral_registry.Entry,
+    sni: str | None,
+) -> bool:
+    rules = entry.active_rules()
+    address = connection_endpoints.server_address(server)
+    if (
+        rules is None
+        or address is None
+        or not sni
+        or not server.tls
+        or server.transport_protocol != "tcp"
+    ):
+        return False
+    try:
+        destination = upstream_destination_binding.normalize_upstream_destination(
+            host=sni,
+            port=address[1],
+        )
+    except UnicodeError, ValueError:
+        return False
+    if not any(rule.host == destination.host and rule.port == destination.port for rule in rules):
+        return False
+    if upstream_destination_binding.has_server_binding(server):
+        return upstream_destination_binding.reuse_server_binding_kind_if_matching(
+            server,
+            client=client,
+            destination=destination,
+            kind="ephemeral",
+        )
+    if server.connected:
+        return False
+    server.address = (destination.host, destination.port)
+    server.sni = destination.host
+    upstream_destination_binding.record_normalized_server_binding(
+        server,
+        client=client,
+        destination=destination,
+        kinds=frozenset(("ephemeral",)),
+        original_address=address,
+    )
+    return True
+
+
 def handle_server_connect(
     data: object,
     *,
@@ -364,6 +454,23 @@ def handle_server_connect(
     if not client_ip:
         return
 
+    entry = ephemeral_registry.registry.lookup(client_ip)
+    tls_admission = tls_admission_for_client(client)
+    registered = tls_admission.ephemeral_registration if tls_admission is not None else None
+    if entry is not None or registered is not None:
+        raw_sni = getattr(client, "sni", None)
+        if not raw_sni and tls_admission is not None:
+            raw_sni = tls_admission.sni
+        if (
+            entry is None
+            or (registered is not None and entry.registration != registered)
+            or not _bind_ephemeral_origin(client, server, entry, raw_sni)
+        ):
+            if entry is not None and (registered is None or entry.registration == registered):
+                ephemeral_registry.registry.deny(entry)
+            server.error = "ephemeral egress denied"
+        return
+
     registry_state = registry.load_registry_state(registry_path)
     if isinstance(registry_state, registry.RegistryUnavailable):
         return
@@ -373,7 +480,6 @@ def handle_server_connect(
         return
 
     run_id = sandbox_info.get("runId", "")
-    tls_admission = tls_admission_for_client(client)
     raw_sni = getattr(client, "sni", None)
     if not raw_sni and tls_admission is not None:
         raw_sni = tls_admission.sni
@@ -411,6 +517,29 @@ def handle_tls_clienthello(
     client_peername = connection_endpoints.client_peername(data.context.client)
     client_ip = client_peername[0] if client_peername is not None else None
     if not client_ip:
+        return
+
+    client = data.context.client
+    entry = ephemeral_registry.registry.lookup(client_ip)
+    prior = tls_admission_for_client(client)
+    registered = prior.ephemeral_registration if prior is not None else None
+    if entry is not None or registered is not None:
+        data.ignore_connection = False
+        # Authenticate the client-side TLS without opening an upstream
+        # connection before the HTTP method and path have been admitted.
+        data.establish_server_tls_first = False
+        if entry is not None and (registered is None or registered == entry.registration):
+            raw_sni = data.client_hello.sni
+            record_tls_admission(
+                client,
+                TlsAdmission(
+                    client_ip,
+                    TLS_ADMISSION_EPHEMERAL,
+                    sni=raw_sni,
+                    ephemeral_registration=entry.registration,
+                ),
+            )
+            _bind_ephemeral_origin(client, data.context.server, entry, raw_sni)
         return
 
     registry_state = registry.load_registry_state(registry_path)
@@ -581,7 +710,22 @@ def ensure_bound_destination(
     except UnicodeError, ValueError:
         return False
 
-    api_destination = _api_destination(api_url)
+    if kind == "ephemeral" and (
+        flow.request.scheme != "https"
+        or ctx.options.ssl_insecure
+        or (
+            flow.server_conn.connected
+            and _connected_verified_tls_destination_endpoint(
+                flow.server_conn,
+                host=destination.host,
+                port=destination.port,
+            )
+            is None
+        )
+    ):
+        return False
+
+    api_destination = _api_destination(api_url) if kind != "ephemeral" else None
     is_api_destination = api_destination is not None and (
         _scheme_hostname_port_matches_api_destination(
             scheme=flow.request.scheme,
