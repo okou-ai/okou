@@ -392,6 +392,7 @@ async function linkedSender(bot: Bot) {
     const authorizationUrl = new URL(connected.body.openUrl);
     const callback = await accept(
       app(feishuOauthContract).callback({
+        headers: signIn(bot.admin),
         query: {
           state: authorizationUrl.searchParams.get("state") ?? "",
           code: "authorization-code",
@@ -806,6 +807,7 @@ async function connectWithRejectedWelcome(
   const finishOauth = async (authorizationUrl: URL) => {
     const callback = await accept(
       app(feishuOauthContract).callback({
+        headers: signIn(bot.admin),
         query: {
           state: authorizationUrl.searchParams.get("state") ?? "",
           code: "authorization-code",

@@ -1,5 +1,6 @@
+import { feishuRunSource } from "../services/feishu-run-source.service";
 import { command, computed } from "ccstate";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { sql, and, eq, isNotNull } from "drizzle-orm";
 import { array, boolean, number, object, string } from "zod";
 import { larkOfficialReadContract } from "@okouai/api-contracts/contracts/lark-official-read";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
@@ -67,7 +68,9 @@ const installation$ = computed(async (get) => {
     .from(feishuOrgInstallations)
     .where(
       and(
-        eq(feishuOrgInstallations.orgId, auth.orgId),
+        status.installationId
+          ? eq(feishuOrgInstallations.id, status.installationId)
+          : sql`false`,
         eq(feishuOrgInstallations.installationType, "official"),
         eq(feishuOrgInstallations.platform, "lark"),
         isNotNull(feishuOrgInstallations.setupCompletedAt),
@@ -81,6 +84,22 @@ const credentials$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if ("status" in installation) {
     return installation;
+  }
+  const auth = get(organizationAuthContext$);
+  if (installation.orgId !== auth.orgId) {
+    const source = await get(
+      feishuRunSource({
+        ...auth,
+        platform: "lark",
+        installationId: installation.id,
+      }),
+    );
+    signal.throwIfAborted();
+    if (!source) {
+      return notFound(
+        "No Official Lark installation found for this authorized source",
+      );
+    }
   }
   const credentials = await set(
     resolveFeishuRequestCredentials$,
@@ -150,6 +169,7 @@ const listChats$ = command(async ({ get, set }, signal: AbortSignal) => {
         {
           orgId: auth.orgId,
           userId: auth.userId,
+          runId: "runId" in auth ? auth.runId : undefined,
           installationId: credentials.installationId,
           chat: chat.chat_id,
           write: false,
@@ -194,6 +214,7 @@ const history$ = command(async ({ get, set }, signal: AbortSignal) => {
       {
         orgId: auth.orgId,
         userId: auth.userId,
+        runId: "runId" in auth ? auth.runId : undefined,
         installationId: credentials.installationId,
         chat: query.chat,
         write: false,

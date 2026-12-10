@@ -59,6 +59,7 @@ agent_api_profile_floor=$(<"${repo_root}/.github/rollback-floors/agent-api-profi
 connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-connector-skill-publication-view-independent-api")
 member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
 optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
+feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/feishu-active-installation-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -508,6 +509,13 @@ case "${1:-}" in
           [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID:-1}" = "1" ]
         fi
         ;;
+      "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT-$MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR}")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID:-1}" = "1" ]
+        fi
+        ;;
       "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
@@ -930,6 +938,10 @@ case "${1:-}" in
         [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_COMMIT-$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/feishu-active-installation-api")
+        [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT-$MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1134,6 +1146,7 @@ run_resolver() {
     MOCK_CONNECTOR_SKILL_VIEW_FLOOR="$connector_skill_view_floor" \
     MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
     MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
+    MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR="$feishu_active_installation_api_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -2192,6 +2205,23 @@ queue_rejection "Rollback target predates the column-independent Connector accou
   MOCK_MEMBER_CONNECTOR_POLICY_VALID=0
 queue_rejection "Rollback API target predates mountPath-free storage output completion requests" '^(curl|ssh) ' '' '' \
   MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID=0
+
+# Contracted installation indexes must reject incompatible API rollbacks before
+# any provider access, and a broken main-owned floor must fail closed.
+for feishu_floor_case in \
+  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_AVAILABLE=0|Cannot read the Feishu active-installation API rollback floor from main" \
+  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT=invalid|Missing or invalid Feishu active-installation API rollback floor" \
+  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_ON_MAIN=0|Feishu active-installation API rollback floor is not on main" \
+  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID=0|Rollback API target predates the Feishu active-installation writer preparation"; do
+  queue_rejection "${feishu_floor_case#*|}" '^(curl|ssh) ' '' '' "${feishu_floor_case%%|*}"
+done
+
+: >"${tmp_dir}/boundaries.log"
+run_resolver "${tmp_dir}/feishu-preparation-exact.output" \
+  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT=${target_commit}" >"${tmp_dir}/feishu-preparation-exact.log"
+grep -Fxq "target_commit=${target_commit}" "${tmp_dir}/feishu-preparation-exact.output" || fail "prepared installation writer must remain eligible"
+grep -Fxq "git show origin/main:.github/rollback-floors/feishu-active-installation-api" "${tmp_dir}/boundaries.log" || fail "installation writer floor must come from current main"
+grep -Fxq "git merge-base --is-ancestor ${target_commit} ${target_commit}" "${tmp_dir}/boundaries.log" || fail "prepared installation writer must be checked against the requested target"
 
 wait_rejections
 

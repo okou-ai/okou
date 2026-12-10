@@ -1,3 +1,5 @@
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
+import { feishuRunSource } from "./feishu-run-source.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -344,22 +346,20 @@ async function requireFeishuChatBotMembership(
   }
 }
 
-/** Group access and private reads require the caller; outbound DMs may target others. */
-export const requireFeishuConversationAccess$ = command(
-  async (
-    { get, set },
-    args: {
-      orgId: string;
-      userId: string;
-      installationId: string;
-      user?: string;
-      chat?: string;
-      messageId?: string;
-      write: boolean;
-      groupOnly?: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<string | undefined> => {
+interface FeishuConversationAccessArgs {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly installationId: string;
+  readonly runId?: string;
+  readonly user?: string;
+  readonly chat?: string;
+  readonly messageId?: string;
+  readonly write: boolean;
+  readonly groupOnly?: boolean;
+}
+
+const requireFeishuAccessBinding$ = command(
+  async ({ get }, args: FeishuConversationAccessArgs, signal: AbortSignal) => {
     const [binding] = await get(db$)
       .select({ openId: feishuOrgConnections.feishuOpenId })
       .from(feishuOrgConnections)
@@ -371,7 +371,7 @@ export const requireFeishuConversationAccess$ = command(
         and(
           eq(feishuOrgConnections.installationId, args.installationId),
           eq(feishuOrgConnections.userId, args.userId),
-          eq(feishuOrgInstallations.orgId, args.orgId),
+          feishuAccountOwnerCondition(args),
         ),
       )
       .limit(1);
@@ -379,25 +379,44 @@ export const requireFeishuConversationAccess$ = command(
     if (!binding) {
       return denied();
     }
+    const [installation] = await get(db$)
+      .select()
+      .from(feishuOrgInstallations)
+      .where(eq(feishuOrgInstallations.id, args.installationId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!installation) {
+      return denied();
+    }
+    const source =
+      installation.orgId === args.orgId
+        ? undefined
+        : await get(feishuRunSource(args));
+    signal.throwIfAborted();
+    if (installation.orgId !== args.orgId && !source) {
+      return denied();
+    }
+    return { binding, installation, source };
+  },
+);
+
+/** Group access and private reads require the caller; outbound DMs may target others. */
+export const requireFeishuConversationAccess$ = command(
+  async (
+    { set },
+    args: FeishuConversationAccessArgs,
+    signal: AbortSignal,
+  ): Promise<string | undefined> => {
+    const { binding, installation, source } = await set(
+      requireFeishuAccessBinding$,
+      args,
+      signal,
+    );
     if (args.user) {
       if (!args.write && args.user !== "me" && args.user !== binding.openId) {
         return denied();
       }
       return args.user === "me" ? binding.openId : args.user;
-    }
-    const [installation] = await get(db$)
-      .select()
-      .from(feishuOrgInstallations)
-      .where(
-        and(
-          eq(feishuOrgInstallations.id, args.installationId),
-          eq(feishuOrgInstallations.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      return denied();
     }
     const credentials = await set(
       resolveFeishuRequestCredentials$,
@@ -437,7 +456,7 @@ export const requireFeishuConversationAccess$ = command(
       }
       chatId = message.chat_id;
     }
-    if (!chatId) {
+    if (!chatId || (source && chatId !== source.chatId)) {
       return denied();
     }
     const base = `${apiOrigin}/open-apis/im/v1/chats/${encodeURIComponent(chatId)}`;
@@ -451,7 +470,11 @@ export const requireFeishuConversationAccess$ = command(
       { token, base, chat, groupOnly: args.groupOnly },
       signal,
     );
-    if (args.write && chat.chat_mode === "p2p") {
+    if (
+      args.write &&
+      chat.chat_mode === "p2p" &&
+      (!source || source.chatType === "p2p")
+    ) {
       return;
     }
     await requireFeishuChatMember(

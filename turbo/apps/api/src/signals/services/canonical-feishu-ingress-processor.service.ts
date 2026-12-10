@@ -202,6 +202,7 @@ const loadConnection$ = command(
       .select({
         id: feishuOrgConnections.id,
         userId: feishuOrgConnections.userId,
+        orgId: feishuOrgConnections.orgId,
         connectorId: feishuOrgConnections.connectorId,
         feishuUserName: feishuOrgConnections.feishuUserName,
       })
@@ -216,9 +217,10 @@ const loadConnection$ = command(
     if (!connection) {
       return undefined;
     }
+    const executionOrgId = connection.orgId ?? orgId;
     const connectorId = await (async () => {
       const scope = {
-        orgId,
+        orgId: executionOrgId,
         userId: connection.userId,
         installationId: message.installationId,
         memberConnectorId: connection.connectorId,
@@ -282,7 +284,9 @@ const loadConnection$ = command(
         .limit(1);
       return matchedConnection?.id ?? null;
     })();
-    return connectorId ? { ...connection, connectorId } : undefined;
+    return connectorId
+      ? { ...connection, orgId: executionOrgId, connectorId }
+      : undefined;
   },
 );
 
@@ -439,7 +443,7 @@ const persistCanonicalFeishuIngress$ = command(
         initialModel: await set(
           resolveDefaultModelFirstPin$,
           {
-            orgId: args.installation.orgId,
+            orgId: args.connection.orgId,
             userId: args.connection.userId,
             orgPlanCapabilities: undefined,
           },
@@ -449,7 +453,7 @@ const persistCanonicalFeishuIngress$ = command(
         chatId: args.message.chatId,
         threadId: routeThreadId,
         userId: args.connection.userId,
-        orgId: args.installation.orgId,
+        orgId: args.connection.orgId,
         currentTime: args.ingress.createdAt,
       },
       signal,
@@ -460,7 +464,7 @@ const persistCanonicalFeishuIngress$ = command(
       materializeIntegrationInputAssets$,
       {
         userId: args.connection.userId,
-        orgId: args.installation.orgId,
+        orgId: args.connection.orgId,
         chatThreadId: route.chatThreadId,
         files: feishuInputFiles(args.message, args.ingress.platform),
       },
@@ -489,7 +493,7 @@ const persistCanonicalFeishuIngress$ = command(
       resolveEnqueuedChatInputModel$,
       {
         threadId: route.chatThreadId,
-        orgId: args.installation.orgId,
+        orgId: args.connection.orgId,
         userId: args.connection.userId,
       },
       signal,
@@ -510,7 +514,7 @@ const persistCanonicalFeishuIngress$ = command(
     await set(
       enqueueIntegrationChatInput$,
       {
-        orgId: args.installation.orgId,
+        orgId: args.connection.orgId,
         input: values,
         threadModelReplacement: enqueuedModel.threadModelReplacement,
         ingress: { kind: "feishu", ingressId: args.ingress.ingressId },
@@ -519,7 +523,7 @@ const persistCanonicalFeishuIngress$ = command(
     );
     signal.throwIfAborted();
     return {
-      orgId: args.installation.orgId,
+      orgId: args.connection.orgId,
       userId: args.connection.userId,
       chatThreadId: route.chatThreadId,
       message: args.message,
@@ -624,6 +628,7 @@ const loadFeishuIngressDispatchContext$ = command(
           platform: feishuOrgInstallations.platform,
           installationType: feishuOrgInstallations.installationType,
           setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+          removedAt: feishuOrgInstallations.removedAt,
           botName: feishuOrgInstallations.botName,
           messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
         })
@@ -892,7 +897,7 @@ const processClaimedIngress$ = command(
       (
         await set(
           getMemberRoleAndUpdateCache$,
-          installation.orgId,
+          connection.orgId,
           connection.userId,
           signal,
         )
