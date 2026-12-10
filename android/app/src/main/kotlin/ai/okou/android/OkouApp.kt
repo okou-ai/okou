@@ -2047,16 +2047,7 @@ internal fun OkouApp(
         }
     }
 
-    val pendingChats by
-        remember(composerInput) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                composerInput?.value?.pendingNewChats().orEmpty()
-            }
-        }
-    val provisionalChats =
-        remember(pendingChats, list.acceptedNewChats) {
-            (pendingChats + list.acceptedNewChats).distinctBy { it.threadId }
-        }
+    val provisionalChats = list.acceptedNewChats
     val awaitingCreatedChat =
         target is WorkspaceTarget.Chat &&
             thread == null &&

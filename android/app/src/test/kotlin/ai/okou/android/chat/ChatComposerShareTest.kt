@@ -56,10 +56,10 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun existingDraftAppendsSharedTextAndAttachmentsAndPreservesDestination() =
+    fun existingDraftWithMixedCasePickerUriAppendsShareAndPreservesDestination() =
         check { service, store, model ->
             service.enableAttachments()
-            val first = Uri.parse("content://com.external.docs/existing.txt")
+            val first = Uri.parse("CONTENT://com.external.docs/existing.txt")
             val second = Uri.parse("content://com.external.docs/shared.txt")
             val resolver = shadowOf(store.contentResolver)
             resolver.registerInputStream(first, "old".byteInputStream())

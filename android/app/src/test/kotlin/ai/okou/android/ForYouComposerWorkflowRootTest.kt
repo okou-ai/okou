@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -44,6 +46,28 @@ import org.robolectric.shadows.ShadowDialog
 @Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouComposerWorkflowRootTest : ForYouRootFixture() {
+    @Test
+    fun acceptedDirectionRecordsItsWorkflowInRecentHistory() {
+        val workflows = ComposerWorkflowApiFixture(feed.composer)
+        openDirection()
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextInput("/release-c")
+        awaitText("/release-check")
+        compose.onNodeWithText("/release-check").performClick()
+        input.assertTextContains("/release-check ")
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(
+            "/release-check ",
+            feed.composer.inputs.values.single().getValue("prompt").jsonPrimitive.content,
+        )
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            workflows.recentWrites.isNotEmpty()
+        }
+        assertEquals(listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)), workflows.recentWrites)
+    }
+
     @Test
     fun composerTouchesKeepSuggestionsAndCardTouchesDismissWithoutChangingTheDraft() {
         ComposerWorkflowApiFixture(feed.composer)

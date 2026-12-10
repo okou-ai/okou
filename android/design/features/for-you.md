@@ -127,9 +127,11 @@ below. This fallback applies to custom directions. An unavailable
 destination again.
 
 Include the card's context and current attachments. Collapsing preserves
-the card draft. Use the shared Chat Options entry, editing availability and
-workflow suggestions. Chat Options offers Attachments and Workflows; model
-and connector settings remain scoped to chats. Touching the card body
+the card draft. Confirming a skip removes those failed files from the draft
+even if the send is later rejected. Use the shared Chat Options entry,
+editing availability and workflow suggestions. Chat Options offers
+Attachments and Workflows. Model and connector settings remain scoped to
+chats. Touching the card body
 dismisses slash suggestions, while touching the composer preserves them.
 Limit suggestion height using the current app-bar height, including zero
 while the low-space layout hides the bar.

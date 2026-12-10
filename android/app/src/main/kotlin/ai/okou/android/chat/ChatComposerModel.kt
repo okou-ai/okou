@@ -127,8 +127,9 @@ class ChatComposerModel(
         threadId: String?,
         title: String,
         option: String,
-        parts: () -> List<JsonObject>,
-    ) = owner.sendSuggestion(connection, target, threadId, title, option, parts)
+        skip: AttachmentSkip? = null,
+        parts: (ComposerState) -> List<JsonObject>,
+    ) = owner.sendSuggestion(connection, target, threadId, title, option, skip, parts)
 
     internal fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean = false) =
         owner.finishSuggestion(target, retainReceipt)
