@@ -1,7 +1,7 @@
 //! Guest-local TCP relay for the Runner-owned Browser CDP proxy.
 
 use std::fs::File;
-use std::future::{Future, pending};
+use std::future::Future;
 use std::io::{self, Write};
 use std::net::Ipv4Addr;
 use std::os::fd::{FromRawFd, RawFd};
@@ -144,20 +144,23 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
     let upstream = timeout(CONNECT_TIMEOUT, connect).await??;
     let (mut client_read, mut client_write) = client.into_split();
     let (mut upstream_read, mut upstream_write) = tokio::io::split(upstream);
+    let response = async {
+        let copied = tokio::io::copy(&mut upstream_read, &mut client_write).await;
+        let closed = client_write.shutdown().await;
+        copied?;
+        closed
+    };
+    tokio::pin!(response);
     tokio::select! {
         biased;
-        result = async {
-            let copied = tokio::io::copy(&mut upstream_read, &mut client_write).await;
-            let closed = client_write.shutdown().await;
-            copied?;
-            closed
-        } => result,
-        result = async {
-            tokio::io::copy(&mut client_read, &mut upstream_write).await?;
-            upstream_write.shutdown().await?;
-            // The Runner can still send its response after the client half-closes.
-            // The reverse direction owns completion, even if the client never sends EOF.
-            pending::<io::Result<()>>().await
-        } => result,
+        result = &mut response => result,
+        () = async {
+            let _ = tokio::io::copy(&mut client_read, &mut upstream_write).await;
+            let _ = upstream_write.shutdown().await;
+        } => {
+            // The Runner can still send its response after the client half-closes,
+            // or send a rejection without reading the rest of the request.
+            response.await
+        }
     }
 }

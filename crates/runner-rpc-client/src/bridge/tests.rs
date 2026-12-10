@@ -1,7 +1,11 @@
 use super::*;
+use std::future::{pending, ready};
 use std::net::SocketAddr;
-use tokio::io::{AsyncReadExt, DuplexStream, duplex};
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use tokio::io::{AsyncReadExt, DuplexStream, duplex, join};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{advance, pause, resume};
 
@@ -70,6 +74,62 @@ async fn probe_before_concurrent_clients_and_half_close_preserve_bytes() {
     })
     .await
     .unwrap();
+}
+
+// Signal when the Runner stops reading the upload, independently of its reply.
+struct RejectedUpload(Option<oneshot::Sender<()>>);
+
+impl AsyncWrite for RejectedUpload {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if let Some(rejected) = self.0.take() {
+            let _ = rejected.send(());
+        }
+        Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn drains_runner_rejection_after_its_upload_side_closes() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (response, mut runner) = duplex(128);
+    let (rejected, upload_closed) = oneshot::channel();
+    let bridge = async {
+        let (client, _) = listener.accept().await?;
+        relay(
+            client,
+            ready(Ok(join(response, RejectedUpload(Some(rejected))))),
+        )
+        .await
+    };
+    let caller = async {
+        let mut client = TcpStream::connect(address).await?;
+        client.write_all(b"request").await?;
+        upload_closed.await.unwrap();
+        let rejection = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n";
+        runner.write_all(rejection).await?;
+        runner.shutdown().await?;
+        let mut received = Vec::new();
+        client.read_to_end(&mut received).await?;
+        assert_eq!(received, rejection);
+        Ok(())
+    };
+    timeout(TEST_BUDGET, async { tokio::try_join!(bridge, caller) })
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test]
