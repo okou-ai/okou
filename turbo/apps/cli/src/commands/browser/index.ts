@@ -6,7 +6,6 @@ import {
   BROWSER_IDLE_LEASE_MINUTES,
   browserCreateRequestSchema,
   type BrowserSession,
-  type BrowserConnection,
 } from "@okouai/api-contracts/contracts/browser";
 import {
   BROWSER_USER_ACTION_MAX_CALLBACK_PROMPT_LENGTH,
@@ -22,21 +21,24 @@ import {
 import { array, boolean, object, string, type infer as zInfer } from "zod";
 
 import {
-  createBrowser,
   createBrowserUserAction,
   getCurrentBrowser,
   leaseBrowser,
-  restartBrowserInstance,
   type BrowserUserActionCreateResponse,
-  useBrowser,
 } from "../../lib/api/domains/browser";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { launchBrowserBridge } from "./bridge";
 import { captureBrowserInputTargets } from "./browser-user-action-capture";
 import { BrowserInputRequestError } from "./browser-input-request-error";
 import { getConnectedEmailLoginGuidance } from "./connected-email-login";
-import { launchWindowProxy } from "./proxy/launch";
-import { readProxyDiagnostic } from "./proxy/diagnostic";
+import {
+  createBrowserViaRpc,
+  diagnoseBrowserViaRpc,
+  restartBrowserViaRpc,
+  useBrowserViaRpc,
+  type AttachedBrowser,
+} from "./rpc";
 import {
   browserTabCommand,
   DEFAULT_AGENT_BROWSER_SESSION,
@@ -354,7 +356,7 @@ function connectAgentBrowser(cdpUrl: string, sessionName: string): void {
   }
 }
 
-function reclaimNotice(browser: BrowserSession): string {
+function reclaimNotice(browser: Pick<BrowserSession, "idleExpiresAt">): string {
   return browser.idleExpiresAt
     ? `Okou reclaims this browser at ${browser.idleExpiresAt} unless it is used or leased again`
     : "This browser has no live window to reclaim";
@@ -367,29 +369,24 @@ function renderBrowser(browser: BrowserSession): void {
   console.log(`  ${browser.viewerUrl}`);
 }
 
-async function connectResponse(
-  response: BrowserConnection,
+async function attachBrowser(
+  browser: AttachedBrowser,
   options: OutputOptions,
   loginGuidance: string | undefined,
 ): Promise<void> {
   const sessionName = DEFAULT_AGENT_BROWSER_SESSION;
-  const proxy = await launchWindowProxy({
-    cdpUrl: response.cdpUrl,
-    runtimeId: response.extension.runtimeId,
-    windowId: response.browser.window.primaryWindowId,
-    instanceId: response.browser.window.instanceId,
-  });
+  const bridge = await launchBrowserBridge();
   try {
-    connectAgentBrowser(proxy.endpoint, sessionName);
-    proxy.detach();
+    connectAgentBrowser(bridge.endpoint, sessionName);
+    bridge.detach();
   } catch (error) {
-    await proxy.stop();
+    await bridge.stop();
     throw error;
   }
   if (options.json) {
     console.log(
       JSON.stringify({
-        browser: browserJson(response.browser),
+        browser,
         agentBrowserSession: sessionName,
         ...(loginGuidance ? { loginGuidance } : {}),
       }),
@@ -398,8 +395,8 @@ async function connectResponse(
   }
   console.log(chalk.green("✓ Managed browser ready"));
   console.log(chalk.dim(`  agent-browser session: ${sessionName}`));
-  console.log(chalk.dim(`  ${reclaimNotice(response.browser)}`));
-  console.log(`[Open live browser](${response.browser.viewerUrl})`);
+  console.log(chalk.dim(`  ${reclaimNotice(browser)}`));
+  console.log(`[Open live browser](${browser.viewerUrl})`);
   if (loginGuidance) console.log(loginGuidance);
 }
 
@@ -414,7 +411,7 @@ const useCommand = new Command()
       const loginGuidance = await getConnectedEmailLoginGuidance(
         DEFAULT_AGENT_BROWSER_SESSION,
       );
-      await connectResponse(await useBrowser(), options, loginGuidance);
+      await attachBrowser(await useBrowserViaRpc(), options, loginGuidance);
     }),
   );
 
@@ -442,7 +439,7 @@ const diagnoseCommand = new Command()
   .option("--json", "Print machine-readable output")
   .action(
     withErrorHandler(async (options: OutputOptions) => {
-      const lastProxyExit = await readProxyDiagnostic();
+      const lastProxyExit = await diagnoseBrowserViaRpc();
       if (options.json) {
         console.log(JSON.stringify({ lastProxyExit }));
       } else if (lastProxyExit) {
@@ -470,14 +467,16 @@ const restartCommand = new Command()
           "No active Browser instance to restart. Run `okou browser use` to open it.",
         );
       }
-      await restartBrowserInstance(current.window.instanceId);
+      await restartBrowserViaRpc(current.window.instanceId);
       try {
-        await connectResponse(await useBrowser(), options, undefined);
+        await attachBrowser(await useBrowserViaRpc(), options, undefined);
       } catch (error) {
-        const detail = error instanceof Error ? ` ${error.message}` : "";
-        throw new Error(
-          `The old Browser stopped. Run \`okou browser use\` to reconnect.${detail}`,
+        console.error(
+          chalk.dim(
+            "The old Browser stopped. Run `okou browser use` to reconnect.",
+          ),
         );
+        throw error;
       }
     }),
   );
@@ -495,8 +494,8 @@ const newCommand = new Command()
       const loginGuidance = await getConnectedEmailLoginGuidance(
         DEFAULT_AGENT_BROWSER_SESSION,
       );
-      await connectResponse(
-        await createBrowser(request),
+      await attachBrowser(
+        await createBrowserViaRpc(request),
         options,
         loginGuidance,
       );

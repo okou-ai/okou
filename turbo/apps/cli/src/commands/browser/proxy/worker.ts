@@ -1,5 +1,6 @@
 import { object, string, number, url, uuid } from "zod";
-import { writeProxyDiagnostic, type TimedProxyExit } from "./diagnostic";
+import type { TimedProxyExit } from "../proxy-exit";
+import { writeProxyDiagnostic } from "./diagnostic";
 import { startWindowProxy } from "./server";
 
 const configuration = object({

@@ -1,5 +1,6 @@
-//! One-shot guest helper. No shell, files, payload logs, or request replay.
+//! Guest transport to fixed Runner endpoints. No shell, payload logs, or replay.
 
+pub mod bridge;
 pub mod stream;
 
 use std::future::Future;
@@ -185,8 +186,12 @@ async fn emit(output: &mut (impl AsyncWrite + Unpin), response: &Response) -> io
     output.flush().await
 }
 
-#[cfg(target_os = "linux")]
 pub async fn connect_vsock() -> io::Result<UnixStream> {
+    connect_vsock_port(runner_rpc_proto::VSOCK_PORT).await
+}
+
+#[cfg(target_os = "linux")]
+async fn connect_vsock_port(port: u32) -> io::Result<UnixStream> {
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socket_with};
     use std::os::fd::AsRawFd;
 
@@ -200,7 +205,7 @@ pub async fn connect_vsock() -> io::Result<UnixStream> {
     let address = libc::sockaddr_vm {
         svm_family: libc::AF_VSOCK as u16,
         svm_reserved1: 0,
-        svm_port: runner_rpc_proto::VSOCK_PORT,
+        svm_port: port,
         svm_cid: runner_rpc_proto::HOST_CID,
         svm_zero: [0; 4],
     };
@@ -229,7 +234,7 @@ pub async fn connect_vsock() -> io::Result<UnixStream> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub async fn connect_vsock() -> io::Result<UnixStream> {
+async fn connect_vsock_port(_port: u32) -> io::Result<UnixStream> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "RPC transport requires Linux vsock",

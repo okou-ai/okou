@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
@@ -22,8 +22,12 @@ import { browserCommand } from "../index";
 const spawnSyncMock = vi.hoisted(() => {
   return vi.fn();
 });
-const proxyChildren = vi.hoisted(() => {
-  return [] as { child: ChildProcess; closed: Promise<unknown> }[];
+const external = vi.hoisted(() => {
+  return {
+    children: [] as { child: ChildProcess; closed: Promise<unknown> }[],
+    replies: [] as { record: unknown; exit: number }[],
+    directory: "",
+  };
 });
 vi.mock("node:child_process", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:child_process")>();
@@ -31,6 +35,28 @@ vi.mock("node:child_process", async (importOriginal) => {
     ...original,
     spawnSync: spawnSyncMock,
     spawn(file: string, args: string[], options: SpawnOptions) {
+      if (file === "/usr/local/bin/runner-rpc-client") {
+        const reply = external.replies.shift();
+        if (!reply) throw new Error("Unexpected Browser Runner RPC request");
+        const program = `
+          const fs = require("node:fs");
+          const [directory, record, exit] = process.argv.slice(1);
+          fs.appendFileSync(directory + "/rpc.ndjson", fs.readFileSync(0, "utf8") + "\\n");
+          process.stdout.write(record + "\\n");
+          process.exitCode = Number(exit);
+        `;
+        return original.spawn(
+          process.execPath,
+          [
+            "-e",
+            program,
+            external.directory,
+            JSON.stringify(reply.record),
+            String(reply.exit),
+          ],
+          options,
+        );
+      }
       expect(file).toBe("/usr/local/bin/guest-task-exec");
       const program =
         args[0] === "stop"
@@ -38,25 +64,17 @@ vi.mock("node:child_process", async (importOriginal) => {
           : `
         const fs = require("node:fs");
         fs.writeSync(3, JSON.stringify({handle:"11111111-1111-4111-8111-111111111111",pid:process.pid})+"\\n"); fs.closeSync(3);
-        process.on("message", () => process.send({endpoint:"ws://127.0.0.1:45678/devtools/browser"}));
-        process.once("disconnect", () => process.exit(0));
-        process.send({ready:true});
+        fs.writeSync(4, '{"port":45678}\\n'); fs.closeSync(4);
       `;
       const child = original.spawn(process.execPath, ["-e", program], options);
-      proxyChildren.push({ child, closed: once(child, "exit") });
+      external.children.push({ child, closed: once(child, "exit") });
       return child;
     },
   };
 });
 
 const THREAD_ID = "c0000000-0000-4000-a000-000000000010";
-const CDP_URL = "wss://connect.browser-use.com/?token=secret-cdp-token";
 const PROXY_URL = "ws://127.0.0.1:45678/devtools/browser";
-const EXTENSION = {
-  id: "11111111-1111-4111-8111-111111111111",
-  runtimeId: "abcdefghijklmnopabcdefghijklmnop",
-  version: "0.5.1",
-};
 const CONNECTION_ID = "10000000-0000-4000-a000-000000000001";
 
 function browser(status: "active" | "suspended" = "active") {
@@ -86,6 +104,23 @@ function browser(status: "active" | "suspended" = "active") {
   } as const;
 }
 
+function openResult(name = "booking") {
+  const { liveUrl: _liveUrl, window: _window, ...safe } = browser();
+  return {
+    record: { type: "result", data: { ok: true, browser: { ...safe, name } } },
+    exit: 0,
+  };
+}
+
+function rpcRequests() {
+  return readFileSync(join(external.directory, "rpc.ndjson"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line): unknown => {
+      return JSON.parse(line);
+    });
+}
+
 describe("okou browser command", () => {
   let directory = "";
   const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -96,6 +131,8 @@ describe("okou browser command", () => {
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "okou-browser-mail-"));
+    external.directory = directory;
+    external.replies = [openResult()];
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
@@ -104,7 +141,7 @@ describe("okou browser command", () => {
   });
 
   afterEach(async () => {
-    for (const { child, closed } of proxyChildren.splice(0)) {
+    for (const { child, closed } of external.children.splice(0)) {
       child.ref();
       if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGKILL");
@@ -144,80 +181,112 @@ describe("okou browser command", () => {
   });
 
   it("stops the observed instance before opening and attaching the replacement", async () => {
-    const stopped: unknown[] = [];
     const current = browser();
-    const replacement = {
-      ...current,
-      window: {
-        instanceId: "d0000000-0000-4000-a000-000000000020",
-        primaryWindowId: 0,
-      },
-    };
+    external.replies = [
+      { record: { type: "result", data: { ok: true } }, exit: 0 },
+      openResult("reopened"),
+    ];
     server.use(
       http.get("http://localhost:3000/api/browsers/current", () => {
         return HttpResponse.json({ browser: current });
-      }),
-      http.post(
-        "http://localhost:3000/api/browsers/restart",
-        async ({ request }) => {
-          stopped.push(await request.json());
-          return HttpResponse.json({ ok: true });
-        },
-      ),
-      http.post("http://localhost:3000/api/browsers/use", () => {
-        expect(stopped).toStrictEqual([
-          { instanceId: current.window?.instanceId },
-        ]);
-        return HttpResponse.json({
-          browser: replacement,
-          cdpUrl: CDP_URL,
-          extension: EXTENSION,
-        });
       }),
     );
 
     await browserCommand.parseAsync(["node", "cli", "restart", "--json"]);
 
+    expect(rpcRequests()).toStrictEqual([
+      {
+        version: 1,
+        method: "browser.restart",
+        params: { instanceId: current.window?.instanceId },
+      },
+      { version: 1, method: "browser.use", params: {} },
+    ]);
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "agent-browser",
       ["--session", "okou-browser", "--no-pin-tab", "connect", PROXY_URL],
       { stdio: "ignore", timeout: 30_000 },
     );
     const output = consoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain(replacement.viewerUrl);
-    expect(output).not.toContain(CDP_URL);
+    expect(JSON.parse(output)).toMatchObject({ browser: { name: "reopened" } });
   });
 
-  it("does not open a replacement if stopping the old instance fails", async () => {
-    let opens = 0;
+  it.each([
+    {
+      record: {
+        type: "result",
+        data: {
+          ok: false,
+          error: {
+            status: 502,
+            code: "BROWSER_STOP_FAILED",
+            message: "Browser stop failed",
+          },
+        },
+      },
+      exit: 0,
+      message: "Browser stop failed",
+    },
+    {
+      record: { type: "error", code: "transport", delivery: "unknown" },
+      exit: 1,
+      message: "delivery: unknown",
+    },
+  ])(
+    "stops the restart flow on $message",
+    async ({ record, exit, message }) => {
+      const current = browser();
+      external.replies = [{ record, exit }, openResult()];
+      server.use(
+        http.get("http://localhost:3000/api/browsers/current", () => {
+          return HttpResponse.json({ browser: current });
+        }),
+      );
+      await expect(
+        browserCommand.parseAsync(["node", "cli", "restart"]),
+      ).rejects.toThrow("process.exit called");
+      expect(rpcRequests()).toStrictEqual([
+        {
+          version: 1,
+          method: "browser.restart",
+          params: { instanceId: current.window?.instanceId },
+        },
+      ]);
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls.flat().join("\n")).toContain(message);
+    },
+  );
+
+  it("reports a completed stop and preserves Runner guidance if reopening fails", async () => {
+    external.replies = [
+      { record: { type: "result", data: { ok: true } }, exit: 0 },
+      {
+        record: {
+          type: "result",
+          data: {
+            ok: false,
+            error: {
+              status: 403,
+              code: "PRO_REQUIRED",
+              message: "Managed Browser requires Pro",
+            },
+          },
+        },
+        exit: 0,
+      },
+    ];
     server.use(
       http.get("http://localhost:3000/api/browsers/current", () => {
         return HttpResponse.json({ browser: browser() });
       }),
-      http.post("http://localhost:3000/api/browsers/restart", () => {
-        return HttpResponse.json(
-          {
-            error: {
-              code: "BROWSER_USE_ERROR",
-              message: "Browser stop failed",
-            },
-          },
-          { status: 502 },
-        );
-      }),
-      http.post("http://localhost:3000/api/browsers/use", () => {
-        opens += 1;
-        return HttpResponse.error();
-      }),
     );
-
     await expect(
       browserCommand.parseAsync(["node", "cli", "restart"]),
     ).rejects.toThrow("process.exit called");
-    expect(opens).toBe(0);
-    expect(consoleError.mock.calls.flat().join("\n")).toContain(
-      "Browser stop failed",
-    );
+    const errors = consoleError.mock.calls.flat().join("\n");
+    expect(errors).toContain("The old Browser stopped");
+    expect(errors).toContain("okou upgrade pro");
+    expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
   it("guides agents to native credential input before last-resort takeover", () => {
@@ -281,19 +350,6 @@ describe("okou browser command", () => {
   });
 
   it("opens a named browser and attaches its scoped proxy to agent-browser", async () => {
-    let requestBody: unknown;
-    let authorization: string | null = null;
-    server.use(
-      http.post("http://localhost:3000/api/browsers", async ({ request }) => {
-        requestBody = await request.json();
-        authorization = request.headers.get("authorization");
-        return HttpResponse.json(
-          { browser: browser(), cdpUrl: CDP_URL, extension: EXTENSION },
-          { status: 201 },
-        );
-      }),
-    );
-
     await browserCommand.parseAsync([
       "node",
       "cli",
@@ -302,10 +358,9 @@ describe("okou browser command", () => {
       "booking",
     ]);
 
-    expect(requestBody).toStrictEqual({
-      name: "booking",
-    });
-    expect(authorization).toBe("Bearer test-token");
+    expect(rpcRequests()).toStrictEqual([
+      { version: 1, method: "browser.create", params: { name: "booking" } },
+    ]);
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "agent-browser",
       ["--session", "okou-browser", "--no-pin-tab", "connect", PROXY_URL],
@@ -315,28 +370,14 @@ describe("okou browser command", () => {
     expect(output).toContain(
       `[Open live browser](https://app.okou.ai/browsers/${THREAD_ID})`,
     );
-    expect(output).not.toContain(CDP_URL);
   });
 
   it("opens the thread browser, reports its reclaim time, and hides connection secrets", async () => {
-    let useRequests = 0;
-    server.use(
-      http.post("http://localhost:3000/api/browsers/use", () => {
-        useRequests += 1;
-        return HttpResponse.json(
-          {
-            browser: browser("active"),
-            cdpUrl: CDP_URL,
-            extension: EXTENSION,
-          },
-          { status: 200 },
-        );
-      }),
-    );
-
     await browserCommand.parseAsync(["node", "cli", "use"]);
 
-    expect(useRequests).toBe(1);
+    expect(rpcRequests()).toStrictEqual([
+      { version: 1, method: "browser.use", params: {} },
+    ]);
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "agent-browser",
       ["--session", "okou-browser", "--no-pin-tab", "connect", PROXY_URL],
@@ -344,8 +385,33 @@ describe("okou browser command", () => {
     );
     const output = consoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("2026-07-24T10:10:00.000Z");
-    expect(output).not.toContain(CDP_URL);
     expect(output).not.toContain("Connected-email login:");
+  });
+
+  it("preserves plan upgrade guidance for Runner business errors", async () => {
+    external.replies = [
+      {
+        record: {
+          type: "result",
+          data: {
+            ok: false,
+            error: {
+              status: 403,
+              code: "PRO_REQUIRED",
+              message: "Managed Browser requires Pro",
+            },
+          },
+        },
+        exit: 0,
+      },
+    ];
+    await expect(
+      browserCommand.parseAsync(["node", "cli", "use"]),
+    ).rejects.toThrow("process.exit called");
+    expect(consoleError.mock.calls.flat().join("\n")).toContain(
+      "okou upgrade pro",
+    );
+    expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -374,13 +440,6 @@ describe("okou browser command", () => {
       );
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
       server.use(
-        http.post("http://localhost:3000/api/browsers/use", () => {
-          return HttpResponse.json({
-            browser: browser(),
-            cdpUrl: CDP_URL,
-            extension: EXTENSION,
-          });
-        }),
         http.post(
           "http://localhost:3000/api/connector-accounts/inspect",
           async ({ request }) => {
@@ -472,15 +531,6 @@ describe("okou browser command", () => {
   });
 
   it("keeps provider connection URLs out of JSON output", async () => {
-    server.use(
-      http.post("http://localhost:3000/api/browsers", () => {
-        return HttpResponse.json(
-          { browser: browser(), cdpUrl: CDP_URL, extension: EXTENSION },
-          { status: 201 },
-        );
-      }),
-    );
-
     await browserCommand.parseAsync([
       "node",
       "cli",
@@ -509,22 +559,11 @@ describe("okou browser command", () => {
       },
       agentBrowserSession: "okou-browser",
     });
+    expect(parsedOutput.browser).not.toHaveProperty("liveUrl");
+    expect(parsedOutput.browser).not.toHaveProperty("window");
   });
 
   it("documents the agent-browser session it actually attaches", async () => {
-    server.use(
-      http.post("http://localhost:3000/api/browsers/use", () => {
-        return HttpResponse.json(
-          {
-            browser: browser("active"),
-            cdpUrl: CDP_URL,
-            extension: EXTENSION,
-          },
-          { status: 200 },
-        );
-      }),
-    );
-
     await browserCommand.parseAsync(["node", "cli", "use", "--json"]);
 
     const { agentBrowserSession } = JSON.parse(

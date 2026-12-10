@@ -77,7 +77,8 @@ async function launch(
   await writeFile(
     join(directory, "boundaries.json"),
     JSON.stringify({
-      cdpUrl: failure === "startup" ? "ws://127.0.0.1:1" : provider.endpoint,
+      cdpUrl: provider.endpoint,
+      startupFailure: failure === "startup",
       driverExit: failure === "driver" ? 7 : 0,
     }),
   );
@@ -133,7 +134,7 @@ it.each([
   { command: "use", json: true },
   { command: "new", json: false },
 ])(
-  "finishes $command output while its scoped proxy stays usable",
+  "finishes $command output while its bridge serves concurrent WebSockets",
   async ({ command, json }) => {
     const runtime = await launch(command, json);
     const exit = await runtime.exited;
@@ -155,9 +156,23 @@ it.each([
     expect(await runtime.closed).toEqual([0, null]);
     expect(runtime.child.stdout?.readableEnded).toBe(true);
     expect(runtime.child.stderr?.readableEnded).toBe(true);
-    expect((await targets(socket)).result.targetInfos).toEqual(
-      expect.arrayContaining([expect.objectContaining({ targetId: "A" })]),
-    );
+    // Native input captures open a second WebSocket while the driver is attached.
+    const second = new WebSocket(endpoint);
+    connections.push(second);
+    await once(second, "open");
+    const active = await Promise.all([targets(socket), targets(second)]);
+    for (const { result } of active) {
+      expect(result.targetInfos).toEqual(
+        expect.arrayContaining([expect.objectContaining({ targetId: "A" })]),
+      );
+    }
+    expect(
+      JSON.parse(
+        (await readFile(join(directory, "rpc.ndjson"), "utf8")).trim(),
+      ),
+    ).toMatchObject({
+      method: command === "use" ? "browser.use" : "browser.create",
+    });
     const { stdout, stderr } = runtime.output();
     expect(stderr).toBe("");
     if (json)
@@ -168,6 +183,17 @@ it.each([
   },
 );
 
+it("starts a fresh managed bridge for each attachment", async () => {
+  const first = await launch("use", true);
+  expect(await first.closed).toEqual([0, null]);
+  const firstEndpoint = await readFile(join(directory, "endpoint"), "utf8");
+  const second = await launch("use", true);
+  expect(await second.closed).toEqual([0, null]);
+  expect(await readFile(join(directory, "endpoint"), "utf8")).not.toBe(
+    firstEndpoint,
+  );
+});
+
 it.each(["startup", "driver"] as const)(
   "reports %s failure and retires the owned task",
   async (failure) => {
@@ -175,10 +201,10 @@ it.each(["startup", "driver"] as const)(
     expect(await runtime.closed).toEqual([1, null]);
     expect(runtime.output().stdout).toBe("");
     if (failure === "startup") {
-      // IPC failure and child exit are independent terminal notifications.
-      expect(runtime.output().stderr).toMatch(
-        /Scoped Browser (?:startup failed|exited during startup)/u,
+      expect(runtime.output().stderr).toContain(
+        "Could not start the managed Browser bridge",
       );
+      expect(runtime.output().stderr).not.toContain("private-fixture-detail");
     } else {
       expect(runtime.output().stderr).toContain(
         "agent-browser connect exited with status 7",
