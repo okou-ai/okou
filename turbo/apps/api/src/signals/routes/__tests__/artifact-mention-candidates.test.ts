@@ -26,6 +26,7 @@ import {
 } from "./helpers/ably-publications";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   hostedTextFile,
   installHostedUploadTransport,
@@ -33,6 +34,7 @@ import {
 } from "./helpers/api-bdd-host-files";
 import {
   createChatEventsFixture,
+  executionEnvironment,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -115,17 +117,31 @@ async function createSourceRuns() {
   });
   bdd.acceptStorageWrites();
 
-  async function start() {
-    const { runId, threadId } = await owner.sendChatRun(actor, {
-      prompt: "Publish a project report",
-      model: null,
-    });
-    const execution = await owner.executionInput(runId);
+  function send() {
+    return owner.requestSendEvent(
+      actor,
+      {
+        prompt: "Publish a project report",
+        model: null,
+        clientEventId: randomUUID(),
+      },
+      [201],
+    );
+  }
+  await joinAll([send(), send()]);
+
+  const runs = createRunsApi(context);
+  async function nextSource() {
+    const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the dispatched Run to belong to a chat");
+    }
     return { threadId, token: okouTokenFromExecution(execution) };
   }
-
-  const firstRun = await start();
-  const secondRun = await start();
+  const firstRun = await nextSource();
+  const secondRun = await nextSource();
   installHostedUploadTransport(
     context,
     chatCallbacks.acceptChatObjectStorage(),
