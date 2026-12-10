@@ -46,7 +46,7 @@ export function PlatformFeedEvent({
   return (
     <article
       aria-labelledby={`suggestion-title-${entry.item.id}`}
-      className="flex min-h-0 flex-1 flex-col"
+      className="flex flex-1 flex-col"
     >
       {content.eventType === "purchased-credit-expiry" ? (
         <>
@@ -127,7 +127,7 @@ function CreditExpiryDetails({
   const numberFormat = useGet(numberFormat$);
   const dateTimeFormat = useLastResolved(displayZonedDateTimeFormat$);
   return (
-    <div className="flex min-h-full flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4">
       <ForYouCardHeading
         id={id}
         active={active}

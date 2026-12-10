@@ -31,6 +31,8 @@ import { artifactOgContract as OriginalArtifactOgContract } from "../contracts/a
 import { artifactOgContract } from "./artifact-og";
 import { artifactReferencesContract as OriginalArtifactReferencesContract } from "../contracts/artifact-references";
 import { artifactReferencesContract } from "./artifact-references";
+import { auditEventsContract as OriginalAuditEventsContract } from "../contracts/audit-events";
+import { auditEventsContract } from "./audit-events";
 import { authContract as OriginalAuthContract } from "../contracts/auth";
 import { authContract } from "./auth";
 import {
@@ -243,6 +245,7 @@ import {
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
@@ -276,6 +279,7 @@ import {
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
@@ -627,6 +631,10 @@ import {
 import { runsCancelContract, runsQueueContract } from "./run-routes";
 import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
+import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
+import { runnerBrowserContract } from "./runner-browser";
+import { runnerRemoteAuditContract as OriginalRunnerRemoteAuditContract } from "../contracts/runner-remote-audit";
+import { runnerRemoteAuditContract } from "./runner-remote-audit";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
 import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
@@ -701,6 +709,8 @@ import { uploadsContract as OriginalUploadsContract } from "../contracts/uploads
 import { uploadsContract } from "./uploads";
 import { usageRecordContract as OriginalUsageRecordContract } from "../contracts/usage-record";
 import { usageRecordContract } from "./usage-record";
+import { usageSubscriptionTokensContract as OriginalUsageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
+import { usageSubscriptionTokensContract } from "./usage-subscription-tokens";
 import { usageMembersContract as OriginalUsageMembersContract } from "../contracts/usage";
 import { usageMembersContract } from "./usage";
 import { userExportContract as OriginalUserExportContract } from "../contracts/user-export";
@@ -799,6 +809,8 @@ import {
   workflowsCollectionContract,
   workflowsDetailContract,
 } from "./workflows";
+import { workspacesContract as OriginalWorkspacesContract } from "../contracts/workspaces";
+import { workspacesContract } from "./workspaces";
 
 export const clientDescriptorContracts: readonly (readonly [
   ClientRouter,
@@ -820,6 +832,7 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [artifactOgContract, OriginalArtifactOgContract],
   [artifactReferencesContract, OriginalArtifactReferencesContract],
+  [auditEventsContract, OriginalAuditEventsContract],
   [authContract, OriginalAuthContract],
   [bankingContract, OriginalBankingContract],
   [bankingPublicContract, OriginalBankingPublicContract],
@@ -995,6 +1008,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [
     cronProcessBackgroundJobsContract,
     OriginalCronProcessBackgroundJobsContract,
+  ],
+  [
+    cronProcessGmailSendQueueContract,
+    OriginalCronProcessGmailSendQueueContract,
   ],
   [
     cronProcessMarketingRewardJobsContract,
@@ -1293,6 +1310,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
+  [runnerBrowserContract, OriginalRunnerBrowserContract],
+  [runnerRemoteAuditContract, OriginalRunnerRemoteAuditContract],
   [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],
@@ -1335,6 +1354,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [transcribeContract, OriginalTranscribeContract],
   [uploadsContract, OriginalUploadsContract],
   [usageRecordContract, OriginalUsageRecordContract],
+  [usageSubscriptionTokensContract, OriginalUsageSubscriptionTokensContract],
   [usageMembersContract, OriginalUsageMembersContract],
   [userExportContract, OriginalUserExportContract],
   [userModelPreferenceContract, OriginalUserModelPreferenceContract],
@@ -1387,4 +1407,5 @@ export const clientDescriptorContracts: readonly (readonly [
   [workflowVisibilityContract, OriginalWorkflowVisibilityContract],
   [workflowsCollectionContract, OriginalWorkflowsCollectionContract],
   [workflowsDetailContract, OriginalWorkflowsDetailContract],
+  [workspacesContract, OriginalWorkspacesContract],
 ];

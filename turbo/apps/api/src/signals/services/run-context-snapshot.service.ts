@@ -86,6 +86,8 @@ type RunContextAxiomFirewall =
 
 // Actual storageMounts and cleanupPaths are emitted by the Runner directly
 // as separate `recordType: "runner-storage-mounts"` records in the same dataset.
+const PROMPT_PREVIEW_MAX_CHARS = 240;
+
 type RunContextAxiomSnapshot = Omit<
   RunContextResponse,
   | "vars"
@@ -98,10 +100,16 @@ type RunContextAxiomSnapshot = Omit<
 > &
   Partial<PiModelConfigObservation> & {
     readonly _time: string;
+    readonly recordType: "run-dispatch";
     readonly userId: string;
     readonly orgId: string;
     readonly chatThreadId: string | null;
     readonly triggerSource: string | null;
+    readonly framework: string;
+    readonly modelProvider: string;
+    readonly selectedModel: string;
+    readonly promptPreview: string;
+    readonly debugRun: boolean;
     readonly cliAgentType?: string;
     readonly environmentEntries: readonly RunContextValueEntry[];
     readonly varEntries: readonly RunContextValueEntry[];
@@ -117,6 +125,9 @@ export function recordRunContextSnapshot(args: {
   readonly orgId: string;
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
+  readonly framework: string;
+  readonly modelProvider: string;
+  readonly selectedModel: string;
   readonly prompt: string;
   readonly appendSystemPrompt: string | null;
   /** Original admitted variables, before prepared-context overrides. */
@@ -148,12 +159,18 @@ export function recordRunContextSnapshot(args: {
     }
     const snapshot: RunContextAxiomSnapshot = {
       _time: args.recordedAt.toISOString(),
+      recordType: "run-dispatch",
       runId: args.runId,
       userId: args.userId,
       orgId: args.orgId,
       chatThreadId: args.chatThreadId,
       triggerSource: args.triggerSource,
+      framework: args.framework,
+      modelProvider: args.modelProvider,
+      selectedModel: args.selectedModel,
       prompt: args.prompt,
+      promptPreview: promptPreview(args.prompt),
+      debugRun: context.debugRun,
       appendSystemPrompt: args.appendSystemPrompt,
       sessionId: context.piSessionId ?? context.nativeContinuation.sessionId,
       cliAgentType: context.cliAgentType,
@@ -182,10 +199,16 @@ export interface RunCompletionSnapshot {
   readonly status: "completed" | "failed" | "cancelled" | "timeout";
   readonly failureReason: string | null;
   readonly sessionId: string | null;
+  readonly framework: string | null;
+  readonly triggerSource: string | null;
   readonly modelProvider: string | null;
   readonly modelRuntimeProvider: string | null;
   readonly modelRuntimeModel: string | null;
   readonly selectedModel: string | null;
+  readonly runnerHostname: string | null;
+  readonly runnerId: string | null;
+  readonly runnerHeartbeatGeneration: number | null;
+  readonly sandboxStartupPath: string | null;
   readonly startedAt: Date | null;
 }
 
@@ -221,10 +244,16 @@ export function recordRunCompletionSnapshots(
               status: snapshot.status,
               failureReason: snapshot.failureReason,
               sessionId: snapshot.sessionId,
+              framework: snapshot.framework,
+              triggerSource: snapshot.triggerSource,
               modelProvider: snapshot.modelProvider,
               modelRuntimeProvider: snapshot.modelRuntimeProvider,
               modelRuntimeModel: snapshot.modelRuntimeModel,
               selectedModel: snapshot.selectedModel,
+              runnerHostname: snapshot.runnerHostname,
+              runnerId: snapshot.runnerId,
+              runnerHeartbeatGeneration: snapshot.runnerHeartbeatGeneration,
+              sandboxStartupPath: snapshot.sandboxStartupPath,
               startedAt: snapshot.startedAt?.toISOString() ?? null,
             };
           }),
@@ -232,6 +261,22 @@ export function recordRunCompletionSnapshots(
       });
     })(),
   );
+}
+
+function promptPreview(prompt: string): string {
+  if (prompt.length <= PROMPT_PREVIEW_MAX_CHARS) {
+    return prompt;
+  }
+  let count = 0;
+  let endIndex = 0;
+  for (const char of prompt) {
+    if (count >= PROMPT_PREVIEW_MAX_CHARS) {
+      break;
+    }
+    endIndex += char.length;
+    count += 1;
+  }
+  return prompt.slice(0, endIndex);
 }
 
 function redactedValueEntries(

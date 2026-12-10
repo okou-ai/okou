@@ -7,11 +7,12 @@
     <string name="handoff_wallet_connect_title">授权 Link 钱包</string>
     <string name="handoff_wallet_spend_title">审核购买</string>
     <string name="handoff_wallet_hosted_title">继续 Link 钱包操作</string>
+    <string name="handoff_wallet_open_link">打开 Link</string>
     <string name="handoff_wallet_check_failed">无法检查授权状态。</string>
     <string name="handoff_wallet_spend_pending">等待购买审批</string>
     <string name="handoff_wallet_connect_pending">等待授权</string>
     <string name="handoff_wallet_authorized">已授权</string>
-    <string name="handoff_wallet_approved">审批已通过，等待接续</string>
+    <string name="handoff_wallet_approved">已批准，等待继续。</string>
     <string name="handoff_wallet_spend_continued">已接续此购买请求</string>
     <string name="handoff_wallet_expired">授权已过期</string>
     <string name="handoff_wallet_failed">授权未完成</string>

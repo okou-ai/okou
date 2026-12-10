@@ -31,7 +31,6 @@ export async function validatePermanentMemberMetadata(databaseUrl: string) {
     assert.equal(created.userId, userId);
     assert.equal(created.selectedModel, "auto");
     assert.deepEqual(created.modelSettings, {});
-    assert.equal(created.cloudBrowserEnabledByDefault, true);
     assert.equal(created.onboardingDone, false);
     assert.equal(created.recentWorkflowIds, null);
 
@@ -74,7 +73,6 @@ export async function validatePermanentMemberMetadata(databaseUrl: string) {
       .set({
         theme: "dark",
         onboardingDone: true,
-        cloudBrowserEnabledByDefault: false,
         recentWorkflowIds: [],
       })
       .where(owner)
@@ -83,7 +81,6 @@ export async function validatePermanentMemberMetadata(databaseUrl: string) {
     assert.equal(updated.theme, "dark");
     assert.deepEqual(updated.recentWorkflowIds, []);
     assert.equal(updated.onboardingDone, true);
-    assert.equal(updated.cloudBrowserEnabledByDefault, false);
     assert.equal(updated.locale, "zh-Hans");
     assert.equal(updated.userId, userId);
     assert.deepEqual(

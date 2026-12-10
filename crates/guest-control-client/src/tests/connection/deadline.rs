@@ -97,7 +97,7 @@ async fn expired_storage_request(gate: QueuedGate) {
             timeout,
             overdue,
             host.guest_storage_manifest_with_timing(
-                b"{}",
+                sandbox::StorageManifestPayload::Json(b"{}"),
                 "run-1",
                 "/run/vm0/runs/run-1",
                 300_000,

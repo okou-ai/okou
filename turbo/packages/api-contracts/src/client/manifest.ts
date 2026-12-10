@@ -55,6 +55,10 @@ export const clientDescriptorManifest = [
     contracts: ["artifactReferencesContract"],
   },
   {
+    module: "audit-events",
+    contracts: ["auditEventsContract"],
+  },
+  {
     module: "auth",
     contracts: ["authContract"],
   },
@@ -262,6 +266,7 @@ export const clientDescriptorManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGmailSendQueueContract",
       "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
@@ -693,6 +698,14 @@ export const clientDescriptorManifest = [
     contracts: ["runWssContract"],
   },
   {
+    module: "runner-browser",
+    contracts: ["runnerBrowserContract"],
+  },
+  {
+    module: "runner-remote-audit",
+    contracts: ["runnerRemoteAuditContract"],
+  },
+  {
     module: "runner-ssh",
     contracts: ["runnerSshContract"],
   },
@@ -811,6 +824,10 @@ export const clientDescriptorManifest = [
     contracts: ["usageRecordContract"],
   },
   {
+    module: "usage-subscription-tokens",
+    contracts: ["usageSubscriptionTokensContract"],
+  },
+  {
     module: "usage",
     contracts: ["usageMembersContract"],
   },
@@ -909,5 +926,9 @@ export const clientDescriptorManifest = [
       "workflowsCollectionContract",
       "workflowsDetailContract",
     ],
+  },
+  {
+    module: "workspaces",
+    contracts: ["workspacesContract"],
   },
 ] as const;

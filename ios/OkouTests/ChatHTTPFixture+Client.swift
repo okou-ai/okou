@@ -24,6 +24,28 @@ extension ChatHTTPFixture {
   }
 }
 
+/// File lookup is scoped to one owned object; both playback and downloads receive its URL.
+func fixtureFileURLResponse(
+  _ request: URLRequest, id: String, url: URL
+) throws -> ChatHTTPResponse {
+  guard
+    matchesChatRequest(request, method: "GET", path: "/api/web/file-url", query: ["file_id": id])
+  else { throw URLError(.unsupportedURL) }
+  return try ChatHTTPResponse(json: [
+    "url": url.absoluteString, "downloadUrl": url.absoluteString, "publicUrl": nil,
+    "expiresAt": "2099-01-01T00:00:00Z"
+  ])
+}
+
+extension ModelHTTPFixtures {
+  static func authenticatedWorkspaceRead(_ request: URLRequest) -> ChatHTTPResponse? {
+    guard request.value(forHTTPHeaderField: "Authorization") == "Bearer local-test-session",
+      request.url?.query == nil
+    else { return nil }
+    return matchingResponse(request)
+  }
+}
+
 extension PermissionHTTPFixture {
   convenience init(
     message: String? = nil, initial: State = State(),

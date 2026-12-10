@@ -91,7 +91,6 @@ internal sealed interface MessageArtifact {
             }
 }
 
-private val explicitSchemePattern = Regex("^[a-zA-Z][a-zA-Z0-9+\\-.]*://")
 private val fileExtensionPattern = Regex("^[A-Za-z0-9]{1,16}$")
 
 internal fun String.hasFileExtension(): Boolean {
@@ -132,32 +131,12 @@ internal fun parseMessageArtifact(
     webOrigin: String = BuildConfig.WEB_ORIGIN,
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): MessageArtifact? {
-    if (
-        value.isBlank() || value.any { it.isWhitespace() || it == '\\' } || value.startsWith("//")
-    ) {
-        return null
-    }
-    val explicitOrigin = explicitSchemePattern.containsMatchIn(value)
     val webBase = webOrigin.toHttpUrlOrNull()
     val apiBase = apiOrigin.toHttpUrlOrNull()
-    val url =
-        if (explicitOrigin) {
-            if (
-                (!value.startsWith("https://", ignoreCase = true) &&
-                    !value.startsWith("http://", ignoreCase = true)) ||
-                    value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@')
-            ) {
-                return null
-            }
-            value.toHttpUrlOrNull()
-        } else {
-            if (!value.startsWith("/")) return null
-            val rawPath = value.substringBefore('#').substringBefore('?')
-            if (rawPath.split('/').any { it == ".." }) return null
-            webBase?.resolve(value)
-        } ?: return null
-
-    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    val parsed = TrustedPlatformUrls.parseHttpUrl(value, webBase) ?: return null
+    if (parsed.hasParentTraversal) return null
+    val url = parsed.url
+    val explicitOrigin = !parsed.relative
     val path = url.encodedPath
     val sameAppOrApi =
         !explicitOrigin ||
@@ -167,7 +146,11 @@ internal fun parseMessageArtifact(
                 TrustedPlatformUrls.originKey(url) == TrustedPlatformUrls.originKey(apiBase))
 
     // 1. Canonical artifact reference: /artifacts/<32-hex|10-alnum>[.<ext>]
-    if (sameAppOrApi && url.query == null) {
+    if (
+        url.query == null &&
+            (parsed.relative ||
+                TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin))
+    ) {
         canonicalArtifactReferencePath.matchEntire(path)?.let { match ->
             val hash = match.groupValues[1]
             if (isValidCanonicalArtifactHash(hash)) {

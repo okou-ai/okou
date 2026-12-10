@@ -32,6 +32,12 @@ fn result(data: &str) -> Response {
     }
 }
 
+#[test]
+fn browser_cdp_uses_its_own_transport_port() {
+    assert_eq!(BROWSER_CDP_VSOCK_PORT, 52002);
+    assert_ne!(BROWSER_CDP_VSOCK_PORT, VSOCK_PORT);
+}
+
 #[tokio::test]
 async fn unrelated_methods_round_trip_opaque_objects_and_large_escaped_input() {
     for (method, params) in [

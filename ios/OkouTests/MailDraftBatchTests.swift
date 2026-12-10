@@ -73,19 +73,21 @@ final class MailDraftBatchParsingTests: XCTestCase {
     defer { review.close() }
     storeBatches(review)
     let batchIDs = [Fixture.batchID, otherBatchID]
-    for streaming in [true, false] {
-      let window = try await review.present(source(review.origin), streaming: streaming)
+    do {
+      let window = try await review.present(source(review.origin))
       defer { unmount(window) }
-      // The legacy draft can demand HTTP in either state.
+      // The legacy draft read shows that the streaming message has appeared.
       try await eventually { review.fixture.readCount(legacy) > 0 }
-      if !streaming {
-        try await eventually(
-          message: "Durable batch GET counts: \(batchIDs.map(review.fixture.batchReadCount))"
-        ) {
-          batchIDs.allSatisfy { review.fixture.batchReadCount($0) > 0 }
-        }
+      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), [0, 0])
+      XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
+
+      review.isStreaming = false
+      try await eventually(
+        message: "Durable batch GET counts: \(batchIDs.map(review.fixture.batchReadCount))"
+      ) {
+        batchIDs.allSatisfy { review.fixture.batchReadCount($0) > 0 }
       }
-      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), streaming ? [0, 0] : [1, 1])
+      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), [1, 1])
       // A batch card shows its stored statuses; only an opened review reads its emails.
       XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
     }
@@ -320,20 +322,16 @@ final class MailDraftBatchTests: XCTestCase {
 
   func testAuthorizationOrUpgradeFailureStopsTheRestOfTheConfirmedQueue() async throws {
     for status in [401, 403, 426] {
-      let siblingReadsBegan = expectation(description: "Sibling reads began before auth failure")
-      siblingReadsBegan.expectedFulfillmentCount = 2
+      let siblingReadBegan = expectation(description: "Sibling read began before auth failure")
       let firstPosted = expectation(description: "First POST reached the provider")
       let rejected = expectation(description: "HTTP \(status) reached the conversation")
       let rejectionGate = ModelResponseGate()
-      let gates = [
-        Fixture.path(Fixture.ids[1]): ModelResponseGate(),
-        Fixture.path(Fixture.ids[2]): ModelResponseGate()
-      ]
+      let gates = [Fixture.path(Fixture.ids[1]): ModelResponseGate()]
       let armed = Mutex(false)
       let fixture = Fixture { request, _ in
         guard armed.withLock({ $0 }) else { return }
         if request.httpMethod == "GET", let path = request.url?.path, let gate = gates[path] {
-          siblingReadsBegan.fulfill()
+          siblingReadBegan.fulfill()
           await gate.wait()
         } else if request.httpMethod == "POST",
           request.url?.path == Fixture.path(Fixture.ids[0]) + "/send"
@@ -351,7 +349,7 @@ final class MailDraftBatchTests: XCTestCase {
       armed.withLock { $0 = true }
       let operation = Task { await scope.batch.send(ids: Fixture.ids) }
       cleanUp(operation, in: scope, gates: Array(gates.values) + [rejectionGate])
-      await fulfillment(of: [siblingReadsBegan, firstPosted], timeout: 3)
+      await fulfillment(of: [siblingReadBegan, firstPosted], timeout: 3)
       rejectionGate.open()
       await fulfillment(of: [rejected], timeout: 3)
       armed.withLock { $0 = false }
@@ -359,7 +357,9 @@ final class MailDraftBatchTests: XCTestCase {
       await operation.value
       XCTAssertFalse(scope.batch.isWorking)
       XCTAssertEqual(fixture.postedIDs, [Fixture.ids[0]])
-      XCTAssertEqual(fixture.readCount(Fixture.ids[3]), 1, "Queued items after stop must not start")
+      for id in Fixture.ids.suffix(2) {
+        XCTAssertEqual(fixture.readCount(id), 1, "Queued items after stop must not start")
+      }
       for id in Fixture.ids.dropFirst() {
         let untouched = try await fixture.http.client.mailDraft(id: id)
         XCTAssertEqual(untouched?.status, .draft)
@@ -461,10 +461,10 @@ final class MailDraftBatchTests: XCTestCase {
   }
 
   func testCancellingConfirmedBatchStopsBeforeTheNextDraft() async throws {
-    let began = expectation(description: "First 3 concurrent sends are awaiting their responses")
-    began.expectedFulfillmentCount = 3
+    let began = expectation(description: "First 2 concurrent sends are awaiting their responses")
+    began.expectedFulfillmentCount = 2
     let gates = Dictionary(
-      uniqueKeysWithValues: Fixture.ids.prefix(3).map { id in
+      uniqueKeysWithValues: Fixture.ids.prefix(2).map { id in
         (Fixture.path(id) + "/send", ModelResponseGate())
       })
     let fixture = Fixture { request, _ in
@@ -482,20 +482,22 @@ final class MailDraftBatchTests: XCTestCase {
     for gate in gates.values { gate.open() }
     await operation.value
     XCTAssertFalse(scope.batch.isWorking)
-    XCTAssertEqual(Set(fixture.postedIDs), Set(Fixture.ids.prefix(3)))
-    XCTAssertEqual(fixture.postedIDs.count, 3)
-    let untouched = try await fixture.http.client.mailDraft(id: Fixture.ids[3])
-    XCTAssertEqual(untouched?.status, .draft)
+    XCTAssertEqual(Set(fixture.postedIDs), Set(Fixture.ids.prefix(2)))
+    XCTAssertEqual(fixture.postedIDs.count, 2)
+    for id in Fixture.ids.suffix(2) {
+      let untouched = try await fixture.http.client.mailDraft(id: id)
+      XCTAssertEqual(untouched?.status, .draft)
+    }
   }
 
   func testRetiringRegistryCancelsOriginalSendAndCannotResumeTheRemainingBatch() async throws {
     for closes in [false, true] {
-      let began = expectation(description: "First 3 provider writes began")
-      began.expectedFulfillmentCount = 3
+      let began = expectation(description: "First 2 provider writes began")
+      began.expectedFulfillmentCount = 2
       let cancelled = expectation(description: "Retirement cancelled in-flight HTTP writes")
-      cancelled.expectedFulfillmentCount = 3
+      cancelled.expectedFulfillmentCount = 2
       let gates = Dictionary(
-        uniqueKeysWithValues: Fixture.ids.prefix(3).map { id in
+        uniqueKeysWithValues: Fixture.ids.prefix(2).map { id in
           (Fixture.path(id) + "/send", ModelResponseGate())
         })
       let fixture = Fixture { request, _ in
@@ -525,13 +527,15 @@ final class MailDraftBatchTests: XCTestCase {
         scope.registry.activate()
         await scope.batch.load()
         let fresh = try scope.graph.get(scope.batch.items)
-        for index in 0..<3 {
+        for index in 0..<2 {
           XCTAssertEqual(fresh[index].draft?.status, .sent)
         }
-        XCTAssertEqual(fresh[3].draft?.status, .draft)
+        for index in 2..<4 {
+          XCTAssertEqual(fresh[index].draft?.status, .draft)
+        }
       }
-      XCTAssertEqual(Set(fixture.postedIDs), Set(Fixture.ids.prefix(3)))
-      XCTAssertEqual(fixture.postedIDs.count, 3)
+      XCTAssertEqual(Set(fixture.postedIDs), Set(Fixture.ids.prefix(2)))
+      XCTAssertEqual(fixture.postedIDs.count, 2)
     }
   }
 

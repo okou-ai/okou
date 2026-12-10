@@ -631,6 +631,7 @@ pub struct FirecrackerSandbox {
     /// Only terminal data operations may use a positively joined cancelled attempt.
     terminal_unpark: Option<uuid::Uuid>,
     guest_rpc_endpoint: Option<crate::guest_rpc::GuestRpcEndpoint>,
+    browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot,
     runtime_cancel: CancellationToken,
     /// Optional managed host CPU placement for the Firecracker process.
     host_cpu_cgroup: Option<Arc<HostCpuCgroupManager>>,
@@ -759,6 +760,7 @@ impl FirecrackerSandbox {
             unpark_attempt: None,
             terminal_unpark: None,
             guest_rpc_endpoint: None,
+            browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot::default(),
             runtime_cancel: CancellationToken::new(),
             host_cpu_cgroup,
             #[cfg(feature = "test-support")]
@@ -977,7 +979,7 @@ impl FirecrackerSandbox {
             let result = if let Some(timing) = timing.as_deref_mut() {
                 guest
                     .guest_storage_manifest_with_timing(
-                        request.manifest_json,
+                        request.payload,
                         request.run_id,
                         request.runtime_dir,
                         timeout_ms,
@@ -988,7 +990,7 @@ impl FirecrackerSandbox {
             } else {
                 guest
                     .guest_storage_manifest(
-                        request.manifest_json,
+                        request.payload,
                         request.run_id,
                         request.runtime_dir,
                         timeout_ms,
@@ -1006,6 +1008,102 @@ impl FirecrackerSandbox {
             })
         })
         .await
+    }
+
+    async fn apply_storage_manifest_pipeline_observed(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        timings: &mut [sandbox::StorageManifestTiming],
+    ) -> Vec<sandbox::StorageManifestPipelineOutcome> {
+        for timing in timings.iter_mut() {
+            *timing = sandbox::StorageManifestTiming::default();
+        }
+        if requests.is_empty() {
+            return Vec::new();
+        }
+        let operation = SandboxOperation::Exec;
+        let pipeline_started = Instant::now();
+        let mut request_timings =
+            vec![sandbox::StorageManifestRequestTiming::default(); requests.len()];
+        let mut admission: Option<Duration> = None;
+        let pipeline_result = self
+            .run_bounded_guest_operation_with_validation(
+                operation,
+                Some(&mut admission),
+                || {
+                    for request in requests {
+                        validate_exec_capture_timeout(request.timeout_ms())
+                            .map_err(|error| Self::operation_error(operation, error, false))?;
+                    }
+                    Ok(())
+                },
+                |guest| {
+                    let request_timings = &mut request_timings;
+                    async move {
+                        let pipeline_requests: Vec<_> = requests
+                            .iter()
+                            .map(|request| {
+                                let timeout_ms = request.timeout_ms();
+                                guest_control_client::GuestStorageManifestPipelineRequest {
+                                    payload: request.payload,
+                                    run_id: request.run_id,
+                                    runtime_dir: request.runtime_dir,
+                                    process_timeout_ms: timeout_ms,
+                                    request_timeout: Duration::from_millis(
+                                        u64::from(timeout_ms) + 5_000,
+                                    ),
+                                }
+                            })
+                            .collect();
+                        Ok(guest
+                            .guest_storage_manifest_pipeline(&pipeline_requests, request_timings)
+                            .await)
+                    }
+                },
+            )
+            .await;
+
+        if let Some(first_timing) = timings.first_mut() {
+            first_timing.admission = admission;
+        }
+
+        let raw_outcomes = match pipeline_result {
+            Ok(outcomes) => outcomes,
+            Err(error) => {
+                return vec![sandbox::StorageManifestPipelineOutcome {
+                    result: Err(error),
+                    duration: pipeline_started.elapsed(),
+                }];
+            }
+        };
+
+        let mut outcomes = Vec::with_capacity(raw_outcomes.len());
+        for (idx, raw) in raw_outcomes.into_iter().enumerate() {
+            if let (Some(timing), Some(req_timing)) =
+                (timings.get_mut(idx), request_timings.get(idx))
+            {
+                timing.request = *req_timing;
+            }
+            let result = match raw.result {
+                Ok(result) => {
+                    let log_started = timings.get(idx).map(|_| Instant::now());
+                    result.log_resources(&self.id);
+                    if let (Some(timing), Some(started)) = (timings.get_mut(idx), log_started) {
+                        timing.resource_log = Some(started.elapsed());
+                    }
+                    Ok(storage_manifest_exec_result(result))
+                }
+                Err(error) => {
+                    let backend_crashed = self.has_backend_crashed();
+                    Err(Self::operation_error(operation, error, backend_crashed))
+                }
+            };
+            outcomes.push(sandbox::StorageManifestPipelineOutcome {
+                result,
+                duration: raw.duration,
+            });
+        }
+        outcomes
     }
 
     async fn write_files_observed(
@@ -1834,11 +1932,16 @@ impl FirecrackerSandbox {
             self.runtime_cancel.clone(),
         )
     }
+
+    fn close_guest_listeners(&mut self) {
+        self.browser_cdp_endpoint.clear();
+        drop(self.guest_rpc_endpoint.take());
+    }
 }
 
 impl Drop for FirecrackerSandbox {
     fn drop(&mut self) {
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
         self.runtime_cancel.cancel();
         // Drop cannot await async teardown, so fall back to synchronous
         // runtime aborts and ask the monitor to kill the process group.
@@ -2368,7 +2471,7 @@ impl FirecrackerSandbox {
             .await?;
         self.park_fence = Some(normal_operations_fence);
         self.park_attempt = None;
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
         match physical_outcome {
             PhysicalParkOutcome::Idle(park_outcome) => {
                 self.park_outcome = Some(park_outcome.clone());
@@ -2471,7 +2574,7 @@ impl FirecrackerSandbox {
         self.park_fence = Some(normal_operations_fence);
         self.park_attempt = None;
         self.park_outcome = Some(outcome.clone());
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
         Ok(outcome)
     }
 
@@ -2606,7 +2709,7 @@ impl FirecrackerSandbox {
     async fn terminate(&mut self, mode: TerminationMode) -> sandbox::Result<()> {
         self.join_retained_park().await?;
         self.join_retained_unpark().await?;
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
 
         let entered_stopping = self.transition(SandboxState::Running, SandboxState::Stopping);
         if !entered_stopping && self.current_state() != SandboxState::Crashed {
@@ -2776,6 +2879,25 @@ impl Sandbox for FirecrackerSandbox {
         self.guest_rpc_endpoint
             .as_ref()
             .map(|endpoint| endpoint.acceptor(expected_run_id))
+    }
+
+    fn browser_cdp(&self, expected_run_id: &str) -> Option<Arc<dyn sandbox::LazyGuestRpcEndpoint>> {
+        if expected_run_id.is_empty()
+            || self.guest_rpc_endpoint.is_none()
+            || self.runtime_cancel.is_cancelled()
+            || self.current_state() != SandboxState::Running
+            || !self
+                .park_coordinator
+                .has_open_guest_assignment(expected_run_id)
+        {
+            return None;
+        }
+        Some(self.browser_cdp_endpoint.handle(
+            expected_run_id,
+            self.sock_paths.browser_cdp(),
+            self.guest_endpoint_context(),
+            self.runtime_cancel.clone(),
+        ))
     }
 
     fn activity_reader(
@@ -3038,7 +3160,7 @@ impl Sandbox for FirecrackerSandbox {
             })?);
             self.unpark_attempt = Some(self.make_unpark_attempt(custody.id, false));
             self.park_attempt = None;
-            drop(self.guest_rpc_endpoint.take());
+            self.close_guest_listeners();
         }
         let Some(attempt) = self.unpark_attempt.as_ref().map(|attempt| attempt.id) else {
             return self.unpark_ready_for_operations().await;
@@ -3110,6 +3232,15 @@ impl Sandbox for FirecrackerSandbox {
     ) -> sandbox::Result<ExecResult> {
         *timing = sandbox::StorageManifestTiming::default();
         self.apply_storage_manifest_observed(request, Some(timing))
+            .await
+    }
+
+    async fn apply_storage_manifest_pipeline_with_timing(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        timings: &mut [sandbox::StorageManifestTiming],
+    ) -> Vec<sandbox::StorageManifestPipelineOutcome> {
+        self.apply_storage_manifest_pipeline_observed(requests, timings)
             .await
     }
 

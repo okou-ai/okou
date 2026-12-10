@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.24.34](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.33...guest-control-client-v0.24.34) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
+## [0.24.33](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.32...guest-control-client-v0.24.33) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
+## [0.24.32](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.31...guest-control-client-v0.24.32) (2026-12-09)
+
+## [0.24.31](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.30...guest-control-client-v0.24.31) (2026-12-09)
+
 ## [0.24.30](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.29...guest-control-client-v0.24.30) (2026-12-09)
 
 ## [0.24.29](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.28...guest-control-client-v0.24.29) (2026-12-09)

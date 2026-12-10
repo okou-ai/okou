@@ -96,6 +96,7 @@ async fn cancelled_unpark_rejoins_original_request_for_terminal_operations_only(
         assert!(sandbox.unpark().await.is_err());
         assert!(sandbox.park().await.is_err());
         assert!(sandbox.guest_rpc("run-b").is_none());
+        assert!(sandbox.browser_cdp("run-b").is_none());
         assert!(sandbox.bind_run_control("run-c").is_err());
         if fault == 3 {
             sandbox
@@ -169,6 +170,7 @@ async fn cancelled_unpark_rejoins_original_request_for_terminal_operations_only(
         );
         assert!(sandbox.unpark().await.is_err());
         assert!(sandbox.guest_rpc("run-b").is_none());
+        assert!(sandbox.browser_cdp("run-b").is_none());
         assert!(sandbox.bind_run_control("run-c").is_err());
         sandbox
             .park_coordinator

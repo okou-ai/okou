@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::io::{self, IoSlice};
 use std::time::Duration;
 
-use guest_control_proto::WriteFilesFrame;
+use guest_control_proto::{StorageManifestFrame, WriteFilesFrame};
 use sandbox::OperationCancellationContext;
 use tokio::io::AsyncWriteExt;
 use tokio::net::unix::OwnedWriteHalf;
@@ -23,6 +23,9 @@ use tokio::time::Instant;
 use crate::{RequestWriteError, RequestWriteStage};
 
 use super::{ConnectionCloseReason, Shared};
+
+/// Linux `IOV_MAX` ceiling so high-slice-count vectored writes never trigger `EINVAL`.
+const MAX_IOV_PER_WRITE: usize = 1024;
 
 /// `Skip` is a successful no-frame outcome, decided under the writer lock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,46 +40,57 @@ pub(crate) struct FrameWriteTiming {
 }
 
 pub(crate) enum OutboundFrame<'a> {
-    Bytes {
-        prefix: Cow<'a, [u8]>,
-        suffix: &'a [u8],
-    },
+    Bytes(Cow<'a, [u8]>),
     WriteFiles(WriteFilesFrame<'a>),
+    StorageManifest(StorageManifestFrame<'a>),
+}
+
+async fn write_vectored_slices<'a>(
+    writer: &mut OwnedWriteHalf,
+    slices: impl Iterator<Item = &'a [u8]>,
+    error_message: &'static str,
+) -> io::Result<()> {
+    let mut iovecs = Vec::with_capacity(slices.size_hint().0);
+    iovecs.extend(slices.filter(|slice| !slice.is_empty()).map(IoSlice::new));
+    let mut remaining = iovecs.as_mut_slice();
+    while !remaining.is_empty() {
+        let chunk = remaining
+            .get(..remaining.len().min(MAX_IOV_PER_WRITE))
+            .unwrap_or(remaining);
+        let written = writer.write_vectored(chunk).await?;
+        if written == 0 {
+            return Err(io::Error::new(io::ErrorKind::WriteZero, error_message));
+        }
+        IoSlice::advance_slices(&mut remaining, written);
+    }
+    Ok(())
 }
 
 impl<'a> OutboundFrame<'a> {
-    pub(crate) fn bytes(prefix: impl Into<Cow<'a, [u8]>>, suffix: &'a [u8]) -> Self {
-        Self::Bytes {
-            prefix: prefix.into(),
-            suffix,
-        }
+    pub(crate) fn bytes(data: impl Into<Cow<'a, [u8]>>) -> Self {
+        Self::Bytes(data.into())
     }
 
     async fn write_to(&self, writer: &mut OwnedWriteHalf) -> io::Result<()> {
         match self {
-            Self::Bytes { prefix, suffix } => {
-                writer.write_all(prefix).await?;
-                if !suffix.is_empty() {
-                    writer.write_all(suffix).await?;
-                }
+            Self::Bytes(data) => {
+                writer.write_all(data).await?;
             }
             Self::WriteFiles(frame) => {
-                let mut slices: Vec<_> = frame
-                    .slices()
-                    .filter(|slice| !slice.is_empty())
-                    .map(IoSlice::new)
-                    .collect();
-                let mut remaining = slices.as_mut_slice();
-                while !remaining.is_empty() {
-                    let written = writer.write_vectored(remaining).await?;
-                    if written == 0 {
-                        return Err(io::Error::new(
-                            io::ErrorKind::WriteZero,
-                            "failed to finish writing file batch frame",
-                        ));
-                    }
-                    IoSlice::advance_slices(&mut remaining, written);
-                }
+                write_vectored_slices(
+                    writer,
+                    frame.slices(),
+                    "failed to finish writing file batch frame",
+                )
+                .await?;
+            }
+            Self::StorageManifest(frame) => {
+                write_vectored_slices(
+                    writer,
+                    frame.slices(),
+                    "failed to finish writing storage manifest frame",
+                )
+                .await?;
             }
         }
         Ok(())
@@ -119,7 +133,7 @@ impl Shared {
         pre_write: impl FnOnce() -> io::Result<FrameWriteDecision>,
         write_finished: impl FnOnce(FrameWriteTiming, &io::Result<()>),
     ) -> io::Result<FrameWriteDecision> {
-        self.write_outbound_frame(OutboundFrame::bytes(data, &[]), pre_write, write_finished)
+        self.write_outbound_frame(OutboundFrame::bytes(data), pre_write, write_finished)
             .await
     }
 

@@ -203,9 +203,12 @@ internal class AblyRealtimeConnection(
                 }
                 channel.subscribe { message ->
                     val changes =
-                        if (message.name == "wallet:changed")
-                            walletChange(message.data, workspaceId)
-                        else chatChanges(message.name)
+                        when (message.name) {
+                            "wallet:changed" -> walletChange(message.data, workspaceId)
+                            "connector:changed" -> mailConnectorChange(message.data)
+                            "browserSessionChanged" -> browserSessionChange(message.data)
+                            else -> chatChanges(message.name)
+                        }
                     if (changes == null) return@subscribe
                     synchronized(lock) {
                         if (!closed.get()) {
@@ -344,17 +347,35 @@ internal class AblyRealtimeConnection(
 }
 
 internal fun walletChange(data: Any?, workspaceId: String): ChatChanges? {
+    val org = payloadString(data, "orgId")
+    return if (org == workspaceId) ChatChanges(wallet = true) else null
+}
+
+internal fun mailConnectorChange(data: Any?): ChatChanges? {
+    val slug = payloadString(data, "connectorSlug")
+    return when (slug) {
+        "gmail",
+        "outlook-mail" -> ChatChanges(mailConnectorSlugs = setOf(slug))
+        else -> null
+    }
+}
+
+internal fun browserSessionChange(data: Any?): ChatChanges? {
+    val threadId = payloadString(data, "threadId")?.takeIf(::isChatId) ?: return null
+    return ChatChanges(browserSessionThreads = setOf(threadId.lowercase()))
+}
+
+private fun payloadString(data: Any?, field: String): String? {
     val json =
         when (data) {
             is GsonJsonObject -> data.toString()
             is String -> data
             else -> return null
         }
-    val org = runCatching {
-        (outputJson.parseToJsonElement(json).jsonObject["orgId"] as? JsonPrimitive)
+    return runCatching {
+        (outputJson.parseToJsonElement(json).jsonObject[field] as? JsonPrimitive)
             ?.takeIf { it.isString }
             ?.content
     }
         .getOrNull()
-    return if (org == workspaceId) ChatChanges(wallet = true) else null
 }

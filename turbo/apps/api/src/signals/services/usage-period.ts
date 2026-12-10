@@ -20,7 +20,7 @@ interface TimeParts {
   readonly second: number;
 }
 
-function partsInTz(date: Date, tz: string): TimeParts {
+export function partsInTz(date: Date, tz: string): TimeParts {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     year: "numeric",
@@ -49,7 +49,7 @@ function partsInTz(date: Date, tz: string): TimeParts {
   };
 }
 
-function startOfCalendarDateInTz(isoDate: string, tz: string): Date {
+export function startOfCalendarDateInTz(isoDate: string, tz: string): Date {
   const [yearPart, monthPart, dayPart] = isoDate.split("-");
   const year = Number(yearPart);
   const month = Number(monthPart);
@@ -77,7 +77,7 @@ function startOfCalendarDateInTz(isoDate: string, tz: string): Date {
   return new Date(guess);
 }
 
-function calendarDateInTz(date: Date, tz: string): string {
+export function calendarDateInTz(date: Date, tz: string): string {
   const parts = partsInTz(date, tz);
   return [
     parts.year.toString().padStart(4, "0"),
@@ -86,7 +86,7 @@ function calendarDateInTz(date: Date, tz: string): string {
   ].join("-");
 }
 
-function addCalendarDays(isoDate: string, days: number): string {
+export function addCalendarDays(isoDate: string, days: number): string {
   const [yearPart, monthPart, dayPart] = isoDate.split("-");
   const date = new Date(
     Date.UTC(Number(yearPart), Number(monthPart) - 1, Number(dayPart) + days),

@@ -175,21 +175,24 @@ impl GuestApplication {
     pub(super) fn retain_fresh_archives(
         &mut self,
         ready: &mut Vec<FreshArchiveResolved>,
-        stage_metrics: &mut StorageCacheStageMetrics,
     ) -> Option<Vec<(CacheTargetGroup, TargetOutcome)>> {
         if !self.retain_fresh_archives
             || ready.is_empty()
-            || !self.pending_archives.is_empty()
-            || ready.len() > GUEST_STAGE_BATCH_MAX_FILES
+            || self.pending_archives.source_count() + ready.len() > GUEST_STAGE_BATCH_MAX_FILES
         {
             return None;
         }
-        let mut total_bytes = 0usize;
+        let mut total_bytes = self.pending_archives.batch.content_bytes;
         let mut guest_paths = Vec::with_capacity(ready.len());
         for entry in ready.iter() {
             let target = &entry.group.representative;
             let guest_path = guest_archive_path(&target.name, &target.version);
-            if guest_paths.contains(&guest_path) {
+            if guest_paths.contains(&guest_path)
+                || self
+                    .pending_archives
+                    .inline_source_bytes(&guest_path)
+                    .is_some()
+            {
                 return None;
             }
             total_bytes = total_bytes.checked_add(entry.archive.bytes.len())?;
@@ -198,12 +201,17 @@ impl GuestApplication {
             }
             guest_paths.push(guest_path);
         }
-        guest_contracts::storage_files::inline_archives::encoded_payload_len(
-            guest_paths
-                .iter()
-                .zip(ready.iter())
-                .map(|(path, entry)| (path.as_str(), entry.archive.bytes.as_ref())),
-        )?;
+        let combined: Vec<_> = self
+            .pending_archives
+            .inline_sources()
+            .chain(
+                guest_paths
+                    .iter()
+                    .zip(ready.iter())
+                    .map(|(path, entry)| (path.as_str(), entry.archive.bytes.as_ref())),
+            )
+            .collect();
+        guest_contracts::storage_files::inline_archives::encoded_payload_len(combined.into_iter())?;
         let mut outcomes = Vec::with_capacity(ready.len());
         for (guest_path, entry) in guest_paths.into_iter().zip(ready.drain(..)) {
             let FreshArchiveResolved {
@@ -216,9 +224,21 @@ impl GuestApplication {
             self.pending_archives.fresh_permits.push(permit);
             outcomes.push((group, TargetOutcome::Hit));
         }
-        // Include any late staging attempt in the same total as earlier writes.
-        self.pending_archives.stage_metrics = std::mem::take(stage_metrics);
         Some(outcomes)
+    }
+
+    pub(super) fn has_pending_archives(&self) -> bool {
+        !self.pending_archives.is_empty()
+    }
+
+    pub(super) fn retain_warm_archives(&mut self, archives: PendingGuestArchives) {
+        self.pending_archives = archives;
+    }
+
+    pub(super) fn retain_stage_metrics(&mut self, stage_metrics: &mut StorageCacheStageMetrics) {
+        if !self.pending_archives.is_empty() {
+            self.pending_archives.stage_metrics = std::mem::take(stage_metrics);
+        }
     }
 
     fn send(&mut self, mut input: GuestStorageInput) -> RunnerResult<()> {
@@ -308,7 +328,7 @@ impl GuestApplication {
         let checked = stage
             .sandbox
             .apply_storage_manifest(&sandbox::StorageManifestRequest {
-                manifest_json: &query,
+                payload: sandbox::StorageManifestPayload::Json(&query),
                 run_id: &self.run_id,
                 runtime_dir: self.runtime.to_str().ok_or_else(|| {
                     RunnerError::Internal("invalid Guest publication runtime".into())

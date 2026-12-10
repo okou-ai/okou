@@ -6,6 +6,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import okhttp3.ResponseBody
+import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -18,8 +20,71 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.QueryMap
+import retrofit2.http.Streaming
 
 internal interface CanonicalApi {
+    @GET("/api/banking/access-requests/current")
+    suspend fun `bankingStatus`(
+        @Header("Authorization") token: String,
+    ): Response<BankingWorkspaceStatus>
+
+    @POST("/api/banking/workspace/connect-sessions")
+    suspend fun `createBankingConnectSession`(
+        @Header("Authorization") token: String,
+        @Body body: CreateBankingConnectSessionRequest,
+    ): Response<BankingConnectSession>
+
+    @POST("/api/banking/workspace/grant")
+    suspend fun `saveBankingGrant`(
+        @Header("Authorization") token: String,
+        @Body body: SaveBankingGrantRequest,
+    ): Response<BankingWorkspaceStatus>
+
+    @POST("/api/banking/workspace/grant/revoke")
+    suspend fun `revokeBankingGrant`(
+        @Header("Authorization") token: String,
+        @Body body: RevokeBankingGrantRequest,
+    ): Response<BankingWorkspaceStatus>
+
+    @GET("/api/mail/drafts/{mailDraftId}")
+    suspend fun `mailDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+    ): Response<MailDraftResponse>
+
+    @GET("/api/mail/batches/{batchId}")
+    suspend fun `mailDraftBatch`(
+        @Header("Authorization") token: String,
+        @Path("batchId") `pathBatchId`: String,
+    ): Response<MailDraftBatch>
+
+    @POST("/api/mail/drafts/{mailDraftId}/send")
+    suspend fun `sendMailDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+    ): Response<MailDraftResponse>
+
+    @DELETE("/api/mail/drafts/{mailDraftId}")
+    suspend fun `deleteMailDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+    ): Response<Unit>
+
+    @Streaming
+    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")
+    fun `mailDraftPart`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Path("partId") `pathPartId`: String,
+    ): Call<ResponseBody>
+
+    @GET("/api/chat-threads/{threadId}/browser")
+    suspend fun `browserSessionWire`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<BrowserSessionResponse>
+
     @GET("/api/browser/authorization-requests/{requestToken}")
     suspend fun `browserAuthorizationRequest`(
         @Header("Authorization") token: String,
@@ -723,6 +788,13 @@ internal interface CanonicalApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<HistoryRows>
 
+    @POST("/api/chat-threads/{id}/usage")
+    suspend fun `chatThreadUsage`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: ChatThreadUsageRequest,
+    ): Response<ChatThreadUsage>
+
     @GET("/api/chat-threads/{id}")
     suspend fun `threadDetail`(
         @Header("Authorization") token: String,
@@ -888,6 +960,30 @@ internal interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: ReorderPinnedThreadRequest,
     ): Response<Unit>
+}
+
+internal suspend fun CanonicalApi.`browserSession`(
+    token: String,
+    `pathThreadId`: String,
+    query: BrowserSessionQuery,
+): Response<BrowserSessionResponse> =
+    `browserSessionWire`(token, `pathThreadId`, query.toQueryParameters())
+
+internal fun BrowserSessionQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(BrowserSessionQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("viewer") } &&
+                    (!value.containsKey("viewer") ||
+                        value["viewer"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "native")
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid BrowserSessionQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
 internal suspend fun CanonicalApi.`connectorAccountPolicies`(

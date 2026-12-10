@@ -136,7 +136,8 @@ final class ChatForkTests: XCTestCase {
   }
 
   func testForkTracksVoiceRecordingAndVoiceClipAsEdits() async throws {
-    let fixture = ForkFixture(recordAsMessage: true)
+    let clipRead = expectation(description: "The uploaded clip file URL was delivered")
+    let fixture = ForkFixture(recordAsMessage: true, clipRead: clipRead)
     let capture = VoiceCaptureFixture()
     let workspace = try await fixture.workspace(owner: self, voiceCapture: { _ in capture })
     workspace.setPhase(.active)
@@ -158,6 +159,7 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(voice.phase, .idle)
     XCTAssertTrue(fork.composer.document.parts.contains { $0["type"]?.string == "voice" })
     XCTAssertTrue(fork.hasEdits)
+    await fulfillment(of: [clipRead], timeout: 3)
   }
 
   private struct ForkCreate: Decodable {
@@ -175,6 +177,7 @@ final class ChatForkTests: XCTestCase {
 
 private final class ForkFixture: Sendable {
   static let runID = "91000000-0000-4000-8000-000000000001"
+  static let voiceClipID = "73000000-0000-4000-8000-000000000002"
   struct Writes: Sendable {
     var creations: [Data] = []
     var messages: [Data] = []
@@ -183,8 +186,14 @@ private final class ForkFixture: Sendable {
   let writes = ForkWrites()
   let history: ConversationHistoryFixture
 
-  init(firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false) {
+  init(
+    firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false,
+    clipRead: XCTestExpectation? = nil
+  ) {
+    let delivered = voiceClipReadCompletion(clipRead)
     let writes = writes
+    let recording = Bundle(for: ForkFixture.self).url(
+      forResource: "voice-speech", withExtension: "wav")
     history = ConversationHistoryFixture(
       rows: [
         """
@@ -222,15 +231,25 @@ private final class ForkFixture: Sendable {
           let url = try XCTUnwrap(
             request.url?.deletingLastPathComponent().appendingPathComponent("voice-object"))
           return try ChatHTTPResponse(json: [
-            "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+            "id": MessageJSON.string(ForkFixture.voiceClipID),
             "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
             "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
           ])
         case ("PUT", "/api/uploads/prepare/voice-object"):
           return ChatHTTPResponse(body: "")
+        case ("GET", "/api/web/file-url"):
+          // The draft's voice chip resolves the uploaded clip to show its length.
+          guard
+            matchesChatRequest(
+              request, method: "GET", path: path, query: ["file_id": ForkFixture.voiceClipID]),
+            let recording
+          else { throw URLError(.unsupportedURL) }
+          return try ChatHTTPResponse(
+            didDeliver: delivered,
+            json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
         case ("POST", "/api/uploads/complete"):
           return try ChatHTTPResponse(json: [
-            "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+            "id": MessageJSON.string(ForkFixture.voiceClipID),
             "filename": .string("Voice recording.wav"), "contentType": .string("audio/wav"),
             "size": .number(32044), "url": .string("/artifacts/voice.wav")
           ])

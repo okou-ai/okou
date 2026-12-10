@@ -8,6 +8,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -600,8 +601,8 @@ internal constructor(
             it.isInMemoryOnlyArtifactLink()
         }
 
-    internal fun parseArtifactLink(value: String): String? =
-        service.parseArtifact(value)?.previewLink
+    internal fun parseArtifactLink(link: ConversationLink.Web): String? =
+        service.parseArtifact(link)?.previewLink
 
     internal fun parseArtifactKind(value: String): ArtifactKind? =
         service.parseArtifact(value)?.kind

@@ -4,6 +4,8 @@
 
 use std::collections::HashSet;
 use std::io::{self, Read};
+use std::iter::FusedIterator;
+use std::ops::Range;
 use std::path::Path;
 
 /// Maximum encoded files payload, including metadata.
@@ -52,6 +54,214 @@ pub fn encode_input(manifest: &[u8], groups: &[(&str, &[StorageFile])]) -> io::R
     Ok(encode_validated_input(manifest, groups, payload_len))
 }
 
+/// Build validated binary helper input whose file payloads stay borrowed in place.
+pub fn encode_vectored_input<'a>(
+    manifest: &[u8],
+    groups: &[(&str, &'a [StorageFile])],
+) -> io::Result<VectoredStorageInput<'a>> {
+    let payload_len = input_payload_len(manifest, groups)?;
+    Ok(encode_validated_vectored_input(
+        manifest,
+        groups,
+        payload_len,
+    ))
+}
+
+#[derive(Debug, Clone)]
+enum StorageSegment<'a> {
+    Inline(Range<usize>),
+    Borrowed(&'a [u8]),
+}
+
+/// Validated binary storage input whose payload slices remain borrowed in place.
+///
+/// Framing headers, manifests, paths, and metadata live in one compact buffer,
+/// while archive and decoded file contents stay borrowed from the caller so
+/// transport writers can send the complete frame via vectored I/O without
+/// materializing a contiguous multi-megabyte buffer.
+#[derive(Debug, Clone)]
+pub struct VectoredStorageInput<'a> {
+    inline_bytes: Vec<u8>,
+    segments: Vec<StorageSegment<'a>>,
+    manifest_len: usize,
+    payload_len: usize,
+}
+
+impl VectoredStorageInput<'_> {
+    /// Exact outer manifest byte length.
+    pub fn manifest_len(&self) -> usize {
+        self.manifest_len
+    }
+
+    /// Exact binary payload byte length, excluding the 16-byte envelope and outer manifest.
+    pub fn payload_len(&self) -> usize {
+        self.payload_len
+    }
+
+    /// Exact total wire byte length of the complete binary storage helper input.
+    pub fn total_len(&self) -> usize {
+        16 + self.manifest_len + self.payload_len
+    }
+
+    /// Iterate over non-empty wire-ordered slices without copying borrowed payloads.
+    pub fn slices(&self) -> VectoredStorageSlices<'_> {
+        VectoredStorageSlices {
+            inline_bytes: &self.inline_bytes,
+            segments: self.segments.iter(),
+        }
+    }
+
+    /// Materialize the complete binary input into one contiguous buffer (mock/test only).
+    pub fn to_vec(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.total_len());
+        for slice in self.slices() {
+            out.extend_from_slice(slice);
+        }
+        debug_assert_eq!(out.len(), self.total_len());
+        out
+    }
+}
+
+/// Iterator over the wire-ordered slices of a [`VectoredStorageInput`].
+pub struct VectoredStorageSlices<'a> {
+    inline_bytes: &'a [u8],
+    segments: std::slice::Iter<'a, StorageSegment<'a>>,
+}
+
+impl<'a> Iterator for VectoredStorageSlices<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.segments.next().map(|segment| match segment {
+            StorageSegment::Inline(range) => {
+                self.inline_bytes.get(range.clone()).unwrap_or_default()
+            }
+            StorageSegment::Borrowed(bytes) => *bytes,
+        })
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.segments.size_hint()
+    }
+}
+
+impl ExactSizeIterator for VectoredStorageSlices<'_> {
+    fn len(&self) -> usize {
+        self.segments.len()
+    }
+}
+
+impl FusedIterator for VectoredStorageSlices<'_> {}
+
+struct VectoredBuilder<'a> {
+    inline_bytes: Vec<u8>,
+    segments: Vec<StorageSegment<'a>>,
+    inline_start: usize,
+    manifest_len: usize,
+    payload_len: usize,
+}
+
+impl<'a> VectoredBuilder<'a> {
+    fn new(
+        manifest_len: usize,
+        payload_len: usize,
+        inline_capacity: usize,
+        borrowed_slices: usize,
+    ) -> Self {
+        Self {
+            inline_bytes: Vec::with_capacity(inline_capacity),
+            segments: Vec::with_capacity(1 + 2 * borrowed_slices),
+            inline_start: 0,
+            manifest_len,
+            payload_len,
+        }
+    }
+
+    fn push_inline(&mut self, bytes: &[u8]) {
+        self.inline_bytes.extend_from_slice(bytes);
+    }
+
+    fn push_u32(&mut self, value: u32) {
+        self.push_inline(&value.to_be_bytes());
+    }
+
+    fn push_u64(&mut self, value: u64) {
+        self.push_inline(&value.to_be_bytes());
+    }
+
+    fn push_inline_bytes(&mut self, bytes: &[u8]) {
+        self.push_u32(bytes.len() as u32);
+        self.push_inline(bytes);
+    }
+
+    fn push_header(&mut self, manifest: &[u8], payload_len: usize) {
+        self.push_inline(INPUT_MAGIC);
+        self.push_inline_bytes(manifest);
+        self.push_u32(payload_len as u32);
+    }
+
+    fn push_borrowed_bytes(&mut self, bytes: &'a [u8]) {
+        self.push_u32(bytes.len() as u32);
+        if bytes.is_empty() {
+            return;
+        }
+        self.flush_inline();
+        self.segments.push(StorageSegment::Borrowed(bytes));
+    }
+
+    fn push_groups(&mut self, groups: &[(&str, &'a [StorageFile])]) {
+        self.push_u32(groups.len() as u32);
+        for (mount, files) in groups {
+            self.push_inline_bytes(mount.as_bytes());
+            self.push_u32(files.len() as u32);
+            for file in *files {
+                self.push_inline_bytes(file.path.as_bytes());
+                self.push_u32(file.mode);
+                self.push_u64(file.mtime);
+                self.push_borrowed_bytes(&file.content);
+            }
+        }
+    }
+
+    fn flush_inline(&mut self) {
+        let end = self.inline_bytes.len();
+        if end > self.inline_start {
+            self.segments
+                .push(StorageSegment::Inline(self.inline_start..end));
+            self.inline_start = end;
+        }
+    }
+
+    fn finish(mut self) -> VectoredStorageInput<'a> {
+        self.flush_inline();
+        let input = VectoredStorageInput {
+            inline_bytes: self.inline_bytes,
+            segments: self.segments,
+            manifest_len: self.manifest_len,
+            payload_len: self.payload_len,
+        };
+        debug_assert_eq!(
+            input.slices().map(<[u8]>::len).sum::<usize>(),
+            input.total_len()
+        );
+        input
+    }
+}
+
+fn borrowed_groups_stats(groups: &[(&str, &[StorageFile])]) -> (usize, usize) {
+    let mut bytes = 0usize;
+    let mut slices = 0usize;
+    for (_, files) in groups {
+        for file in *files {
+            if !file.content.is_empty() {
+                bytes += file.content.len();
+                slices += 1;
+            }
+        }
+    }
+    (bytes, slices)
+}
+
 /// Validated immutable input whose final byte copy may be deferred until use.
 ///
 /// Construction checks all codec bounds without copying file contents. The
@@ -89,6 +299,11 @@ impl<'a> PreparedInput<'a> {
     pub fn into_bytes(self) -> Vec<u8> {
         encode_validated_input(&self.manifest, &self.groups, self.payload_len)
     }
+
+    /// Emit the already validated input as vectored slices without copying file contents.
+    pub fn into_vectored(self) -> VectoredStorageInput<'a> {
+        encode_validated_vectored_input(&self.manifest, &self.groups, self.payload_len)
+    }
 }
 
 fn input_payload_len(manifest: &[u8], groups: &[(&str, &[StorageFile])]) -> io::Result<usize> {
@@ -107,6 +322,24 @@ fn encode_validated_input(
     encode_header(&mut out, manifest, payload_len);
     encode_groups_into(&mut out, groups);
     out
+}
+
+fn encode_validated_vectored_input<'a>(
+    manifest: &[u8],
+    groups: &[(&str, &'a [StorageFile])],
+    payload_len: usize,
+) -> VectoredStorageInput<'a> {
+    let total = 16 + manifest.len() + payload_len;
+    let (borrowed_bytes, borrowed_slices) = borrowed_groups_stats(groups);
+    let mut builder = VectoredBuilder::new(
+        manifest.len(),
+        payload_len,
+        total - borrowed_bytes,
+        borrowed_slices,
+    );
+    builder.push_header(manifest, payload_len);
+    builder.push_groups(groups);
+    builder.finish()
 }
 
 fn encode_header(out: &mut Vec<u8>, manifest: &[u8], payload_len: usize) {

@@ -57,6 +57,10 @@ const completionRunColumns = Object.freeze({
   selectedModel: agentRuns.selectedModel,
   modelRuntimeProvider: agentRuns.modelRuntimeProvider,
   modelRuntimeModel: agentRuns.modelRuntimeModel,
+  runnerHostname: agentRuns.runnerHostname,
+  runnerId: agentRuns.runnerId,
+  runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
+  sandboxStartupPath: agentRuns.sandboxStartupPath,
   startedAt: agentRuns.startedAt,
 });
 
@@ -365,6 +369,10 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         selectedModel: locked.selectedModel,
         modelRuntimeProvider: locked.modelRuntimeProvider,
         modelRuntimeModel: locked.modelRuntimeModel,
+        runnerHostname: locked.runnerHostname,
+        runnerId: locked.runnerId,
+        runnerHeartbeatGeneration: locked.runnerHeartbeatGeneration,
+        sandboxStartupPath: locked.sandboxStartupPath,
         startedAt: locked.startedAt,
       },
       decision: sql`(SELECT decision FROM completion_decision)`.mapWith(

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.25.31](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.30...guest-control-server-v0.25.31) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
+## [0.25.30](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.29...guest-control-server-v0.25.30) (2026-12-09)
+
+## [0.25.29](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.28...guest-control-server-v0.25.29) (2026-12-09)
+
 ## [0.25.28](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.27...guest-control-server-v0.25.28) (2026-12-09)
 
 ## [0.25.27](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.26...guest-control-server-v0.25.27) (2026-12-09)

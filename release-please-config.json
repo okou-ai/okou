@@ -155,6 +155,9 @@
       "release-type": "rust",
       "component": "runner-rs"
     },
+    "crates/runner-browser": {
+      "release-type": "rust"
+    },
     "crates/runner-executor": {
       "release-type": "rust"
     },

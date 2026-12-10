@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.119.13](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.12...guest-agent-v0.119.13) (2026-12-10)
+
+
+### Bug Fixes
+
+* **guest-agent:** retry snapshot uploads on http 503 ([#55370](https://github.com/okou-ai/okou/issues/55370)) ([a1b3c96](https://github.com/okou-ai/okou/commit/a1b3c969b21bdc7aabfeaba036dc473c5fb809dc))
+
+## [0.119.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.11...guest-agent-v0.119.12) (2026-12-09)
+
+## [0.119.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.10...guest-agent-v0.119.11) (2026-12-09)
+
+## [0.119.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.9...guest-agent-v0.119.10) (2026-12-09)
+
 ## [0.119.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.8...guest-agent-v0.119.9) (2026-12-09)
 
 ## [0.119.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.7...guest-agent-v0.119.8) (2026-12-09)

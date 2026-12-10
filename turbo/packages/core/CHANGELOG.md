@@ -1,5 +1,90 @@
 # Changelog
 
+## [8.932.3](https://github.com/okou-ai/okou/compare/core-v8.932.2...core-v8.932.3) (2026-12-10)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.10.0
+
+## [8.932.2](https://github.com/okou-ai/okou/compare/core-v8.932.1...core-v8.932.2) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.9.0
+
+## [8.932.1](https://github.com/okou-ai/okou/compare/core-v8.932.0...core-v8.932.1) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.8.0
+
+## [8.932.0](https://github.com/okou-ai/okou/compare/core-v8.931.0...core-v8.932.0) (2026-12-09)
+
+
+### Features
+
+* **api:** add beta follow-up v2 extraction, negative cache, and single-flight ([#55324](https://github.com/okou-ai/okou/issues/55324)) ([2bdc9dc](https://github.com/okou-ai/okou/commit/2bdc9dc07b249cbec2cff936764eca422db9fd06))
+* **usage:** add gated subscription token usage chart ([#55326](https://github.com/okou-ai/okou/issues/55326)) ([111f836](https://github.com/okou-ai/okou/commit/111f83693b73c56735eb364efc14b432ab82212b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.7.0
+
+## [8.931.0](https://github.com/okou-ai/okou/compare/core-v8.930.0...core-v8.931.0) (2026-12-09)
+
+
+### Features
+
+* authorize organization-admin mcp member operations ([#55319](https://github.com/okou-ai/okou/issues/55319)) ([f9c955c](https://github.com/okou-ai/okou/commit/f9c955cb7ae813a84c9666afff3f724225383d07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.6.0
+
+## [8.930.0](https://github.com/okou-ai/okou/compare/core-v8.929.2...core-v8.930.0) (2026-12-09)
+
+
+### Features
+
+* add owner-managed workflow access ([#55283](https://github.com/okou-ai/okou/issues/55283)) ([2560d54](https://github.com/okou-ai/okou/commit/2560d54fd4cb9a13aa134bdcedca6c4dd781fd35))
+* **api:** add unified connector and remote device audit history ([#55299](https://github.com/okou-ai/okou/issues/55299)) ([2768b2d](https://github.com/okou-ai/okou/commit/2768b2dd6d154f94d29e76af6a95d9d2fa81e149))
+
+
+### Bug Fixes
+
+* **app:** remove the built-in report slash shortcut ([#55303](https://github.com/okou-ai/okou/issues/55303)) ([215e24d](https://github.com/okou-ai/okou/commit/215e24d814b79b4b775551101550e5a5237ba4d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.5.0
+
+## [8.929.2](https://github.com/okou-ai/okou/compare/core-v8.929.1...core-v8.929.2) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.3
+
 ## [8.929.1](https://github.com/okou-ai/okou/compare/core-v8.929.0...core-v8.929.1) (2026-12-09)
 
 

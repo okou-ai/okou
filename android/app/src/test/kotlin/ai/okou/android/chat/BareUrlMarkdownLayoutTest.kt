@@ -391,8 +391,8 @@ class BareUrlMarkdownLayoutTest {
         val intrawordStarPathUrl = "https://example.com/foo*bar*baz"
         val underscorePathUrl = "https://example.com/archive.zip_backup/part"
         val hostEmphasisUrl = "https://example.com"
-        val batchStarTitle =
-            "https://app.okou.ai/mail/drafts/batch?ids=11111111-1111-4111-8111-111111111111&title=Very*Hot*Update"
+        val storedBatchUrl =
+            "https://app.okou.ai/mail/drafts/batch?batch=11111111-1111-4111-8111-111111111111"
         val walletDotUnderscore =
             "https://login.link.com/auth?scope=payment_methods.agentic&sig=abc._def_"
         val inlineOpened = mutableListOf<ConversationLink>()
@@ -425,7 +425,7 @@ class BareUrlMarkdownLayoutTest {
 
             Host emphasis link: $hostEmphasisUrl *HostNote*
 
-            Batch link: $batchStarTitle and https://a.okou.io/ffffffffff.png. **Next**
+            Batch link: $storedBatchUrl. Also see https://a.okou.io/ffffffffff.png. **Next**
 
             Wallet link: $walletDotUnderscore
             """
@@ -585,7 +585,7 @@ class BareUrlMarkdownLayoutTest {
             .performScrollTo()
             .performFirstLinkClick()
         compose
-            .onNodeWithText(batchStarTitle, substring = true)
+            .onNodeWithText(storedBatchUrl, substring = true)
             .performScrollTo()
             .performFirstLinkClick()
         compose
@@ -600,7 +600,7 @@ class BareUrlMarkdownLayoutTest {
                 intrawordStarPathUrl,
                 underscorePathUrl,
                 "$hostEmphasisUrl/",
-                batchStarTitle,
+                storedBatchUrl,
                 walletDotUnderscore,
             ),
             inlineOpened.map { (it as ConversationLink.Web).url.toString() },

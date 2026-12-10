@@ -77,6 +77,11 @@ export function SlashWorkflowName({
         ];
       })}
       {workflow.name.slice(workflow.matchRanges.at(-1)?.end ?? 0)}
+      {workflow.workspaceSkill?.argumentHint && (
+        <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">
+          {workflow.workspaceSkill.argumentHint}
+        </span>
+      )}
     </span>
   );
 }

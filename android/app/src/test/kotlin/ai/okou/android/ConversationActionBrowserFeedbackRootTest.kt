@@ -31,7 +31,7 @@ internal class ConversationActionBrowserFeedbackRootTest : ChatListRootTestFixtu
         app.responseGate.countDown()
         awaitListAndNames()
         compose.onNodeWithText("Personal chat").performClick()
-        val label = app.getString(R.string.artifact_open_website)
+        val label = app.getString(R.string.handoff_wallet_open_link)
         compose.waitUntilExactlyOneExists(hasText(label), 10_000)
         val button = compose.onNodeWithText(label).assertIsDisplayed()
         val card = compose.onNodeWithTag("conversation_handoff")

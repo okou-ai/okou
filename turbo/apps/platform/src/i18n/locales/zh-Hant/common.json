@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "成果",
+        "audit": "稽核",
         "connectors": "連接器",
         "settings": "設定",
         "workflows": "工作流",
@@ -811,6 +812,186 @@
       "continuePrompt": "幫我處理這個成果：{{url}}",
       "continueWithBrand": "用 {{brandName}} 繼續"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "已更新帳號存取權限",
+      "accountConnected": "已連接帳號",
+      "accountCredentialsRefreshed": "已重新整理憑證",
+      "accountDefaultChanged": "已變更預設帳號",
+      "accountDisconnected": "已中斷帳號連接",
+      "accountReconnected": "已重新連接帳號",
+      "accountReconnectRequired": "需要重新連接",
+      "accountRenamed": "已重新命名帳號",
+      "accountSelected": "已切換對話帳號",
+      "connectionAccessChanged": "已更新連線存取權限",
+      "connectionAccessed": "已解析連線存取",
+      "connectionCreated": "已新增連線",
+      "connectionDeleted": "已刪除連線",
+      "connectionHostKeyReset": "已重設主機金鑰",
+      "connectionMoved": "已移動連線",
+      "connectionUpdated": "已更新連線",
+      "connectorCreated": "已建立自訂連接器",
+      "connectorDeleted": "已刪除自訂連接器",
+      "connectorUpdated": "已更新自訂連接器",
+      "credentialCreated": "已新增憑證",
+      "credentialDeleted": "已刪除憑證",
+      "credentialUpdated": "已更新憑證",
+      "deviceAccessChanged": "已更新裝置存取權限",
+      "deviceCreated": "已新增裝置",
+      "deviceDeleted": "已刪除裝置",
+      "deviceRenamed": "已重新命名裝置",
+      "operationCompleted": "遠端操作已完成",
+      "permissionChanged": "已更新操作權限",
+      "requestCompleted": "連接器請求已完成",
+      "sessionEnded": "已結束遠端工作階段",
+      "sessionStarted": "已開始遠端工作階段"
+    },
+    "actors": {
+      "system": "系統",
+      "user": "你"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "今天，{{date}}",
+      "yesterday": "昨天，{{date}}"
+    },
+    "deletedMarker": "已刪除",
+    "description": "檢視你的連接器與遠端裝置活動。",
+    "detail": {
+      "access": "存取狀態",
+      "accessAllowed": "已允許",
+      "accessBlocked": "已停用",
+      "actor": "操作者",
+      "ariaLabel": "稽核事件詳情",
+      "authMethod": "驗證方式",
+      "changedFields": "變更欄位",
+      "close": "關閉事件詳情",
+      "connectionSubtitle": "{{kind}} 連線",
+      "conversation": "對話",
+      "copyEventId": "複製事件 ID",
+      "copyRunId": "複製 Run ID",
+      "copySessionId": "複製工作階段 ID",
+      "eventId": "事件 ID",
+      "exitCode": "結束碼",
+      "expiresAt": "有效期至 {{date}}",
+      "filterByRun": "依此 Run 篩選活動",
+      "occurredAt": "發生時間",
+      "operation": "操作",
+      "permission": "權限",
+      "permissionGrantItem": "{{permission}}（{{action}}）",
+      "permissions": "權限變更",
+      "reason": "原因",
+      "request": "請求",
+      "resource": "資源",
+      "run": "Run",
+      "scopeNotice": "僅顯示你在目前工作區中的活動。",
+      "sessionId": "工作階段 ID",
+      "status": "狀態碼"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "已允許帳號存取",
+      "accountAccessRevoked": "已停用帳號存取",
+      "connectionAccessAllowed": "已允許連線存取",
+      "connectionAccessRevoked": "已停用連線存取",
+      "deviceAccessApproved": "已核准裝置存取",
+      "deviceAccessRevoked": "已撤銷裝置存取",
+      "operationBlocked": "遠端操作遭拒",
+      "operationFailed": "遠端操作失敗",
+      "requestBlocked": "連接器請求遭拒",
+      "requestFailed": "連接器請求失敗"
+    },
+    "fallbacks": {
+      "connector": "連接器",
+      "conversation": "對話 {{id}}",
+      "remoteDevice": "遠端裝置"
+    },
+    "filters": {
+      "allActors": "全部操作者",
+      "allEvents": "全部事件",
+      "allResources": "全部資源",
+      "allResults": "全部結果",
+      "anyTime": "全部時間",
+      "clearRunFilter": "清除 Run 篩選",
+      "clearSearch": "清除搜尋",
+      "clearThreadFilter": "清除對話篩選",
+      "deletedResourceOption": "{{name}}（已刪除）",
+      "refresh": "重新整理紀錄",
+      "runChip": "Run {{id}}",
+      "searchAriaLabel": "搜尋稽核紀錄",
+      "searchPlaceholder": "搜尋資源、事件或 ID",
+      "threadChip": "對話 {{id}}",
+      "typeAriaLabel": "稽核類型"
+    },
+    "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
+    "journey": {
+      "backgroundRun": "Run {{id}}",
+      "changesYouMade": "你的手動變更",
+      "multipleRunsMeta_other": "{{count}} 次執行",
+      "singleRunMeta": "Run {{id}}",
+      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
+      "systemActivity": "系統活動"
+    },
+    "outcomes": {
+      "denied": "已拒絕",
+      "failure": "失敗",
+      "success": "成功"
+    },
+    "pagination": {
+      "loading": "正在載入符合的活動",
+      "next": "下一頁",
+      "previous": "上一頁",
+      "rows": "每頁",
+      "rowsPerPage": "每頁筆數",
+      "showing": "第 {{start}}–{{end}} 筆"
+    },
+    "permissionActions": {
+      "allow": "允許",
+      "default": "預設",
+      "deny": "拒絕"
+    },
+    "scope": {
+      "currentWorkspace": "你在目前工作區的活動",
+      "inWorkspace": "你在 {{workspace}} 的活動"
+    },
+    "scopeBadges": {
+      "connector": "連接器",
+      "mixed": "連接器 + 遠端裝置",
+      "remoteDevice": "遠端裝置"
+    },
+    "states": {
+      "clearFilters": "清除篩選",
+      "emptyDescription": "你的連接器與遠端裝置活動將顯示於此。",
+      "emptyFooter": "無結果",
+      "emptyTitle": "尚無活動紀錄",
+      "errorDescription": "請重試載入活動，目前篩選條件會保留。",
+      "errorFooter": "活動暫時無法使用",
+      "errorTitle": "無法載入活動",
+      "loadingFooter": "正在載入活動…",
+      "loadingHeader": "你的活動",
+      "noResultsDescription": "請嘗試其他搜尋字詞或清除篩選條件。",
+      "noResultsTitle": "沒有符合的活動",
+      "tryAgain": "重試",
+      "viewConnectors": "檢視連接器"
+    },
+    "tabs": {
+      "all": "全部活動",
+      "connectors": "連接器",
+      "remoteDevices": "遠端裝置"
+    },
+    "timeRanges": {
+      "any": "全部時間",
+      "last24Hours": "過去 24 小時",
+      "last30Days": "過去 30 天",
+      "last7Days": "過去 7 天"
+    },
+    "title": "稽核紀錄"
   },
   "auth": {
     "documentTitles": {
@@ -2884,6 +3065,7 @@
         "fromSender": "寄件人：{{sender}}",
         "moreEmails_other": "還有 {{count}} 封",
         "noDrafts": "沒有剩餘草稿",
+        "queuedCount_other": "排隊中 {{count}} 封",
         "review": "檢視批次郵件",
         "selectEmail": "選取 {{subject}}",
         "selectReady": "選取所有可傳送郵件",
@@ -2923,6 +3105,9 @@
         "openEmail": "開啟郵件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失敗",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認",
+        "resultQueued": "已傳送 {{succeeded}} 封 · {{queued}} 封排隊中",
+        "resultQueuedFailed": "已傳送 {{succeeded}} 封 · {{queued}} 封排隊中 · {{failed}} 封失敗",
+        "resultQueuedOnly": "{{queued}} 封排隊中",
         "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
@@ -2942,6 +3127,7 @@
       "noSubjectPlain": "無主題",
       "openEmail": "開啟{{status}}郵件：{{subject}}",
       "openInProvider": "在 {{provider}} 中開啟",
+      "queuedDescription": "已加入傳送佇列，稍後會自動傳送並更新狀態。",
       "recipientsLine": "發給{{recipients}}",
       "reconnectDescription": "你已沒有訪問這封郵件的權限。重新連線 {{provider}} 後可繼續。",
       "reconnecting": "正在重新連線…",
@@ -2953,6 +3139,7 @@
       "status": {
         "deleted": "已刪除",
         "draft": "草稿",
+        "queued": "排隊中",
         "sending": "傳送中",
         "sent": "已傳送"
       },
@@ -6342,6 +6529,8 @@
         "usage": {
           "balanceDescription": "團隊還剩多少可用額度。",
           "balanceTitle": "積分餘額",
+          "usageDashboardDescription": "你的訂閱 Token 用量與對話點數消耗記錄。",
+          "usageDashboardTitle": "用量",
           "usageDescription": "按會話統計的積分用量。",
           "usageTitle": "積分用量"
         }
@@ -7210,6 +7399,16 @@
       "unavailableThread": "會話不可用",
       "untitled": "（未命名）"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "輸入 {{input}} · 輸出 {{output}} · 快取 {{cache}}",
+      "emptyBillingPeriod": "目前沒有生效的訂閱帳單週期。",
+      "emptyRange": "此時間範圍內沒有訂閱 Token 消耗。",
+      "loadError": "無法載入訂閱 Token 用量。",
+      "noBucketUsage": "此時段無消耗。",
+      "title": "訂閱 Token 用量",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
+    },
     "units": {
       "credit_one": "{{value}}積分",
       "credit_other": "{{value}}積分",
@@ -7860,6 +8059,16 @@
       "noWorkflows": "還沒有工作流。在對話中建立一個即可繼續。"
     },
     "detail": {
+      "access": {
+        "editorHelp": "成員可以修改內容和檔案",
+        "help": "選擇誰可以使用和編輯此工作流程。",
+        "label": "存取權限",
+        "onlyMeHelp": "僅你可以存取",
+        "ownerHelp": "只有你可以變更存取權限或刪除此工作流程。",
+        "sharedHelp": "只有擁有者可以變更存取權限或刪除此工作流程。",
+        "viewerHelp": "成員可以使用和複製",
+        "workspaceRole": "工作區 · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}}及其綁定的所有自動化都會被刪除。",
         "dangerDescription": "刪除這個工作流及其自動化。此操作無法撤銷。",

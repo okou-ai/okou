@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use base64::Engine;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
-use sandbox::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream, Sandbox};
+use sandbox::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream, LazyGuestRpcEndpoint, Sandbox};
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore},
     task::{JoinHandle, JoinSet},
@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use runner_types::{ids::RunId, types::ExecutionContext};
 
-use crate::{native, run_usage, ssh, vnc};
+use crate::{browser, native, run_usage, ssh, vnc};
 
 const RUN_REQUEST_CAPACITY: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -65,6 +65,7 @@ pub struct Runtime {
     native: native::Runtime,
     pub ssh: Option<Arc<ssh::SshRuntime>>,
     pub vnc: Option<Arc<vnc::VncRuntime>>,
+    browser: Option<Arc<browser::BrowserRuntime>>,
     pub usage: Option<run_usage::Runtime>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
@@ -81,7 +82,11 @@ impl runner_provider::AblySideMessageHandler for Runtime {
             .vnc
             .as_ref()
             .is_some_and(|runtime| runtime.handle(message));
-        ssh || vnc
+        let browser = self
+            .browser
+            .as_ref()
+            .is_some_and(|runtime| runtime.handle(message));
+        ssh || vnc || browser
     }
 }
 
@@ -102,6 +107,7 @@ pub(crate) struct Request {
 struct Consumers {
     ssh: Option<Arc<ssh::Run>>,
     vnc: Option<Arc<vnc::Run>>,
+    browser: Option<Arc<browser::Run>>,
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
@@ -114,6 +120,7 @@ struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
     authority: Option<Arc<crate::diagnostics::Authority>>,
     debug_events: Option<crate::debug_events::RunSink>,
+    browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
 }
 
 impl Runtime {
@@ -126,10 +133,16 @@ impl Runtime {
             native: native::Runtime::new(),
             ssh,
             vnc,
+            browser: None,
             usage,
             connectors: None,
             debug_events: None,
         }
+    }
+
+    pub fn with_browser(mut self, browser: Arc<browser::BrowserRuntime>) -> Self {
+        self.browser = Some(browser);
+        self
     }
 
     pub fn with_connector_runtime_sync(
@@ -146,7 +159,12 @@ impl Runtime {
         context: &ExecutionContext,
         cancel: &CancellationToken,
     ) -> Option<Run> {
-        let acceptor = sandbox.guest_rpc(&context.run_id.to_string())?;
+        let run_id = context.run_id.to_string();
+        let acceptor = sandbox.guest_rpc(&run_id)?;
+        let browser_endpoint = self
+            .browser
+            .as_ref()
+            .and_then(|_| sandbox.browser_cdp(&run_id));
         let usage = self
             .usage
             .as_ref()
@@ -178,6 +196,7 @@ impl Runtime {
                 usage,
                 authority,
                 debug_events,
+                browser_endpoint,
             },
         ))
     }
@@ -226,6 +245,7 @@ impl Runtime {
             usage,
             authority,
             debug_events,
+            browser_endpoint,
         } = services;
         let cancel = cancel.child_token();
         let native = self
@@ -242,6 +262,11 @@ impl Runtime {
         if let Some(vnc) = &vnc {
             vnc.set_diagnostics(native.diagnostics.clone());
         }
+        let browser = self
+            .browser
+            .as_ref()
+            .zip(browser_endpoint)
+            .map(|(runtime, endpoint)| runtime.for_run(run, sandbox.clone(), &cancel, endpoint));
         let task_ssh = ssh.clone();
         let task_vnc = vnc.clone();
         let task_native = Arc::clone(&native);
@@ -253,6 +278,7 @@ impl Runtime {
             Consumers {
                 ssh: task_ssh,
                 vnc: task_vnc,
+                browser: browser.clone(),
                 usage,
                 debug_events,
                 connectors: self.connectors.clone(),
@@ -266,6 +292,7 @@ impl Runtime {
             native,
             ssh,
             vnc,
+            browser,
         }
     }
 }
@@ -279,6 +306,7 @@ async fn serve(
 ) {
     let ssh = consumers.ssh.clone();
     let vnc = consumers.vnc.clone();
+    let browser = consumers.browser.clone();
     let cancel = native.cancelled();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
     let mut prune = tokio::time::interval(Duration::from_secs(30));
@@ -332,12 +360,18 @@ async fn serve(
     if let Some(vnc) = &vnc {
         vnc.close();
     }
+    if let Some(browser) = &browser {
+        browser.close();
+    }
     while tasks.join_next().await.is_some() {}
     if let Some(ssh) = &ssh {
         ssh.shutdown().await;
     }
     if let Some(vnc) = &vnc {
         vnc.shutdown().await;
+    }
+    if let Some(browser) = &browser {
+        browser.shutdown().await;
     }
     // The Registry keeps any failure sticky for shutdown() and later replacement.
     // Settling here also retains physical cleanup when its external waiter is gone.
@@ -354,6 +388,7 @@ async fn dispatch(
     let Consumers {
         ssh,
         vnc,
+        browser,
         usage,
         debug_events,
         connectors,
@@ -478,6 +513,26 @@ async fn dispatch(
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }
+    } else if matches!(
+        request.method.as_str(),
+        "browser.use" | "browser.create" | "browser.restart" | "browser.diagnose"
+    ) {
+        if let Some(browser) = browser {
+            browser
+                .dispatch(Request {
+                    input,
+                    lease,
+                    run,
+                    started,
+                    deadline: scope.deadline,
+                    cancelled: scope.cancelled.clone(),
+                    sandbox_cancelled: scope.sandbox_cancelled.clone(),
+                    request,
+                })
+                .await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
     } else if request.method == "connector.account.sync" {
         if let Some(sync) = connectors {
             crate::connector_accounts::dispatch(
@@ -560,6 +615,7 @@ pub struct Run {
     native: Arc<native::Run>,
     ssh: Option<Arc<ssh::Run>>,
     vnc: Option<Arc<vnc::Run>>,
+    browser: Option<Arc<browser::Run>>,
 }
 
 impl Run {
@@ -581,6 +637,9 @@ impl Run {
         }
         if let Some(vnc) = &self.vnc {
             vnc.close();
+        }
+        if let Some(browser) = &self.browser {
+            browser.close();
         }
     }
 

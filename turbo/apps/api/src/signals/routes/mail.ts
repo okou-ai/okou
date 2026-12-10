@@ -1,6 +1,14 @@
 import { command } from "ccstate";
+import {
+  mailDraftBatchGetIosTransforms,
+  mailDraftGetIosTransforms,
+  mailDraftSendIosTransforms,
+} from "@okouai/api-contracts/client-transforms/mail-draft-queued";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
-import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_RATE_LIMITED_CODE,
+  MAIL_SEND_TEMPORARILY_REJECTED_CODE,
+} from "@okouai/api-contracts/validators/mail";
 import {
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
   mailDraftBatchRefUrl,
@@ -23,6 +31,7 @@ import {
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
+  sendMailDrafts$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -295,9 +304,45 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.kind === "rate_limited") {
     return set(mailRateLimitedResponse$, 400, result);
   }
+  if (result.kind === "temporarily_rejected") {
+    // 400 is a confirmed non-send for every client, so the draft stays retryable.
+    return {
+      status: 400 as const,
+      body: {
+        error: {
+          code: MAIL_SEND_TEMPORARILY_REJECTED_CODE,
+          message: result.message,
+        },
+      },
+    };
+  }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)
     : mutationResponse(result);
+});
+
+const sendDraftsBody$ = bodyResultOf(mailContract.sendDrafts);
+const sendDraftsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  const bodyResult = await get(sendDraftsBody$);
+  signal.throwIfAborted();
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const results = await set(
+    sendMailDrafts$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      mailDraftIds: bodyResult.data.mailDraftIds,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: { results: [...results] },
+  };
 });
 
 const mailDraftLinkAuth = Object.freeze({
@@ -324,16 +369,22 @@ export const mailRoutes: readonly RouteEntry[] = [
     handler: authRoute(mailDraftLinkAuth, linkDraftInner$),
   },
   {
+    route: mailContract.sendDrafts,
+    handler: authRoute(mailDraftHumanAuth, sendDraftsInner$),
+  },
+  {
     route: mailContract.createBatch,
     handler: authRoute(mailDraftLinkAuth, createBatchInner$),
   },
   {
     route: mailContract.getBatch,
     handler: authRoute(mailDraftHumanAuth, getBatchInner$),
+    responseTransforms: mailDraftBatchGetIosTransforms,
   },
   {
     route: mailContract.getDraft,
     handler: authRoute(mailDraftHumanAuth, getDraftInner$),
+    responseTransforms: mailDraftGetIosTransforms,
   },
   {
     route: mailContract.getAttachment,
@@ -346,5 +397,6 @@ export const mailRoutes: readonly RouteEntry[] = [
   {
     route: mailContract.sendDraft,
     handler: authRoute(mailDraftHumanAuth, sendDraftInner$),
+    responseTransforms: mailDraftSendIosTransforms,
   },
 ];

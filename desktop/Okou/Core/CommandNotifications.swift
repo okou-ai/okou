@@ -16,6 +16,7 @@ public enum CommandNotificationEvent: Sendable {
   case ready
   case refresh
   case accessRevoked
+  case workspacesChanged
   case unavailable(String, code: Int? = nil)
 }
 

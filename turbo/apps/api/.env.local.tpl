@@ -76,6 +76,9 @@ AXIOM_TOKEN_SESSIONS=op://Development/axiom/AXIOM_TOKEN_SESSIONS
 AXIOM_TOKEN_TELEMETRY=op://Development/axiom/AXIOM_TOKEN_TELEMETRY
 AXIOM_DATASET_SUFFIX=dev
 
+# Optional: Subscription token usage query (Axiom read-only query token)
+AXIOM_USAGE_QUERY_TOKEN=
+
 # Optional: PostHog project ingestion key (not a personal API token).
 # Leave unset locally; capture is production-only and uses the App's ingest origin.
 POSTHOG_KEY=

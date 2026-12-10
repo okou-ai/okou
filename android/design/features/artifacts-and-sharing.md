@@ -57,9 +57,17 @@ cover and a browser action for published static HTML sites without embedding a
 `WebView`. See
 [sequence scope](#continuous-browsing) for full-screen rules.
 
+Resolve canonical references identically on the trusted platform origins defined
+in [conversation links](conversation.md#links-and-cards), preserving their file
+identity and preview fragment. Keep authenticated Web uploads limited to relative
+paths and the configured web/API origins. Canonical references must be query-free.
+Do not promote paths containing parent-directory traversal into canonical
+references, artifact previews, or upload grants. Signed external file URLs retain
+their query and fragment for transfer.
+
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat card               | Full reply width with `Surface`, 1dp `OutlineVariant`, at least 60dp high and 16dp corners. Use 12dp horizontal and 8dp vertical padding, 12dp from preceding text and 8dp between cards. Use 20dp type icon or 32 × 32dp thumbnail with 8dp corners, 8dp text gap, 14/20sp title, 12/16sp supporting type, and a default 24dp trailing chevron. Let large text wrap and grow. Whole card opens.                  |
+| Chat card               | Use the [conversation resource card](conversation.md#conversation-resource-cards) with the artifact name and type. Use the thumbnail slot for images and video, with the type icon as the fallback. Leave 12dp from preceding text and 8dp between cards.                                                                                                                                                         |
 | Non-image/video frame   | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below.                                                         |
 | Item title and metadata | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
 | Source chat             | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
@@ -351,6 +359,12 @@ Content load has its own state. In an open menu or panel place failure
 near the action. A direct action failure can use one origin Snackbar.
 In the preview pane, a confirmed export failure takes priority over
 `Saved` and link-copy results.
+If Android rejects a clipboard write, show `Couldn’t copy link.` on all
+supported releases. Keep an open Share link panel and its confirmed link
+visible for retry. For Copy link from the overflow menu, show the failure in
+the originating preview Snackbar. Switching previews retires pending copy
+feedback. On Android 12L and earlier, a successful copy shows the app’s
+confirmation. Android 13 and later show the system clipboard confirmation.
 On downgraded preview-only access, mark `Preview only` and keep permitted
 preview, source and link actions. Disable original-dependent exports
 by capability. System share handoff confirms Android received the
@@ -359,6 +373,11 @@ cancelling system UI restores item, zoom, scroll and focus.
 
 ## Acceptance scenarios
 
+- Open the same canonical artifact reference from a relative path, configured
+  app/API origin, trusted host variant, and preview origin. Verify the same
+  file identity, preview fragment, authorized thumbnail and original. Keep signed
+  external files on direct transfer, and reject authenticated upload links from
+  other trusted frontends as well as unrelated origins.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.
@@ -391,3 +410,9 @@ cancelling system UI restores item, zoom, scroll and focus.
   and 200% font scale. Check all three descriptions and the source workspace
   name, initial selected-row focus, URL wrapping, and stable action and
   status placement during a permission change.
+- Reject Copy link in a private Share link panel, then retry. Verify the
+  address stays visible, the inline error reserves the same action position,
+  and the panel closes after a successful copy. Reject Copy link in the
+  overflow menu and verify the preview Snackbar takes priority over a copy or
+  save confirmation. Switch previews during a copy and check that no result
+  appears on the new preview.

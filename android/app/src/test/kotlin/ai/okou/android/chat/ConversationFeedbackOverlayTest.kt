@@ -3,23 +3,25 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ConversationCopyFeedback
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceChatFeedback
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import android.os.Build
+import android.os.TransactionTooLargeException
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,19 +31,20 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -67,6 +70,118 @@ class ConversationFeedbackOverlayTest {
     private var cache: ChatCacheStore? = null
     private var ownerJob: Job? = null
     private var controlsJob: Job? = null
+
+    @Test
+    @Config(sdk = [32, 35], qualifiers = "en-rUS-w400dp-h800dp")
+    fun copyReplyWithoutACodeReaderUsesTheConversationSnackbar() {
+        val thread = CHAT_PERSONAL
+        val reply = "A plain reply with nothing to open."
+        fixture.setHistoryEvents(
+            thread,
+            listOf(
+                historyEventWire(
+                    eventId(1),
+                    1,
+                    thread = thread,
+                    payload = """{"content":"$reply"}""",
+                ),
+                historyEventWire(
+                    eventId(2),
+                    2,
+                    thread = thread,
+                    type = "run.completed",
+                    payload = "null",
+                ),
+            ),
+        )
+        val model = createListModel()
+        val clipboard = ConversationTestClipboard()
+        val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
+        val feedback = SnackbarHostState()
+        val listState = mutableStateOf(ChatListUiState())
+        compose.setContent {
+            val list by model.uiState.collectAsStateWithLifecycle()
+            OkouTheme {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    WorkspaceChatFeedback(
+                        chats = model,
+                        listState = listState,
+                        listSnackbar = remember { SnackbarHostState() },
+                        conversationSnackbar = feedback,
+                        showChatList = false,
+                        listNavigationError = null,
+                        dismissListNavigationError = {},
+                        onFocusedListUndo = {},
+                        onFocusedConversationUndo = {},
+                        provisionalChats = emptyList(),
+                        visibleConversationId = thread,
+                        firstSendFeedbackTarget = null,
+                        firstSendFailure = null,
+                        dismissFirstSendFailure = {},
+                        connectorOptions = null,
+                        connectorFeedbackInSheet = false,
+                        navigationError = null,
+                        dismissNavigationError = {},
+                        runControls = null,
+                        copyFeedback = copyFeedback.notices,
+                        dismissCopyFeedback = copyFeedback::dismiss,
+                        visibleWorkflowId = null,
+                        confirmingProjectDelete = null,
+                        dismissProjectDelete = {},
+                        confirmProjectDelete = {},
+                        renameEditor = null,
+                        dismissRename = {},
+                    )
+                    ConversationRoute(
+                        model.history,
+                        thread,
+                        list,
+                        feedback = feedback,
+                        onCopyFeedback = { copyFeedback.report(thread, it) },
+                    )
+                }
+            }
+        }
+        awaitOpen(model, thread)
+        val copy = compose.onNodeWithContentDescription("Copy reply")
+        compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 5_000)
+        copy.performClick()
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 1 } }
+        val confirmation = compose.onNodeWithText("Reply copied")
+        if (Build.VERSION.SDK_INT == 32) {
+            confirmation.assertIsDisplayed()
+            compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
+        } else {
+            confirmation.assertDoesNotExist()
+        }
+        assertEquals(reply, runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text })
+
+        compose.runOnIdle {
+            listState.value =
+                ChatListUiState(
+                    conversationUndo = ChatRowUndo(thread, ChatRowAction.MarkRead, sequence = 1L),
+                )
+            clipboard.rejection = RuntimeException(TransactionTooLargeException())
+        }
+        val undo = compose.onNodeWithText("Undo")
+        undo.assertIsDisplayed()
+        copy.performClick()
+        val failure = compose.onNodeWithText("Couldn’t copy reply.")
+        compose.waitUntilExactlyOneExists(hasText("Couldn’t copy reply."), 5_000)
+        failure.assertIsDisplayed()
+        undo.assertDoesNotExist()
+        compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
+        compose.waitUntilExactlyOneExists(hasText("Undo"), 5_000)
+
+        compose.runOnIdle {
+            listState.value = ChatListUiState()
+            clipboard.rejection = CancellationException("Copy cancelled")
+        }
+        copy.performClick()
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 3 } }
+        failure.assertDoesNotExist()
+        confirmation.assertDoesNotExist()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
@@ -144,6 +259,7 @@ class ConversationFeedbackOverlayTest {
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
     fun readingJumpOffsets8dpAboveSnackbarAndFadeAppearsOnlyWhenScrollableBelow() {
         val feedback = SnackbarHostState()
+        val workflowOverlay = ComposerWorkflowOverlay()
         val events =
             (1..12).map { sequence ->
                 historyEventWire(
@@ -157,7 +273,7 @@ class ConversationFeedbackOverlayTest {
                 )
             }
         fixture.setHistoryEvents(CHAT_IN_PROJECT, events)
-        val model = openConversation(CHAT_IN_PROJECT, feedback = feedback)
+        val model = openConversation(CHAT_IN_PROJECT, feedback, workflowOverlay)
         compose.onNodeWithText("Prompt number 12").assertIsDisplayed()
         compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
         compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
@@ -182,6 +298,13 @@ class ConversationFeedbackOverlayTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertEquals(4f, (viewportBottom - jumpWithoutSnackbar.bottom).value, 1f)
+
+        val composer = Any()
+        compose.runOnIdle { workflowOverlay.register(composer, Rect.Zero) {} }
+        compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
+        assertEquals(anchorBounds, anchor.getUnclippedBoundsInRoot())
+        compose.runOnIdle { workflowOverlay.unregister(composer) }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_jump"), 5_000)
 
         compose.runOnIdle {
             model.viewModelScope.launch {
@@ -240,9 +363,8 @@ class ConversationFeedbackOverlayTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
-    fun snackbarOccludingInlineStopHandsOffToAppBarWithoutMovingActivityRow() {
+    fun snackbarOverlaysInlineStopWithoutMovingTheActivityRow() {
         val feedback = SnackbarHostState()
-        val stopPlacement = ConversationStopPlacement()
         val events = buildList {
             for (sequence in 1..10) {
                 add(
@@ -313,29 +435,18 @@ class ConversationFeedbackOverlayTest {
                     output = output,
                 )
             OkouTheme {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.height(56.dp).fillMaxWidth().testTag("toolbar_stop")) {
-                        if (!stopPlacement.inline) {
-                            ConversationStopButton(runControls, stopPlacement, inline = false)
-                        }
-                    }
-                    ConversationRoute(
-                        model.history,
-                        CHAT_PERSONAL,
-                        list,
-                        Modifier.weight(1f),
-                        controls = runControls,
-                        stopPlacement = stopPlacement,
-                        feedback = feedback,
-                    )
-                }
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    list,
+                    controls = runControls,
+                    feedback = feedback,
+                )
             }
         }
         awaitOpen(model, CHAT_PERSONAL)
         val workingLabel = compose.activity.getString(R.string.conversation_processing)
         val stopLabel = compose.activity.getString(R.string.controls_stop)
-        val toolbarStop =
-            hasContentDescription(stopLabel) and hasAnyAncestor(hasTestTag("toolbar_stop"))
         val inlineStop =
             hasContentDescription(stopLabel) and hasAnyAncestor(hasTestTag("conversation"))
 
@@ -344,9 +455,8 @@ class ConversationFeedbackOverlayTest {
         val lastPrompt = compose.onNodeWithTag("message_${eventId(11)}").assertIsDisplayed()
         val activityBefore = activityNode.getUnclippedBoundsInRoot()
         val promptBefore = lastPrompt.getUnclippedBoundsInRoot()
-        compose.runOnIdle { assertTrue(stopPlacement.inline) }
-        compose.onNode(inlineStop).assertIsDisplayed().assertHasClickAction()
-        compose.onNode(toolbarStop).assertDoesNotExist()
+        val stop = compose.onNode(inlineStop).assertIsDisplayed().assertHasClickAction()
+        val stopBefore = stop.getUnclippedBoundsInRoot()
         compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
 
         compose.runOnIdle {
@@ -358,32 +468,39 @@ class ConversationFeedbackOverlayTest {
             }
         }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
-        compose.waitUntil("inline Stop hands off to toolbar when covered by Snackbar", 5_000) {
-            compose.runOnIdle { !stopPlacement.inline }
-        }
+        val feedbackBounds =
+            compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
+        assertTrue(feedbackBounds.top < stopBefore.bottom && feedbackBounds.bottom > stopBefore.top)
         assertEquals(activityBefore, activityNode.getUnclippedBoundsInRoot())
         assertEquals(promptBefore, lastPrompt.getUnclippedBoundsInRoot())
-        compose.onNode(toolbarStop).assertIsDisplayed().assertHasClickAction()
-        compose.onNode(inlineStop).assertDoesNotExist()
+        assertEquals(stopBefore, stop.assertHasClickAction().getUnclippedBoundsInRoot())
         compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
 
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         compose.waitUntilDoesNotExist(hasTestTag("conversation_feedback"), 5_000)
-        compose.waitUntil("Stop returns inline after Snackbar dismisses", 5_000) {
-            compose.runOnIdle { stopPlacement.inline }
-        }
         assertEquals(activityBefore, activityNode.getUnclippedBoundsInRoot())
         assertEquals(promptBefore, lastPrompt.getUnclippedBoundsInRoot())
-        compose.onNode(inlineStop).assertIsDisplayed().assertHasClickAction()
-        compose.onNode(toolbarStop).assertDoesNotExist()
+        stop.assertIsDisplayed().assertHasClickAction()
     }
 
-    private fun openConversation(threadId: String, feedback: SnackbarHostState): ChatListModel {
+    private fun openConversation(
+        threadId: String,
+        feedback: SnackbarHostState,
+        workflowOverlay: ComposerWorkflowOverlay? = null,
+    ): ChatListModel {
         fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
         val model = createListModel()
         compose.setContent {
             val list by model.uiState.collectAsStateWithLifecycle()
-            OkouTheme { ConversationRoute(model.history, threadId, list, feedback = feedback) }
+            OkouTheme {
+                ConversationRoute(
+                    model.history,
+                    threadId,
+                    list,
+                    feedback = feedback,
+                    workflowOverlay = workflowOverlay,
+                )
+            }
         }
         awaitOpen(model, threadId)
         return model

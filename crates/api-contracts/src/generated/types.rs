@@ -49,6 +49,142 @@ pub mod runners {
         Cold,
     }
 
+    /// Private official Runner Browser authority DTOs.
+    pub mod browser {
+        /// Window admitted for the selected chat thread.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct ConnectionResponseBrowserWindow {
+            /// Active Browser instance UUID.
+            pub instance_id: String,
+            /// Native Chromium window ID.
+            pub primary_window_id: u64,
+        }
+
+        /// Browser presentation and exact window binding returned on connection.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct ConnectionResponseBrowser {
+            /// Chat thread UUID.
+            pub thread_id: String,
+            /// Browser display name.
+            pub name: String,
+            /// Active Browser status.
+            pub status: String,
+            /// Signed-in Okou Browser viewer page.
+            pub viewer_url: String,
+            /// Null for official Runner responses.
+            pub live_url: Option<String>,
+            /// Optional last saved Browser screenshot.
+            pub screenshot_url: Option<String>,
+            /// Provider Browser lifetime in minutes.
+            pub timeout_minutes: i64,
+            /// Current window idle deadline.
+            pub idle_expires_at: Option<String>,
+            /// Null for an active Browser.
+            pub suspended_at: Option<String>,
+            /// Null for an active Browser.
+            pub suspension_reason: Option<String>,
+            /// Browser metadata creation time.
+            pub created_at: String,
+            /// Browser metadata update time.
+            pub updated_at: String,
+            /// Exact authorized Browser window binding.
+            pub window: ConnectionResponseBrowserWindow,
+        }
+
+        /// Installed Okou Browser extension identity.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct ConnectionResponseExtension {
+            /// Browser Use extension upload UUID.
+            pub id: String,
+            /// Installed Chrome extension runtime ID.
+            pub runtime_id: String,
+            /// Installed Okou Browser extension version.
+            pub version: String,
+        }
+
+        /// Private Browser connection. Keep the upstream credential on the Runner host.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct ConnectionResponse {
+            /// Active Browser and the Run's chat window.
+            pub browser: ConnectionResponseBrowser,
+            /// Bounded, zeroizing upstream Browser Use CDP credential.
+            pub cdp_url: crate::SecretUtf8Text<8192>,
+            /// Identity of the installed Okou Browser extension.
+            pub extension: ConnectionResponseExtension,
+        }
+
+        /// Exact official Runner process assigned to the active Run.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct CreateRequestRunnerIdentity {
+            /// Assigned Runner UUID.
+            pub runner_id: String,
+            /// Assigned Runner process generation.
+            pub heartbeat_generation: i64,
+        }
+
+        /// Open or reuse the current Run's Browser window with a name.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct CreateRequest {
+            /// Current Run assignment.
+            pub runner_identity: CreateRequestRunnerIdentity,
+            /// Optional Browser display name.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub name: Option<String>,
+        }
+
+        /// Exact official Runner process assigned to the active Run.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct RestartRequestRunnerIdentity {
+            /// Assigned Runner UUID.
+            pub runner_id: String,
+            /// Assigned Runner process generation.
+            pub heartbeat_generation: i64,
+        }
+
+        /// Stop the exact Browser instance for the current Run.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct RestartRequest {
+            /// Current Run assignment.
+            pub runner_identity: RestartRequestRunnerIdentity,
+            /// Active Browser instance UUID to stop.
+            pub instance_id: String,
+        }
+
+        /// The API confirmed the Browser instance stopped.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct RestartResponse {
+            /// True on successful confirmation.
+            pub ok: bool,
+        }
+
+        /// Exact official Runner process assigned to the active Run.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct UseRequestRunnerIdentity {
+            /// Assigned Runner UUID.
+            pub runner_id: String,
+            /// Assigned Runner process generation.
+            pub heartbeat_generation: i64,
+        }
+
+        /// Open or reuse the current Run's Browser window.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct UseRequest {
+            /// Current Run assignment.
+            pub runner_identity: UseRequestRunnerIdentity,
+        }
+    }
+
     /// Run-scoped DTOs exchanged between runners, guests, and the API.
     pub mod runs {
         /// API-owned provider configuration forwarded to Codex in the sandbox.

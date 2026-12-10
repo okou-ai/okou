@@ -269,23 +269,31 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     sent = new Set<string>(),
     duplicate = context.mocks.deferred<string>();
   let retry = false;
-  context.mocks.api(mailContract.sendDraft, async ({ params, respond }) => {
-    const target = params.mailDraftId;
-    if (target === id(1)) {
+  context.mocks.api(mailContract.sendDrafts, async ({ body, respond }) => {
+    if (body.mailDraftIds.includes(id(1))) {
       received.resolve();
       await gate.promise;
     }
-    if (target === id(2) && !retry) {
-      return respond(400, {
-        error: { code: "BAD_REQUEST", message: "Provider rejected proposal" },
-      });
-    }
-    if (sent.has(target)) {
-      duplicate.resolve(target);
-    }
-    sent.add(target);
-    mail.drafts.delete(target);
-    return respond(200, mail.detail(Number(target.slice(-4))));
+    const results = body.mailDraftIds.map((target) => {
+      if (target === id(2) && !retry) {
+        return {
+          mailDraftId: target,
+          outcome: "failed" as const,
+          message: "Provider rejected proposal",
+        };
+      }
+      if (sent.has(target)) {
+        duplicate.resolve(target);
+      }
+      sent.add(target);
+      mail.drafts.delete(target);
+      return {
+        mailDraftId: target,
+        outcome: "sent" as const,
+        mailDraft: mail.detail(Number(target.slice(-4))).mailDraft,
+      };
+    });
+    return respond(200, { results });
   });
   try {
     await manage();

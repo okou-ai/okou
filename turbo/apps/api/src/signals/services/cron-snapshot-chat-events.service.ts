@@ -6,7 +6,6 @@ import {
   isLegacyChatEventSnapshotObjectKey,
   snapshotArchivePageReadPlan,
   snapshotCandidateHead as currentSnapshot,
-  snapshotCandidatePrevious as previousSnapshot,
   snapshotCandidateSelection,
 } from "./chat-event-row-read.service";
 import { createHash, randomUUID } from "node:crypto";
@@ -77,10 +76,6 @@ import {
   type ChatEventSnapshotProjectionVariant,
   validateChatEventSnapshotRows,
 } from "./chat-event-snapshot-body.service";
-import {
-  PREVIOUS_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSION,
-  upgradeChatEventSnapshotBody,
-} from "../../lib/chat-event-snapshot-upgrade";
 
 const log = logger("api:cron:snapshot-chat-events");
 
@@ -127,13 +122,6 @@ interface SnapshotCandidate {
   readonly headTerminalEventId: string | null;
   readonly headObjectKey: string | null;
   readonly headArchiveSchemaVersion: number | null;
-  /**
-   * Chat Event V9 transition: the thread's V8 pointer, read only while no V9
-   * head exists so the first V9 Snapshot upgrades the V8 prefix instead of
-   * rebuilding from possibly reclaimed Raw Events. Removed in Release 3 once
-   * every Snapshot pointer is V9 and pre-V9 APIs have left the rollback window.
-   */
-  readonly previous: SnapshotSourceMetadata | null;
 }
 
 /**
@@ -416,16 +404,6 @@ function resolveSnapshotSource(
   };
 }
 
-function candidateSourceResolution(
-  candidate: SnapshotCandidate,
-): SnapshotSourceResolution {
-  if (candidate.headId === null && candidate.previous !== null) {
-    // Chat Event V9 transition (removed in Release 3): upgrade the V8 prefix.
-    return resolveSnapshotSource(candidate.previous);
-  }
-  return candidateHeadResolution(candidate);
-}
-
 function candidateHeadResolution(
   candidate: SnapshotCandidate,
 ): SnapshotSourceResolution {
@@ -442,19 +420,6 @@ function candidateHeadResolution(
           schemaVersion: candidate.headArchiveSchemaVersion,
         },
   );
-}
-
-function candidateCurrentSource(
-  candidate: SnapshotCandidate,
-): SnapshotSource | null {
-  const resolved = candidateHeadResolution(candidate);
-  if (resolved.kind === "initial") {
-    return null;
-  }
-  if (resolved.kind === "skipped") {
-    throw new Error("Chat Event Snapshot pointer is not reusable");
-  }
-  return resolved.source;
 }
 
 type SnapshotPrefixResolution =
@@ -539,24 +504,9 @@ async function decodeSnapshotPrefix(
   const decompressed = await decodeSnapshotStage("gzip", async () => {
     return await gunzipAsync(compressed);
   });
-  // Chat Event V9 transition (removed in Release 3): an older prefix is
-  // upgraded in memory; its stored terminal row still pairs with the source pointer.
-  const decoded = await decodeSnapshotStage("raw_row", () => {
-    if (args.source.schemaVersion === CURRENT_CHAT_EVENT_SCHEMA_VERSION) {
-      const rows = decodeChatEventSnapshotBody(decompressed);
-      const stored = rows.at(-1);
-      return {
-        body: decompressed,
-        rows,
-        sourceTerminal: { id: stored?.id ?? null, seqId: stored?.seqId ?? 0 },
-      };
-    }
-    return upgradeChatEventSnapshotBody(
-      decompressed,
-      args.source.schemaVersion,
-    );
+  const decodedRows = await decodeSnapshotStage("raw_row", () => {
+    return decodeChatEventSnapshotBody(decompressed);
   });
-  const decodedRows = decoded.rows;
   await decodeSnapshotStage("projection", () => {
     validateChatEventSnapshotRows(decodedRows);
   });
@@ -566,14 +516,14 @@ async function decodeSnapshotPrefix(
   await decodeSnapshotStage("terminal", () => {
     validateSnapshotPrefixTerminal(
       args,
-      decoded.sourceTerminal.seqId,
-      decoded.sourceTerminal.id,
+      decodedRows.at(-1)?.seqId ?? 0,
+      decodedRows.at(-1)?.id ?? null,
     );
   });
   const terminal = decodedRows.at(-1);
   return {
-    // Preserve stored bytes when already current; upgraded prefixes carry V9 bytes.
-    body: decoded.body,
+    // Preserve stored bytes; terminal presentation belongs to the read projection.
+    body: decompressed,
     terminalSeqId: terminal?.seqId ?? 0,
     terminalEventId: terminal?.id ?? null,
   };
@@ -808,8 +758,7 @@ const publishSnapshotVersion$ = command(async function publishSnapshotVersion(
   const db = set(writeDb$);
   const { lastSeqId, lastEventId, terminalSeqId, terminalEventId, objectKey } =
     pointer;
-  const current = candidateCurrentSource(candidate);
-  if (current !== null) {
+  if (source !== null) {
     const updated = await db
       .update(chatEventSnapshots)
       .set({
@@ -820,46 +769,12 @@ const publishSnapshotVersion$ = command(async function publishSnapshotVersion(
         objectKey,
         createdAt: nowDate(),
       })
-      .where(exactSnapshotPointer(current))
+      .where(exactSnapshotPointer(source))
       .returning({ id: chatEventSnapshots.id });
     if (updated.length === 0) {
       return false;
     }
     return true;
-  }
-
-  if (source !== null) {
-    // Chat Event V9 transition (removed in Release 3): insert the V9 pointer
-    // beside the V8 pointer only while that exact V8 source still matches.
-    const inserted = parseRawRows(
-      zObject({ id: uuid() }),
-      await db.execute(sql`
-        INSERT INTO ${chatEventSnapshots} (
-          chat_thread_id,
-          last_seq_id,
-          last_event_id,
-          terminal_seq_id,
-          terminal_event_id,
-          archive_schema_version,
-          object_key
-        )
-        SELECT
-          ${candidate.chatThreadId}::uuid,
-          ${lastSeqId}::bigint,
-          ${lastEventId}::uuid,
-          ${terminalSeqId}::bigint,
-          ${terminalEventId}::uuid,
-          ${CURRENT_CHAT_EVENT_SCHEMA_VERSION}::integer,
-          ${objectKey}::text
-        WHERE EXISTS (
-          SELECT 1
-          FROM ${chatEventSnapshots}
-          WHERE ${exactSnapshotPointer(source)}
-        )
-        RETURNING id
-      `),
-    );
-    return inserted.length > 0;
   }
 
   const [inserted] = await db
@@ -931,7 +846,7 @@ function resolveArchivePrefix(
   signal: AbortSignal,
 ): Computed<Promise<ArchivePrefixResolution>> {
   return computed(async (get): Promise<ArchivePrefixResolution> => {
-    const sourceResolution = candidateSourceResolution(args.candidate);
+    const sourceResolution = candidateHeadResolution(args.candidate);
     signal.throwIfAborted();
     if (sourceResolution.kind === "skipped") {
       return sourceResolution;
@@ -1582,16 +1497,6 @@ function snapshotCandidateRowsSql(): SQL {
         ),
       ),
     )
-    .leftJoin(
-      previousSnapshot,
-      and(
-        eq(previousSnapshot.chatThreadId, chatThreads.id),
-        eq(
-          previousSnapshot.archiveSchemaVersion,
-          PREVIOUS_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSION,
-        ),
-      ),
-    )
     .getSQL();
 }
 
@@ -1685,10 +1590,7 @@ function globalSnapshotCandidatesSql(
       ), head (
         "chatThreadId", "indexedSeqId", "lastMessageAt", "headId",
         "headLastSeqId", "headLastEventId", "headTerminalSeqId",
-        "headTerminalEventId", "headObjectKey", "headArchiveSchemaVersion",
-        "previousId", "previousLastSeqId", "previousLastEventId",
-        "previousTerminalSeqId", "previousTerminalEventId",
-        "previousObjectKey", "previousArchiveSchemaVersion"
+        "headTerminalEventId", "headObjectKey", "headArchiveSchemaVersion"
       ) AS MATERIALIZED (
         ${candidateRows}
         WHERE ${headWhere}
@@ -1696,10 +1598,7 @@ function globalSnapshotCandidatesSql(
       ), tail (
         "chatThreadId", "indexedSeqId", "lastMessageAt", "headId",
         "headLastSeqId", "headLastEventId", "headTerminalSeqId",
-        "headTerminalEventId", "headObjectKey", "headArchiveSchemaVersion",
-        "previousId", "previousLastSeqId", "previousLastEventId",
-        "previousTerminalSeqId", "previousTerminalEventId",
-        "previousObjectKey", "previousArchiveSchemaVersion"
+        "headTerminalEventId", "headObjectKey", "headArchiveSchemaVersion"
       ) AS MATERIALIZED (
         WITH candidate_ids AS MATERIALIZED (
           SELECT ${chatEventSearchMessageWatermarks.chatThreadId}
@@ -1718,53 +1617,6 @@ function globalSnapshotCandidatesSql(
       SELECT * FROM head UNION ALL SELECT * FROM tail
       ORDER BY "chatThreadId" ASC LIMIT ${limit}
     `;
-}
-
-interface RawSnapshotCandidateRow {
-  readonly chatThreadId: string;
-  readonly indexedSeqId: number;
-  readonly lastMessageAt: Date;
-  readonly headId: string | null;
-  readonly headLastSeqId: number | null;
-  readonly headLastEventId: string | null;
-  readonly headTerminalSeqId: number | null;
-  readonly headTerminalEventId: string | null;
-  readonly headObjectKey: string | null;
-  readonly headArchiveSchemaVersion: number | null;
-  readonly previousId: string | null;
-  readonly previousLastSeqId: number | null;
-  readonly previousLastEventId: string | null;
-  readonly previousTerminalSeqId: number | null;
-  readonly previousTerminalEventId: string | null;
-  readonly previousObjectKey: string | null;
-  readonly previousArchiveSchemaVersion: number | null;
-}
-
-function toSnapshotCandidate(row: RawSnapshotCandidateRow): SnapshotCandidate {
-  return {
-    chatThreadId: row.chatThreadId,
-    indexedSeqId: row.indexedSeqId,
-    lastMessageAt: row.lastMessageAt,
-    headId: row.headId,
-    headLastSeqId: row.headLastSeqId,
-    headLastEventId: row.headLastEventId,
-    headTerminalSeqId: row.headTerminalSeqId,
-    headTerminalEventId: row.headTerminalEventId,
-    headObjectKey: row.headObjectKey,
-    headArchiveSchemaVersion: row.headArchiveSchemaVersion,
-    previous:
-      row.previousId === null
-        ? null
-        : {
-            id: row.previousId,
-            lastSeqId: row.previousLastSeqId,
-            lastEventId: row.previousLastEventId,
-            terminalSeqId: row.previousTerminalSeqId,
-            terminalEventId: row.previousTerminalEventId,
-            objectKey: row.previousObjectKey,
-            schemaVersion: row.previousArchiveSchemaVersion,
-          },
-  };
 }
 
 const loadSnapshotCandidates$ = command(
@@ -1795,17 +1647,8 @@ const loadSnapshotCandidates$ = command(
         headTerminalEventId: uuid().nullable(),
         headObjectKey: string().nullable(),
         headArchiveSchemaVersion: int().nullable(),
-        previousId: uuid().nullable(),
-        previousLastSeqId: pgInt8ToSafeIntegerSchema.nullable(),
-        previousLastEventId: uuid().nullable(),
-        previousTerminalSeqId: pgInt8ToSafeIntegerSchema.nullable(),
-        previousTerminalEventId: uuid().nullable(),
-        previousObjectKey: string().nullable(),
-        previousArchiveSchemaVersion: int().nullable(),
       });
-      return parseRawRows(rowSchema, await db.execute(query)).map(
-        toSnapshotCandidate,
-      );
+      return parseRawRows(rowSchema, await db.execute(query));
     }
 
     const db = get(db$);
@@ -1823,16 +1666,6 @@ const loadSnapshotCandidates$ = command(
           eq(
             currentSnapshot.archiveSchemaVersion,
             CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-          ),
-        ),
-      )
-      .leftJoin(
-        previousSnapshot,
-        and(
-          eq(previousSnapshot.chatThreadId, chatThreads.id),
-          eq(
-            previousSnapshot.archiveSchemaVersion,
-            PREVIOUS_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSION,
           ),
         ),
       )
@@ -1863,7 +1696,20 @@ const loadSnapshotCandidates$ = command(
       .orderBy(asc(chatThreads.lastMessageAt), asc(chatThreads.id))
       .limit(limit);
 
-    return rows.map(toSnapshotCandidate);
+    return rows.map((row): SnapshotCandidate => {
+      return {
+        chatThreadId: row.chatThreadId,
+        indexedSeqId: row.indexedSeqId,
+        lastMessageAt: row.lastMessageAt,
+        headId: row.headId,
+        headLastSeqId: row.headLastSeqId,
+        headLastEventId: row.headLastEventId,
+        headTerminalSeqId: row.headTerminalSeqId,
+        headTerminalEventId: row.headTerminalEventId,
+        headObjectKey: row.headObjectKey,
+        headArchiveSchemaVersion: row.headArchiveSchemaVersion,
+      };
+    });
   },
 );
 

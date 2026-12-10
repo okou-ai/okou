@@ -1,7 +1,6 @@
 import {
   ownedThread,
   currentSnapshotPointer$,
-  previousSnapshotCoverage,
   chatEventRowFromDbRow,
   isCurrentChatEventSnapshotObjectKey,
   isLegacyChatEventSnapshotObjectKey,
@@ -70,8 +69,7 @@ interface ChatEventBatchContinuation {
 }
 
 interface ChatEventBatchSnapshotCoverage {
-  /** Null while only a V8 pointer exists (V9 transition, removed in Release 3). */
-  readonly lastSeqId: number | null;
+  readonly lastSeqId: number;
   readonly physicalLastSeqId: number;
 }
 
@@ -226,17 +224,6 @@ export function catchUpChatThreadEvents(args: {
         },
       ),
     );
-    // Chat Event V9 transition (removed in Release 3): until a thread's V9
-    // Snapshot exists, its V8 pointer still bounds which Raw Events may be reclaimed.
-    const previousCoverage = await previousSnapshotCoverage(
-      db,
-      laggingThreadIds.filter((threadId) => {
-        return !snapshotsByThreadId.has(threadId);
-      }),
-    );
-    for (const [threadId, physicalLastSeqId] of previousCoverage) {
-      snapshotsByThreadId.set(threadId, { lastSeqId: null, physicalLastSeqId });
-    }
 
     const { eventThreadIds, continuations, notFoundThreads } =
       resolveBatchContinuations(
@@ -304,19 +291,7 @@ export function chatThreadEventSnapshot(args: {
       let pointer = await set(currentSnapshotPointer$, args.threadId);
       signal.throwIfAborted();
       if (pointer === null) {
-        // Chat Event V9 transition (removed in Release 3): publish the V9
-        // Snapshot on demand from the thread's V8 pointer before the cron reaches it.
-        const previous = await previousSnapshotCoverage(db, [args.threadId]);
-        signal.throwIfAborted();
-        if (!previous.has(args.threadId)) {
-          return { kind: "snapshot-not-found" };
-        }
-        await set(refreshChatEventSnapshotThread$, args.threadId, signal);
-        pointer = await set(currentSnapshotPointer$, args.threadId);
-        signal.throwIfAborted();
-        if (pointer === null) {
-          throw new Error("Chat Event Snapshot V9 upgrade did not publish");
-        }
+        return { kind: "snapshot-not-found" };
       }
       if (!isCurrentChatEventSnapshotObjectKey(pointer.objectKey)) {
         if (!isLegacyChatEventSnapshotObjectKey(pointer.objectKey)) {

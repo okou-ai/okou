@@ -49,11 +49,14 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings                                                                             |
 | `labelSmall`     | 11/16sp, 500                                                          | Numeric `Badge` counts (For You unread and queue count)                                                                                                                                     |
 
-Use 600 for the Okou name above replies, artifact card titles, conversation
-links and Markdown table headers to distinguish them from nearby body copy.
+Use 600 for the Okou name above replies,
+[conversation resource card titles](../features/conversation.md#conversation-resource-cards)
+(artifacts, mail drafts, and Cloud Browser previews), conversation links, and
+Markdown table headers to distinguish them from nearby body copy.
 Use 600 for integration and automation names in their detail sections, the
-account being disconnected, and the plain preview failure title. These use
-their existing type role and line height.
+account being disconnected, the plain preview failure title, and
+`Currently in use` on active Model account headers. These use their existing
+type role and line height.
 
 Three deliberate text-size exceptions apply beyond the 15 default roles: the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
@@ -72,12 +75,15 @@ Use `SemiBold` and `0sp` tracking for both monogram variants.
 Common compact gaps are 4, 6, and 8dp. Content and group spacing use 12, 16,
 24, and 32dp. Use 1dp for separators and thin borders, and 2dp for an independent
 focus outline. Standard fields, menus and Snackbar use 4dp corners. Settings
-groups and artifact cards use 16dp. Standard panels and confirmations use
-28dp, and pill-shaped search uses half its measured height.
+groups and conversation resource cards use 16dp. Standard panels and
+confirmations use 28dp, and pill-shaped search uses half its measured height.
 
 Use at least 48 × 48dp of touch area for standalone actions, using
 `minimumInteractiveComponentSize()` where appropriate. Center the icon inside
-its target. When a selection control belongs to a row, make the row the
+its target. The compact inline
+[reply action bar](../features/conversation.md#reply-actions) is the explicit
+exception to 48dp horizontal layout spacing, using a 32dp horizontal pitch
+while keeping Compose's 48dp vertical touch-target expansion. When a selection control belongs to a row, make the row the
 touch and accessibility target and expose one selection state. Keep options
 and dismissal accessible by keyboard and TalkBack. Use text, shape, or
 weight along with color to communicate state. Place focus inside an open
@@ -140,6 +146,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |
 | [Video play badge](../features/artifacts-and-sharing.md#video-and-audio-playback)                             | Over video posters and their placeholders in the viewer, on inline video tiles, and on sent video attachment tiles, the circular badge uses `SecondaryContainer` at 92% opacity with an `OnSecondaryContainer` play glyph.                                        |
+| [Reply actions](../features/conversation.md#reply-actions)                                                    | Extra Small `IconButton` controls (`content_copy`, `share`) and Credit usage `TextButton` in the reply action row use `OnSurfaceVariant` for resting content color instead of `LocalContentColor` / `Primary`.                                                    |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
 theme integration. See [Clerk sign-in](../features/workspace.md#clerk-sign-in).
@@ -530,11 +537,12 @@ Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
 `android:autoMirrored` setting. Directional navigation mirrors in RTL.
 A toolbar icon is 24dp and the stop icon is 20dp. Trailing disclosure
 chevrons (`chevron_right`) and expand arrows (`expand_more`) follow three
-Material 3 host-default tiers: 24dp on standard list rows, directory/resource
-rows, settings rows, workspace rows, artifact cards, and outlined selection
-fields; 18dp (`ButtonDefaults.IconSize` / `InputChipDefaults.IconSize`, with
-`ButtonDefaults.IconSpacing` inside buttons) on `TextButton` and `InputChip`
-controls; and 16dp on compact inline text actions and Project group-header
+Material 3 host-default tiers. Use 24dp on standard list rows, directory rows,
+resource rows, settings rows, workspace rows, conversation resource cards
+with in-app navigation, and outlined selection fields. Use 18dp on
+`TextButton` and `InputChip` controls (`ButtonDefaults.IconSize` and
+`InputChipDefaults.IconSize`, with `ButtonDefaults.IconSpacing` inside
+buttons). Use 16dp on compact inline text actions and for Project group-header
 collapse chevrons paired with 16dp leading icons.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
@@ -549,7 +557,7 @@ visible label or parent semantics.
 | Inbox, Unread, Archived, Muted filters                                         | `inbox`, `mail`, `archive`, `notifications_off`                                              |
 | Compact draft attachment count, Rename/Edit, Delete, Pager/Disclosure chevrons | `folder_open`, `edit`, `delete`, `chevron_left`, `chevron_right`, `expand_more`              |
 | Draft, New Project, closed/open Project                                        | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
-| Reply actions, Copy, Share                                                     | `more_vert`, `content_copy`, `share`                                                         |
+| Artifact actions, Copy, Share                                                  | `more_vert`, `content_copy`, `share`                                                         |
 | Stop, Stopped, Follow-up, Selected choice                                      | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |
 | Queued, Replying, Completed, Rejected send or failed reply                     | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
 | Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |
@@ -566,6 +574,7 @@ visible label or parent semantics.
 | Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |
+| Open source licenses                                                           | `description`                                                                                |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
 

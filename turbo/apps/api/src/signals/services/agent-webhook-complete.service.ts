@@ -121,6 +121,10 @@ interface RunRecord extends AgentRunFailureLogSnapshot {
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
   readonly launchSnapshot: (typeof agentRuns.$inferSelect)["launchSnapshot"];
+  readonly runnerHostname: string | null;
+  readonly runnerId: string | null;
+  readonly runnerHeartbeatGeneration: number | null;
+  readonly sandboxStartupPath: string | null;
 }
 
 interface PreparedCompletion {
@@ -194,6 +198,10 @@ function createInitialCompletionRun(runId: string, userId: string) {
         selectedModel: agentRuns.selectedModel,
         modelRuntimeProvider: agentRuns.modelRuntimeProvider,
         modelRuntimeModel: agentRuns.modelRuntimeModel,
+        runnerHostname: agentRuns.runnerHostname,
+        runnerId: agentRuns.runnerId,
+        runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
+        sandboxStartupPath: agentRuns.sandboxStartupPath,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, userId)))
@@ -569,10 +577,16 @@ function recordWebhookCompletionSnapshot(
       status: commit.responseStatus,
       failureReason: commit.transitionFailureReason ?? null,
       sessionId: input.body.completion?.cliAgentSessionId ?? null,
+      framework: run.launchSnapshot?.framework ?? null,
+      triggerSource: run.triggerSource,
       modelProvider: run.modelProvider,
       modelRuntimeProvider: run.modelRuntimeProvider,
       modelRuntimeModel: run.modelRuntimeModel,
       selectedModel: run.selectedModel,
+      runnerHostname: run.runnerHostname,
+      runnerId: run.runnerId,
+      runnerHeartbeatGeneration: run.runnerHeartbeatGeneration,
+      sandboxStartupPath: run.sandboxStartupPath,
       startedAt,
     },
     nowDate(),

@@ -13,8 +13,9 @@ use guest_contracts::exec_terminal::EXEC_OUTPUT_DRAIN_DEADLINE;
 use guest_control_proto::{
     self, DecodeWithError, MSG_EXEC_CANCEL, MSG_EXEC_CONTROL, MSG_EXEC_START,
     MSG_GUEST_DNS_READINESS, MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST,
-    MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT, MSG_QUIESCE_OPERATIONS, MSG_READY,
-    MSG_RESUME_OPERATIONS, MSG_WRITE_FILE, MSG_WRITE_FILES, MSG_WRITE_PRIVATE_FILES,
+    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT,
+    MSG_QUIESCE_OPERATIONS, MSG_READY, MSG_RESUME_OPERATIONS, MSG_WRITE_FILE, MSG_WRITE_FILES,
+    MSG_WRITE_PRIVATE_FILES,
 };
 
 use self::dispatcher::{ConnectionDispatcher, DispatchOutcome};
@@ -126,6 +127,7 @@ fn is_real_host_work_message(msg_type: u8) -> bool {
             | MSG_GUEST_DNS_READINESS
             | MSG_GUEST_STATE_RESTORE
             | MSG_GUEST_STORAGE_MANIFEST
+            | MSG_GUEST_STORAGE_MANIFEST_NEXT
             | guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS
             | MSG_HOME_DRIVE_MOUNT
             | MSG_QUIESCE_OPERATIONS
@@ -572,10 +574,21 @@ fn handle_connection_with_outcome(
                 .map_err(|error| session.failure(error))?;
             session.mark_real_host_work(MSG_WRITE_FILES);
             Some(retained)
-        } else if let Some(frame) = decoder.take_incomplete_frame(
-            MSG_GUEST_STORAGE_MANIFEST,
-            large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
-        ) {
+        } else if let Some((msg_type, frame)) = decoder
+            .take_incomplete_frame(
+                MSG_GUEST_STORAGE_MANIFEST,
+                large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
+            )
+            .map(|frame| (MSG_GUEST_STORAGE_MANIFEST, frame))
+            .or_else(|| {
+                decoder
+                    .take_incomplete_frame(
+                        MSG_GUEST_STORAGE_MANIFEST_NEXT,
+                        large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
+                    )
+                    .map(|frame| (MSG_GUEST_STORAGE_MANIFEST_NEXT, frame))
+            })
+        {
             let Some((payload, retained)) =
                 large_frame::receive_storage(&mut reader, &mut buf, &frame)
                     .map_err(|error| session.failure(error))?
@@ -588,14 +601,14 @@ fn handle_connection_with_outcome(
             }
             match payload {
                 large_frame::ReceivedStorage::Buffered(bytes) => {
-                    dispatcher.dispatch_owned_storage(seq, bytes)
+                    dispatcher.dispatch_owned_storage(msg_type, seq, bytes)
                 }
                 large_frame::ReceivedStorage::Sealed { file, mapping } => {
-                    dispatcher.dispatch_streamed_storage(seq, file, mapping)
+                    dispatcher.dispatch_streamed_storage(msg_type, seq, file, mapping)
                 }
             }
             .map_err(|error| session.failure(error))?;
-            session.mark_real_host_work(MSG_GUEST_STORAGE_MANIFEST);
+            session.mark_real_host_work(msg_type);
             Some(retained)
         } else {
             None

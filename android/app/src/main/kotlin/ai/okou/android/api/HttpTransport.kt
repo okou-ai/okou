@@ -57,11 +57,19 @@ internal fun IOException.httpRejection(): HttpRejection? =
         else -> null
     }
 
+private val DebugCleartextHosts = setOf("localhost", "127.0.0.1", "::1")
+
+private fun HttpUrl.hasNoCredentials(): Boolean = username.isEmpty() && password.isEmpty()
+
+private fun HttpUrl.hasAllowedTransportScheme(): Boolean =
+    isHttps || (BuildConfig.DEBUG && host in DebugCleartextHosts)
+
+internal fun isAllowedTransportUrl(url: HttpUrl): Boolean =
+    url.hasNoCredentials() && url.hasAllowedTransportScheme()
+
 internal fun validateTransportUrl(url: HttpUrl) {
-    require(url.username.isEmpty() && url.password.isEmpty()) { "URL credentials are not allowed" }
-    require(
-        url.isHttps || (BuildConfig.DEBUG && url.host in setOf("localhost", "127.0.0.1", "::1")),
-    ) {
+    require(url.hasNoCredentials()) { "URL credentials are not allowed" }
+    require(url.hasAllowedTransportScheme()) {
         "HTTPS is required; debug cleartext is limited to loopback"
     }
 }
@@ -160,7 +168,11 @@ internal suspend fun Call.awaitBytes(maximumBytes: Long): ByteArray = awaitBody 
     body.bounded(maximumBytes).use { it.bytes() }
 }
 
-internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T =
+internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T = awaitResponse {
+    read(checkNotNull(it.body))
+}
+
+internal suspend fun <T> Call.awaitResponse(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { cancel() }
         enqueue(
@@ -172,9 +184,7 @@ internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T =
                 override fun onResponse(call: Call, response: Response) {
                     // Keep the Call cancellable until streamed body consumption and cleanup finish.
                     // This callback runs on OkHttp's IO executor, not the main thread.
-                    continuation.resumeWith(
-                        runCatching { response.use { read(checkNotNull(it.body)) } },
-                    )
+                    continuation.resumeWith(runCatching { response.use(read) })
                 }
             },
         )

@@ -38,6 +38,7 @@ pub struct MockSandbox {
     run_control_id: Option<String>,
     backing_process: Option<Arc<dyn SandboxBackingProcess>>,
     guest_rpc: Option<Arc<dyn GuestRpcAcceptor>>,
+    browser_cdp: Option<Arc<dyn LazyGuestRpcEndpoint>>,
     exec_results: Mutex<VecDeque<Result<ExecResult>>>,
     exec_calls: Mutex<Vec<ExecCall>>,
     storage_manifest_calls: Mutex<Vec<StorageManifestCall>>,
@@ -88,6 +89,7 @@ impl MockSandbox {
             run_control_id: None,
             backing_process: None,
             guest_rpc: None,
+            browser_cdp: None,
             exec_results: Mutex::new(VecDeque::new()),
             exec_calls: Mutex::new(Vec::new()),
             storage_manifest_calls: Mutex::new(Vec::new()),
@@ -134,6 +136,12 @@ impl MockSandbox {
     /// This does not register or authorize a Runner channel on its own.
     pub fn with_guest_rpc(mut self, acceptor: Arc<dyn GuestRpcAcceptor>) -> Self {
         self.guest_rpc = Some(acceptor);
+        self
+    }
+
+    /// Provide a lazy Browser CDP listener for the explicitly bound Run.
+    pub fn with_browser_cdp(mut self, endpoint: Arc<dyn LazyGuestRpcEndpoint>) -> Self {
+        self.browser_cdp = Some(endpoint);
         self
     }
 
@@ -766,6 +774,12 @@ impl Sandbox for MockSandbox {
             .flatten()
     }
 
+    fn browser_cdp(&self, expected_run_id: &str) -> Option<Arc<dyn LazyGuestRpcEndpoint>> {
+        (self.run_control_id.as_deref() == Some(expected_run_id))
+            .then(|| self.browser_cdp.clone())
+            .flatten()
+    }
+
     fn bind_run_control(&mut self, run_id: &str) -> Result<()> {
         if self.run_control_id.is_some() {
             return Err(SandboxError::InvalidState {
@@ -1005,7 +1019,7 @@ impl Sandbox for MockSandbox {
         request: &StorageManifestRequest<'_>,
     ) -> Result<ExecResult> {
         let call = StorageManifestCall {
-            manifest_json: request.manifest_json.to_vec(),
+            manifest_json: request.payload.to_vec(),
             run_id: request.run_id.to_string(),
             runtime_dir: request.runtime_dir.to_string(),
             timeout: request.timeout,
@@ -1039,12 +1053,15 @@ impl Sandbox for MockSandbox {
                 })
             })
             .unwrap_or_else(|| {
-                let check_only = serde_json::from_slice::<
-                    guest_contracts::storage_manifest::Manifest,
-                >(request.manifest_json)
-                .ok()
-                .and_then(|value| value.archive_readiness)
-                .is_some_and(|value| value.check_only);
+                let check_only = match request.payload {
+                    StorageManifestPayload::Json(bytes) => {
+                        serde_json::from_slice::<guest_contracts::storage_manifest::Manifest>(bytes)
+                            .ok()
+                            .and_then(|value| value.archive_readiness)
+                            .is_some_and(|value| value.check_only)
+                    }
+                    StorageManifestPayload::Binary(_) => false,
+                };
                 if check_only {
                     Ok(ExecResult::new(0, b"true\n".to_vec(), Vec::new()))
                 } else {

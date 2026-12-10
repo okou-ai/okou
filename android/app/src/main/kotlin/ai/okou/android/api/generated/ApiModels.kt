@@ -26,6 +26,295 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+enum class BankingWorkspaceStatusConnectionStatus {
+    @SerialName("active") ACTIVE,
+    @SerialName("repair_required") REPAIR_REQUIRED,
+}
+
+@Serializable
+data class BankingWorkspaceStatusConnectionAccountsItem(
+    val `id`: String,
+    val `name`: String?,
+    val `institutionName`: String?,
+    val `type`: String?,
+    val `last4`: String?,
+    val `repairRequired`: Boolean,
+)
+
+@Serializable
+data class BankingWorkspaceStatusConnectionRepairInstitutionsItem(
+    val `institutionLoginId`: String,
+    val `institutionName`: String?,
+)
+
+@Serializable
+data class BankingWorkspaceStatusConnection(
+    val `id`: String,
+    val `status`: BankingWorkspaceStatusConnectionStatus,
+    val `accounts`: List<BankingWorkspaceStatusConnectionAccountsItem>,
+    val `repairInstitutions`: List<BankingWorkspaceStatusConnectionRepairInstitutionsItem>,
+)
+
+@Serializable
+enum class BankingWorkspaceStatusSessionMode {
+    @SerialName("connect") CONNECT,
+    @SerialName("fix") FIX,
+}
+
+@Serializable
+enum class BankingWorkspaceStatusSessionStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("completed") COMPLETED,
+    @SerialName("cancelled") CANCELLED,
+    @SerialName("failed") FAILED,
+    @SerialName("superseded") SUPERSEDED,
+}
+
+@Serializable
+data class BankingWorkspaceStatusSession(
+    val `id`: String,
+    val `mode`: BankingWorkspaceStatusSessionMode,
+    val `status`: BankingWorkspaceStatusSessionStatus,
+    val `institutionLoginId`: String?,
+)
+
+@Serializable
+enum class BankingWorkspaceStatusGrantStatus {
+    @SerialName("active") ACTIVE,
+    @SerialName("expired") EXPIRED,
+    @SerialName("revoked") REVOKED,
+}
+
+@Serializable
+data class BankingWorkspaceStatusGrant(
+    val `status`: BankingWorkspaceStatusGrantStatus,
+    val `accountIds`: List<String>,
+    val `purpose`: String?,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+data class BankingWorkspaceStatus(
+    val `connection`: BankingWorkspaceStatusConnection?,
+    val `session`: BankingWorkspaceStatusSession?,
+    val `grant`: BankingWorkspaceStatusGrant?,
+)
+
+@Serializable
+enum class CreateBankingConnectSessionRequestMode {
+    @SerialName("connect") CONNECT,
+    @SerialName("fix") FIX,
+}
+
+@Serializable
+data class CreateBankingConnectSessionRequest(
+    val `mode`: CreateBankingConnectSessionRequestMode,
+    val `institutionLoginId`: String? = null,
+)
+
+@Serializable
+data class BankingConnectSession(
+    val `sessionId`: String,
+    val `url`: String,
+)
+
+@Serializable
+enum class SaveBankingGrantRequestDuration {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("30d") VALUE_30D,
+}
+
+@Serializable
+data class SaveBankingGrantRequest(
+    val `accountIds`: List<String>,
+    val `duration`: SaveBankingGrantRequestDuration,
+    val `purpose`: String,
+)
+
+@Serializable data object RevokeBankingGrantRequest
+
+@Serializable(with = BrowserSessionResponseBrowserSerializer::class)
+sealed interface BrowserSessionResponseBrowser
+
+@Serializable
+enum class BrowserSessionResponseBrowserVariant1Status {
+    @SerialName("active") ACTIVE,
+}
+
+@Serializable
+data class BrowserSessionResponseBrowserVariant1(
+    val `status`: BrowserSessionResponseBrowserVariant1Status,
+    val `name`: String,
+    val `screenshotUrl`: String?,
+) : BrowserSessionResponseBrowser
+
+@Serializable
+enum class BrowserSessionResponseBrowserVariant2Status {
+    @SerialName("suspended") SUSPENDED,
+}
+
+@Serializable
+data class BrowserSessionResponseBrowserVariant2(
+    val `status`: BrowserSessionResponseBrowserVariant2Status,
+    val `name`: String,
+    val `screenshotUrl`: String?,
+) : BrowserSessionResponseBrowser
+
+object BrowserSessionResponseBrowserSerializer : KSerializer<BrowserSessionResponseBrowser> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.BrowserSessionResponseBrowser")
+
+    override fun deserialize(decoder: Decoder): BrowserSessionResponseBrowser {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for BrowserSessionResponseBrowser",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for BrowserSessionResponseBrowser")
+        val matches =
+            listOf(
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("active")
+                } == true,
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("suspended")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous BrowserSessionResponseBrowser variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    BrowserSessionResponseBrowserVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    BrowserSessionResponseBrowserVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown BrowserSessionResponseBrowser variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: BrowserSessionResponseBrowser) {
+        when (value) {
+            is BrowserSessionResponseBrowserVariant1 ->
+                encoder.encodeSerializableValue(
+                    BrowserSessionResponseBrowserVariant1.serializer(),
+                    value,
+                )
+            is BrowserSessionResponseBrowserVariant2 ->
+                encoder.encodeSerializableValue(
+                    BrowserSessionResponseBrowserVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class BrowserSessionResponse(
+    val `browser`: BrowserSessionResponseBrowser,
+)
+
+@Serializable
+enum class MailDraftBatchDraftsItemProvider {
+    @SerialName("gmail") GMAIL,
+    @SerialName("outlook") OUTLOOK,
+}
+
+@Serializable
+enum class MailDraftBatchDraftsItemStatus {
+    @SerialName("draft") DRAFT,
+    @SerialName("queued") QUEUED,
+    @SerialName("sending") SENDING,
+    @SerialName("sent") SENT,
+    @SerialName("deleted") DELETED,
+}
+
+@Serializable
+data class MailDraftBatchDraftsItem(
+    val `mailDraftId`: String,
+    val `provider`: MailDraftBatchDraftsItemProvider?,
+    val `status`: MailDraftBatchDraftsItemStatus?,
+)
+
+@Serializable
+data class MailDraftBatch(
+    val `title`: String,
+    val `drafts`: List<MailDraftBatchDraftsItem>,
+)
+
+@Serializable
+data class MailDraftResponseMailDraftInlineImagesItem(
+    val `contentId`: String,
+    val `partId`: String,
+    val `alt`: String,
+)
+
+@Serializable
+enum class MailDraftResponseMailDraftAccessStatus {
+    @SerialName("ready") READY,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+enum class MailDraftResponseMailDraftStatus {
+    @SerialName("draft") DRAFT,
+    @SerialName("queued") QUEUED,
+    @SerialName("sending") SENDING,
+    @SerialName("sent") SENT,
+    @SerialName("deleted") DELETED,
+}
+
+@Serializable
+data class MailDraftResponseMailDraftAttachmentsItem(
+    val `filename`: String,
+    val `contentType`: String,
+    val `size`: Long,
+    val `partId`: String? = null,
+)
+
+@Serializable
+enum class MailDraftResponseMailDraftProvider {
+    @SerialName("gmail") GMAIL,
+    @SerialName("outlook") OUTLOOK,
+}
+
+@Serializable
+data class MailDraftResponseMailDraft(
+    val `from`: String,
+    val `fromName`: String? = null,
+    val `to`: List<String>,
+    val `cc`: List<String>,
+    val `bcc`: List<String>,
+    val `subject`: String,
+    val `body`: String,
+    val `bodyHtml`: String? = null,
+    val `inlineImages`: List<MailDraftResponseMailDraftInlineImagesItem>? = null,
+    val `accessStatus`: MailDraftResponseMailDraftAccessStatus? = null,
+    val `reconnectConnectionId`: String? = null,
+    val `status`: MailDraftResponseMailDraftStatus,
+    val `detailAvailable`: Boolean,
+    val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
+    val `gmailMessageId`: String? = null,
+    val `provider`: MailDraftResponseMailDraftProvider,
+)
+
+@Serializable
+data class MailDraftResponse(
+    val `mailDraftId`: String,
+    val `mailDraft`: MailDraftResponseMailDraft,
+)
+
+@Serializable
 data class BrowserAuthorizationRequest(
     val `id`: String,
     val `chatThreadId`: String,
@@ -11374,6 +11663,45 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5(
     val `titleSnapshot`: String,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6Type {
+    @SerialName("workspace_file") WORKSPACE_FILE,
+}
+
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6EntryKind {
+    @SerialName("file") FILE,
+    @SerialName("directory") DIRECTORY,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6Type,
+    val `workspaceId`: String,
+    val `path`: String,
+    val `entryKind`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6EntryKind,
+) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
+
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Type {
+    @SerialName("workspace_skill") WORKSPACE_SKILL,
+}
+
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Scope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Type,
+    val `workspaceId`: String,
+    val `name`: String,
+    val `path`: String,
+    val `scope`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Scope,
+) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -11411,6 +11739,12 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("artifact")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_file")
+                } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_skill")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -11444,6 +11778,18 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             4 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5
+                        .serializer(),
+                    value,
+                )
+            5 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6
+                        .serializer(),
+                    value,
+                )
+            6 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7
                         .serializer(),
                     value,
                 )
@@ -11486,6 +11832,18 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5
+                        .serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant6
+                        .serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7
                         .serializer(),
                     value,
                 )
@@ -11642,6 +12000,45 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant12(
     val `titleSnapshot`: String,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant13Type {
+    @SerialName("workspace_file") WORKSPACE_FILE,
+}
+
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant13EntryKind {
+    @SerialName("file") FILE,
+    @SerialName("directory") DIRECTORY,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant13(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant13Type,
+    val `workspaceId`: String,
+    val `path`: String,
+    val `entryKind`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant13EntryKind,
+) : SaveWorkspaceDraftDraftUserMessagePartsItem
+
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant14Type {
+    @SerialName("workspace_skill") WORKSPACE_SKILL,
+}
+
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant14Scope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant14(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant14Type,
+    val `workspaceId`: String,
+    val `name`: String,
+    val `path`: String,
+    val `scope`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant14Scope,
+) : SaveWorkspaceDraftDraftUserMessagePartsItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -11763,6 +12160,33 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "artifact")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_file")
+                } == true &&
+                    value.containsKey("workspaceId") &&
+                    value.containsKey("path") &&
+                    (value["entryKind"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("file", "directory")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "workspace_file")
+                    }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_skill")
+                } == true &&
+                    value.containsKey("workspaceId") &&
+                    value.containsKey("name") &&
+                    value.containsKey("path") &&
+                    (value["scope"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("workspace", "personal")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "workspace_skill")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -11827,6 +12251,16 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             11 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant12.serializer(),
+                    value,
+                )
+            12 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant13.serializer(),
+                    value,
+                )
+            13 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant14.serializer(),
                     value,
                 )
             else ->
@@ -11896,6 +12330,16 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant12 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant12.serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant13 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant13.serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant14 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant14.serializer(),
                     value,
                 )
         }
@@ -13095,6 +13539,45 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5(
     val `titleSnapshot`: String,
 ) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6Type {
+    @SerialName("workspace_file") WORKSPACE_FILE,
+}
+
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6EntryKind {
+    @SerialName("file") FILE,
+    @SerialName("directory") DIRECTORY,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6Type,
+    val `workspaceId`: String,
+    val `path`: String,
+    val `entryKind`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6EntryKind,
+) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
+
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Type {
+    @SerialName("workspace_skill") WORKSPACE_SKILL,
+}
+
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Scope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Type,
+    val `workspaceId`: String,
+    val `name`: String,
+    val `path`: String,
+    val `scope`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7Scope,
+) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
+
 object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -13132,6 +13615,12 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("artifact")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_file")
+                } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_skill")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -13161,6 +13650,16 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             4 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5.serializer(),
+                    value,
+                )
+            5 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6.serializer(),
+                    value,
+                )
+            6 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7.serializer(),
                     value,
                 )
             else ->
@@ -13198,6 +13697,16 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5 ->
                 encoder.encodeSerializableValue(
                     SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant6.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7.serializer(),
                     value,
                 )
         }
@@ -13353,6 +13862,45 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant12(
     val `titleSnapshot`: String,
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant13Type {
+    @SerialName("workspace_file") WORKSPACE_FILE,
+}
+
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant13EntryKind {
+    @SerialName("file") FILE,
+    @SerialName("directory") DIRECTORY,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant13(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant13Type,
+    val `workspaceId`: String,
+    val `path`: String,
+    val `entryKind`: SaveThreadDraftDraftUserMessagePartsItemVariant13EntryKind,
+) : SaveThreadDraftDraftUserMessagePartsItem
+
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant14Type {
+    @SerialName("workspace_skill") WORKSPACE_SKILL,
+}
+
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant14Scope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant14(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant14Type,
+    val `workspaceId`: String,
+    val `name`: String,
+    val `path`: String,
+    val `scope`: SaveThreadDraftDraftUserMessagePartsItemVariant14Scope,
+) : SaveThreadDraftDraftUserMessagePartsItem
+
 object SaveThreadDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -13474,6 +14022,33 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "artifact")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_file")
+                } == true &&
+                    value.containsKey("workspaceId") &&
+                    value.containsKey("path") &&
+                    (value["entryKind"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("file", "directory")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "workspace_file")
+                    }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_skill")
+                } == true &&
+                    value.containsKey("workspaceId") &&
+                    value.containsKey("name") &&
+                    value.containsKey("path") &&
+                    (value["scope"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("workspace", "personal")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "workspace_skill")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -13538,6 +14113,16 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             11 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant12.serializer(),
+                    value,
+                )
+            12 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant13.serializer(),
+                    value,
+                )
+            13 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant14.serializer(),
                     value,
                 )
             else ->
@@ -13607,6 +14192,16 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             is SaveThreadDraftDraftUserMessagePartsItemVariant12 ->
                 encoder.encodeSerializableValue(
                     SaveThreadDraftDraftUserMessagePartsItemVariant12.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant13 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant13.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant14 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant14.serializer(),
                     value,
                 )
         }
@@ -14423,6 +15018,33 @@ object HistoryCatchUpRequestItemSerializer : KSerializer<HistoryCatchUpRequestIt
 }
 
 typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
+
+@Serializable
+data class ChatThreadUsageRequest(
+    val `runIds`: List<String>,
+)
+
+@Serializable
+data class SettledRunUsageBreakdownItemProvidersItem(
+    val `provider`: String,
+    val `displayName`: String? = null,
+    val `credits`: Long,
+)
+
+@Serializable
+data class SettledRunUsageBreakdownItem(
+    val `kind`: String,
+    val `credits`: Long,
+    val `providers`: List<SettledRunUsageBreakdownItemProvidersItem>,
+)
+
+@Serializable
+data class SettledRunUsage(
+    val `version`: CanonicalInteger1,
+    val `totalCredits`: Long,
+    val `settledAt`: String,
+    val `breakdown`: List<SettledRunUsageBreakdownItem>,
+)
 
 @Serializable data object MarkAllReadRequest
 
@@ -15737,6 +16359,45 @@ data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5(
     val `titleSnapshot`: String,
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6Type {
+    @SerialName("workspace_file") WORKSPACE_FILE,
+}
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6EntryKind {
+    @SerialName("file") FILE,
+    @SerialName("directory") DIRECTORY,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6Type,
+    val `workspaceId`: String,
+    val `path`: String,
+    val `entryKind`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6EntryKind,
+) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7Type {
+    @SerialName("workspace_skill") WORKSPACE_SKILL,
+}
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7Scope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7Type,
+    val `workspaceId`: String,
+    val `name`: String,
+    val `path`: String,
+    val `scope`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7Scope,
+) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
+
 object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -15774,6 +16435,12 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("artifact")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_file")
+                } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_skill")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -15803,6 +16470,16 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             4 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5.serializer(),
+                    value,
+                )
+            5 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6.serializer(),
+                    value,
+                )
+            6 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7.serializer(),
                     value,
                 )
             else ->
@@ -15840,6 +16517,16 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant6.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7.serializer(),
                     value,
                 )
         }
@@ -16013,6 +16700,45 @@ data class SendRequestVariant1UserMessagePartsItemVariant13(
     val `titleSnapshot`: String,
 ) : SendRequestVariant1UserMessagePartsItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant14Type {
+    @SerialName("workspace_file") WORKSPACE_FILE,
+}
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant14EntryKind {
+    @SerialName("file") FILE,
+    @SerialName("directory") DIRECTORY,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant14(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant14Type,
+    val `workspaceId`: String,
+    val `path`: String,
+    val `entryKind`: SendRequestVariant1UserMessagePartsItemVariant14EntryKind,
+) : SendRequestVariant1UserMessagePartsItem
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant15Type {
+    @SerialName("workspace_skill") WORKSPACE_SKILL,
+}
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant15Scope {
+    @SerialName("workspace") WORKSPACE,
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant15(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant15Type,
+    val `workspaceId`: String,
+    val `name`: String,
+    val `path`: String,
+    val `scope`: SendRequestVariant1UserMessagePartsItemVariant15Scope,
+) : SendRequestVariant1UserMessagePartsItem
+
 object SendRequestVariant1UserMessagePartsItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItem> {
     override val descriptor =
@@ -16140,6 +16866,33 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "artifact")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_file")
+                } == true &&
+                    value.containsKey("workspaceId") &&
+                    value.containsKey("path") &&
+                    (value["entryKind"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("file", "directory")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "workspace_file")
+                    }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("workspace_skill")
+                } == true &&
+                    value.containsKey("workspaceId") &&
+                    value.containsKey("name") &&
+                    value.containsKey("path") &&
+                    (value["scope"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("workspace", "personal")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "workspace_skill")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -16209,6 +16962,16 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             12 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant13.serializer(),
+                    value,
+                )
+            13 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant14.serializer(),
+                    value,
+                )
+            14 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant15.serializer(),
                     value,
                 )
             else ->
@@ -16283,6 +17046,16 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant13 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant13.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant14 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant14.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant15 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant15.serializer(),
                     value,
                 )
         }
@@ -17695,6 +18468,17 @@ data class HistoryRows(
 )
 
 @Serializable
+data class ChatThreadUsageRunsItem(
+    val `runId`: String,
+    val `usage`: SettledRunUsage,
+)
+
+@Serializable
+data class ChatThreadUsage(
+    val `runs`: List<ChatThreadUsageRunsItem>,
+)
+
+@Serializable
 data class ThreadDetail(
     val `lastReadAt`: String?,
 )
@@ -17791,6 +18575,16 @@ data class ProjectArchive(
     val `projects`: List<ProjectArchiveProjectsItem>,
     val `latestEventId`: String?,
     val `latestSeqId`: Long,
+)
+
+@Serializable
+enum class BrowserSessionQueryViewer {
+    @SerialName("native") NATIVE,
+}
+
+@Serializable
+data class BrowserSessionQuery(
+    val `viewer`: BrowserSessionQueryViewer? = null,
 )
 
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)

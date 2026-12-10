@@ -19,6 +19,7 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use crate::park_coordinator::ParkCoordinator;
 
 /// Shared sandbox assignment authority, never shared listener or stream state.
+#[derive(Clone)]
 pub(crate) struct GuestEndpointContext {
     pub(crate) sandbox_id: String,
     pub(crate) state: Arc<AtomicU8>,

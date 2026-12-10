@@ -8,6 +8,7 @@ import XCTest
 @testable import Okou
 
 @MainActor
+@Observable
 final class MailDraftMessageReview {
   struct Opened {
     var batches: [MailDraftBatchStore] = []
@@ -15,6 +16,7 @@ final class MailDraftMessageReview {
     var text = ""
   }
 
+  var isStreaming = true
   let fixture = MailDraftBatchHTTPFixture()
   var origin: URL { fixture.http.baseURL }
   private let markdown: MessageMarkdownCache
@@ -75,18 +77,21 @@ final class MailDraftMessageReview {
     return opened
   }
 
-  /// Let the production message decide which reviews may demand HTTP in this state.
-  func present(_ source: String, streaming: Bool) async throws -> UIWindow {
-    let action = MessageActionContext(
-      threadID: MailDraftBatchHTTPFixture.threadID, isStreaming: streaming)
-    let context = MessageRenderPlan.Context(
-      webURL: origin, action: action, permissionMember: nil, artifacts: nil)
-    let plan = await markdown.renderPlan(for: source, context: context)
-    _ = try XCTUnwrap(plan)
-    let host = UIHostingController(
-      rootView: MessageBodyView(
-        text: source, baseURL: origin, markdown: markdown, actionContext: action,
-        connectorActions: connectors, approvals: approvals, loadsActions: true))
+  func present(_ source: String) async throws -> UIWindow {
+    let host = UIHostingController(rootView: Message(source: source, review: self))
     return try await mountNativeHost(host)
+  }
+
+  private struct Message: View {
+    let source: String
+    let review: MailDraftMessageReview
+
+    var body: some View {
+      let action = MessageActionContext(
+        threadID: MailDraftBatchHTTPFixture.threadID, isStreaming: review.isStreaming)
+      MessageBodyView(
+        text: source, baseURL: review.origin, markdown: review.markdown, actionContext: action,
+        connectorActions: review.connectors, approvals: review.approvals, loadsActions: true)
+    }
   }
 }

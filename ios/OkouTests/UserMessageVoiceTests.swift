@@ -28,7 +28,8 @@ final class UserMessageVoiceTests: XCTestCase {
     let commands = ChatCommands(client: http.client, sync: ChatSync(client: http.client))
     let viewer = MessageAttachmentStore(commands: commands, graph: makeTestWorkspaceGraph()) { _ in
     }
-    let playback = VoiceClipPlayback(artifacts: commands.artifacts)
+    let outputs = VoiceClipOutputFixture()
+    let playback = outputs.playback(commands.artifacts)
     defer {
       playback.stop()
       viewer.close()
@@ -67,14 +68,48 @@ final class UserMessageVoiceTests: XCTestCase {
     let hit = window.hitTest(
       clip.convert(CGPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: window), with: nil)
     XCTAssertTrue(hit === clip)
-    let ends = ["first", "second", "other"].map { id in
-      expectation(forNotification: AVPlayerItem.didPlayToEndTimeNotification, object: nil) { note in
-        let asset = (note.object as? AVPlayerItem)?.asset as? AVURLAsset
-        return asset?.url.lastPathComponent == id + ".wav"
-      }
-    }
+
     clip.sendActions(for: .touchUpInside)
-    await fulfillment(of: ends, timeout: 10, enforceOrder: true)
+    try await eventually { clip.accessibilityLabel == "Pause voice recording" }
+    let output = try XCTUnwrap(outputs.made.last)
+    XCTAssertEqual(
+      output.urls.map(\.lastPathComponent), ["first.wav", "second.wav", "other.wav"])
+    XCTAssertTrue(output.isPlaying)
+    // Time inside the last recording continues after the two recordings before it.
+    output.send(.progress(index: 2, seconds: 0.25))
+    XCTAssertEqual(clip.accessibilityValue, spokenTime(2.25))
+    output.send(.finished)
+    XCTAssertTrue(output.isClosed)
+    XCTAssertEqual(clip.accessibilityLabel, "Play voice recording")
+    XCTAssertEqual(clip.accessibilityValue, spokenTime(try XCTUnwrap(clip.duration)))
+  }
+
+  func testRecordingThatCannotPlayOffersRetry() async throws {
+    let recording = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "voice-speech", withExtension: "wav"))
+    let http = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "clip"])
+      else { throw URLError(.unsupportedURL) }
+      return try ChatHTTPResponse(
+        json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
+    }
+    let commands = ChatCommands(client: http.client, sync: ChatSync(client: http.client))
+    let outputs = VoiceClipOutputFixture()
+    let playback = outputs.playback(commands.artifacts)
+    defer {
+      playback.stop()
+      commands.closeFileCache()
+    }
+    let clip = VoiceClipControl(fileIDs: ["clip"], style: .full, playback: playback, fontSize: 17)
+
+    clip.sendActions(for: .touchUpInside)
+    try await eventually { clip.accessibilityLabel == "Pause voice recording" }
+    let output = try XCTUnwrap(outputs.made.last)
+    output.send(.failed)
+    XCTAssertTrue(output.isClosed)
+    XCTAssertEqual(clip.accessibilityLabel, "Retry voice recording")
   }
 
   func testRecordingsWithoutWrittenTextUseOnePlayerWithOrWithoutAnUploadedFile() async throws {
@@ -118,4 +153,65 @@ final class UserMessageVoiceTests: XCTestCase {
       id: "sent", role: .user, text: document.displayText, attachments: try document.attachments(),
       createdAt: .now, isQueued: false, isError: false, userMessage: document)
   }
+
+  /// The player's time as VoiceOver reads it.
+  private func spokenTime(_ seconds: TimeInterval) -> String {
+    Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+  }
+}
+
+/// Stands in for audio output. It keeps the queue it was given and reports playback only when the
+/// test sends an event, so the player's behavior does not wait for audio to play in real time.
+@MainActor
+private final class VoiceClipOutputFixture {
+  @MainActor
+  final class Output: VoiceClipOutput {
+    let urls: [URL]
+    private let report: @MainActor (VoiceClipOutputEvent) -> Void
+    private(set) var isPlaying = false
+    private(set) var isClosed = false
+
+    init(assets: [AVURLAsset], report: @escaping @MainActor (VoiceClipOutputEvent) -> Void) {
+      urls = assets.map(\.url)
+      self.report = report
+    }
+
+    func play() { isPlaying = true }
+
+    func pause() { isPlaying = false }
+
+    func close() {
+      isPlaying = false
+      isClosed = true
+    }
+
+    /// Reports what native playback would report. Like native output, it is silent once closed.
+    func send(_ event: VoiceClipOutputEvent) {
+      guard !isClosed else { return }
+      report(event)
+    }
+  }
+
+  private(set) var made: [Output] = []
+
+  /// A player that renders through this fixture. It also leaves the process-wide audio session
+  /// alone, because activating it can block for seconds.
+  func playback(_ artifacts: ChatArtifacts) -> VoiceClipPlayback {
+    VoiceClipPlayback(
+      artifacts: artifacts, audioSession: AppAudioSession(system: InactiveAudioSession()),
+      output: make)
+  }
+
+  private func make(
+    _ assets: [AVURLAsset], report: @escaping @MainActor (VoiceClipOutputEvent) -> Void
+  ) -> any VoiceClipOutput {
+    let output = Output(assets: assets, report: report)
+    made.append(output)
+    return output
+  }
+}
+
+private struct InactiveAudioSession: AudioSessionSystem {
+  func configure(_ use: AppAudioSession.Use) throws {}
+  func setActive(_ active: Bool) throws {}
 }

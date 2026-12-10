@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
 import type {
   ChatConnectorAccess,
@@ -180,7 +181,12 @@ export const grantMemberConnectorAccount$ = command(
           eq(connectors.id, connectionId),
         ),
       )
-      .returning(policyColumns());
+      .returning({
+        ...policyColumns(),
+        auditEventId: connectorAccountAuditSql("account.access_changed").as(
+          "audit_event_id",
+        ),
+      });
     signal.throwIfAborted();
     if (!row) {
       return null;
@@ -214,7 +220,12 @@ export const updateConnectorAccountPolicy$ = command(
           eq(connectors.id, connectionId),
         ),
       )
-      .returning(policyColumns());
+      .returning({
+        ...policyColumns(),
+        auditEventId: connectorAccountAuditSql("account.access_changed").as(
+          "audit_event_id",
+        ),
+      });
     signal.throwIfAborted();
     if (!row) {
       return null;

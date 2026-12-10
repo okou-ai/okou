@@ -192,22 +192,24 @@ async fn encoded_payloads_follow_the_current_guest_operation() {
         assert_eq!(metadata.permissions().mode() & 0o777, 0o755);
         assert_eq!(metadata.mtime(), 1234);
     }
-    let mut completed_bytes = 0;
     let mut retained_record_bytes = 0;
     for (index, call) in calls.iter().enumerate() {
-        // Each entered operation is retained by both independent mock owners.
+        // Each entered operation is materialized only by the two independent
+        // mock owners; runner-executor itself allocates zero payload-sized
+        // buffers because VectoredStorageInput borrows file contents in place.
         retained_record_bytes += 2 * call.manifest_json.len();
-        let expected_live = retained_record_bytes + call.manifest_json.len();
         eprintln!(
-            "before batch {index}: released={}, completed payload bytes={completed_bytes}, live={}, current input plus records={expected_live}",
+            "before batch {index}: released={}, live={}, mock records={retained_record_bytes}",
             released_before_apply[index], live_before_apply[index],
         );
-        assert_eq!(released_before_apply[index], completed_bytes);
         assert_eq!(
-            live_before_apply[index], expected_live,
-            "future encoded payloads must not remain live during Guest IO"
+            released_before_apply[index], 0,
+            "runner-executor must not allocate or release contiguous payload-sized buffers"
         );
-        completed_bytes += call.manifest_json.len();
+        assert_eq!(
+            live_before_apply[index], retained_record_bytes,
+            "only mock call records may allocate contiguous payload-sized buffers during Guest IO"
+        );
     }
 }
 

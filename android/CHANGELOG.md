@@ -1,5 +1,100 @@
 # Changelog
 
+## [0.118.1](https://github.com/okou-ai/okou/compare/android-v0.118.0...android-v0.118.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **android:** report link clipboard failures ([#55385](https://github.com/okou-ai/okou/issues/55385)) ([9a6b66d](https://github.com/okou-ai/okou/commit/9a6b66d4339086cef291706081b6fb2a54cc8c42))
+* **android:** resolve minor license failure punctuation and design spec mismatches ([#55404](https://github.com/okou-ai/okou/issues/55404)) ([df11add](https://github.com/okou-ai/okou/commit/df11add49b12ae1397205205728a35c4ad6b6492))
+* **android:** unify conversation resource card spec, trailing tint, and browser read-failure color ([#55399](https://github.com/okou-ai/okou/issues/55399)) ([fcdbeee](https://github.com/okou-ai/okou/commit/fcdbeeedfe6716d153fa6a6752ff337f4098cf6a))
+
+
+### CI
+
+* **android:** rebalance debug jvm test shards ([#55387](https://github.com/okou-ai/okou/issues/55387)) ([01274a8](https://github.com/okou-ai/okou/commit/01274a88e521e180a03bed3f861e222697dbcc7f))
+
+
+### Documentation
+
+* **android:** update state-and-feedback data patterns and write-reconciliation rules ([#55389](https://github.com/okou-ai/okou/issues/55389)) ([1a4d61c](https://github.com/okou-ai/okou/commit/1a4d61c5e2d9abe1a9e71df82b927396e143baf0))
+
+## [0.118.0](https://github.com/okou-ai/okou/compare/android-v0.117.0...android-v0.118.0) (2026-12-10)
+
+
+### Features
+
+* **android:** add personal banking access cards and account review ([#55352](https://github.com/okou-ai/okou/issues/55352)) ([a039b46](https://github.com/okou-ai/okou/commit/a039b46d7ba463c42cbd4d0230d0f934ddc8054b))
+
+
+### Bug Fixes
+
+* **android:** report conversation clipboard failures ([#55347](https://github.com/okou-ai/okou/issues/55347)) ([6ba972b](https://github.com/okou-ai/okou/commit/6ba972be4dd6837e038624e31d8ea93ac0cc8289))
+
+## [0.117.0](https://github.com/okou-ai/okou/compare/android-v0.116.0...android-v0.117.0) (2026-12-09)
+
+
+### Features
+
+* **android:** add cloud browser session preview cards ([#55339](https://github.com/okou-ai/okou/issues/55339)) ([ba8d8f2](https://github.com/okou-ai/okou/commit/ba8d8f2aa88664ab26a5f298d543d73f5c515644))
+
+
+### Bug Fixes
+
+* **android:** align reply actions and spacing with material 3 extra small ([#55322](https://github.com/okou-ai/okou/issues/55322)) ([eda92ef](https://github.com/okou-ai/okou/commit/eda92ef501695bc25b1c999c4037c7eda98d0fc8))
+
+
+### Refactoring
+
+* **android:** keep run stop in the conversation activity row ([#55348](https://github.com/okou-ai/okou/issues/55348)) ([2170573](https://github.com/okou-ai/okou/commit/2170573de4e4b4e76d7c2632ee59080df4bf2f25))
+
+## [0.116.0](https://github.com/okou-ai/okou/compare/android-v0.115.0...android-v0.116.0) (2026-12-09)
+
+
+### Features
+
+* add workspaces entity, skills indexing, and loopback file search ([#55318](https://github.com/okou-ai/okou/issues/55318)) ([533b5fb](https://github.com/okou-ai/okou/commit/533b5fb7652bf5758aeafc75f5b8acce380922d8))
+
+
+### Bug Fixes
+
+* **android:** unify trusted artifact link resolution ([#55330](https://github.com/okou-ai/okou/issues/55330)) ([bc2d101](https://github.com/okou-ai/okou/commit/bc2d10166e83ce1e0649d5ccd64d8abf89422c64))
+
+## [0.115.0](https://github.com/okou-ai/okou/compare/android-v0.114.0...android-v0.115.0) (2026-12-09)
+
+
+### Features
+
+* **mail:** add server-side batch send and minute gmail send queue ([#55320](https://github.com/okou-ai/okou/issues/55320)) ([59692e1](https://github.com/okou-ai/okou/commit/59692e1a4a0eaea619e937766aab6cb56fdb1f50))
+
+## [0.114.0](https://github.com/okou-ai/okou/compare/android-v0.113.0...android-v0.114.0) (2026-12-09)
+
+
+### Features
+
+* **android:** add an offline open source license reader ([#55263](https://github.com/okou-ai/okou/issues/55263)) ([c18d4df](https://github.com/okou-ai/okou/commit/c18d4dfa96c13fd0e110976abef64ebeacfdd21d))
+* **android:** review mail drafts from conversation cards ([#55185](https://github.com/okou-ai/okou/issues/55185)) ([0ad1f6f](https://github.com/okou-ai/okou/commit/0ad1f6f3161c74d4bede76d81b9fec632fb1606e))
+
+## [0.113.0](https://github.com/okou-ai/okou/compare/android-v0.112.1...android-v0.113.0) (2026-12-09)
+
+
+### Features
+
+* **android:** add reply actions and per-run credit usage ([#55262](https://github.com/okou-ai/okou/issues/55262)) ([b0faf71](https://github.com/okou-ai/okou/commit/b0faf71e893518ab28f66b3909b483372104823e))
+
+
+### Bug Fixes
+
+* **android:** align handoff and recovery card first reads ([#55290](https://github.com/okou-ai/okou/issues/55290)) ([9ce8576](https://github.com/okou-ai/okou/commit/9ce85766b1b08329535f07f98c7f2606fecd465e))
+* **android:** recover chat cache failures silently ([#55298](https://github.com/okou-ai/okou/issues/55298)) ([e0bd314](https://github.com/okou-ai/okou/commit/e0bd314d117829be9ea72ba04c1a12a2bb1ed84a))
+
+## [0.112.1](https://github.com/okou-ai/okou/compare/android-v0.112.0...android-v0.112.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **android:** reconcile media skeleton, recovery stacking threshold, and minor spec drift ([#55280](https://github.com/okou-ai/okou/issues/55280)) ([5ccbfb2](https://github.com/okou-ai/okou/commit/5ccbfb27e9fb96c71a3a9c14bdbb73d389479c24))
+
 ## [0.112.0](https://github.com/okou-ai/okou/compare/android-v0.111.1...android-v0.112.0) (2026-12-09)
 
 

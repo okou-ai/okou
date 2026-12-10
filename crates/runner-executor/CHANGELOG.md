@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.30.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.6...runner-executor-v0.30.7) (2026-12-10)
+
+## [0.30.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.5...runner-executor-v0.30.6) (2026-12-10)
+
+## [0.30.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.4...runner-executor-v0.30.5) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
+## [0.30.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.3...runner-executor-v0.30.4) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
+## [0.30.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.2...runner-executor-v0.30.3) (2026-12-09)
+
+## [0.30.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.1...runner-executor-v0.30.2) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** avoid ordinary-read starvation under small fresh delivery ([#55302](https://github.com/okou-ai/okou/issues/55302)) ([5ae870b](https://github.com/okou-ai/okou/commit/5ae870b39875aee018120c522558c5576b5c0707))
+
 ## [0.30.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.0...runner-executor-v0.30.1) (2026-12-09)
 
 ## [0.30.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.17...runner-executor-v0.30.0) (2026-12-09)

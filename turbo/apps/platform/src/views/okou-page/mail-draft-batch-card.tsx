@@ -75,6 +75,65 @@ function BatchProviderIcon({ provider }: { readonly provider: MailProvider }) {
   return <ConnectorIcon icon={connector?.icon} size={23} />;
 }
 
+function useBatchCardBadge(
+  count: number | undefined,
+  drafts: number,
+  queued: number,
+  sent: number,
+): {
+  readonly badge: string | null;
+  readonly badgeStatus: "sent" | "queued" | "draft";
+} {
+  const { t } = useTranslation();
+  if (sent === count) {
+    return {
+      badge: t(($) => {
+        return $.chat.mail.status.sent;
+      }),
+      badgeStatus: "sent",
+    };
+  }
+  if (queued === count) {
+    return {
+      badge: t(($) => {
+        return $.chat.mail.status.queued;
+      }),
+      badgeStatus: "queued",
+    };
+  }
+  if (drafts === count) {
+    return {
+      badge: t(($) => {
+        return $.chat.mail.status.draft;
+      }),
+      badgeStatus: "draft",
+    };
+  }
+  if (drafts > 0) {
+    return {
+      badge: t(
+        ($) => {
+          return $.chat.mail.batch.draftCount;
+        },
+        { count: drafts },
+      ),
+      badgeStatus: "draft",
+    };
+  }
+  if (queued > 0) {
+    return {
+      badge: t(
+        ($) => {
+          return $.chat.mail.batch.queuedCount;
+        },
+        { count: queued },
+      ),
+      badgeStatus: "queued",
+    };
+  }
+  return { badge: null, badgeStatus: "draft" };
+}
+
 function useBatchCardLabels(
   resolved: MailDraftBatchSignals | undefined,
   preview: MailDraftBatchCardPreview | undefined,
@@ -86,24 +145,9 @@ function useBatchCardLabels(
   const title = resolved?.title ?? preview?.title ?? reviewLabel;
   const count = resolved?.mailDraftIds.length ?? preview?.count;
   const drafts = preview?.drafts ?? 0;
+  const queued = preview?.queued ?? 0;
   const sent = preview?.sent ?? 0;
-  const allSent = sent === count;
-  const badge = allSent
-    ? t(($) => {
-        return $.chat.mail.status.sent;
-      })
-    : drafts === count
-      ? t(($) => {
-          return $.chat.mail.status.draft;
-        })
-      : drafts > 0
-        ? t(
-            ($) => {
-              return $.chat.mail.batch.draftCount;
-            },
-            { count: drafts },
-          )
-        : null;
+  const { badge, badgeStatus } = useBatchCardBadge(count, drafts, queued, sent);
   const description = [
     count !== undefined &&
       t(
@@ -113,17 +157,26 @@ function useBatchCardLabels(
         { count },
       ),
     sent > 0 &&
-      !allSent &&
+      sent !== count &&
       t(
         ($) => {
           return $.chat.mail.batch.sentCount;
         },
         { count: sent },
       ),
+    queued > 0 &&
+      queued !== count &&
+      drafts > 0 &&
+      t(
+        ($) => {
+          return $.chat.mail.batch.queuedCount;
+        },
+        { count: queued },
+      ),
   ]
     .filter(Boolean)
     .join(" · ");
-  return { reviewLabel, title, description, allSent, badge };
+  return { reviewLabel, title, description, badgeStatus, badge };
 }
 
 function MailDraftBatchCardContent({
@@ -138,7 +191,7 @@ function MailDraftBatchCardContent({
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === resolved;
-  const { reviewLabel, title, description, allSent, badge } =
+  const { reviewLabel, title, description, badgeStatus, badge } =
     useBatchCardLabels(resolved, preview);
   return (
     <button
@@ -195,7 +248,7 @@ function MailDraftBatchCardContent({
             )}
           />
         ) : badge ? (
-          <MailDraftStatusBadge status={allSent ? "sent" : "draft"}>
+          <MailDraftStatusBadge status={badgeStatus}>
             {badge}
           </MailDraftStatusBadge>
         ) : null}

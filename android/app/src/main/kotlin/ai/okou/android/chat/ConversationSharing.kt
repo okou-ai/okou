@@ -86,7 +86,8 @@ internal data class ConversationShareState(
 
     val canSelectAudience: Boolean
         get() =
-            (panel == ConversationSharePanel.Review || panel == ConversationSharePanel.Access) &&
+            (panel == ConversationSharePanel.Review && selected.isNotEmpty() ||
+                panel == ConversationSharePanel.Access && link != null) &&
                 progress == null &&
                 !outcomeUnconfirmed
 
@@ -121,10 +122,21 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
             HistoryRole.System -> false
         }
 
-internal fun conversationShareRows(history: HistoryTranscript): List<ConversationMessage> =
-    conversationTurns(history.messages, history.liveRunIds.toSet()).messages.filter {
+internal fun conversationShareRows(
+    history: HistoryTranscript,
+    replyId: String? = null,
+): List<ConversationMessage> {
+    val messages = conversationTurns(history.messages, history.liveRunIds.toSet()).messages
+    val eligible = messages.filter {
         it.summary?.phase != ReplyPhase.Replying && it.message.eligibleForConversationShare(history)
     }
+    if (replyId == null) return eligible
+    val target = messages.firstNotNullOfOrNull {
+        it.replyTarget?.takeIf { target -> target.message.id == replyId }
+    }
+    if (target == null || eligible.none { it.message.id == replyId }) return emptyList()
+    return eligible.filter { it.message.id == replyId || it.message.id == target.promptId }
+}
 
 /** Selection and write identity belong to one authorized conversation visit. */
 internal class ConversationShareVisit(
@@ -135,6 +147,7 @@ internal class ConversationShareVisit(
     private val authorized: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
     private val onCreated: () -> Unit,
+    val replyId: String? = null,
 ) {
     private val mutable = MutableStateFlow(ConversationShareState())
     val state = mutable.asStateFlow()
@@ -147,9 +160,18 @@ internal class ConversationShareVisit(
         launch(ConversationShareProgress.Preparing) {
             val rows =
                 withContext(Dispatchers.Default) {
-                    current?.let(::conversationShareRows).orEmpty()
+                    current?.let { conversationShareRows(it, replyId) }.orEmpty()
                 }
-            mutable.value = mutable.value.copy(rows = rows)
+            mutable.value =
+                if (replyId == null) mutable.value.copy(rows = rows)
+                else
+                    mutable.value.copy(
+                        rows = rows,
+                        selected = rows.mapTo(linkedSetOf()) { it.message.id },
+                        panel = ConversationSharePanel.Review,
+                        problem =
+                            ConversationShareProblem.ChangedSelection.takeIf { rows.isEmpty() },
+                    )
         }
     }
 
@@ -212,19 +234,21 @@ internal class ConversationShareVisit(
             }
             val latest = history()
             if (latest == null) {
-                fail(
-                    if (previous == null) ConversationShareProblem.Unavailable
-                    else ConversationShareProblem.Unconfirmed,
-                )
+                if (previous == null) unavailable(editingAccess = false)
+                else fail(ConversationShareProblem.Unconfirmed)
                 return@launch
             }
             val stillAvailable =
                 withContext(Dispatchers.Default) {
-                    latest.messages
-                        .filter {
-                            it.id in current.selected && it.eligibleForConversationShare(latest)
-                        }
-                        .mapTo(hashSetOf()) { it.id }
+                    if (replyId != null) {
+                        conversationShareRows(latest, replyId).mapTo(hashSetOf()) { it.message.id }
+                    } else {
+                        latest.messages
+                            .filter {
+                                it.id in current.selected && it.eligibleForConversationShare(latest)
+                            }
+                            .mapTo(hashSetOf()) { it.id }
+                    }
                 }
             if (stillAvailable != current.selected) {
                 if (previous != null) {
@@ -233,13 +257,13 @@ internal class ConversationShareVisit(
                 }
                 mutable.value =
                     mutable.value.copy(
-                        selected = stillAvailable,
+                        selected = if (replyId == null) stillAvailable else emptySet(),
                         rows =
                             current.rows.filterNot {
                                 it.message.id in current.selected &&
                                     it.message.id !in stillAvailable
                             },
-                        panel = null,
+                        panel = ConversationSharePanel.Review.takeIf { replyId != null },
                         problem = ConversationShareProblem.ChangedSelection,
                     )
                 return@launch
@@ -364,6 +388,22 @@ internal class ConversationShareVisit(
         mutable.value = mutable.value.copy(problem = problem)
     }
 
+    private fun unavailable(editingAccess: Boolean) {
+        mutable.value =
+            mutable.value.copy(
+                link = null,
+                selected = emptySet(),
+                rows = emptyList(),
+                panel =
+                    when {
+                        editingAccess -> ConversationSharePanel.Link
+                        replyId != null -> ConversationSharePanel.Review
+                        else -> null
+                    },
+                problem = ConversationShareProblem.Unavailable,
+            )
+    }
+
     private fun launch(progress: ConversationShareProgress, work: suspend () -> Unit) {
         if (!active() || job?.isActive == true) return
         setProgress(progress)
@@ -390,16 +430,8 @@ internal class ConversationShareVisit(
                         checking -> ConversationShareProblem.Unconfirmed
                         else -> ConversationShareProblem.CreateFailed
                     }
-                if (problem == ConversationShareProblem.Unavailable) {
-                    mutable.value =
-                        mutable.value.copy(
-                            link = null,
-                            selected = emptySet(),
-                            rows = emptyList(),
-                            panel = if (editingAccess) ConversationSharePanel.Link else null,
-                        )
-                }
-                fail(problem)
+                if (problem == ConversationShareProblem.Unavailable) unavailable(editingAccess)
+                else fail(problem)
             } finally {
                 if (active()) mutable.value = mutable.value.copy(progress = null)
             }

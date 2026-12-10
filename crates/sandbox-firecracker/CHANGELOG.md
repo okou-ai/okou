@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.55.2](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.55.1...sandbox-firecracker-v0.55.2) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
+## [0.55.1](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.55.0...sandbox-firecracker-v0.55.1) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
+## [0.55.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.37...sandbox-firecracker-v0.55.0) (2026-12-09)
+
+
+### Features
+
+* **sandbox:** add lazy vsock 52002 browser cdp listener ([#55323](https://github.com/okou-ai/okou/issues/55323)) ([208c543](https://github.com/okou-ai/okou/commit/208c5438e91ed088d941d44f77d9c297e8c3e983))
+
+## [0.54.37](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.36...sandbox-firecracker-v0.54.37) (2026-12-09)
+
 ## [0.54.36](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.35...sandbox-firecracker-v0.54.36) (2026-12-09)
 
 ## [0.54.35](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.34...sandbox-firecracker-v0.54.35) (2026-12-09)

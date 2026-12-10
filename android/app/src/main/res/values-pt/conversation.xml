@@ -29,9 +29,17 @@
         <item quantity="many">%d de etapas</item>
         <item quantity="other">%d etapas</item>
     </plurals>
-    <string name="conversation_reply_actions">Ações da resposta</string>
+    <string name="conversation_share_reply">Compartilhar resposta</string>
+    <string name="conversation_credit_usage">Uso de créditos</string>
+    <string name="conversation_total_credits">Total de créditos</string>
+    <string name="conversation_usage_avatar">Avatar</string>
+    <string name="conversation_usage_data_search">Pesquisa de dados</string>
+    <string name="conversation_usage_image_recognition">Reconhecimento de imagem</string>
+    <string name="conversation_usage_translation">Tradução</string>
+    <string name="conversation_usage_unspecified">Uso</string>
     <string name="conversation_copy_reply">Copiar resposta</string>
     <string name="conversation_reply_copied">Resposta copiada</string>
+    <string name="conversation_reply_copy_failed">Não foi possível copiar a resposta.</string>
     <string name="conversation_queue">Fila</string>
     <string name="conversation_queue_automation">Automação de fluxo de trabalho</string>
     <string name="conversation_skip_automation">Ignorar esta automação</string>

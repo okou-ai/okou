@@ -10,6 +10,7 @@ import { server } from "../../../../mocks/server";
 import { now } from "../../../../lib/time";
 import { browserRoutes } from "../../browser";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
+import type { createRunsApi } from "./api-bdd-runs";
 import { requireOrgId, okouTokenFromExecution } from "./chat-events-fixture";
 
 import { publicChatActor } from "./public-chat-actor";
@@ -188,17 +189,22 @@ export function createBrowserFixtures(context: TestContext) {
     return setupApp({ context, routes: browserRoutes })(browserContract);
   }
 
-  async function fixture(provider = profileProvider()) {
+  async function fixture(
+    provider = profileProvider(),
+    runner?: Parameters<
+      ReturnType<typeof createRunsApi>["registerDirectRunner"]
+    >[1],
+  ) {
     mockEnv("OKOU_BROWSER_USE_API_KEY", "owner-profile-test-key");
     server.use(...provider.handlers);
-    const runnerIdentity = {
+    const runnerIdentity = runner?.runnerIdentity ?? {
       runnerId: randomUUID(),
       heartbeatGeneration: 7,
     };
     const owned = await publicChatActor(context, {
       clockTime: START,
       optionalEnvironmentNames: ["OKOU_BROWSER_USE_API_KEY"],
-      runner: { runnerIdentity },
+      runner: { ...runner, runnerIdentity },
     });
     const featureActor = { ...owned.actor, orgId: requireOrgId(owned.actor) };
     const chat = createChatFilesBddApi(context);

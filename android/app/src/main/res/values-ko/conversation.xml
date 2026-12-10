@@ -27,9 +27,17 @@
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d단계</item>
     </plurals>
-    <string name="conversation_reply_actions">답변 작업</string>
+    <string name="conversation_share_reply">답변 공유</string>
+    <string name="conversation_credit_usage">크레딧 사용량</string>
+    <string name="conversation_total_credits">총 크레딧</string>
+    <string name="conversation_usage_avatar">아바타</string>
+    <string name="conversation_usage_data_search">데이터 검색</string>
+    <string name="conversation_usage_image_recognition">이미지 인식</string>
+    <string name="conversation_usage_translation">번역</string>
+    <string name="conversation_usage_unspecified">사용량</string>
     <string name="conversation_copy_reply">답변 복사</string>
     <string name="conversation_reply_copied">답변을 복사했어요</string>
+    <string name="conversation_reply_copy_failed">답변을 복사하지 못했어요.</string>
     <string name="conversation_queue">대기열</string>
     <string name="conversation_queue_automation">워크플로 자동화</string>
     <string name="conversation_skip_automation">이번 자동화 건너뛰기</string>

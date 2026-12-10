@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "아티팩트",
+        "audit": "감사",
         "connectors": "커넥터",
         "settings": "설정",
         "workflows": "워크플로",
@@ -811,6 +812,186 @@
       "continuePrompt": "이 결과물로 작업할 수 있도록 도와주세요: {{url}}",
       "continueWithBrand": "{{brandName}}에서 계속하기"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "계정 액세스 업데이트됨",
+      "accountConnected": "계정 연결됨",
+      "accountCredentialsRefreshed": "자격 증명 새로고침됨",
+      "accountDefaultChanged": "기본 계정 변경됨",
+      "accountDisconnected": "계정 연결 해제됨",
+      "accountReconnected": "계정 다시 연결됨",
+      "accountReconnectRequired": "다시 연결 필요",
+      "accountRenamed": "계정 이름 변경됨",
+      "accountSelected": "계정 선택됨",
+      "connectionAccessChanged": "연결 액세스 업데이트됨",
+      "connectionAccessed": "연결 액세스됨",
+      "connectionCreated": "연결 추가됨",
+      "connectionDeleted": "연결 삭제됨",
+      "connectionHostKeyReset": "호스트 키 재설정됨",
+      "connectionMoved": "연결 이동됨",
+      "connectionUpdated": "연결 업데이트됨",
+      "connectorCreated": "사용자 지정 커넥터 생성됨",
+      "connectorDeleted": "사용자 지정 커넥터 삭제됨",
+      "connectorUpdated": "사용자 지정 커넥터 업데이트됨",
+      "credentialCreated": "자격 증명 추가됨",
+      "credentialDeleted": "자격 증명 삭제됨",
+      "credentialUpdated": "자격 증명 업데이트됨",
+      "deviceAccessChanged": "기기 액세스 업데이트됨",
+      "deviceCreated": "기기 추가됨",
+      "deviceDeleted": "기기 삭제됨",
+      "deviceRenamed": "기기 이름 변경됨",
+      "operationCompleted": "원격 작업 완료",
+      "permissionChanged": "권한 업데이트됨",
+      "requestCompleted": "커넥터 요청 완료",
+      "sessionEnded": "원격 세션 종료됨",
+      "sessionStarted": "원격 세션 시작됨"
+    },
+    "actors": {
+      "system": "시스템",
+      "user": "나"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "오늘, {{date}}",
+      "yesterday": "어제, {{date}}"
+    },
+    "deletedMarker": "삭제됨",
+    "description": "커넥터와 원격 기기 활동을 확인하세요.",
+    "detail": {
+      "access": "액세스",
+      "accessAllowed": "허용됨",
+      "accessBlocked": "비활성화됨",
+      "actor": "수행자",
+      "ariaLabel": "감사 이벤트 세부 정보",
+      "authMethod": "인증 방식",
+      "changedFields": "변경된 필드",
+      "close": "이벤트 세부 정보 닫기",
+      "connectionSubtitle": "{{kind}} 연결",
+      "conversation": "대화",
+      "copyEventId": "이벤트 ID 복사",
+      "copyRunId": "실행 ID 복사",
+      "copySessionId": "세션 ID 복사",
+      "eventId": "이벤트 ID",
+      "exitCode": "종료 코드",
+      "expiresAt": "{{date}}까지",
+      "filterByRun": "이 실행으로 활동 필터링",
+      "occurredAt": "발생 시각",
+      "operation": "작업",
+      "permission": "권한",
+      "permissionGrantItem": "{{permission}} ({{action}})",
+      "permissions": "권한",
+      "reason": "사유",
+      "request": "요청",
+      "resource": "리소스",
+      "run": "실행",
+      "scopeNotice": "이 워크스페이스에서의 내 활동만 표시됩니다.",
+      "sessionId": "세션 ID",
+      "status": "상태"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "계정 액세스 허용됨",
+      "accountAccessRevoked": "계정 액세스 철회됨",
+      "connectionAccessAllowed": "연결 액세스 허용됨",
+      "connectionAccessRevoked": "연결 액세스 철회됨",
+      "deviceAccessApproved": "기기 액세스 승인됨",
+      "deviceAccessRevoked": "기기 액세스 철회됨",
+      "operationBlocked": "원격 작업 차단됨",
+      "operationFailed": "원격 작업 실패",
+      "requestBlocked": "커넥터 요청 차단됨",
+      "requestFailed": "커넥터 요청 실패"
+    },
+    "fallbacks": {
+      "connector": "커넥터",
+      "conversation": "대화 {{id}}",
+      "remoteDevice": "원격 기기"
+    },
+    "filters": {
+      "allActors": "모든 수행자",
+      "allEvents": "모든 이벤트",
+      "allResources": "모든 리소스",
+      "allResults": "모든 결과",
+      "anyTime": "전체 기간",
+      "clearRunFilter": "실행 필터 지우기",
+      "clearSearch": "검색 지우기",
+      "clearThreadFilter": "대화 필터 지우기",
+      "deletedResourceOption": "{{name}} (삭제됨)",
+      "refresh": "기록 새로고침",
+      "runChip": "실행 {{id}}",
+      "searchAriaLabel": "감사 기록 검색",
+      "searchPlaceholder": "리소스, 이벤트 또는 ID 검색",
+      "threadChip": "대화 {{id}}",
+      "typeAriaLabel": "감사 유형"
+    },
+    "inspectEventAriaLabel": "{{resource}}의 {{event}}",
+    "journey": {
+      "backgroundRun": "실행 {{id}}",
+      "changesYouMade": "내가 변경한 항목",
+      "multipleRunsMeta_other": "실행 {{count}}회",
+      "singleRunMeta": "실행 {{id}}",
+      "stepResourceWithRun": "{{resource}} · 실행 {{runId}}",
+      "systemActivity": "시스템 활동"
+    },
+    "outcomes": {
+      "denied": "거부됨",
+      "failure": "실패",
+      "success": "성공"
+    },
+    "pagination": {
+      "loading": "일치하는 활동 불러오는 중",
+      "next": "다음",
+      "previous": "이전",
+      "rows": "행",
+      "rowsPerPage": "페이지당 행 수",
+      "showing": "{{start}}–{{end}} 표시 중"
+    },
+    "permissionActions": {
+      "allow": "허용",
+      "default": "기본값",
+      "deny": "거부"
+    },
+    "scope": {
+      "currentWorkspace": "이 워크스페이스에서의 내 활동",
+      "inWorkspace": "{{workspace}}에서의 내 활동"
+    },
+    "scopeBadges": {
+      "connector": "커넥터",
+      "mixed": "커넥터 + 원격 기기",
+      "remoteDevice": "원격 기기"
+    },
+    "states": {
+      "clearFilters": "필터 지우기",
+      "emptyDescription": "커넥터와 원격 기기 활동이 여기에 표시됩니다.",
+      "emptyFooter": "결과 없음",
+      "emptyTitle": "아직 활동이 없습니다",
+      "errorDescription": "다시 시도해 주세요. 필터 설정은 유지됩니다.",
+      "errorFooter": "활동을 사용할 수 없음",
+      "errorTitle": "활동을 불러올 수 없습니다",
+      "loadingFooter": "활동 불러오는 중…",
+      "loadingHeader": "내 활동",
+      "noResultsDescription": "다른 검색어를 입력하거나 필터를 지워 보세요.",
+      "noResultsTitle": "일치하는 활동 없음",
+      "tryAgain": "다시 시도",
+      "viewConnectors": "커넥터 보기"
+    },
+    "tabs": {
+      "all": "전체 활동",
+      "connectors": "커넥터",
+      "remoteDevices": "원격 기기"
+    },
+    "timeRanges": {
+      "any": "전체 기간",
+      "last24Hours": "지난 24시간",
+      "last30Days": "지난 30일",
+      "last7Days": "지난 7일"
+    },
+    "title": "감사 기록"
   },
   "auth": {
     "documentTitles": {
@@ -2884,6 +3065,7 @@
         "fromSender": "보낸 사람: {{sender}}",
         "moreEmails_other": "외 {{count}}통",
         "noDrafts": "남은 임시보관 메일이 없습니다",
+        "queuedCount_other": "대기 중 {{count}}통",
         "review": "일괄 이메일 검토",
         "selectEmail": "{{subject}} 선택",
         "selectReady": "발송 가능한 이메일 모두 선택",
@@ -2923,6 +3105,9 @@
         "openEmail": "이메일 열기: {{subject}}",
         "result": "{{succeeded}}개 완료 · {{failed}}개 실패",
         "resultAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중",
+        "resultQueued": "{{succeeded}}통 전송됨 · {{queued}}통 대기 중",
+        "resultQueuedFailed": "{{succeeded}}통 전송됨 · {{queued}}통 대기 중 · {{failed}}통 실패",
+        "resultQueuedOnly": "{{queued}}통 대기 중",
         "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
         "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
         "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
@@ -2942,6 +3127,7 @@
       "noSubjectPlain": "제목 없음",
       "openEmail": "{{status}} 이메일 열기: {{subject}}",
       "openInProvider": "{{provider}}에서 열기",
+      "queuedDescription": "발송 대기열에 추가되었습니다. 전송되면 상태가 자동으로 업데이트됩니다.",
       "recipientsLine": "받는 사람: {{recipients}}",
       "reconnectDescription": "이 이메일에 대한 접근 권한이 없습니다. 계속하려면 {{provider}}을 다시 연결하세요.",
       "reconnecting": "다시 연결 중...",
@@ -2953,6 +3139,7 @@
       "status": {
         "deleted": "삭제됨",
         "draft": "초안",
+        "queued": "대기 중",
         "sending": "보내는 중",
         "sent": "전송됨"
       },
@@ -6342,6 +6529,8 @@
         "usage": {
           "balanceDescription": "팀이 사용할 수 있는 잔액입니다.",
           "balanceTitle": "크레딧 잔액",
+          "usageDashboardDescription": "구독 토큰 사용량 및 스레드별 크레딧 내역입니다.",
+          "usageDashboardTitle": "사용량",
           "usageDescription": "스레드별로 그룹화된 크레딧 사용량입니다.",
           "usageTitle": "크레딧 사용량"
         }
@@ -7210,6 +7399,16 @@
       "unavailableThread": "사용할 수 없는 스레드",
       "untitled": "(제목 없음)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "입력 {{input}} · 출력 {{output}} · 캐시 {{cache}}",
+      "emptyBillingPeriod": "구독 토큰 사용량에 활성화된 결제 주기가 없습니다.",
+      "emptyRange": "이 기간에는 구독 토큰 사용량이 없습니다.",
+      "loadError": "구독 토큰 사용량을 불러오지 못했습니다.",
+      "noBucketUsage": "이 구간에는 사용량이 없습니다.",
+      "title": "구독 토큰 사용량",
+      "tokenCount": "{{value}} 토큰",
+      "tokensUnit": "토큰"
+    },
     "units": {
       "credit_one": "{{value}} 크레딧",
       "credit_other": "{{value}} 크레딧",
@@ -7860,6 +8059,16 @@
       "noWorkflows": "아직 워크플로가 없습니다. 계속하려면 채팅에서 만드세요."
     },
     "detail": {
+      "access": {
+        "editorHelp": "멤버가 내용과 파일을 수정할 수 있음",
+        "help": "이 워크플로를 사용하고 편집할 수 있는 사용자를 선택하세요.",
+        "label": "접근 권한",
+        "onlyMeHelp": "나만 접근할 수 있음",
+        "ownerHelp": "나만 접근 권한을 변경하거나 이 워크플로를 삭제할 수 있습니다.",
+        "sharedHelp": "소유자만 접근 권한을 변경하거나 이 워크플로를 삭제할 수 있습니다.",
+        "viewerHelp": "멤버가 사용하고 복사할 수 있음",
+        "workspaceRole": "워크스페이스 · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} 및 모든 연결된 자동화가 삭제됩니다.",
         "dangerDescription": "이 워크플로와 자동화를 삭제합니다. 이 작업은 되돌릴 수 없습니다.",

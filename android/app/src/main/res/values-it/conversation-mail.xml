@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Bozza di email</string>
+    <string name="mail_review_batch">Gruppo di email</string>
+    <string name="mail_review_no_subject">(Nessun oggetto)</string>
+    <string name="mail_review_loading">Caricamento della bozza…</string>
+    <string name="mail_review_draft_status">Bozza</string>
+    <string name="mail_review_sending">Invio in corso…</string>
+    <string name="mail_review_sent">Inviata</string>
+    <string name="mail_review_deleted">Eliminata</string>
+    <string name="mail_review_unavailable">Bozza non disponibile</string>
+    <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>
+    <string name="mail_review_rate_limited">Il tuo provider di posta sta limitando le richieste. Riprova più tardi.</string>
+    <string name="mail_review_write_rejected">Impossibile completare l’azione. Controlla la bozza e riprova.</string>
+    <string name="mail_review_changed">La bozza è cambiata. Controlla la versione più recente prima di continuare.</string>
+    <string name="mail_review_send_unconfirmed">Impossibile confermare l’invio. Controlla lo stato prima di continuare.</string>
+    <string name="mail_review_delete_unconfirmed">Impossibile confermare l’eliminazione. Controlla lo stato della bozza.</string>
+    <string name="mail_review_reconnect_required">Riconnessione necessaria</string>
+    <string name="mail_review_reconnect">Riconnetti</string>
+    <string name="mail_review_no_recipients">Nessun destinatario</string>
+    <string name="mail_review_to_summary">A %1$s</string>
+    <string name="mail_review_to_more">A %1$s e altri %2$d</string>
+    <string name="mail_review_from">Da</string>
+    <string name="mail_review_to">A</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Ccn</string>
+    <string name="mail_review_subject">Oggetto</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d di %2$d inviata</item>
+        <item quantity="many">%1$d di %2$d inviate</item>
+        <item quantity="other">%1$d di %2$d inviate</item>
+    </plurals>
+    <string name="mail_review_check_status">Controlla lo stato</string>
+    <string name="mail_review_delete">Elimina</string>
+    <string name="mail_review_delete_title">Eliminare la bozza?</string>
+    <string name="mail_review_delete_description">La bozza verrà rimossa dal tuo account di posta.</string>
+    <string name="mail_review_detail_unavailable">I dettagli della bozza non sono disponibili.</string>
+    <string name="mail_review_inline_image">Immagine dell’email</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d email</item>
+        <item quantity="many">%d email</item>
+        <item quantity="other">%d email</item>
+    </plurals>
+</resources>

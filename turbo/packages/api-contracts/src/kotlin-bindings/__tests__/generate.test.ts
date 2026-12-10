@@ -8,8 +8,27 @@ import {
   enum as zEnum,
 } from "zod";
 import { renderKotlinFiles, renderKotlinTypes } from "../generate";
+import { mailContract } from "../../contracts/mail";
 
 describe("selected Kotlin wire generation", () => {
+  it("binds native banking status and mutations to the current workspace contract", () => {
+    const files = renderKotlinFiles();
+    const api = files.get("CanonicalApi.kt");
+    for (const path of [
+      "/api/banking/access-requests/current",
+      "/api/banking/workspace/connect-sessions",
+      "/api/banking/workspace/grant",
+      "/api/banking/workspace/grant/revoke",
+    ]) {
+      expect(api).toContain(path);
+    }
+    const models = files.get("ApiModels.kt");
+    expect(models).toContain("val `grant`: BankingWorkspaceStatusGrant?");
+    expect(models).toContain("val `repairRequired`: Boolean");
+    expect(models).toContain('SerialName("superseded")');
+    expect(models).toContain('SerialName("30d")');
+    expect(models).toContain("data object RevokeBankingGrantRequest");
+  });
   it("retains explicitly raw envelopes as JSON values inside typed responses", () => {
     const row = object({ id: string(), payload: object({ text: string() }) });
     const source = renderKotlinTypes([
@@ -123,5 +142,29 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(api).toContain("@Body body: DeleteProjectRequest");
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
+  });
+
+  it("emits streaming Call<ResponseBody> bindings for binary GET routes and rejects mismatches", () => {
+    const files = renderKotlinFiles();
+    const api = files.get("CanonicalApi.kt");
+    expect(api).toContain("import okhttp3.ResponseBody");
+    expect(api).toContain("import retrofit2.Call");
+    expect(api).toContain("import retrofit2.http.Streaming");
+    expect(api).toContain(
+      '@Streaming\n    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")\n    fun `mailDraftPart`(',
+    );
+    expect(api).toContain("): Call<ResponseBody>");
+    expect(() => {
+      return renderKotlinFiles({
+        types: [],
+        routes: [
+          {
+            name: "badBinary",
+            response: "Unit",
+            route: mailContract.getAttachment,
+          },
+        ],
+      });
+    }).toThrow(/DTO binding does not match/u);
   });
 });

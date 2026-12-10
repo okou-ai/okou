@@ -232,26 +232,39 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
     val panel = snapshot.authorizing ?: return
     val key = panel.entryId
     val request = snapshot.entries[key]?.request?.action as? Authorize ?: return
-    val authorization = model.authorization
+    ConnectorAccountAuthorizationHost(
+        model.authorization,
+        request.slug,
+        panel.connectionId,
+        model::closeAuthorization,
+    )
+}
+
+@Composable
+internal fun ConnectorAccountAuthorizationHost(
+    authorization: ai.okou.android.connectors.ConnectorModel,
+    slug: String,
+    connectionId: String?,
+    close: () -> Unit,
+) {
     val state by authorization.uiState.collectAsStateWithLifecycle()
-    val account =
-        panel.connectionId?.let { id -> state.accountsFor(request.slug).find { it.id == id } }
-    val feedback = remember(key) { SnackbarHostState() }
+    val account = connectionId?.let { id -> state.accountsFor(slug).find { it.id == id } }
+    val feedback = remember(slug, connectionId) { SnackbarHostState() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
-    if (state.detail.data == null || panel.connectionId != null && account == null) {
+    if (state.detail.data == null || connectionId != null && account == null) {
         SettingsSheet(
             title =
                 stringResource(
-                    if (panel.connectionId == null) R.string.connector_connect
+                    if (connectionId == null) R.string.connector_connect
                     else R.string.connector_reauthorize,
                 ),
-            onDismiss = model::closeAuthorization,
+            onDismiss = close,
             fullScreenInShortWindow = true,
         ) {
             val failed =
                 state.detail.failure != null ||
                     state.accounts.failure != null ||
-                    panel.connectionId != null && state.accounts.data != null
+                    connectionId != null && state.accounts.data != null
             if (failed) {
                 RecoveryNote(
                     stringResource(R.string.chat_remote_check_failed),
@@ -259,19 +272,19 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
                     announced = true,
                 )
             } else {
-                ConversationActionSkeleton(key, "connector-authorization-skeleton")
+                ConversationActionSkeleton(slug to connectionId, "connector-authorization-skeleton")
             }
         }
     } else {
         ConnectorAuthorizationSheet(
             authorization,
-            state.detail.data?.entry?.name ?: request.slug,
+            state.detail.data?.entry?.name ?: slug,
             state.detail,
             account,
-            addingAccount = state.accountsFor(request.slug).isNotEmpty(),
+            addingAccount = state.accountsFor(slug).isNotEmpty(),
             canModify = state.canChangeAccounts,
             action = state.action,
-            cancel = model::closeAuthorization,
+            cancel = close,
             readFeedback = feedback,
         )
     }

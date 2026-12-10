@@ -1,6 +1,6 @@
 [package]
 name = "runner-remote"
-version = "0.33.66"
+version = "0.35.1"
 edition.workspace = true
 description = "Runner guest RPC, remote usage, SSH, Tailscale, and VNC services"
 
@@ -13,6 +13,7 @@ api-contracts.workspace = true
 kerberos-credentials.workspace = true
 kerberos-worker.workspace = true
 rfb-client.workspace = true
+runner-browser.workspace = true
 runner-host.workspace = true
 runner-network.workspace = true
 runner-provider.workspace = true
@@ -37,6 +38,7 @@ rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 sha2 = { workspace = true, features = ["alloc", "oid"] }
+subtle.workspace = true
 tempfile = { workspace = true, features = ["getrandom"] }
 thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
@@ -60,6 +62,7 @@ ts_packetfilter_state.workspace = true
 ts_tls_util.workspace = true
 ts_transport.workspace = true
 ts_tunnel.workspace = true
+url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["serde", "std", "v4", "v5"] }
 webpki-roots.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }

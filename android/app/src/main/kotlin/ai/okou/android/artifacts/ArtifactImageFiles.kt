@@ -99,6 +99,7 @@ internal class ArtifactImageFiles(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    if (!scope.isActive) throw CancellationException("Image owner closed", error)
                     read.ready.completeExceptionally(error)
                 }
             }
@@ -217,6 +218,9 @@ internal class ArtifactImageFiles(
 
     fun cachedBitmap(key: MemoryCache.Key): Bitmap? =
         (context().imageLoader.memoryCache?.get(key)?.image as? BitmapImage)?.bitmap
+
+    fun cachedBitmap(sourceKey: String, edge: Int): Bitmap? =
+        cachedBitmap(thumbnailKey(sourceKey, edge))
 
     /** Corrupt bytes may be retried. Permission changes never evict local media. */
     private suspend fun discardUnreadable(key: String, read: Read) {

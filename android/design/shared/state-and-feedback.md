@@ -10,10 +10,11 @@ remains current and authorized.
 | Pattern                                        | Use                                                                                                                                                                                                                             |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart.                   |
-| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, and connectors. Evaluate freshness at reopen per scope.                                                       |
-| Process-memory cache by reply event            | [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups). Keep the latest usable result per chat in the current authorized account and workspace. Reuse it while its completed input is still eligible. |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, connectors, and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
+| Process-memory cache by event or run           | For [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups), keep the latest usable result per chat in the current authorized account and workspace while its completed input is still eligible. Keep settled [Credit usage](../features/conversation.md#credit-usage) in a bounded account-and-workspace cache keyed by chat and run IDs. Refresh visible runs on newer non-revoked usage hints. Clear affected usage on access loss or scope retirement. |
+| Bundled offline asset in process memory        | Read and validate [Open source licenses](../features/settings.md#open-source-licenses) from the installed app on first entry. Retain a successful read for the current process, independent of workspace and network sync. Apply shared [read-failure presentation](#content-reads) if unavailable. |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                      |
-| One operation with bounded retry               | Preview, link and access reads, access changes, and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                             |
+| One operation with bounded retry               | Preview, link and access reads, access changes, and export preparation. Retry safe steps. Use confirmed server values for address and access scope. Retain known content while mounted [conversation action cards](../features/conversation.md#conversation-action-cards), [Cloud Browser session previews](../features/conversation.md#cloud-browser-session-preview), and [Mail draft review cards](../features/conversation.md#mail-draft-review) refresh on entry, foreground return, or matching realtime changes. |
 | Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                                             |
 
 Show usable persisted data as soon as the account and previously confirmed
@@ -23,6 +24,10 @@ at the feature's triggers. Confirmed loss of access or deletion clears the
 affected content and cache, stops pending retries, and prevents late results
 from restoring access. A write rejection on a still-readable resource leaves
 its authorized content available. See [workspace entry](../features/workspace.md).
+
+When a persisted server cache cannot be read or written, keep the confirmed
+content already in memory usable and let subsequent sync restore the local
+copy. Cache storage failures stay silent in the UI.
 
 Media bytes are an application-owned disposable cache, separate from
 permission-scoped business snapshots. Keep cached images and thumbnails
@@ -42,9 +47,9 @@ projection defined in the feature chapter while events continue.
 
 ## Catalog memory cache
 
-Scope workflow catalog, detail, automation rules, connector
-catalog and account detail caches independently by account, workspace
-and read range. Time their ten-minute lifetime from successful read or
+Scope workflow catalog, detail, automation rules, connector catalog,
+account detail, and `_debug` Feature switches caches independently by
+account, workspace, and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry
 immediately and refresh, coalescing overlapping requests for that range.
 Filter a loaded catalog locally. If the snapshot expires while the page
@@ -89,12 +94,26 @@ another attempt is safe.
   A later grant triggers the feature's ordinary read path.
 
 Standard reads recover through the existing automatic business triggers.
-Keep Back and the original navigation on terminal read failure. Manual retry
+Keep Back and the original navigation on terminal read failure. Ordinary read
+failures have no manual retry or refresh controls. Manual retry
 controls are limited to eligible [attachment uploads](../features/composer.md#attachments),
 [rejected sends in an existing chat](../features/composer.md#send-and-queue),
 and [update check/download](../features/app-updates.md#check-and-download-states).
 Forms reuse Save whenever the current edit can be submitted. Access and
 verification actions continue from their original feature controls.
+
+Allow a bounded manual status check only when a feature defines how to
+reconcile an unconfirmed or in-flight write, including a server-queued write.
+Keep new submissions of that write unavailable while the original outcome is
+unresolved. `Check status` reads the original draft in
+[Mail draft review](../features/conversation.md#mail-draft-review) and reads
+canonical banking status and the original follow-up receipt in
+[Personal banking access](../features/conversation.md#personal-banking-access).
+`Check original reset` in
+[failed-reply recovery](../features/conversation.md#failed-replies-and-recovery)
+or an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets)
+checks the same Codex account with the original idempotency key, reusing
+that key for any safe replay. End each check within its attempt budget.
 
 [For You custom directions](../features/for-you.md#directions-and-send-outcomes)
 use the shared backoff while checking an unresolved send. A definitive
@@ -263,6 +282,9 @@ write budget intact.
 | Codex usage reset from [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery), an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets), or [Model accounts](../features/settings.md#model-accounts-and-quota) | Original idempotency key for the same account, consuming at most one allowance across retries.                                                       |
 | [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                                               | Original OAuth or device-code attempt and its confirmed account                                                                                      |
 | [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets)                                                                                                                                                                          | Original request ID scoped to its source chat, with verified completion and authorization status.                                                    |
+| [Personal banking access](../features/conversation.md#personal-banking-access) | Canonical workspace banking status and before/after commitments for ambiguous connect, save, or revoke writes, keeping new writes locked behind `Check status` until settled; original card event receipt for an uncertain explicit `Continue` follow-up. |
+| [Mail draft send and delete](../features/conversation.md#mail-draft-review) | Read the original draft with `Check status` and keep Send and Delete locked while the outcome is unresolved. Show sent or deleted from canonical status. After Outlook acknowledges a delete request, read back the original draft to confirm deletion or that the draft still exists. |
+| [For You custom directions](../features/for-you.md#directions-and-send-outcomes) | Check the original destination and message IDs under shared automatic backoff while editing and Send stay locked. Resend the frozen submission only while the original identifiers can still prevent duplicates. |
 
 Use actionable copy at the affected field, attachment, recovery card, operation
 group or pane, following [error copy and formatting](#error-copy-and-formatting).

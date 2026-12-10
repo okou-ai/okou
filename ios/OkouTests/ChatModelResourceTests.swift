@@ -82,6 +82,9 @@ final class ChatModelResourceTests: XCTestCase {
         reconnects ? expectation(description: "The reconnect switch request is recorded") : nil
       let requests = Mutex<[String: Int]>([:])
       let fixture = ChatHTTPFixture { request in
+        guard var result = ModelHTTPFixtures.authenticatedWorkspaceRead(request) else {
+          throw URLError(.unsupportedURL)
+        }
         let path = request.url!.path
         let count = requests.withLock { counts in
           counts[path, default: 0] += 1
@@ -90,7 +93,6 @@ final class ChatModelResourceTests: XCTestCase {
         if count == 1 { began.fulfill() }
         if path == "/api/feature-switches/enabled", count == 2 { switchRequested?.fulfill() }
         if path == "/api/v2/models" { await gate.wait() }
-        var result = try ModelHTTPFixtures.response(request)
         if reconnects && path == "/api/v2/models" && count > 1 {
           // This change happened before subscription restoration, so no notification arrives.
           result.body = result.body.replacingOccurrences(

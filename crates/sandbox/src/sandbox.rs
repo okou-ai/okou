@@ -10,8 +10,9 @@ use tokio::sync::Notify;
 use crate::error::{Result, SandboxError, SandboxIdleTransition};
 use crate::types::{
     AgentInstructionsRequest, CopyFileOptions, CopyFileResult, ExecRequest, ExecResult,
-    GuestAgentProcessHandle, GuestProcessHandle, GuestStateRestoreRequest, ProcessExit,
-    StartAgentProcessRequest, StartProcessRequest, StorageManifestRequest, WriteFileEntry,
+    ExecTermination, GuestAgentProcessHandle, GuestProcessHandle, GuestStateRestoreRequest,
+    ProcessExit, StartAgentProcessRequest, StartProcessRequest, StorageManifestPipelineOutcome,
+    StorageManifestRequest, WriteFileEntry,
 };
 use crate::{GuestMemorySnapshot, StorageManifestTiming};
 
@@ -618,6 +619,12 @@ pub trait Sandbox: Send + Sync + Any {
         None
     }
 
+    /// Optional Browser CDP stream listener for this exact host-derived Run assignment.
+    /// Obtaining the capability leaves the listener unbound until `arm()`.
+    fn browser_cdp(&self, _expected_run_id: &str) -> Option<Arc<dyn crate::LazyGuestRpcEndpoint>> {
+        None
+    }
+
     /// Optional read-only Guest activity snapshot reader for this exact
     /// host-derived Run assignment. Providers without live guest control return
     /// `None`.
@@ -914,6 +921,42 @@ pub trait Sandbox: Send + Sync + Any {
     ) -> Result<ExecResult> {
         *timing = StorageManifestTiming::default();
         self.apply_storage_manifest(request).await
+    }
+
+    /// Apply a sequence of bounded storage manifests in order with optional
+    /// bounded 1-deep pipelining.
+    ///
+    /// Returns one [`StorageManifestPipelineOutcome`] per completed or failed
+    /// batch, stopping at the first transport/protocol error or non-zero helper
+    /// termination. Providers without native pipelining execute requests
+    /// sequentially through [`Self::apply_storage_manifest_with_timing`].
+    async fn apply_storage_manifest_pipeline_with_timing(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        timings: &mut [StorageManifestTiming],
+    ) -> Vec<StorageManifestPipelineOutcome> {
+        for timing in timings.iter_mut() {
+            *timing = StorageManifestTiming::default();
+        }
+        let mut outcomes = Vec::with_capacity(requests.len());
+        let mut fallback_timing = StorageManifestTiming::default();
+        for (idx, request) in requests.iter().enumerate() {
+            let started = std::time::Instant::now();
+            let timing = timings.get_mut(idx).unwrap_or(&mut fallback_timing);
+            let result = self
+                .apply_storage_manifest_with_timing(request, timing)
+                .await;
+            let duration = started.elapsed();
+            let keep_going = matches!(
+                &result,
+                Ok(exec) if exec.termination == ExecTermination::Exited { exit_code: 0 }
+            );
+            outcomes.push(StorageManifestPipelineOutcome { result, duration });
+            if !keep_going {
+                break;
+            }
+        }
+        outcomes
     }
 
     /// Replace the fixed Home backend of an idle, exclusively owned blank VM.

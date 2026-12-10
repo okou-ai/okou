@@ -551,7 +551,7 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
 });
 
 const CREATE_SHORTCUT_BUTTONS =
-  /^\/?(Presentation|Image|Document|Website|Chart|Report)(?:\s|$)/iu;
+  /^\/?(Presentation|Image|Document|Website|Chart)(?:\s|$)/iu;
 
 async function setupCreateSlashShortcutPage({
   path,
@@ -680,10 +680,6 @@ test.each([
       "aria-checked",
       "true",
     );
-    await user.paste(" /rep");
-    const reportMatches = await findSettledSlashMenu();
-    await findFastControl("button", /\/report-review/u, reportMatches);
-    expect(queryFastControl("button", "Report", reportMatches)).toBeNull();
   },
 );
 
@@ -698,7 +694,6 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
     ["web", "Website"],
     ["ch", "Chart"],
     ["p", "Presentation"],
-    ["rep", "Report"],
   ] as const) {
     const matches = await openCreateSlashQuery({
       user,
@@ -716,6 +711,15 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
     });
     expectSlashShortcutConsumed(editor);
   }
+  await user.paste("/report");
+  const reportMatches = await findSettledSlashMenu();
+  await findFastControl("button", /\/report-review/u, reportMatches);
+  await user.keyboard("{Enter}");
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(`${DRAFT} /report-review`);
+  });
+
+  await user.click(await findFastControl("radio", "Report"));
   expect(
     screen.getByText(
       "Describe the topic, audience, and sources for your report.",

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.37.7](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.6...guest-contracts-v0.37.7) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
+## [0.37.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.5...guest-contracts-v0.37.6) (2026-12-09)
+
 ## [0.37.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.4...guest-contracts-v0.37.5) (2026-12-09)
 
 ## [0.37.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.3...guest-contracts-v0.37.4) (2026-12-09)

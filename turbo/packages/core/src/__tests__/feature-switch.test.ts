@@ -122,6 +122,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
+    FeatureSwitchKey.ChatFollowupV2,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -424,6 +425,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.ComposerVoiceMessages].rolloutStage).toBe(
       "beta",
     );
+    expect(metadata[FeatureSwitchKey.ChatFollowupV2].rolloutStage).toBe("beta");
   });
 });
 

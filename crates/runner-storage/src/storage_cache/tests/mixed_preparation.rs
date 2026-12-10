@@ -86,8 +86,12 @@ async fn cached_storage_and_artifact_stage_before_the_cold_body_arrives() {
         assert_eq!(&file.content, bytes);
     }
     assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+    );
+    assert_eq!(
         admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 1
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
     gate.release_one();
     server.body.send(()).unwrap();
@@ -97,8 +101,12 @@ async fn cached_storage_and_artifact_stage_before_the_cold_body_arrives() {
     assert_eq!(batches[1].files[0].path, guest_archive_path("cold", "v1"));
     assert_eq!(batches[1].files[0].content, cold);
     assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+    );
+    assert_eq!(
         admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 1
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
     gate.release_one();
     let (result, plan, telemetry) = tokio::time::timeout(Duration::from_secs(5), task)
@@ -121,6 +129,10 @@ async fn cached_storage_and_artifact_stage_before_the_cold_body_arrives() {
             .await
             .unwrap(),
         cold
+    );
+    assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT
     );
     assert_eq!(
         admission.permits.available_permits(),
@@ -217,6 +229,10 @@ async fn cached_stage_failure_cancels_and_joins_the_cold_response() {
             .await
             .unwrap(),
         warm
+    );
+    assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT
     );
     assert_eq!(
         admission.permits.available_permits(),
@@ -342,6 +358,10 @@ async fn cold_publication_failure_waits_for_the_accepted_cached_write() {
             .unwrap(),
         lock::TryLock::Acquired(_)
     ));
+    assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+    );
     assert_eq!(
         admission.permits.available_permits(),
         FRESH_DELIVERY_RUNNER_LIMIT

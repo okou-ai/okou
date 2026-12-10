@@ -111,45 +111,63 @@ final class VoiceComposerState: Sendable {
 }
 
 final class VoiceComposerFixture: Sendable {
+  static let voiceClipID = "73000000-0000-4000-8000-000000000002"
   let state: VoiceComposerState
   let http: ChatHTTPFixture
-  init() {
+  init(clipRead: XCTestExpectation? = nil) {
+    let delivered = voiceClipReadCompletion(clipRead)
     let state = VoiceComposerState()
     self.state = state
+    let recording = Bundle(for: VoiceComposerFixture.self).url(
+      forResource: "voice-speech", withExtension: "wav")
     http = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/chat-drafts/composer":
-        if request.httpMethod == "PATCH" {
-          let remote = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
-          state.value.withLock { $0.remote = remote }
-          return ChatHTTPResponse(body: "{}")
-        }
+      switch (request.httpMethod, request.url?.path, request.url?.query) {
+      case ("PATCH", "/api/chat-drafts/composer", nil):
+        let remote = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
+        state.value.withLock { $0.remote = remote }
+        return ChatHTTPResponse(body: "{}")
+      case ("GET", "/api/chat-drafts/composer", nil):
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
-      case "/api/feature-switches/enabled" where request.httpMethod == "GET":
+      case ("GET", "/api/feature-switches/enabled", nil):
         let enabled = state.value.withLock { $0.recordAsMessage }
         return try ChatHTTPResponse(json: [
           "enabled": enabled ? ["composerVoiceMessages"] : []
         ])
-      case "/api/uploads/prepare/private":
-        let url = try XCTUnwrap(
-          request.url?.deletingLastPathComponent()
-            .appendingPathComponent("voice-object"))
+      case ("POST", "/api/uploads/prepare/private", nil):
+        let uploadURL = try XCTUnwrap(request.url).deletingLastPathComponent()
+          .appendingPathComponent("voice-object")
         return try ChatHTTPResponse(json: [
-          "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+          "id": MessageJSON.string(VoiceComposerFixture.voiceClipID),
           "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
-          "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
+          "contentType": .string("audio/wav"), "uploadUrl": .string(uploadURL.absoluteString)
         ])
-      case "/api/uploads/prepare/voice-object":
+      case ("PUT", "/api/uploads/prepare/voice-object", nil):
         XCTAssertEqual(Data(chatRequestBody(request).prefix(4)), Data("RIFF".utf8))
         return ChatHTTPResponse(body: "")
-      case "/api/uploads/complete":
+      case ("POST", "/api/uploads/complete", nil):
+        guard
+          let body = try? JSONDecoder().decode(
+            [String: String].self, from: chatRequestBody(request)),
+          body == ["id": Self.voiceClipID]
+        else { throw URLError(.unsupportedURL) }
         return try ChatHTTPResponse(json: [
-          "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+          "id": MessageJSON.string(VoiceComposerFixture.voiceClipID),
           "filename": .string("Voice recording.wav"), "contentType": .string("audio/wav"),
           "size": .number(32044), "url": .string("/artifacts/voice.wav")
         ])
-      case "/api/voice-io/quota":
+      case ("GET", "/api/web/file-url", _):
+        // The draft's voice chip resolves the uploaded clip to show its length.
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url",
+            query: ["file_id": VoiceComposerFixture.voiceClipID]),
+          let recording
+        else { throw URLError(.unsupportedURL) }
+        return try ChatHTTPResponse(
+          didDeliver: delivered,
+          json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
+      case ("GET", "/api/voice-io/quota", nil):
         let quota = state.value.withLock { value in
           value.quotaApproved = false
           return (value.quotaGate, value.quotaError, value.quotaFailure, value.quotaAllowed)
@@ -159,7 +177,7 @@ final class VoiceComposerFixture: Sendable {
         if let failure = quota.2 { return failure }
         state.value.withLock { $0.quotaApproved = quota.3 }
         return ChatHTTPResponse(body: "{\"allowed\":\(quota.3),\"count\":0,\"limit\":60}")
-      case "/api/voice-io/transcribe/segment":
+      case ("POST", "/api/voice-io/transcribe/segment", nil):
         let body = try chatRequestBody(request)
         let wav = try XCTUnwrap(body.range(of: Data("RIFF".utf8)))
         let byteCount = body[(wav.lowerBound + 40)..<(wav.lowerBound + 44)]
@@ -174,7 +192,7 @@ final class VoiceComposerFixture: Sendable {
         }
         requested?.fulfill()
         return ChatHTTPResponse(body: #"{"transcript":"spoken words","language":"en"}"#)
-      case "/api/voice-io/polish/segments":
+      case ("POST", "/api/voice-io/polish/segments", nil):
         state.value.withLock { $0.polishRequests += 1 }
         if let gate = state.value.withLock({ $0.gate }) { await gate.wait() }
         if state.value.withLock({ $0.failPolish }) {
@@ -182,7 +200,7 @@ final class VoiceComposerFixture: Sendable {
             status: 503, body: #"{"error":{"code":"PROVIDER_UNAVAILABLE","message":"Busy"}}"#)
         }
         return ChatHTTPResponse(body: #"{"text":"spoken words"}"#)
-      case "/api/chat/events":
+      case ("POST", "/api/chat/events", nil):
         state.value.withLock { $0.sentMessages += 1 }
         return ChatHTTPResponse(status: 500, body: #"{"error":{"message":"No send requested"}}"#)
       default: throw URLError(.unsupportedURL)
@@ -208,6 +226,17 @@ final class VoiceComposerFixture: Sendable {
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
       storage: storage, didFail: didFail, voiceCapture: capture)
+  }
+}
+
+/// A clip may appear more than once. Only its first completed file-URL response releases the case.
+func voiceClipReadCompletion(_ expectation: XCTestExpectation?) -> @Sendable () -> Void {
+  let pending = Mutex(expectation)
+  return {
+    pending.withLock { value in
+      value?.fulfill()
+      value = nil
+    }
   }
 }
 

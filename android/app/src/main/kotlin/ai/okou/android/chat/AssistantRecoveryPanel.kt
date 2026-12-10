@@ -196,7 +196,11 @@ fun AssistantRecoveryPanel(
     val changeModel = onChangeModel?.let { open -> { if (isCurrentFailure()) open() } }
     ConversationFailureCard(failure) {
         if (read.phase == ChatReadPhase.Loading && read.data == null)
-            RecoveryNote(stringResource(R.string.recovery_loading), announced = true)
+            ConversationActionSkeleton(
+                read.selection,
+                "assistant_recovery_skeleton",
+                R.string.recovery_loading,
+            )
         if (read.phase == ChatReadPhase.Failed && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
         val data = read.data
@@ -423,7 +427,7 @@ internal fun FailureFeedbackCard(
     content: @Composable () -> Unit = {},
 ) {
     Surface(
-        modifier.fillMaxWidth().testTag(testTag),
+        modifier.fillMaxWidth().conversationFrame().testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

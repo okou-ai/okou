@@ -14,6 +14,141 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1253.1](https://github.com/okou-ai/okou/compare/app-v0.1253.0...app-v0.1253.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **platform:** replace recharts with lightweight stacked bar chart ([#55395](https://github.com/okou-ai/okou/issues/55395)) ([1995a0c](https://github.com/okou-ai/okou/commit/1995a0c9961df35375449d00af27eb3bc1675a82))
+
+## [0.1253.0](https://github.com/okou-ai/okou/compare/app-v0.1252.2...app-v0.1253.0) (2026-12-10)
+
+
+### Features
+
+* **app:** add audit history page with task journey and split views ([#55327](https://github.com/okou-ai/okou/issues/55327)) ([dd2919f](https://github.com/okou-ai/okou/commit/dd2919f6020606f38159655ab27aa4f786a19e73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.10.0
+    * @okouai/core bumped to 8.932.3
+    * @okouai/ui bumped to 1.27.30
+
+## [0.1252.2](https://github.com/okou-ai/okou/compare/app-v0.1252.1...app-v0.1252.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **app:** let for you cards expand downward with page scroll ([#55356](https://github.com/okou-ai/okou/issues/55356)) ([c5a96c2](https://github.com/okou-ai/okou/commit/c5a96c25809ec6111f195aae45129be1d15b3410))
+
+## [0.1252.1](https://github.com/okou-ai/okou/compare/app-v0.1252.0...app-v0.1252.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **app:** remove period metadata from subscription token usage ([#55346](https://github.com/okou-ai/okou/issues/55346)) ([79ffdff](https://github.com/okou-ai/okou/commit/79ffdff552ba560326ef672894a58f2ba3e1b7be))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.9.0
+    * @okouai/core bumped to 8.932.2
+    * @okouai/ui bumped to 1.27.29
+
+## [0.1252.0](https://github.com/okou-ai/okou/compare/app-v0.1251.0...app-v0.1252.0) (2026-12-09)
+
+
+### Features
+
+* add workspaces entity, skills indexing, and loopback file search ([#55318](https://github.com/okou-ai/okou/issues/55318)) ([533b5fb](https://github.com/okou-ai/okou/commit/533b5fb7652bf5758aeafc75f5b8acce380922d8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.8.0
+    * @okouai/core bumped to 8.932.1
+    * @okouai/ui bumped to 1.27.28
+
+## [0.1251.0](https://github.com/okou-ai/okou/compare/app-v0.1250.1...app-v0.1251.0) (2026-12-09)
+
+
+### Features
+
+* **mail:** add server-side batch send and minute gmail send queue ([#55320](https://github.com/okou-ai/okou/issues/55320)) ([59692e1](https://github.com/okou-ai/okou/commit/59692e1a4a0eaea619e937766aab6cb56fdb1f50))
+* **usage:** add gated subscription token usage chart ([#55326](https://github.com/okou-ai/okou/issues/55326)) ([111f836](https://github.com/okou-ai/okou/commit/111f83693b73c56735eb364efc14b432ab82212b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.7.0
+    * @okouai/core bumped to 8.932.0
+    * @okouai/ui bumped to 1.27.27
+
+## [0.1250.1](https://github.com/okou-ai/okou/compare/app-v0.1250.0...app-v0.1250.1) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.6.0
+    * @okouai/core bumped to 8.931.0
+    * @okouai/ui bumped to 1.27.26
+
+## [0.1250.0](https://github.com/okou-ai/okou/compare/app-v0.1249.2...app-v0.1250.0) (2026-12-09)
+
+
+### Features
+
+* add owner-managed workflow access ([#55283](https://github.com/okou-ai/okou/issues/55283)) ([2560d54](https://github.com/okou-ai/okou/commit/2560d54fd4cb9a13aa134bdcedca6c4dd781fd35))
+* **api:** add unified connector and remote device audit history ([#55299](https://github.com/okou-ai/okou/issues/55299)) ([2768b2d](https://github.com/okou-ai/okou/commit/2768b2dd6d154f94d29e76af6a95d9d2fa81e149))
+
+
+### Bug Fixes
+
+* **app:** make batch mail controls responsive while drafts load ([#55310](https://github.com/okou-ai/okou/issues/55310)) ([04a8c36](https://github.com/okou-ai/okou/commit/04a8c366ab8e88ca4d642ec728144725f57ebc5c))
+* **app:** remove the built-in report slash shortcut ([#55303](https://github.com/okou-ai/okou/issues/55303)) ([215e24d](https://github.com/okou-ai/okou/commit/215e24d814b79b4b775551101550e5a5237ba4d1))
+* **mail:** retry transient gmail send declines and send batches two at a time ([#55293](https://github.com/okou-ai/okou/issues/55293)) ([bbdb558](https://github.com/okou-ai/okou/commit/bbdb558f151d166f531f9d9f7d730cad9c2f54bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.5.0
+    * @okouai/core bumped to 8.930.0
+    * @okouai/ui bumped to 1.27.25
+
+## [0.1249.2](https://github.com/okou-ai/okou/compare/app-v0.1249.1...app-v0.1249.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **app:** use a neutral chat composer placeholder ([#55295](https://github.com/okou-ai/okou/issues/55295)) ([9263cc5](https://github.com/okou-ai/okou/commit/9263cc517d7447fef13bf638c422565d2a42a081))
+
+
+### Refactoring
+
+* **app:** always link run debug URLs without env=dev ([#55289](https://github.com/okou-ai/okou/issues/55289)) ([33f0e20](https://github.com/okou-ai/okou/commit/33f0e204474206e6d1fc9e0fecbc15fe37fb258c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.3
+    * @okouai/core bumped to 8.929.2
+    * @okouai/ui bumped to 1.27.24
+
 ## [0.1249.1](https://github.com/okou-ai/okou/compare/app-v0.1249.0...app-v0.1249.1) (2026-12-09)
 
 

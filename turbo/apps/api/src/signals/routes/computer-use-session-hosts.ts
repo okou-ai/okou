@@ -43,6 +43,11 @@ import {
   claimNextComputerUseHostCommand$,
   completeComputerUseHostCommand$,
 } from "../services/computer-use.service";
+import {
+  listHostWorkspaceTargets$,
+  syncHostPersonalSkills$,
+  syncWorkspaceSkills$,
+} from "../services/workspace.service";
 
 const GATEWAY_HOST_OAUTH_SCOPE = "okou:gateway:host";
 
@@ -640,6 +645,134 @@ const complete$ = command(
   },
 );
 
+const workspacesParams$ = pathParamsOf(contract.workspaces);
+const hostWorkspaces$ = command(
+  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const params = get(workspacesParams$);
+    if (gatewayHostMismatch(auth, params.hostId)) {
+      return forbiddenHost;
+    }
+    const result = await set(
+      listHostWorkspaceTargets$,
+      {
+        hostId: params.hostId,
+        orgId: auth.identity.orgId,
+        userId: auth.identity.userId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === "not_found") {
+      return notFound("Computer-use host not found");
+    }
+    return {
+      status: 200 as const,
+      body: {
+        personalSkillsHash: result.personalSkillsHash,
+        workspaces: [...result.workspaces],
+      },
+    };
+  },
+);
+
+const syncPersonalSkillsParams$ = pathParamsOf(contract.syncPersonalSkills);
+const syncPersonalSkillsBody$ = bodyResultOf(contract.syncPersonalSkills);
+const syncPersonalSkills$ = command(
+  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
+    const params = get(syncPersonalSkillsParams$);
+    if (gatewayHostMismatch(auth, params.hostId)) {
+      return forbiddenHost;
+    }
+    const body = await get(syncPersonalSkillsBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const host = await set(
+      resolveComputerUseHost$,
+      {
+        ...params,
+        connectionGeneration: body.data.connectionGeneration,
+        ...auth.identity,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!host) {
+      return invalidConnection;
+    }
+    const result = await set(
+      syncHostPersonalSkills$,
+      {
+        hostId: params.hostId,
+        orgId: auth.identity.orgId,
+        userId: auth.identity.userId,
+        skillsHash: body.data.skillsHash,
+        skills: body.data.skills,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === "not_found") {
+      return notFound("Computer-use host not found");
+    }
+    return {
+      status: 200 as const,
+      body: { changed: result.changed, revision: result.revision },
+    };
+  },
+);
+
+const syncWorkspaceSkillsParams$ = pathParamsOf(contract.syncWorkspaceSkills);
+const syncWorkspaceSkillsBody$ = bodyResultOf(contract.syncWorkspaceSkills);
+const syncWorkspaceSkillsRoute$ = command(
+  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
+    const params = get(syncWorkspaceSkillsParams$);
+    if (gatewayHostMismatch(auth, params.hostId)) {
+      return forbiddenHost;
+    }
+    const body = await get(syncWorkspaceSkillsBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const host = await set(
+      resolveComputerUseHost$,
+      {
+        hostId: params.hostId,
+        connectionGeneration: body.data.connectionGeneration,
+        ...auth.identity,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!host) {
+      return invalidConnection;
+    }
+    const result = await set(
+      syncWorkspaceSkills$,
+      {
+        hostId: params.hostId,
+        orgId: auth.identity.orgId,
+        userId: auth.identity.userId,
+        workspaceId: params.workspaceId,
+        skillsHash: body.data.skillsHash,
+        skills: body.data.skills,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === "not_found") {
+      return notFound("Workspace not found");
+    }
+    return {
+      status: 200 as const,
+      body: { changed: result.changed, revision: result.revision },
+    };
+  },
+);
+
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: hostRoute(register$) },
@@ -655,4 +788,13 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
     handler: hostRoute(next$),
   },
   { route: contract.complete, handler: hostRoute(complete$) },
+  { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
+  {
+    route: contract.syncPersonalSkills,
+    handler: hostRoute(syncPersonalSkills$),
+  },
+  {
+    route: contract.syncWorkspaceSkills,
+    handler: hostRoute(syncWorkspaceSkillsRoute$),
+  },
 ];

@@ -28,9 +28,17 @@
         <item quantity="one">%d चरण</item>
         <item quantity="other">%d चरण</item>
     </plurals>
-    <string name="conversation_reply_actions">जवाब की कार्रवाइयाँ</string>
+    <string name="conversation_share_reply">जवाब शेयर करें</string>
+    <string name="conversation_credit_usage">क्रेडिट उपयोग</string>
+    <string name="conversation_total_credits">कुल क्रेडिट</string>
+    <string name="conversation_usage_avatar">अवतार</string>
+    <string name="conversation_usage_data_search">डेटा खोज</string>
+    <string name="conversation_usage_image_recognition">छवि पहचान</string>
+    <string name="conversation_usage_translation">अनुवाद</string>
+    <string name="conversation_usage_unspecified">उपयोग</string>
     <string name="conversation_copy_reply">जवाब कॉपी करें</string>
     <string name="conversation_reply_copied">जवाब कॉपी हो गया</string>
+    <string name="conversation_reply_copy_failed">जवाब कॉपी नहीं हो सका।</string>
     <string name="conversation_queue">कतार</string>
     <string name="conversation_queue_automation">वर्कफ़्लो ऑटोमेशन</string>
     <string name="conversation_skip_automation">इस ऑटोमेशन को छोड़ें</string>

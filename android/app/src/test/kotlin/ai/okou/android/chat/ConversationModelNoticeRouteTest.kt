@@ -99,9 +99,12 @@ class ConversationModelNoticeRouteTest {
         val source = compose.onNodeWithTag("trigger_source_${id(4)}")
         val bubble = compose.onNodeWithTag("message_body_${id(4)}")
         val previous = compose.onNodeWithTag("message_${id(2)}")
+        val actions = compose.onNodeWithTag("conversation_reply_actions").assertIsDisplayed()
+        val actionBounds = actions.getUnclippedBoundsInRoot()
+        assertEquals(4.dp, actionBounds.top - previous.getUnclippedBoundsInRoot().bottom)
         assertEquals(
             20.dp,
-            notice.getUnclippedBoundsInRoot().top - previous.getUnclippedBoundsInRoot().bottom,
+            notice.getUnclippedBoundsInRoot().top - actionBounds.bottom,
         )
         assertEquals(
             12.dp,

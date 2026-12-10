@@ -23,6 +23,8 @@ const notePartTypes = {
   chat_thread: true,
   project: true,
   template: true,
+  workspace_file: true,
+  workspace_skill: true,
 } satisfies Record<FeedbackNotePart["type"], true>;
 
 const messagePartTypes = {

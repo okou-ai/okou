@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "Artifact",
+        "audit": "Audit",
         "connectors": "Konektor",
         "settings": "Pengaturan",
         "workflows": "Alur kerja",
@@ -811,6 +812,186 @@
       "continuePrompt": "Bantu saya mengerjakan artefak ini: {{url}}",
       "continueWithBrand": "Lanjutkan dengan {{brandName}}"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "Akses akun diperbarui",
+      "accountConnected": "Akun terhubung",
+      "accountCredentialsRefreshed": "Kredensial diperbarui",
+      "accountDefaultChanged": "Akun default diubah",
+      "accountDisconnected": "Akun diputuskan",
+      "accountReconnected": "Akun terhubung kembali",
+      "accountReconnectRequired": "Perlu hubungkan ulang",
+      "accountRenamed": "Nama akun diubah",
+      "accountSelected": "Akun dipilih",
+      "connectionAccessChanged": "Akses koneksi diperbarui",
+      "connectionAccessed": "Koneksi diakses",
+      "connectionCreated": "Koneksi ditambahkan",
+      "connectionDeleted": "Koneksi dihapus",
+      "connectionHostKeyReset": "Kunci host direset",
+      "connectionMoved": "Koneksi dipindahkan",
+      "connectionUpdated": "Koneksi diperbarui",
+      "connectorCreated": "Konektor kustom dibuat",
+      "connectorDeleted": "Konektor kustom dihapus",
+      "connectorUpdated": "Konektor kustom diperbarui",
+      "credentialCreated": "Kredensial ditambahkan",
+      "credentialDeleted": "Kredensial dihapus",
+      "credentialUpdated": "Kredensial diperbarui",
+      "deviceAccessChanged": "Akses perangkat diperbarui",
+      "deviceCreated": "Perangkat ditambahkan",
+      "deviceDeleted": "Perangkat dihapus",
+      "deviceRenamed": "Nama perangkat diubah",
+      "operationCompleted": "Operasi jarak jauh selesai",
+      "permissionChanged": "Izin diperbarui",
+      "requestCompleted": "Permintaan konektor selesai",
+      "sessionEnded": "Sesi jarak jauh berakhir",
+      "sessionStarted": "Sesi jarak jauh dimulai"
+    },
+    "actors": {
+      "system": "Sistem",
+      "user": "Anda"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "Hari ini, {{date}}",
+      "yesterday": "Kemarin, {{date}}"
+    },
+    "deletedMarker": "Dihapus",
+    "description": "Tinjau aktivitas konektor dan perangkat jarak jauh Anda.",
+    "detail": {
+      "access": "Akses",
+      "accessAllowed": "Diizinkan",
+      "accessBlocked": "Dinonaktifkan",
+      "actor": "Pelaku",
+      "ariaLabel": "Detail peristiwa audit",
+      "authMethod": "Metode autentikasi",
+      "changedFields": "Bidang yang diubah",
+      "close": "Tutup detail peristiwa",
+      "connectionSubtitle": "Koneksi {{kind}}",
+      "conversation": "Percakapan",
+      "copyEventId": "Salin ID peristiwa",
+      "copyRunId": "Salin ID run",
+      "copySessionId": "Salin ID sesi",
+      "eventId": "ID peristiwa",
+      "exitCode": "Kode keluar",
+      "expiresAt": "Hingga {{date}}",
+      "filterByRun": "Filter aktivitas berdasarkan run ini",
+      "occurredAt": "Terjadi pada",
+      "operation": "Operasi",
+      "permission": "Izin",
+      "permissionGrantItem": "{{permission}} ({{action}})",
+      "permissions": "Izin",
+      "reason": "Alasan",
+      "request": "Permintaan",
+      "resource": "Sumber daya",
+      "run": "Run",
+      "scopeNotice": "Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
+      "sessionId": "ID sesi",
+      "status": "Status"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "Akses akun diizinkan",
+      "accountAccessRevoked": "Akses akun dicabut",
+      "connectionAccessAllowed": "Akses koneksi diizinkan",
+      "connectionAccessRevoked": "Akses koneksi dicabut",
+      "deviceAccessApproved": "Akses perangkat disetujui",
+      "deviceAccessRevoked": "Akses perangkat dicabut",
+      "operationBlocked": "Operasi jarak jauh diblokir",
+      "operationFailed": "Operasi jarak jauh gagal",
+      "requestBlocked": "Permintaan konektor diblokir",
+      "requestFailed": "Permintaan konektor gagal"
+    },
+    "fallbacks": {
+      "connector": "Konektor",
+      "conversation": "Percakapan {{id}}",
+      "remoteDevice": "Perangkat jarak jauh"
+    },
+    "filters": {
+      "allActors": "Semua pelaku",
+      "allEvents": "Semua peristiwa",
+      "allResources": "Semua sumber daya",
+      "allResults": "Semua hasil",
+      "anyTime": "Kapan saja",
+      "clearRunFilter": "Hapus filter run",
+      "clearSearch": "Hapus pencarian",
+      "clearThreadFilter": "Hapus filter percakapan",
+      "deletedResourceOption": "{{name}} (Dihapus)",
+      "refresh": "Segarkan riwayat",
+      "runChip": "Run {{id}}",
+      "searchAriaLabel": "Cari riwayat audit",
+      "searchPlaceholder": "Cari sumber daya, peristiwa, atau ID",
+      "threadChip": "Percakapan {{id}}",
+      "typeAriaLabel": "Jenis audit"
+    },
+    "inspectEventAriaLabel": "{{event}} pada {{resource}}",
+    "journey": {
+      "backgroundRun": "Run {{id}}",
+      "changesYouMade": "Perubahan yang Anda buat",
+      "multipleRunsMeta_other": "{{count}} run",
+      "singleRunMeta": "Run {{id}}",
+      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
+      "systemActivity": "Aktivitas sistem"
+    },
+    "outcomes": {
+      "denied": "Ditolak",
+      "failure": "Gagal",
+      "success": "Berhasil"
+    },
+    "pagination": {
+      "loading": "Memuat aktivitas yang cocok",
+      "next": "Berikutnya",
+      "previous": "Sebelumnya",
+      "rows": "Baris",
+      "rowsPerPage": "Baris per halaman",
+      "showing": "Menampilkan {{start}}–{{end}}"
+    },
+    "permissionActions": {
+      "allow": "izinkan",
+      "default": "default",
+      "deny": "tolak"
+    },
+    "scope": {
+      "currentWorkspace": "Aktivitas Anda di ruang kerja ini",
+      "inWorkspace": "Aktivitas Anda di {{workspace}}"
+    },
+    "scopeBadges": {
+      "connector": "Konektor",
+      "mixed": "Konektor + perangkat jarak jauh",
+      "remoteDevice": "Perangkat jarak jauh"
+    },
+    "states": {
+      "clearFilters": "Hapus filter",
+      "emptyDescription": "Aktivitas konektor dan perangkat jarak jauh Anda akan muncul di sini.",
+      "emptyFooter": "Tidak ada hasil",
+      "emptyTitle": "Belum ada aktivitas",
+      "errorDescription": "Coba lagi untuk memuat aktivitas Anda. Filter Anda tetap tersimpan.",
+      "errorFooter": "Aktivitas tidak tersedia",
+      "errorTitle": "Tidak dapat memuat aktivitas",
+      "loadingFooter": "Memuat aktivitas…",
+      "loadingHeader": "Aktivitas Anda",
+      "noResultsDescription": "Coba pencarian lain atau hapus filter Anda.",
+      "noResultsTitle": "Tidak ada aktivitas yang cocok",
+      "tryAgain": "Coba lagi",
+      "viewConnectors": "Lihat konektor"
+    },
+    "tabs": {
+      "all": "Semua aktivitas",
+      "connectors": "Konektor",
+      "remoteDevices": "Perangkat jarak jauh"
+    },
+    "timeRanges": {
+      "any": "Kapan saja",
+      "last24Hours": "24 jam terakhir",
+      "last30Days": "30 hari terakhir",
+      "last7Days": "7 hari terakhir"
+    },
+    "title": "Riwayat audit"
   },
   "auth": {
     "documentTitles": {
@@ -2884,6 +3065,7 @@
         "fromSender": "Dari: {{sender}}",
         "moreEmails_other": "+{{count}} lainnya",
         "noDrafts": "Tidak ada draf tersisa",
+        "queuedCount_other": "{{count}} dalam antrean",
         "review": "Tinjau kumpulan email",
         "selectEmail": "Pilih {{subject}}",
         "selectReady": "Pilih semua email siap kirim",
@@ -2923,6 +3105,9 @@
         "openEmail": "Buka email: {{subject}}",
         "result": "{{succeeded}} selesai · {{failed}} gagal",
         "resultAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman",
+        "resultQueued": "{{succeeded}} terkirim · {{queued}} dalam antrean",
+        "resultQueuedFailed": "{{succeeded}} terkirim · {{queued}} dalam antrean · {{failed}} gagal",
+        "resultQueuedOnly": "{{queued}} dalam antrean",
         "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
         "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
         "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
@@ -2942,6 +3127,7 @@
       "noSubjectPlain": "Tidak ada subjek",
       "openEmail": "Buka email {{status}}: {{subject}}",
       "openInProvider": "Buka di {{provider}}",
+      "queuedDescription": "Dalam antrean untuk segera dikirim. Status akan diperbarui otomatis setelah terkirim.",
       "recipientsLine": "ke {{recipients}}",
       "reconnectDescription": "Anda tidak lagi memiliki izin untuk mengakses email ini. Sambungkan ulang {{provider}} untuk melanjutkan.",
       "reconnecting": "Menyambungkan ulang…",
@@ -2953,6 +3139,7 @@
       "status": {
         "deleted": "Dihapus",
         "draft": "Draf",
+        "queued": "Dalam antrean",
         "sending": "Mengirim",
         "sent": "Terkirim"
       },
@@ -6342,6 +6529,8 @@
         "usage": {
           "balanceDescription": "Sisa yang bisa dibelanjakan tim Anda.",
           "balanceTitle": "Saldo kredit",
+          "usageDashboardDescription": "Penggunaan token langganan dan riwayat kredit per percakapan Anda.",
+          "usageDashboardTitle": "Penggunaan",
           "usageDescription": "Penggunaan kredit Anda, dikelompokkan berdasarkan utas.",
           "usageTitle": "Penggunaan kredit"
         }
@@ -7210,6 +7399,16 @@
       "unavailableThread": "Utas tidak tersedia",
       "untitled": "(tanpa judul)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "Masuk {{input}} · Keluar {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Tidak ada periode penagihan aktif untuk penggunaan token langganan.",
+      "emptyRange": "Tidak ada penggunaan token langganan dalam rentang waktu ini.",
+      "loadError": "Tidak dapat memuat penggunaan token langganan.",
+      "noBucketUsage": "Tidak ada penggunaan pada interval ini.",
+      "title": "Penggunaan token langganan",
+      "tokenCount": "{{value}} token",
+      "tokensUnit": "token"
+    },
     "units": {
       "credit_one": "{{value}} kredit",
       "credit_other": "{{value}} kredit",
@@ -7860,6 +8059,16 @@
       "noWorkflows": "Belum ada alur kerja. Buat satu di chat untuk melanjutkan."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Anggota dapat mengedit konten dan file",
+        "help": "Pilih siapa yang dapat menggunakan dan mengedit alur kerja ini.",
+        "label": "Akses",
+        "onlyMeHelp": "Hanya Anda yang dapat mengakses",
+        "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus alur kerja ini.",
+        "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus alur kerja ini.",
+        "viewerHelp": "Anggota dapat menggunakan dan menyalin",
+        "workspaceRole": "Ruang kerja · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} dan semua otomatisasi yang terikat akan dihapus.",
         "dangerDescription": "Hapus alur kerja ini dan otomatisasinya. Tindakan ini tidak dapat dibatalkan.",

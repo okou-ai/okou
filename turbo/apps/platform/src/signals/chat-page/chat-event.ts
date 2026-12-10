@@ -61,6 +61,14 @@ export type UserMessageFeedbackNoteRenderPart =
       readonly part: FeedbackNotePartOfType<"project">;
     }
   | {
+      readonly type: "workspace_file";
+      readonly part: FeedbackNotePartOfType<"workspace_file">;
+    }
+  | {
+      readonly type: "workspace_skill";
+      readonly part: FeedbackNotePartOfType<"workspace_skill">;
+    }
+  | {
       readonly type: "text";
       readonly part: FeedbackNotePartOfType<"text">;
     }
@@ -81,6 +89,14 @@ export type UserMessageRenderPart =
   | {
       readonly type: "project";
       readonly part: UserMessagePartOfType<"project">;
+    }
+  | {
+      readonly type: "workspace_file";
+      readonly part: UserMessagePartOfType<"workspace_file">;
+    }
+  | {
+      readonly type: "workspace_skill";
+      readonly part: UserMessagePartOfType<"workspace_skill">;
     }
   | {
       readonly type: "text";

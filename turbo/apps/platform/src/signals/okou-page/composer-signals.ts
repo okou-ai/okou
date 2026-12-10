@@ -47,9 +47,18 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
+import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
+import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
+import {
+  resolveWorkspaceByBinding,
+  subscribeWorkspacesRealtime$,
+  workspaces$,
+  workspaceSkillsSignal,
+} from "../workspaces.ts";
 import {
   MAX_MENTION_SUGGESTIONS,
   rankMentionMatches,
+  type ChatThreadSuggestionRange,
 } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
@@ -118,10 +127,19 @@ type ComposerEditorSignals = Pick<
   readonly forwardComposer: boolean;
 };
 
+export interface ComposerWorkspaceSkillsContext {
+  readonly workspaceId: string;
+  readonly skills: readonly WorkspaceSkill[];
+}
+
 type ComposerWorkflowEditorSignals = Pick<
   WorkflowComposerSignals,
   "workflows$" | "reloadWorkflows$" | "insertWorkflow$"
->;
+> & {
+  readonly workspaceSkills$: Computed<
+    Promise<ComposerWorkspaceSkillsContext | null>
+  >;
+};
 
 type ComposerSuggestionSignals = Pick<
   WorkflowComposerSignals,
@@ -405,9 +423,32 @@ function composerEditorSignals(
 
 function composerWorkflowSignals(
   composer: WorkflowComposerSignals,
+  workspace: ComposerWorkspaceSignals | undefined,
 ): ComposerWorkflowEditorSignals {
+  const workspaceSkills$ = computed(
+    async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
+      if (!workspace) {
+        return null;
+      }
+      const binding = get(workspace.workspace$);
+      if (!binding) {
+        return null;
+      }
+      const list = await get(workspaces$);
+      const matched = resolveWorkspaceByBinding(list, binding);
+      if (!matched) {
+        return null;
+      }
+      const skills = await get(workspaceSkillsSignal(matched.id));
+      return {
+        workspaceId: matched.id,
+        skills,
+      };
+    },
+  );
   return {
     workflows$: composer.workflows$,
+    workspaceSkills$,
     reloadWorkflows$: composer.reloadWorkflows$,
     insertWorkflow$: composer.insertWorkflow$,
   };
@@ -416,6 +457,7 @@ function composerWorkflowSignals(
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
   artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
+  workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
 ): ComposerSuggestionSignals {
   const localChatThreadSuggestions$ = computed(async (get) => {
     const scopeKey = get(artifacts.scopeKey$);
@@ -424,14 +466,18 @@ function composerSuggestionSignals(
     if (!range) {
       return { ...legacy, scopeKey };
     }
+    const fileRows = get(workspaceFiles.rows$);
     return {
       query: range.query,
       scopeKey,
-      chatThreads: rankMentionMatches(
-        legacy.chatThreads,
-        range.query,
-        MAX_MENTION_SUGGESTIONS,
-      ),
+      chatThreads: [
+        ...fileRows,
+        ...rankMentionMatches(
+          legacy.chatThreads,
+          range.query,
+          MAX_MENTION_SUGGESTIONS,
+        ),
+      ].slice(0, MAX_MENTION_SUGGESTIONS),
     };
   });
   const chatThreadSuggestions$ = computed(async (get) => {
@@ -441,15 +487,19 @@ function composerSuggestionSignals(
     if (!range) {
       return { ...legacy, scopeKey };
     }
+    const fileRows = get(workspaceFiles.rows$);
     const candidates = await get(artifacts.suggestions$);
     return {
       query: range.query,
       scopeKey,
-      chatThreads: rankMentionMatches(
-        [...legacy.chatThreads, ...candidates.rows],
-        range.query,
-        MAX_MENTION_SUGGESTIONS,
-      ),
+      chatThreads: [
+        ...fileRows,
+        ...rankMentionMatches(
+          [...legacy.chatThreads, ...candidates.rows],
+          range.query,
+          MAX_MENTION_SUGGESTIONS,
+        ),
+      ].slice(0, MAX_MENTION_SUGGESTIONS),
       artifactsPending: candidates.pending,
     };
   });
@@ -635,21 +685,41 @@ function composerRemoteAccessSignals(
   };
 }
 
+function createComposerMentionSources(options: CreateComposerSignalsOptions) {
+  const artifacts = createComposerArtifactSuggestions(
+    options.threadId,
+    options.project?.projectId,
+  );
+  const workspaceFiles = createComposerWorkspaceFileSuggestions(
+    options.workspace?.workspace$,
+  );
+  const onMentionQueryChange$ = command(
+    async (
+      { set },
+      range: ChatThreadSuggestionRange | null,
+      signal: AbortSignal,
+    ) => {
+      await Promise.all([
+        set(artifacts.queryChanged$, range, signal),
+        set(workspaceFiles.onRangeChange$, range, signal),
+      ]);
+    },
+  );
+  return { artifacts, workspaceFiles, onMentionQueryChange$ };
+}
+
 export function createComposerSignals(
   options: CreateComposerSignalsOptions,
 ): ComposerSignals {
   const eventSignals = createComposerChatEventSignals(options.eventSignals);
   const draft = options.draft.signals;
   const ui = createComposerUiSignals();
-  const artifactSuggestions = createComposerArtifactSuggestions(
-    options.threadId,
-    options.project?.projectId,
-  );
+  const mentionSources = createComposerMentionSources(options);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
       autoFocus: true,
-      onMentionQueryChange$: artifactSuggestions.queryChanged$,
+      onMentionQueryChange$: mentionSources.onMentionQueryChange$,
       ...(options.forwardComposer
         ? { feedbackPlaceholder: forwardFeedbackPlaceholder }
         : {}),
@@ -691,6 +761,9 @@ export function createComposerSignals(
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
       set(completion.registerConnectHost$, signal);
+      if (options.workspace) {
+        set(subscribeWorkspacesRealtime$, signal);
+      }
     }),
     ...composerRemoteAccessSignals(options, connector),
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
@@ -702,10 +775,11 @@ export function createComposerSignals(
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
-    workflow: composerWorkflowSignals(workflowComposer),
+    workflow: composerWorkflowSignals(workflowComposer, options.workspace),
     suggestion: composerSuggestionSignals(
       workflowComposer,
-      artifactSuggestions,
+      mentionSources.artifacts,
+      mentionSources.workspaceFiles,
     ),
     connector,
     connectorCompletion: completion,

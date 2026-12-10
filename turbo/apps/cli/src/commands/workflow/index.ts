@@ -7,6 +7,7 @@ import { listCommand } from "./list";
 import { deleteCommand } from "./delete";
 import { copyCommand } from "./copy";
 import { automationCommand } from "./automation";
+import { accessCommand } from "./access";
 
 export const workflowCommand = new Command("workflow")
   .description("Manage workspace workflows")
@@ -16,6 +17,7 @@ export const workflowCommand = new Command("workflow")
   .addCommand(listCommand)
   .addCommand(deleteCommand)
   .addCommand(copyCommand)
+  .addCommand(accessCommand)
   .addCommand(publishCommand)
   .addCommand(unpublishCommand)
 
@@ -29,6 +31,7 @@ Examples:
   View workflow content:   okou workflow view <workflow>
   Update workflow content: okou workflow edit <workflow> --instruction "New steps"
   Make a private copy: okou workflow copy <workflow>
+  Read or change access:   okou workflow access <workflow> [private|viewer|editor]
   Manage automations:      okou workflow automation --help
   Delete a workflow:       okou workflow delete <workflow> -y
 

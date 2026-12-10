@@ -113,6 +113,7 @@ impl Drop for NativeWork {
 pub(super) struct Session {
     pub(super) info: Info,
     device_policy: bool,
+    pub(super) access_event_id: Option<uuid::Uuid>,
     generation: i64,
     // Authority follows this Run-owned transport's native lifetime, as with SSH.
     pub(super) expires: Instant,
@@ -655,7 +656,7 @@ impl Run {
         });
         let native_owner: Arc<dyn kerberos_worker::WorkOwner> = native_work.clone();
         evidence.begin(Stage::Credential);
-        let (mut credential, device_policy) = scope
+        let (mut credential, device_policy, access_event_id) = scope
             .wait(self.runtime.authority.resolve(
                 self.id,
                 request.connection_id,
@@ -1001,6 +1002,7 @@ impl Run {
                 },
                 expires,
                 device_policy,
+                access_event_id,
                 generation: credential.generation,
                 transport,
                 kerberos,

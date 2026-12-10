@@ -65,7 +65,8 @@ In chats, preserve the composer mode and text height cap.
 In very low remaining space allow the input region to scroll to
 attachments and Send. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
-Stop and jump placement follow [reading and live history](conversation.md#reading-and-live-history).
+Jump placement follows [reading and live history](conversation.md#reading-and-live-history).
+Stop stays in the [conversation activity row](conversation.md#activity-and-stop).
 Use the compact full-screen panel with scrollable body and accessible Back
 and submit for tool and artifact sharing.
 
@@ -224,9 +225,16 @@ use the lock described in its [send outcomes](for-you.md#directions-and-send-out
 
 Capture the cursor on open. Transition between Chat Options and its
 sub-panels (`Workflow`, `Model`, and `Connectors`) within the same adaptive
-panel across every chat-style composer, including For You. Keep the panel's
-heading and `Back` control fixed and route active conversation Snackbar
-feedback over the open panel without displacing its content. `Back` (the
+panel across every chat-style composer, including For You. Move the body
+along the horizontal shared axis over 200ms with 20dp logical travel, standard
+translation, accelerating fade-out in the first 72ms and decelerating fade-in
+over the remaining 128ms. Mirror the motion in RTL, reverse from the current
+progress on an interrupted return, and settle immediately at zero animation
+scale. Measure the active body and keep the existing sheet-bottom or dialog-center
+size anchor. Keep the heading and footer with the active level and fade the
+sheet or dialog `Back` control in its fixed leading slot. Keep the short-window
+full-screen `Back` control visible. Route active conversation Snackbar feedback
+over the open panel without displacing its content. `Back` (the
 panel `Back` button or system Back once any visible IME is hidden) steps back
 one level through Chat Options to the composer, restoring parent scroll
 position and originating row focus. Dismissing the panel (bottom-sheet drag
@@ -234,6 +242,9 @@ or outside-scrim tap on phone and wide windows) closes Chat Options directly
 from any page without reopening parent pages. Leaving Chat Options by either
 path restores the draft, captured cursor or selection, and configured keyboard
 when the editor was focused on open, or restores focus to `+`.
+
+Only the active body can receive touch, keyboard focus, accessibility actions,
+and Snackbar feedback during the transition.
 
 Insert the workflow command as editable plain text after a selected range,
 otherwise at the captured caret, and move the caret after the insert. The
@@ -340,9 +351,8 @@ Status copy uses 12/16sp supporting tone and 8dp side / 12dp vertical
 padding. Use `Loading workflows`, `No workflows available`, `No matching workflows`, or
 `Workflows are temporarily unavailable` as applicable. Retry boundedly and continue matching
 usable data. Open, close and update the candidates in place. Suppress read jump
-while candidates are open, use app bar Stop when its inline target is
-covered, and give Snackbar precedence. Closing preserves text and
-reading position.
+while candidates are open and give Snackbar precedence. Closing preserves text
+and reading position.
 
 ## Attachments
 
@@ -472,9 +482,10 @@ layout space and follows the shared timeout and accessibility behavior.
 
 ### Queue and Stop
 
-The app bar's end order is Stop, Queue, More, with 4dp action gaps. Show
-Queue when there are items and More at the end. Use `IconButton`, 24dp
-icon and numeric `Badge` in its upper end, with a 48 × 48dp target. Count
+The app bar's end order is Queue, More, with a 4dp action gap. Show
+Queue when there are items and More at the end. Stop lives in the
+[conversation activity row](conversation.md#activity-and-stop). Queue uses an
+`IconButton` with a 24dp icon, an upper-end numeric `Badge`, and a 48 × 48dp target. Count
 only visible queued automation triggers. Badge uses the common 16dp
 minimum, 4dp side padding, pill shape and `labelSmall` (11/16sp) with
 `Primary` / `OnPrimary`. At more than 99 show 99+ and announce the

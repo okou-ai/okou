@@ -27,6 +27,7 @@ import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationCodeReading
@@ -46,8 +47,7 @@ import ai.okou.android.chat.ConversationQueueButton
 import ai.okou.android.chat.ConversationRoute
 import ai.okou.android.chat.ConversationShareActions
 import ai.okou.android.chat.ConversationShareSelectAll
-import ai.okou.android.chat.ConversationStopButton
-import ai.okou.android.chat.ConversationStopPlacement
+import ai.okou.android.chat.ConversationShareSheet
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ForYouRowKey
@@ -91,6 +91,10 @@ import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.settings.OpenSourceLicenseDetail
+import ai.okou.android.settings.OpenSourceLicensesList
+import ai.okou.android.settings.OpenSourceLicensesReadStatus
+import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
@@ -252,7 +256,8 @@ private fun WorkspaceScreen.settingsDepth(): Int? =
             when (page) {
                 SettingsDestination.Overview,
                 SettingsDestination.Instructions -> 1
-                SettingsDestination.FeatureSwitches -> 3
+                SettingsDestination.FeatureSwitches,
+                SettingsDestination.OpenSourceLicenseDetail -> 3
                 else -> 2
             }
         WorkspaceScreen.DirectConnector,
@@ -434,6 +439,23 @@ internal fun OkouApp(
     val artifactSource = navigation.artifacts?.sourceId
     val composerInput = composer?.uiState?.collectAsStateWithLifecycle()
     val settings = navigation.settings
+    val licensesVisit =
+        if (
+            settings == SettingsDestination.OpenSourceLicenses ||
+                settings == SettingsDestination.OpenSourceLicenseDetail
+        )
+            rememberOpenSourceLicensesVisit()
+        else null
+    val licenseDetail = licensesVisit?.detail
+    if (
+        settings == SettingsDestination.OpenSourceLicenseDetail &&
+            licensesVisit?.catalog != null &&
+            licenseDetail == null
+    ) {
+        LaunchedEffect(Unit) {
+            navigation = navigation.copy(settings = SettingsDestination.OpenSourceLicenses)
+        }
+    }
     LaunchedEffect(defaultModel, memberPreferences, settings) {
         defaultModel?.showSettings(settings)
         memberPreferences?.showSettings(settings != null)
@@ -860,6 +882,7 @@ internal fun OkouApp(
     val developerOptionsPosition = rememberScrollState()
     settingsVisibility(settings.takeUnless { showingDirectConnector || showingDirectWorkflow })
     val conversations = rememberConversationUiState()
+    val copyFeedback = remember(chats) { ConversationCopyFeedback() }
     val conversationNavigationErrors =
         remember(chats) {
             mutableStateListOf<ConversationNavigationError>()
@@ -1677,7 +1700,7 @@ internal fun OkouApp(
                             navigation.chatResourcesId == null &&
                             triggerFocusMessage(source.key) == null
                     ) {
-                        chatArtifacts?.parseArtifactLink(link.url.toString())
+                        chatArtifacts?.parseArtifactLink(link)
                     } else null
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")
@@ -2219,6 +2242,8 @@ internal fun OkouApp(
             return
         }
         when (settings) {
+            SettingsDestination.OpenSourceLicenseDetail ->
+                navigation = navigation.copy(settings = SettingsDestination.OpenSourceLicenses)
             SettingsDestination.FeatureSwitches ->
                 navigation =
                     navigation.copy(
@@ -2231,6 +2256,7 @@ internal fun OkouApp(
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
             SettingsDestination.Account,
+            SettingsDestination.OpenSourceLicenses,
             SettingsDestination.DeveloperOptions ->
                 navigation =
                     navigation.copy(
@@ -2393,17 +2419,21 @@ internal fun OkouApp(
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
     val openedShare = chats?.shareVisit?.collectAsStateWithLifecycle()?.value
-    val shareVisit = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
+    val activeShare = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
+    val shareVisit = activeShare?.takeIf { it.replyId == null }
+    val replyShare = activeShare?.takeIf { it.replyId != null }
     val shareCloseFocus = remember { FocusRequester() }
     var restoreShareFocus by rememberConversationShareFocus(visibleConversationId)
     fun finishShare() {
-        val visit = shareVisit ?: return
-        restoreConversationActionsFocus = restoreShareFocus
-        restoreShareFocus = false
+        val visit = activeShare ?: return
+        if (visit.replyId == null) {
+            restoreConversationActionsFocus = restoreShareFocus
+            restoreShareFocus = false
+        }
         chats.closeConversationShare(visit)
     }
-    LaunchedEffect(openedShare, shareVisit) {
-        if (openedShare != null && shareVisit == null) {
+    LaunchedEffect(openedShare, activeShare) {
+        if (openedShare != null && activeShare == null) {
             restoreShareFocus = false
             chats.closeConversationShare(openedShare)
         }
@@ -2454,15 +2484,19 @@ internal fun OkouApp(
     LaunchedEffect(suspendedReadVisit) {
         suspendedReadVisit?.showRunActivity(null)
     }
+    val copyFeedbackThreadId =
+        visibleConversationId ?: provisionalId?.takeIf { detailPaneVisible && !conversationMissing }
     if (visibleConversationId != null) {
-        DisposableEffect(codeReading, visibleConversationId) {
-            codeReading.showFeedbackFor(visibleConversationId)
+        DisposableEffect(visibleConversationId) {
             onDispose {
                 // The destination can already have its own navigation error.
                 conversationNavigationErrors.removeAll { it.threadId == visibleConversationId }
-                codeReading.showFeedbackFor(null)
             }
         }
+    }
+    DisposableEffect(copyFeedback, copyFeedbackThreadId) {
+        copyFeedback.showFor(copyFeedbackThreadId)
+        onDispose { copyFeedback.showFor(null) }
     }
     DisposableEffect(controls, visibleConversationId) {
         controls?.showActionFeedbackFor(visibleConversationId)
@@ -2546,9 +2580,8 @@ internal fun OkouApp(
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
             runControls = runActions,
-            copyFeedback =
-                codeReading.copyFeedback.takeIf { visibleConversationId != null }.orEmpty(),
-            dismissCopyFeedback = codeReading::dismissFeedback,
+            copyFeedback = copyFeedback.noticesFor(copyFeedbackThreadId),
+            dismissCopyFeedback = copyFeedback::dismiss,
             visibleWorkflowId =
                 workflowRoute.id.takeIf { showingDirectWorkflow || hubSelectedWorkflowId != null },
             confirmingProjectDelete = confirmingProjectDelete,
@@ -2671,6 +2704,10 @@ internal fun OkouApp(
                 stringResource(R.string.settings_developer_options)
             SettingsDestination.FeatureSwitches ->
                 stringResource(R.string.settings_feature_switches)
+            SettingsDestination.OpenSourceLicenses ->
+                stringResource(R.string.settings_open_source_licenses)
+            SettingsDestination.OpenSourceLicenseDetail ->
+                licenseDetail?.name ?: stringResource(R.string.settings_open_source_licenses)
             SettingsDestination.Account -> stringResource(R.string.settings_account_security)
             null ->
                 when (target) {
@@ -2756,7 +2793,7 @@ internal fun OkouApp(
         }
         if (searchExit === exit) finishSearchExit()
     }
-    val stopPlacement = remember(controlThreadId) { ConversationStopPlacement() }
+    val workflowOverlay = remember { ComposerWorkflowOverlay() }
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = controlThreadId != null && navigation.chatResourcesId == null
     val queueOpenState = if (canOpenQueue) rememberConversationQueueFlag(controlThreadId) else null
@@ -2857,12 +2894,6 @@ internal fun OkouApp(
     val detailActions =
         captureWorkspacePageContent<@Composable () -> Unit> {
             {
-                if (
-                    !conversationMissing &&
-                        !stopPlacement.inline &&
-                        runActions?.currentRunId != null
-                )
-                    ConversationStopButton(runActions, stopPlacement, inline = false)
                 if (queueCount > 0) {
                     ConversationQueueButton(
                         queueCount,
@@ -3028,6 +3059,7 @@ internal fun OkouApp(
                     titleStyle =
                         if (useConversationTitleStyle) conversationTitleStyle
                         else MaterialTheme.typography.titleLarge,
+                    wrapTitle = licensesVisit != null,
                     onBack =
                         if (shareVisit != null) ::finishShare
                         else if (
@@ -3973,7 +4005,7 @@ internal fun OkouApp(
                                                     editorState = forYouEditorState,
                                                     wide = listWidth != null,
                                                     compactEditor = compactForYouEditor,
-                                                    stopPlacement = stopPlacement,
+                                                    workflowOverlay = workflowOverlay,
                                                     appBarHeight =
                                                         if (compactForYouEditor) 0.dp
                                                         else appBarHeight,
@@ -3991,7 +4023,7 @@ internal fun OkouApp(
                                                     composer = composer,
                                                     historyAvailable = !awaitingCreatedChat,
                                                     controls = runActions,
-                                                    stopPlacement = stopPlacement,
+                                                    workflowOverlay = workflowOverlay,
                                                     feedback =
                                                         conversationSnackbar.takeIf {
                                                             visibleConversationId == target.id &&
@@ -4021,6 +4053,21 @@ internal fun OkouApp(
                                                     actionOrgId = actionOrgId,
                                                     actionUserId = actionUserId,
                                                     shareVisit = shareVisit,
+                                                    onShareReply =
+                                                        if (
+                                                            workspaceReady &&
+                                                                listOwner
+                                                                    .conversationSharingAvailable
+                                                        ) {
+                                                            { replyId ->
+                                                                listOwner.shareConversation(
+                                                                    target.id,
+                                                                    replyId,
+                                                                )
+                                                            }
+                                                        } else null,
+                                                    shareReplyId = replyShare?.replyId,
+                                                    usageAuthorized = workspaceReady,
                                                     onFollowup =
                                                         if (
                                                             hasComposer && confirmedTarget != null
@@ -4040,6 +4087,9 @@ internal fun OkouApp(
                                                     onLink = ::openMessageLink,
                                                     onBrowserUnavailable =
                                                         ::reportBrowserUnavailable,
+                                                    onCopyFeedback = {
+                                                        copyFeedback.report(target.id, it)
+                                                    },
                                                     canOpenTriggerLink = ::canOpenTriggerLink,
                                                     linkFocusKey = linkFocusKey,
                                                     onLinkFocusRestored = {
@@ -4191,9 +4241,16 @@ internal fun OkouApp(
                                                                     ?.options,
                                                             actionOrgId = actionOrgId,
                                                             actionUserId = actionUserId,
+                                                            usageAuthorized = workspaceReady,
                                                             onBrowserUnavailable =
                                                                 ::reportBrowserUnavailable,
-                                                            stopPlacement = stopPlacement,
+                                                            onCopyFeedback = {
+                                                                copyFeedback.report(
+                                                                    provisionalId,
+                                                                    it,
+                                                                )
+                                                            },
+                                                            workflowOverlay = workflowOverlay,
                                                             feedback =
                                                                 conversationSnackbar.takeIf {
                                                                     visibleConversationId ==
@@ -4256,6 +4313,13 @@ internal fun OkouApp(
                                                 }
                                             }
                                         }
+                                    }
+                                    if (replyShare != null) {
+                                        ConversationShareSheet(
+                                            replyShare,
+                                            workspaceName,
+                                            onDone = ::finishShare,
+                                        )
                                     }
                                     if (shareVisit != null) {
                                         ConversationShareActions(
@@ -4339,7 +4403,7 @@ internal fun OkouApp(
                                                 attachmentPicker = attachmentPicker,
                                                 openUploadedAttachment = openComposerAttachment,
                                                 attachmentImages = chatArtifacts?.inlineImages,
-                                                stopPlacement = stopPlacement,
+                                                workflowOverlay = workflowOverlay,
                                                 appBarHeight = appBarHeight,
                                                 sendProjects =
                                                     list.projects.takeIf {
@@ -4377,19 +4441,38 @@ internal fun OkouApp(
                         SettingsDestination.DeveloperOptions -> developerOptionsPosition
                         else -> rememberScrollState()
                     }
+                val openSettingsPage: (SettingsDestination) -> Unit = { page ->
+                    restoreModelAccountsFailureId = null
+                    navigation = navigation.copy(settings = page, settingsReturnDirectly = false)
+                }
                 Column(Modifier.fillMaxSize()) {
                     detailBar()
-                    SettingsPage(scroll, progress = { settingsProgress(destination) }) { viewport ->
-                        settingsContent(
-                            destination,
-                            viewport,
-                            { page ->
-                                restoreModelAccountsFailureId = null
-                                navigation =
-                                    navigation.copy(settings = page, settingsReturnDirectly = false)
-                            },
-                            ::back,
-                        )
+                    when (destination) {
+                        SettingsDestination.OpenSourceLicenses ->
+                            OpenSourceLicensesList(checkNotNull(licensesVisit)) {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                openSettingsPage(SettingsDestination.OpenSourceLicenseDetail)
+                            }
+                        SettingsDestination.OpenSourceLicenseDetail -> {
+                            val visit = checkNotNull(licensesVisit)
+                            if (licenseDetail == null) {
+                                OpenSourceLicensesReadStatus(visit.result?.isFailure == true)
+                            } else {
+                                SettingsPage(scroll) {
+                                    OpenSourceLicenseDetail(
+                                        licenseDetail,
+                                        checkNotNull(visit.catalog),
+                                        snackbar,
+                                    )
+                                }
+                            }
+                        }
+                        else ->
+                            SettingsPage(scroll, progress = { settingsProgress(destination) }) {
+                                viewport ->
+                                settingsContent(destination, viewport, openSettingsPage, ::back)
+                            }
                     }
                 }
             }
@@ -4403,15 +4486,15 @@ internal fun OkouApp(
         Scaffold(
             modifier =
                 Modifier.fillMaxSize()
-                    .onGloballyPositioned { stopPlacement.contentCoordinates = it }
-                    .pointerInput(stopPlacement) {
+                    .onGloballyPositioned { workflowOverlay.contentCoordinates = it }
+                    .pointerInput(workflowOverlay) {
                         awaitEachGesture {
                             val down =
                                 awaitFirstDown(
                                     requireUnconsumed = false,
                                     pass = PointerEventPass.Initial,
                                 )
-                            stopPlacement.onContentPress(down.position)
+                            workflowOverlay.onContentPress(down.position)
                         }
                     },
             containerColor = MaterialTheme.colorScheme.background,

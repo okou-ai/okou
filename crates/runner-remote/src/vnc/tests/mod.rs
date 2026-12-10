@@ -46,7 +46,14 @@ async fn closed(h: &Harness) {
 #[tokio::test]
 async fn dispatcher_streams_fresh_png_and_geometry_then_balanced_input_and_close() {
     let mut h = Harness::new().await;
-    let resolve = h.resolve_for_run(h.run.id).await;
+    let access_event_id = uuid::Uuid::new_v4();
+    let resolve = h.resolve_with_audit(h.run.id, access_event_id).await;
+    let audit = h.api.mock_async(|when, then| {
+        when.method("POST").path(format!("/api/runners/runs/{}/remote-audit", h.run.id))
+            .json_body_includes(json!({"accessEventId":access_event_id,"connectionId":CONNECTION,"connectionKind":"vnc","success":true}).to_string())
+            .body_excludes(" secret ").body_excludes("geometry");
+        then.status(204);
+    }).await;
     let check = h.check("valid", 200).await;
     let started = h.start("shared").await;
     let session = started.session();
@@ -116,6 +123,7 @@ async fn dispatcher_streams_fresh_png_and_geometry_then_balanced_input_and_close
     resolve.assert_calls_async(1).await;
     check.assert_calls_async(1).await;
     h.run.shutdown().await;
+    audit.assert_calls_async(4).await;
 }
 
 #[tokio::test]

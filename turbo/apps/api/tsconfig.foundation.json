@@ -12,6 +12,7 @@
     "tsBuildInfoFile": "./.typecheck/foundation.tsbuildinfo"
   },
   "include": [
+    "src/signals/services/audit-event-sql.ts",
     "src/lib/browser-constants.ts",
     "src/lib/desktop-compatibility.json",
     "src/lib/desktop-compatibility.ts",
@@ -360,7 +361,6 @@
     "src/lib/run-events.ts",
     "src/signals/services/chat-event-row-read.service.ts",
     "src/signals/services/chat-event-snapshot-body.service.ts",
-    "src/lib/chat-event-snapshot-upgrade.ts",
     "src/signals/services/run-native-session.service.ts",
     "src/signals/services/usage-pack-upgrade-invoice-sql.ts",
     "src/signals/services/usage-pack-subscription-invoice-sql.ts",
@@ -384,6 +384,7 @@
     "src/lib/chat-search-bigram.ts",
     "src/signals/services/chat-user-message.service.ts",
     "src/signals/services/artifact-mention.service.ts",
+    "src/signals/services/workspace-mention.service.ts",
     "src/lib/generation-template-prompt.ts",
     "src/signals/services/user-template-data.service.ts",
     "src/signals/external/lark-official.ts",

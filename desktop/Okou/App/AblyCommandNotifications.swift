@@ -92,6 +92,12 @@ final class AblyCommandNotifications: CommandNotifications {
         continuation?.yield(.accessRevoked)
       }
     }
+    channel.subscribe(ApiConstants.computerUseWorkspacesChangedEvent) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        guard let self, generation == expected else { return }
+        continuation?.yield(.workspacesChanged)
+      }
+    }
     channel.on { [weak self] change in
       let state = change.current
       let message = change.reason?.message

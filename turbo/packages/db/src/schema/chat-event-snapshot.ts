@@ -72,7 +72,7 @@ export const chatEventSnapshots = pgTable(
       ),
       check(
         "chat_event_snapshots_archive_schema_version_check",
-        sql`${table.archiveSchemaVersion} IN (8, 9)`,
+        sql`${table.archiveSchemaVersion} = 9`,
       ),
       check(
         "chat_event_snapshots_terminal_cursor_check",

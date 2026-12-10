@@ -11,6 +11,8 @@ import {
   type WorkflowFileEntry,
   type WorkflowDetailResponse,
   type WorkflowSummary,
+  type WorkflowAccessUpdate,
+  type WorkflowAccess,
 } from "@okouai/api-contracts/contracts/workflows";
 import { getClientConfig, handleError } from "../core/client-factory";
 
@@ -202,4 +204,29 @@ export async function setWorkflowVisibility(
     result,
     `Failed to ${visibility === "public" ? "publish" : "unpublish"} workflow "${workflowId}"`,
   );
+}
+
+export async function getWorkflowAccess(
+  workflowId: string,
+): Promise<WorkflowAccess> {
+  const client = initClient(
+    workflowVisibilityContract,
+    await getClientConfig(),
+  );
+  const result = await client.getAccess({ params: { workflowId } });
+  if (result.status === 200) return result.body;
+  handleError(result, `Failed to read access for workflow "${workflowId}"`);
+}
+
+export async function setWorkflowAccess(
+  workflowId: string,
+  body: WorkflowAccessUpdate,
+): Promise<WorkflowAccess> {
+  const client = initClient(
+    workflowVisibilityContract,
+    await getClientConfig(),
+  );
+  const result = await client.updateAccess({ params: { workflowId }, body });
+  if (result.status === 200) return result.body;
+  handleError(result, `Failed to change sharing for workflow "${workflowId}"`);
 }

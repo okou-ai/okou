@@ -1,3 +1,5 @@
+import ai.okou.licenses.GenerateOpenSourceLicenses
+import ai.okou.licenses.mavenLicenseInputs
 import java.net.URI
 import java.util.Locale
 
@@ -168,13 +170,24 @@ tasks.withType<Test>().configureEach {
             require(shardIndex != null && shardCount != null && shardIndex in 0 until shardCount) {
                 "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
             }
+            val shardOverrides =
+                if (shardCount == 3) {
+                    // CI reports show these two Compose suites together add about 135 seconds
+                    // of test work to shard 1, the busiest shard under the class-name hash.
+                    mapOf(
+                        "ai.okou.android.OkouAppTest" to 0,
+                        "ai.okou.android.chat.ConversationRouteTest" to 0,
+                    )
+                } else {
+                    emptyMap()
+                }
             exclude { candidate ->
                 val path = candidate.path
                 // Keep test classes and their nested classes on the same shard.
                 val className = path.removeSuffix(".class").substringBefore('$').replace('/', '.')
-                !candidate.isDirectory &&
-                    path.endsWith(".class") &&
-                    Math.floorMod(className.hashCode(), shardCount) != shardIndex
+                val assignedShard =
+                    shardOverrides[className] ?: Math.floorMod(className.hashCode(), shardCount)
+                !candidate.isDirectory && path.endsWith(".class") && assignedShard != shardIndex
             }
         }
     }
@@ -182,37 +195,28 @@ tasks.withType<Test>().configureEach {
 
 room { schemaDirectory("$projectDir/schemas") }
 
-abstract class PrepareBrandFiles : DefaultTask() {
+abstract class PrepareBrandFonts : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val sourceFiles: ConfigurableFileCollection
 
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-    @get:Input abstract val fonts: Property<Boolean>
     @get:Inject abstract val fileSystem: FileSystemOperations
 
     @TaskAction
     fun prepare() {
         fileSystem.sync {
             from(sourceFiles)
-            into(outputDirectory.dir(if (fonts.get()) "font" else "licenses"))
+            into(outputDirectory.dir("font"))
             rename { if (it == "Geist.ttf") "geist.ttf" else it }
         }
     }
 }
 
 val generateBrandFonts =
-    tasks.register<PrepareBrandFiles>("generateBrandFonts") {
+    tasks.register<PrepareBrandFonts>("generateBrandFonts") {
         sourceFiles.from("../../ios/Okou/Resources/Fonts/Geist.ttf")
         outputDirectory.set(layout.buildDirectory.dir("generated/brand/res"))
-        fonts.set(true)
-    }
-
-val generateLicenseAssets =
-    tasks.register<PrepareBrandFiles>("generateLicenseAssets") {
-        sourceFiles.from(fileTree("../../ios/Okou/Resources/Fonts") { include("*-LICENSE.txt") })
-        outputDirectory.set(layout.buildDirectory.dir("generated/brand/assets"))
-        fonts.set(false)
     }
 
 androidComponents.onVariants { variant ->
@@ -228,10 +232,21 @@ androidComponents.onVariants { variant ->
         variant.outputs.single().outputFileName.set("app-release.apk")
     }
     variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
-    variant.sources.assets?.addGeneratedSourceDirectory(generateLicenseAssets) {
+    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val licenseInputs = mavenLicenseInputs(variant.runtimeConfiguration)
+    val generateOpenSourceLicenses =
+        tasks.register<GenerateOpenSourceLicenses>("generate${variantName}OpenSourceLicenses") {
+            runtime.set(licenseInputs)
+            licenses.set(rootProject.layout.projectDirectory.dir("gradle/licenses"))
+            bundledNotices.set(layout.projectDirectory.dir("src/main/assets/licenses"))
+            geistLicense.set(
+                layout.projectDirectory.file("../../ios/Okou/Resources/Fonts/Geist-LICENSE.txt"),
+            )
+            outputDirectory.set(layout.buildDirectory.dir("generated/licenses/${variant.name}"))
+        }
+    variant.sources.assets?.addGeneratedSourceDirectory(generateOpenSourceLicenses) {
         it.outputDirectory
     }
-    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
     val manifest =
         variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
     val applicationId = variant.applicationId

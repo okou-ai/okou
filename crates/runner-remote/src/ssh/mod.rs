@@ -244,6 +244,10 @@ impl SshRuntime {
                 &sessions,
             )
             .await;
+        let exit_code = match &result {
+            Ok(output::RemoteExit::Status { code }) => Some(*code),
+            _ => None,
+        };
         let failure = result.as_ref().err().copied();
         let observation = output.connection.finish(failure);
         let outcome = output.terminal(result);
@@ -277,12 +281,29 @@ impl SshRuntime {
         // The guest sees its terminal and EOF before any diagnostic API I/O.
         drop(writer);
         drop(lease);
-        if let Some(observation) = observation {
-            if let Ok(_permit) = Arc::clone(&self.reports).try_acquire_owned() {
-                self.authority.observe(run, connection, observation).await;
-            } else {
-                tracing::info!(run_id = %run, connection_id = %connection, "SSH observation report capacity exhausted");
+        let observation = observation.and_then(|observation| {
+            match Arc::clone(&self.reports).try_acquire_owned() {
+                Ok(permit) => Some((observation, permit)),
+                Err(_) => {
+                    tracing::info!(run_id = %run, connection_id = %connection, "SSH observation report capacity exhausted");
+                    None
+                }
             }
+        });
+        self.authority
+            .audit(crate::audit::Operation {
+                run,
+                connection,
+                kind: "ssh",
+                operation: "ssh.exec",
+                session: None,
+                access_event_id: output.connection.access_event_id,
+                success: exit_code == Some(0),
+                exit_code,
+            })
+            .await;
+        if let Some((observation, _permit)) = observation {
+            self.authority.observe(run, connection, observation).await;
         }
     }
 
@@ -317,6 +338,7 @@ impl SshRuntime {
             );
             output.connection.connecting = true;
             output.connection.created_at = Some(credential.created_at);
+            output.connection.access_event_id = credential.access_event_id;
             let transport = sessions
                 .pool
                 .acquire(
@@ -376,6 +398,7 @@ impl SshRuntime {
             })?;
         observation.trace.set(Stage::Authority, Progress::Passed);
         observation.created_at = Some(credential.created_at);
+        observation.access_event_id = credential.access_event_id;
         observation.diagnostic_generation = Some(credential.generation);
         observation.trace.route(match &credential.transport {
             authority::Transport::Direct => crate::diagnostics::trace::Route::Direct,
@@ -392,6 +415,7 @@ impl SshRuntime {
         let prepared = move |auth| PreparedCredential {
             created_at: credential.created_at,
             device_policy: credential.device_policy,
+            access_event_id: credential.access_event_id,
             host: credential.host,
             port: credential.port,
             username: credential.username,

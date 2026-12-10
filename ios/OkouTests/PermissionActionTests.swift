@@ -439,21 +439,40 @@ final class PermissionActionTests: XCTestCase {
     for status in [401, 403, 426] {
       var state = PermissionHTTPFixture.State()
       state.metadataStatus = status
-      let fixture = PermissionHTTPFixture(initial: state)
+      // The denial cancels the concurrent grant read, which may not have reached the server yet.
+      // Hold the denial until it has, and count each read where it arrives.
+      let reads = Mutex<[String]>([])
+      let grantRead = expectation(description: "Grant read reached the server")
+      grantRead.assertForOverFulfill = false
+      let denial = ModelResponseGate()
+      let fixture = PermissionHTTPFixture(initial: state) { request in
+        guard PermissionHTTPFixture.isPermissionRead(request), let path = request.url?.path else {
+          return
+        }
+        reads.withLock { $0.append(path) }
+        if path == "/api/connector-permissions" { grantRead.fulfill() }
+        if path == "/api/connector-catalog/gmail/permissions" { await denial.wait() }
+      }
       let conversation = makeConversation(fixture)
-      defer { conversation.close() }
+      defer {
+        denial.open()
+        conversation.close()
+      }
       conversation.setDetailVisible(true, owner: UUID())
       let card = conversation.permissionActions.card(try descriptor(fixture))
-      await card.loadIfNeeded()
+      let load = Task { await card.loadIfNeeded() }
+      await fulfillment(of: [grantRead], timeout: 3)
+      denial.open()
+      await load.value
       XCTAssertFalse(card.canConfirm)
       XCTAssertNil(card.snapshot)
       fixture.state.withLock { $0.metadataStatus = 200 }
       await card.loadIfNeeded()
       XCTAssertFalse(card.canConfirm)
-      assertPermissionReadCounts(fixture, count: 1)
+      assertPermissionReadCounts(reads.withLock { $0 }, count: 1)
       await card.refresh()
       XCTAssertTrue(card.canConfirm)
-      assertPermissionReadCounts(fixture, count: 2)
+      assertPermissionReadCounts(reads.withLock { $0 }, count: 2)
       XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
       XCTAssertTrue(fixture.state.withLock { $0.events.isEmpty })
     }
@@ -491,13 +510,19 @@ final class PermissionActionTests: XCTestCase {
   private func assertPermissionReadCounts(
     _ fixture: PermissionHTTPFixture, count: Int, file: StaticString = #filePath, line: UInt = #line
   ) {
-    let requests = fixture.state.withLock { $0.requests }
+    assertPermissionReadCounts(
+      fixture.state.withLock { $0.requests.map { $0.url!.path } }, count: count, file: file,
+      line: line)
+  }
+
+  private func assertPermissionReadCounts(
+    _ paths: [String], count: Int, file: StaticString = #filePath, line: UInt = #line
+  ) {
     for path in [
       "/api/connector-permissions",
       "/api/connector-catalog/gmail/permissions"
     ] {
-      XCTAssertEqual(
-        requests.filter { $0.url!.path == path }.count, count, path, file: file, line: line)
+      XCTAssertEqual(paths.filter { $0 == path }.count, count, path, file: file, line: line)
     }
   }
 }

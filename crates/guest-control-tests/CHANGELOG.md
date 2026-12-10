@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.12.293](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.292...guest-control-tests-v0.12.293) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
+## [0.12.292](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.291...guest-control-tests-v0.12.292) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
+## [0.12.291](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.290...guest-control-tests-v0.12.291) (2026-12-09)
+
+## [0.12.290](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.289...guest-control-tests-v0.12.290) (2026-12-09)
+
 ## [0.12.289](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.288...guest-control-tests-v0.12.289) (2026-12-09)
 
 ## [0.12.288](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.287...guest-control-tests-v0.12.288) (2026-12-09)

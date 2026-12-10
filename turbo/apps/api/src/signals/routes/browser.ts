@@ -7,20 +7,8 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
-import type { BrowserServiceError } from "../services/browser-error";
+import { browserErrorResponse as errorResponse } from "../services/browser-error";
 import { createBrowserGraph } from "../services/browser.service";
-
-function errorResponse(error: BrowserServiceError) {
-  return {
-    status: error.status,
-    body: {
-      error: {
-        message: error.message,
-        code: error.code,
-      },
-    },
-  };
-}
 
 function viewerModeError(tokenType: string, includeViewer: boolean) {
   return includeViewer && tokenType !== "session"
@@ -39,6 +27,7 @@ const runBrowserInput$ = computed((get) => {
   return {
     orgId: auth.orgId,
     userId: auth.userId,
+    includeLiveUrl: auth.tokenType === "session",
     ...("runId" in auth ? { runId: auth.runId } : {}),
   };
 });

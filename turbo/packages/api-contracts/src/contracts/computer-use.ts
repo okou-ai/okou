@@ -28,6 +28,10 @@ import {
   desktopShellResultSchema,
 } from "./desktop-shell-schemas";
 import { fileDownloadUrlSchema } from "./file-download";
+import {
+  hostWorkspaceTargetSchema,
+  workspaceSkillSchema,
+} from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { ApiError, apiErrorSchema } from "./errors";
 import {
@@ -156,6 +160,8 @@ const computerUseRuntimeBodySchema = object({
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
+  localPort: number().int().min(1).max(65535).nullable().optional(),
+  localToken: string().min(1).max(256).nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
@@ -937,5 +943,62 @@ export const computerUseSessionHostsContract = c.router({
       409: sessionHostCompleteConflictSchema,
     },
     summary: "Report a claimed command using the current Clerk session",
+  },
+  workspaces: {
+    method: "GET",
+    path: "/api/computer-use/hosts/:hostId/workspaces",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    responses: {
+      200: object({
+        personalSkillsHash: string().nullable(),
+        workspaces: array(hostWorkspaceTargetSchema),
+      }),
+      404: apiErrorSchema,
+      ...sessionHostResponses,
+    },
+    summary: "List active workspaces assigned to this computer-use host",
+  },
+  syncPersonalSkills: {
+    method: "PUT",
+    path: "/api/computer-use/hosts/:hostId/personal-skills",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema.extend({
+      skillsHash: string().min(1).max(128),
+      skills: array(workspaceSkillSchema).max(500),
+    }),
+    responses: {
+      200: object({
+        changed: boolean(),
+        revision: number().int().nonnegative(),
+      }),
+      400: apiErrorSchema,
+      404: apiErrorSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Synchronize host-level personal skills discovered on Desktop",
+  },
+  syncWorkspaceSkills: {
+    method: "PUT",
+    path: "/api/computer-use/hosts/:hostId/workspaces/:workspaceId/skills",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema.extend({
+      workspaceId: uuid(),
+    }),
+    body: sessionHostGenerationSchema.extend({
+      skillsHash: string().min(1).max(128),
+      skills: array(workspaceSkillSchema).max(500),
+    }),
+    responses: {
+      200: object({
+        changed: boolean(),
+        revision: number().int().nonnegative(),
+      }),
+      400: apiErrorSchema,
+      404: apiErrorSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Synchronize workspace-scoped skills discovered on Desktop",
   },
 });

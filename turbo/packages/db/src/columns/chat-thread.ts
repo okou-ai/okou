@@ -8,6 +8,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseHosts } from "../schema/computer-use-host";
+import { workspaces } from "../schema/workspace";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
 import type { ChatThreadWorkspaceColumn } from "@okouai/db/jsonb-contracts/chat-thread";
 
@@ -64,26 +65,17 @@ export function chatThreadColumns() {
       { onDelete: "set null" },
     ),
     /**
-     * Whether this thread may use Okou's managed cloud browser.
-     * Mutually exclusive with computerUseHostId at application boundaries.
-     */
-    cloudBrowserEnabled: boolean("cloud_browser_enabled")
-      .default(false)
-      .notNull(),
-    /**
      * Desktop connection (`connectionId`) and local folder path (`path`)
      * recording where this thread's work lives. Location only; grants no device
      * access authorization.
      */
     workspace: jsonb("workspace").$type<ChatThreadWorkspaceColumn>(),
-    /** Retired columns retained until post-release API drain contraction. */
-    workspaceConnectionId: uuid("workspace_connection_id").references(
+    workspaceId: uuid("workspace_id").references(
       () => {
-        return computerUseHosts.id;
+        return workspaces.id;
       },
       { onDelete: "set null" },
     ),
-    workspacePath: text("workspace_path"),
     /**
      * Timestamp at which the user pinned this thread to the top of the sidebar.
      * NULL means unpinned. Pinned threads sort above unpinned; pinOrder controls

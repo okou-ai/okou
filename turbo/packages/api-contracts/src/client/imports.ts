@@ -106,6 +106,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "audit-events",
+    contracts: ["auditEventsContract"],
+    bindings: [],
+  },
+  {
     module: "auth",
     contracts: ["authContract"],
     bindings: [],
@@ -667,6 +672,7 @@ export const clientContractImportManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGmailSendQueueContract",
       "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
@@ -1599,6 +1605,16 @@ export const clientContractImportManifest = [
         source: "validators/realtime",
         imported: "walletChangedPayloadSchema",
       },
+      {
+        name: "workspaceSkillsChangedEvent",
+        source: "validators/workspaces",
+        imported: "workspaceSkillsChangedEvent",
+      },
+      {
+        name: "workspacesChangedEvent",
+        source: "validators/workspaces",
+        imported: "workspacesChangedEvent",
+      },
     ],
   },
   {
@@ -1650,6 +1666,16 @@ export const clientContractImportManifest = [
   {
     module: "run-wss",
     contracts: ["runWssContract"],
+    bindings: [],
+  },
+  {
+    module: "runner-browser",
+    contracts: ["runnerBrowserContract"],
+    bindings: [],
+  },
+  {
+    module: "runner-remote-audit",
+    contracts: ["runnerRemoteAuditContract"],
     bindings: [],
   },
   {
@@ -2017,6 +2043,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "usage-subscription-tokens",
+    contracts: ["usageSubscriptionTokensContract"],
+    bindings: [],
+  },
+  {
     module: "user-export",
     contracts: ["userExportContract"],
     bindings: [],
@@ -2337,6 +2368,57 @@ export const clientContractImportManifest = [
         name: "workflowImportSourceSchema",
         source: "contracts/workflow-import-source",
         imported: "workflowImportSourceSchema",
+      },
+    ],
+  },
+  {
+    module: "workspaces",
+    contracts: ["workspacesContract"],
+    bindings: [
+      {
+        name: "hostWorkspaceTargetSchema",
+        source: "validators/workspaces",
+        imported: "hostWorkspaceTargetSchema",
+      },
+      {
+        name: "workspaceFileEntryKindSchema",
+        source: "validators/workspaces",
+        imported: "workspaceFileEntryKindSchema",
+      },
+      {
+        name: "workspaceFileSearchItemSchema",
+        source: "validators/workspaces",
+        imported: "workspaceFileSearchItemSchema",
+      },
+      {
+        name: "workspaceFileSearchResponseSchema",
+        source: "validators/workspaces",
+        imported: "workspaceFileSearchResponseSchema",
+      },
+      {
+        name: "workspaceLocalConnectionSchema",
+        source: "validators/workspaces",
+        imported: "workspaceLocalConnectionSchema",
+      },
+      {
+        name: "workspaceNameSchema",
+        source: "validators/workspaces",
+        imported: "workspaceNameSchema",
+      },
+      {
+        name: "workspaceSkillSchema",
+        source: "validators/workspaces",
+        imported: "workspaceSkillSchema",
+      },
+      {
+        name: "workspaceSkillScopeSchema",
+        source: "validators/workspaces",
+        imported: "workspaceSkillScopeSchema",
+      },
+      {
+        name: "workspaceSummarySchema",
+        source: "validators/workspaces",
+        imported: "workspaceSummarySchema",
       },
     ],
   },

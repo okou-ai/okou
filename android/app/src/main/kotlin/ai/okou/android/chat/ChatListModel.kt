@@ -16,6 +16,7 @@ import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.settings.ModelEffort
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -166,7 +167,6 @@ data class ChatListUiState(
     internal val listRefreshFailureOrder: Long? = null,
     val confirmedAt: Long? = null,
     val source: ChatListSource? = null,
-    val cacheUnavailable: Boolean = false,
     val projectList: ProjectListUiState = ProjectListUiState(),
     val indicators: Indicators? = null,
     internal val draftThreadIds: Set<String>? = null,
@@ -203,9 +203,6 @@ data class ChatListUiState(
 
     val projectsSource: ChatListSource?
         get() = projectList.source
-
-    val projectCacheUnavailable: Boolean
-        get() = projectList.cacheUnavailable
 
     val renamingProjectId: String?
         get() = projectList.renamingId
@@ -417,6 +414,7 @@ class ChatListModel(
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
     private val shareService: ConversationShareService? = null,
+    runUsageService: ConversationRunUsageService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -430,8 +428,14 @@ class ChatListModel(
     internal val remoteDeviceChanges = deviceChanges.asSharedFlow()
     private val walletChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val walletInvalidations = walletChanges.asSharedFlow()
+    private val bankingChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val bankingInvalidations = bankingChanges.asSharedFlow()
     private val connectorAccessChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val connectorAccessInvalidations = connectorAccessChanges.asSharedFlow()
+    private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val mailDraftInvalidations = mailChanges.asSharedFlow()
+    private val browserChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val browserSessionInvalidations = browserChanges.asSharedFlow()
     private val modelChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val modelInvalidations = modelChanges.asSharedFlow()
     private val readMutations =
@@ -468,9 +472,13 @@ class ChatListModel(
             canConfirmCachedRead = { id, confirmation ->
                 mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
             },
+            runUsageService = runUsageService,
+            usageAuthorized = remoteAccessVerified,
         )
     private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
     internal val shareVisit = mutableShareVisit.asStateFlow()
+    internal val conversationSharingAvailable: Boolean
+        get() = shareService != null && current() && remoteAccessVerified()
 
     private fun shareHistory(threadId: String): HistoryTranscript? =
         history.uiState.value
@@ -480,15 +488,14 @@ class ChatListModel(
             ?.transcript
 
     internal fun canShareConversation(threadId: String): Boolean {
-        if (shareService == null || !current() || !remoteAccessVerified()) return false
+        if (!conversationSharingAvailable) return false
         val transcript = shareHistory(threadId) ?: return false
         return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
     }
 
-    internal fun shareConversation(threadId: String) {
-        val service = shareService ?: return
-        if (!canShareConversation(threadId)) return
-        mutableShareVisit.value?.close()
+    internal fun shareConversation(threadId: String, replyId: String? = null): Boolean {
+        val service = shareService ?: return false
+        if (mutableShareVisit.value != null || !canShareConversation(threadId)) return false
         val visit =
             ConversationShareVisit(
                 threadId,
@@ -502,9 +509,11 @@ class ChatListModel(
                         artifactChanges.emit(ChatChanges(artifactThreads = setOf(threadId)))
                     }
                 },
+                replyId = replyId,
             )
         mutableShareVisit.value = visit
         visit.prepare()
+        return true
     }
 
     internal fun closeConversationShare(visit: ConversationShareVisit) {
@@ -515,6 +524,7 @@ class ChatListModel(
 
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
+    private var persistedCacheEpoch: Long? = null
     private val projection = ChatListProjection()
     private val modelEdits =
         ChatModelEditOwner(
@@ -681,9 +691,24 @@ class ChatListModel(
                 if (changes.resync || changes.forYou) invalidateForYou()
                 if (changes.resync || changes.remoteDevices) deviceChanges.tryEmit(Unit)
                 if (changes.resync || changes.wallet) walletChanges.tryEmit(Unit)
+                if (changes.resync || changes.bankingAccess) bankingChanges.tryEmit(Unit)
                 if (changes.resync || changes.connectorAccountAccess)
                     connectorAccessChanges.tryEmit(Unit)
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
+                if (changes.resync || changes.browserSessionThreads.isNotEmpty()) {
+                    if (!browserChanges.tryEmit(changes)) {
+                        viewModelScope.launch { browserChanges.emit(changes) }
+                    }
+                }
+                if (
+                    changes.resync ||
+                        changes.mailDraftIds.isNotEmpty() ||
+                        changes.mailConnectorSlugs.isNotEmpty()
+                ) {
+                    if (!mailChanges.tryEmit(changes)) {
+                        viewModelScope.launch { mailChanges.emit(changes) }
+                    }
+                }
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()
@@ -780,17 +805,23 @@ class ChatListModel(
     private suspend fun persistChats(saved: CachedChats): CachedChats = writes.withLock {
         requireCurrent()
         try {
-            val written = cache.save(saved.checkpoint, saved.confirmedAt)
-            val disk = if (!written) cache.load() else null
+            val savedEpoch = cache.saveWithEpoch(saved.checkpoint, saved.confirmedAt)
+            if (savedEpoch != null) {
+                requireCurrent()
+                persistedCacheEpoch = savedEpoch
+                return@withLock saved
+            }
+            val disk = cache.load()
             requireCurrent()
-            mutable.value = mutable.value.copy(cacheUnavailable = false)
-            if (disk != null && disk.checkpoint.cursor.seqId > saved.checkpoint.cursor.seqId) disk
-            else saved
+            val newer = disk?.takeIf { it.checkpoint.cursor.seqId > saved.checkpoint.cursor.seqId }
+            persistedCacheEpoch = newer?.databaseEpoch
+            newer ?: saved
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             requireCurrent()
-            mutable.value = mutable.value.copy(cacheUnavailable = true)
+            persistedCacheEpoch = null
+            Log.w("ChatListModel", "Could not save the chat list cache")
             saved
         }
     }
@@ -1461,6 +1492,7 @@ class ChatListModel(
                 requireCurrent()
                 val state = mutable.value
                 confirmed = saved
+                persistedCacheEpoch = saved.databaseEpoch
                 projection.restore(saved.checkpoint, rows)
                 publishRows(
                     state.copy(confirmedAt = saved.confirmedAt, source = ChatListSource.Cache),
@@ -1469,7 +1501,10 @@ class ChatListModel(
                 throw cancelled
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (current()) mutable.value = mutable.value.copy(cacheUnavailable = true)
+                if (current()) {
+                    persistedCacheEpoch = null
+                    Log.w("ChatListModel", "Could not read the chat list cache")
+                }
             }
         }
         restoreJob = chatRestore
@@ -1757,7 +1792,7 @@ class ChatListModel(
         requireCurrent()
         val refreshed = CachedChats(checkpoint, wallMillis())
         val saved =
-            if (!result.changed && previous != null && !mutable.value.cacheUnavailable) {
+            if (!result.changed && previous != null && persistedCacheEpoch == cache.databaseEpoch) {
                 refreshed.also {
                     if (it.confirmedAt != previous.confirmedAt) chatConfirmationWrites.trySend(it)
                 }

@@ -84,3 +84,36 @@ export const mailDraftBatches = pgTable(
     return [index("idx_mail_draft_batches_chat_thread").on(table.chatThreadId)];
   },
 );
+
+/**
+ * Fire-and-forget outbound Gmail send queue. Rows are deleted atomically when
+ * picked by the minute cron so sends are paced per Gmail account without retry.
+ */
+export const gmailSendQueue = pgTable(
+  "gmail_send_queue",
+  {
+    id: uuid("id").primaryKey(),
+    mailDraftId: uuid("mail_draft_id")
+      .references(
+        () => {
+          return mailDrafts.id;
+        },
+        { onDelete: "cascade" },
+      )
+      .notNull(),
+    connectorId: uuid("connector_id").notNull(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => {
+    return [
+      uniqueIndex("gmail_send_queue_mail_draft_unique").on(table.mailDraftId),
+      index("idx_gmail_send_queue_connector_created").on(
+        table.connectorId,
+        table.createdAt,
+        table.id,
+      ),
+    ];
+  },
+);

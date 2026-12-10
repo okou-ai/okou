@@ -1,9 +1,11 @@
 import { command, computed, state } from "ccstate";
 import { usageRecordContract } from "@okouai/api-contracts/client/usage-record";
+import { usageSubscriptionTokensContract } from "@okouai/api-contracts/client/usage-subscription-tokens";
 import type {
   UsageRecordRange,
   UsageRecordResponse,
 } from "@okouai/api-contracts/contracts/usage-record";
+import type { UsageSubscriptionTokensResponse } from "@okouai/api-contracts/contracts/usage-subscription-tokens";
 import { usageMembersContract } from "@okouai/api-contracts/client/usage";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
@@ -13,6 +15,7 @@ import { resetSignal } from "../../utils.ts";
 export type CreditBalanceTab = "mine" | "team";
 
 const creditBalanceTabState$ = state<CreditBalanceTab>("mine");
+const hoveredSubscriptionTokenBucketKeyState$ = state<string | null>(null);
 const usagePackMembersDialogOpenState$ = state(false);
 const usagePackMemberAdditionsExpandedMemberIdState$ = state<string | null>(
   null,
@@ -26,6 +29,17 @@ export const creditBalanceTab$ = computed((get) => {
 export const setCreditBalanceTab$ = command(
   ({ set }, tab: CreditBalanceTab) => {
     set(creditBalanceTabState$, tab);
+    set(hoveredSubscriptionTokenBucketKeyState$, null);
+  },
+);
+
+export const hoveredSubscriptionTokenBucketKey$ = computed((get) => {
+  return get(hoveredSubscriptionTokenBucketKeyState$);
+});
+
+export const setHoveredSubscriptionTokenBucketKey$ = command(
+  ({ set }, bucketKey: string | null) => {
+    set(hoveredSubscriptionTokenBucketKeyState$, bucketKey);
   },
 );
 
@@ -115,6 +129,7 @@ export const teamUsageRange$ = computed((get) => {
 
 export const setMyUsageRange$ = command(({ set }, range: UsageRecordRange) => {
   set(myUsageRangeState$, range);
+  set(hoveredSubscriptionTokenBucketKeyState$, null);
   set(resetMyUsageRecordPages$);
 });
 
@@ -179,6 +194,23 @@ export const myUsageRecordAsync$ = computed(async (get) => {
     ],
   };
 });
+
+export const mySubscriptionTokenUsageAsync$ = computed(
+  async (get): Promise<UsageSubscriptionTokensResponse> => {
+    get(usageRecordReload$);
+    const query = get(myUsageRecordQuery$);
+    const result = await accept(
+      query.createClient(usageSubscriptionTokensContract).get({
+        query: {
+          range: query.range,
+          tz: query.timeZone,
+        },
+      }),
+      [200],
+    );
+    return result.body;
+  },
+);
 
 export const loadMoreUsageRecord$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {

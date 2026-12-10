@@ -1,27 +1,62 @@
-use guest_contracts::storage_files::INPUT_MAGIC;
 use guest_contracts::storage_resources::{
     StorageControlTimingMetadata, StorageResourceAvailability, StorageResourceUsage,
 };
-use sandbox::{StorageManifestGuestTiming, StorageManifestRequestTiming, StorageManifestResources};
+use sandbox::{
+    StorageManifestGuestTiming, StorageManifestPayload, StorageManifestRequestTiming,
+    StorageManifestResources,
+};
 use std::io;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use guest_control_proto::{
     ExecTermination, MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT, RawMessage,
-    decode_guest_storage_manifest_result, encode_guest_storage_manifest_request_frame_into,
-    encode_guest_storage_manifest_request_frame_prefix_into,
+    decode_guest_storage_manifest_result, encode_guest_storage_manifest_next_request_frame_into,
+    encode_guest_storage_manifest_next_request_frame_parts,
+    encode_guest_storage_manifest_request_frame_into,
+    encode_guest_storage_manifest_request_frame_parts,
 };
+use tokio::sync::oneshot;
+use tokio::time;
 
-use crate::connection::OutboundFrame;
+use crate::connection::{
+    OutboundFrame, PendingRequestGuard, RequestBudget, Shared, await_pending_response,
+    mark_pending_normal_operation_possible_guest_write, register_pending_normal_response,
+    request_timeout_error, write_request_frame_with_builder_and_progress,
+};
 use crate::helper_output::owned_capture;
 use crate::protocol_error;
+use crate::request_progress::RequestWriteProgress;
 use crate::{
     FrameWriteObserver, GuestControlClient, normal_request_on_shared_with_timing_frame_builder,
     normal_request_on_shared_with_write_observer_frame_builder, validate_fixed_helper_response,
 };
 
 const TERMINAL_MSG_TYPES: &[u8] = &[MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT];
-const BORROWED_STORAGE_FRAME_MIN_BYTES: usize = 4 * 1024 * 1024;
+const PIPELINE_ABORT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// One batch in a bounded 1-deep pipelined guest storage-manifest sequence.
+pub struct GuestStorageManifestPipelineRequest<'a> {
+    /// Canonical JSON or validated vectored binary storage-files input.
+    pub payload: StorageManifestPayload<'a>,
+    /// Run identity exposed to the guest helper.
+    pub run_id: &'a str,
+    /// Absolute guest runtime directory exposed to the guest helper.
+    pub runtime_dir: &'a str,
+    /// Guest-side helper timeout in milliseconds.
+    pub process_timeout_ms: u32,
+    /// Host end-to-end budget covering frame write and terminal response wait.
+    pub request_timeout: Duration,
+}
+
+/// Terminal outcome and host-measured duration for one pipelined batch.
+pub struct GuestStorageManifestPipelineOutcome {
+    /// Decoded helper result or transport/protocol error.
+    pub result: io::Result<GuestStorageManifestResult>,
+    /// Elapsed wall time anchored right before this batch's request write
+    /// through result decode (at least `guest_duration_ms` when available).
+    pub duration: Duration,
+}
 
 /// Owned result of the fixed guest storage-manifest helper.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -120,7 +155,7 @@ impl GuestControlClient {
         })
     }
 
-    /// Apply canonical manifest bytes through the fixed guest storage helper.
+    /// Apply a bounded canonical manifest or vectored binary payload through the fixed guest storage helper.
     ///
     /// The guest chooses the executable, argument, identity, containment, and
     /// output bounds. `request_timeout` covers request encoding/write and the
@@ -128,14 +163,14 @@ impl GuestControlClient {
     /// after the write boundary makes the connection non-parkable.
     pub async fn guest_storage_manifest(
         &self,
-        manifest_json: &[u8],
+        payload: StorageManifestPayload<'_>,
         run_id: &str,
         runtime_dir: &str,
         process_timeout_ms: u32,
         request_timeout: Duration,
     ) -> io::Result<GuestStorageManifestResult> {
         self.guest_storage_manifest_inner(
-            manifest_json,
+            payload,
             run_id,
             runtime_dir,
             process_timeout_ms,
@@ -153,7 +188,7 @@ impl GuestControlClient {
     /// normal-operation ownership, result, or partial-write cancellation policy.
     pub async fn guest_storage_manifest_with_timing(
         &self,
-        manifest_json: &[u8],
+        payload: StorageManifestPayload<'_>,
         run_id: &str,
         runtime_dir: &str,
         process_timeout_ms: u32,
@@ -162,7 +197,7 @@ impl GuestControlClient {
     ) -> io::Result<GuestStorageManifestResult> {
         *timing = StorageManifestRequestTiming::default();
         self.guest_storage_manifest_inner(
-            manifest_json,
+            payload,
             run_id,
             runtime_dir,
             process_timeout_ms,
@@ -174,46 +209,26 @@ impl GuestControlClient {
 
     async fn guest_storage_manifest_inner(
         &self,
-        manifest_json: &[u8],
+        payload: StorageManifestPayload<'_>,
         run_id: &str,
         runtime_dir: &str,
         process_timeout_ms: u32,
         request_timeout: Duration,
         mut timing: Option<&mut StorageManifestRequestTiming>,
     ) -> io::Result<GuestStorageManifestResult> {
+        let request = GuestStorageManifestPipelineRequest {
+            payload,
+            run_id,
+            runtime_dir,
+            process_timeout_ms,
+            request_timeout,
+        };
         let response = normal_request_on_shared_with_timing_frame_builder(
             &self.shared,
             TERMINAL_MSG_TYPES,
             request_timeout,
             FrameWriteObserver::noop(),
-            |seq| {
-                let mut frame = Vec::new();
-                let suffix = if manifest_json.len() >= BORROWED_STORAGE_FRAME_MIN_BYTES
-                    && manifest_json.starts_with(INPUT_MAGIC)
-                {
-                    encode_guest_storage_manifest_request_frame_prefix_into(
-                        &mut frame,
-                        seq,
-                        process_timeout_ms,
-                        run_id,
-                        runtime_dir,
-                        manifest_json,
-                    )
-                    .map_err(protocol_error::invalid_input)?
-                } else {
-                    encode_guest_storage_manifest_request_frame_into(
-                        &mut frame,
-                        seq,
-                        process_timeout_ms,
-                        run_id,
-                        runtime_dir,
-                        manifest_json,
-                    )
-                    .map_err(protocol_error::invalid_input)?;
-                    &[]
-                };
-                Ok(OutboundFrame::bytes(frame, suffix))
-            },
+            |seq| build_storage_manifest_frame(seq, None, &request),
             timing.as_deref_mut().map(|timing| &mut timing.host),
         )
         .await?;
@@ -224,6 +239,291 @@ impl GuestControlClient {
             timing.host.result_decode = Some(started.elapsed());
         }
         result
+    }
+
+    /// Apply a sequence of bounded storage manifests in order using bounded
+    /// 1-deep pipelining (`0x18` for the first batch, `0x2A` for each successor).
+    ///
+    /// At most two batches are in flight at any time (`active = i`,
+    /// `prefetched = i + 1`). Each returned outcome anchors `duration` right
+    /// before that batch's request write through result decode so
+    /// `duration >= guest_duration_ms`.
+    ///
+    /// Stops at the first transport/protocol error or non-zero helper exit.
+    /// If a predecessor receives a terminal failure reply while its successor
+    /// was already sent, the successor's terminal reply is drained so the
+    /// normal-operation tracker returns to `Idle` and the connection remains
+    /// parkable. If writing a successor fails, the already-transmitted
+    /// predecessor is still awaited before returning.
+    pub async fn guest_storage_manifest_pipeline(
+        &self,
+        requests: &[GuestStorageManifestPipelineRequest<'_>],
+        timings: &mut [StorageManifestRequestTiming],
+    ) -> Vec<GuestStorageManifestPipelineOutcome> {
+        for timing in timings.iter_mut() {
+            *timing = StorageManifestRequestTiming::default();
+        }
+        let Some(first_request) = requests.first() else {
+            return Vec::new();
+        };
+
+        let mut outcomes = Vec::with_capacity(requests.len());
+        let first =
+            match send_pipeline_batch(&self.shared, 0, first_request, None, timings.first_mut())
+                .await
+            {
+                Ok(inflight) => inflight,
+                Err((error, duration)) => {
+                    outcomes.push(GuestStorageManifestPipelineOutcome {
+                        result: Err(error),
+                        duration,
+                    });
+                    return outcomes;
+                }
+            };
+
+        let mut active = Some(first);
+        let mut prefetched: Option<InFlightStorageBatch> = None;
+
+        while let Some(current) = active.take() {
+            let next_idx = current.index + 1;
+            let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
+            if prefetched.is_none()
+                && let Some(next_req) = requests.get(next_idx)
+            {
+                match send_pipeline_batch(
+                    &self.shared,
+                    next_idx,
+                    next_req,
+                    Some(current.seq),
+                    timings.get_mut(next_idx),
+                )
+                .await
+                {
+                    Ok(next_inflight) => prefetched = Some(next_inflight),
+                    Err(error) => prefetch_write_error = Some(error),
+                }
+            }
+
+            let current_idx = current.index;
+            let Some(current_req) = requests.get(current_idx) else {
+                break;
+            };
+            let (outcome, received_wire_reply) =
+                finish_pipeline_batch(current, current_req.run_id, timings.get_mut(current_idx))
+                    .await;
+            let succeeded = matches!(
+                &outcome.result,
+                Ok(result) if result.termination == ExecTermination::Exited { exit_code: 0 }
+            );
+            outcomes.push(outcome);
+
+            if !succeeded {
+                if received_wire_reply
+                    && let Some(next) = prefetched.take()
+                    && let Ok(drain_budget) =
+                        RequestBudget::new(next.request_timeout.min(PIPELINE_ABORT_DRAIN_TIMEOUT))
+                {
+                    // Guest aborts the already-queued successor without spawning
+                    // a helper; draining that MSG_ERROR completes
+                    // NormalOperationToken[i+1] so the connection returns to
+                    // Idle while bounding any stalled-peer wait to 5 seconds.
+                    let _ = await_pending_response(next.rx, &drain_budget).await;
+                }
+                break;
+            }
+
+            if let Some((error, duration)) = prefetch_write_error {
+                outcomes.push(GuestStorageManifestPipelineOutcome {
+                    result: Err(error),
+                    duration,
+                });
+                break;
+            }
+
+            if let Some(mut next) = prefetched.take() {
+                // Batch `next` only starts its Guest execution timer when
+                // predecessor `current` finishes, so give `next` its full
+                // response-wait budget from promotion rather than prefetch time.
+                match RequestBudget::new(next.request_timeout) {
+                    Ok(promoted_budget) => {
+                        next.budget = promoted_budget;
+                        active = Some(next);
+                    }
+                    Err(error) => {
+                        outcomes.push(GuestStorageManifestPipelineOutcome {
+                            result: Err(error),
+                            duration: next.write_started.elapsed(),
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+
+        outcomes
+    }
+}
+
+struct InFlightStorageBatch {
+    index: usize,
+    seq: u32,
+    request_timeout: Duration,
+    budget: RequestBudget,
+    rx: oneshot::Receiver<RawMessage>,
+    _pending_guard: PendingRequestGuard,
+    write_started: Instant,
+    response_wait_started: Instant,
+}
+
+fn build_storage_manifest_frame<'a>(
+    seq: u32,
+    after_seq: Option<u32>,
+    request: &GuestStorageManifestPipelineRequest<'a>,
+) -> io::Result<OutboundFrame<'a>> {
+    match (after_seq, request.payload) {
+        (None, StorageManifestPayload::Json(manifest_json)) => {
+            let mut frame = Vec::new();
+            encode_guest_storage_manifest_request_frame_into(
+                &mut frame,
+                seq,
+                request.process_timeout_ms,
+                request.run_id,
+                request.runtime_dir,
+                manifest_json,
+            )
+            .map_err(protocol_error::invalid_input)?;
+            Ok(OutboundFrame::bytes(frame))
+        }
+        (None, StorageManifestPayload::Binary(input)) => {
+            encode_guest_storage_manifest_request_frame_parts(
+                seq,
+                request.process_timeout_ms,
+                request.run_id,
+                request.runtime_dir,
+                input,
+            )
+            .map(OutboundFrame::StorageManifest)
+            .map_err(protocol_error::invalid_input)
+        }
+        (Some(after_seq), StorageManifestPayload::Json(manifest_json)) => {
+            let mut frame = Vec::new();
+            encode_guest_storage_manifest_next_request_frame_into(
+                &mut frame,
+                seq,
+                after_seq,
+                request.process_timeout_ms,
+                request.run_id,
+                request.runtime_dir,
+                manifest_json,
+            )
+            .map_err(protocol_error::invalid_input)?;
+            Ok(OutboundFrame::bytes(frame))
+        }
+        (Some(after_seq), StorageManifestPayload::Binary(input)) => {
+            encode_guest_storage_manifest_next_request_frame_parts(
+                seq,
+                after_seq,
+                request.process_timeout_ms,
+                request.run_id,
+                request.runtime_dir,
+                input,
+            )
+            .map(OutboundFrame::StorageManifest)
+            .map_err(protocol_error::invalid_input)
+        }
+    }
+}
+
+async fn send_pipeline_batch<'a>(
+    shared: &Arc<Shared>,
+    index: usize,
+    request: &GuestStorageManifestPipelineRequest<'a>,
+    after_seq: Option<u32>,
+    mut timing: Option<&mut StorageManifestRequestTiming>,
+) -> Result<InFlightStorageBatch, (io::Error, Duration)> {
+    let write_started = Instant::now();
+    let budget = match RequestBudget::new(request.request_timeout) {
+        Ok(budget) => budget,
+        Err(error) => return Err((error, write_started.elapsed())),
+    };
+    let setup_started = timing.as_ref().map(|_| Instant::now());
+    let registration = register_pending_normal_response(shared, TERMINAL_MSG_TYPES);
+    if let (Some(timing), Some(started)) = (timing.as_deref_mut(), setup_started) {
+        timing.host.setup = Some(started.elapsed());
+    }
+    let (rx, pending_guard) = match registration {
+        Ok(registered) => registered,
+        Err(error) => return Err((error, write_started.elapsed())),
+    };
+
+    let route_id = pending_guard.route_id();
+    let seq = route_id.wire_seq();
+    let progress = RequestWriteProgress::default();
+    let write_result = time::timeout_at(
+        budget.deadline(),
+        write_request_frame_with_builder_and_progress(
+            shared,
+            seq,
+            |seq| build_storage_manifest_frame(seq, after_seq, request),
+            &budget,
+            || mark_pending_normal_operation_possible_guest_write(shared, route_id),
+            &progress,
+            timing.map(|timing| &mut timing.host),
+        ),
+    )
+    .await
+    .map_err(|_| request_timeout_error(progress.timeout_stage(), budget.timeout()))
+    .and_then(|res| res);
+
+    if let Err(error) = write_result {
+        return Err((error, write_started.elapsed()));
+    }
+
+    let response_wait_started = Instant::now();
+    Ok(InFlightStorageBatch {
+        index,
+        seq,
+        request_timeout: request.request_timeout,
+        budget,
+        rx,
+        _pending_guard: pending_guard,
+        write_started,
+        response_wait_started,
+    })
+}
+
+async fn finish_pipeline_batch(
+    inflight: InFlightStorageBatch,
+    run_id: &str,
+    mut timing: Option<&mut StorageManifestRequestTiming>,
+) -> (GuestStorageManifestPipelineOutcome, bool) {
+    let response = await_pending_response(inflight.rx, &inflight.budget).await;
+    if let Some(timing) = timing.as_deref_mut() {
+        timing.host.response_wait = Some(inflight.response_wait_started.elapsed());
+    }
+    match response {
+        Ok(response) => {
+            let decode_started = timing.as_ref().map(|_| Instant::now());
+            let result = decode_storage_manifest_response(response, run_id, timing.as_deref_mut());
+            if let (Some(timing), Some(started)) = (timing, decode_started) {
+                timing.host.result_decode = Some(started.elapsed());
+            }
+            (
+                GuestStorageManifestPipelineOutcome {
+                    result,
+                    duration: inflight.write_started.elapsed(),
+                },
+                true,
+            )
+        }
+        Err(error) => (
+            GuestStorageManifestPipelineOutcome {
+                result: Err(error),
+                duration: inflight.write_started.elapsed(),
+            },
+            false,
+        ),
     }
 }
 

@@ -29,9 +29,17 @@
         <item quantity="one">%d step</item>
         <item quantity="other">%d steps</item>
     </plurals>
-    <string name="conversation_reply_actions">Reply actions</string>
+    <string name="conversation_share_reply">Share reply</string>
+    <string name="conversation_credit_usage">Credit usage</string>
+    <string name="conversation_total_credits">Total credits</string>
+    <string name="conversation_usage_avatar">Avatar</string>
+    <string name="conversation_usage_data_search">Data Search</string>
+    <string name="conversation_usage_image_recognition">Image Recognition</string>
+    <string name="conversation_usage_translation">Translation</string>
+    <string name="conversation_usage_unspecified">Usage</string>
     <string name="conversation_copy_reply">Copy reply</string>
     <string name="conversation_reply_copied">Reply copied</string>
+    <string name="conversation_reply_copy_failed">Couldn’t copy reply.</string>
     <string name="conversation_queue">Queue</string>
     <string name="conversation_queue_automation">Workflow automation</string>
     <string name="conversation_skip_automation">Skip this automation</string>

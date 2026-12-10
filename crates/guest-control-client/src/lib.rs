@@ -126,7 +126,10 @@ pub use exec_operation::{
 pub use file::{COPY_FILE_STREAM_MAX_BYTES, CopyFileOptions, CopyFileResult, WriteFileEntry};
 pub use guest_dns_readiness::GuestDnsReadinessResult;
 pub use guest_state_restore::GuestStateRestoreResult;
-pub use guest_storage_manifest::GuestStorageManifestResult;
+pub use guest_storage_manifest::{
+    GuestStorageManifestPipelineOutcome, GuestStorageManifestPipelineRequest,
+    GuestStorageManifestResult,
+};
 pub use home_drive_mount::HomeDriveMountResult;
 pub use operation_tracker::NormalOperationRejection;
 

@@ -189,7 +189,11 @@ export const orgReadRoutes: readonly RouteEntry[] = [
   {
     route: orgMembersContract.members,
     handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "read",
+      },
       membersInner$,
     ),
   },

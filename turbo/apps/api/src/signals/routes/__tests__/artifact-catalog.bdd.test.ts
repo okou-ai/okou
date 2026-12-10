@@ -541,9 +541,13 @@ describe("GET /api/artifacts/catalog", () => {
 });
 
 describe("shared thread routes", () => {
+  const chat = createChatFilesBddApi(context);
+
   async function createSharedPromptArtifact() {
     const member = bdd.user();
-    await grantProPlan(member);
+    const runs = createRunsApi(context);
+    await runs.configureRunnerGroup();
+    await runs.grantProEntitlement(member);
     installSharedThreadStorage(context);
     mockGoogleText();
     server.use(
@@ -552,24 +556,35 @@ describe("shared thread routes", () => {
       }),
     );
 
-    const promptEventId = randomUUID();
-    signIn(member);
-    const sent = await accept(
-      setupApp({ context, routes: chatEventsRoutes })(chatEventsContract).send({
-        headers,
-        body: {
-          prompt: "Share this prompt",
-          hasTextContent: true,
-          clientEventId: promptEventId,
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: "Share this prompt" }],
-          },
-        },
-      }),
+    const clientEventId = randomUUID();
+    const sent = await chat.requestSendEvent(
+      member,
+      { prompt: "Share this prompt", clientEventId, model: null },
       [201],
     );
+    if (sent.status !== 201) {
+      throw new Error("Expected the prompt to be enqueued");
+    }
     const threadId = sent.body.threadId;
+    onTestFinished(async () => {
+      await chat.deleteThread(member, threadId);
+    });
+
+    // A send acknowledges the queued input. The pick replaces it with the
+    // Run-owned prompt, which is the event that can be shared after the pick.
+    await flushWaitUntilForTest();
+    const { events } = await chat.listThreadEvents(member, threadId);
+    const prompt = events.find((event) => {
+      return (
+        event.eventType === "input.prompt" &&
+        event.revokesEventId === clientEventId &&
+        event.runId !== undefined
+      );
+    });
+    if (!prompt) {
+      throw new Error("Expected a Run-owned prompt for sharing");
+    }
+    const promptEventId = prompt.id;
 
     signIn(member);
     const shared = await accept(
@@ -640,22 +655,19 @@ describe("shared thread routes", () => {
       [200],
     );
 
-    signIn(member);
-    const events = await accept(
-      setupApp({ context, routes: chatThreadRoutes })(
-        chatThreadEventsContract,
-      ).rows({
-        headers,
-        params: { threadId },
-        query: { sinceSeqId: 0, limit: 50 },
-      }),
-      [200],
-    );
+    const { events } = await chat.listThreadEvents(member, threadId);
     expect(
-      events.body.rows.some((row) => {
-        return row.id === promptEventId;
+      events.find((event) => {
+        return event.id === promptEventId;
       }),
-    ).toBeTruthy();
+    ).toMatchObject({
+      eventType: "input.prompt",
+      userMessage: {
+        parts: expect.arrayContaining([
+          { type: "text", text: "Share this prompt" },
+        ]),
+      },
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import { vncConnectionAuditSql } from "./audit-event-sql";
 import { publishRemoteConnectionDevice } from "./remote-device-publication";
 import {
   vncConnectionResponseSchema,
@@ -588,7 +589,10 @@ const writeInlineVncConnectionCreate$ = command(
           credentialId: sql`(select ${generated.id} from ${generated})`,
           authMethod: create.authMethod,
         })
-        .returning({ ...vncCreationSelection }),
+        .returning({
+          ...vncCreationSelection,
+          auditEventId: vncConnectionAuditSql("connection.created"),
+        }),
     );
     const devices =
       args.body.remoteDeviceId === undefined
@@ -659,7 +663,10 @@ const writeVncConnectionCreate$ = command(
           ...vncConnectionCreationValues(args, prepared),
           ...credentialDatabaseValues(credential),
         })
-        .returning({ ...vncCreationSelection }),
+        .returning({
+          ...vncCreationSelection,
+          auditEventId: vncConnectionAuditSql("connection.created"),
+        }),
     );
     const devices =
       args.body.remoteDeviceId === undefined
@@ -1130,7 +1137,10 @@ const writeInlineVncConnectionUpdate$ = command(
         })
         .from(newId)
         .where(expectedConnection)
-        .returning({ ...metadata }),
+        .returning({
+          ...metadata,
+          auditEventId: vncConnectionAuditSql("connection.updated"),
+        }),
     );
     const parts = inlineVncCredentialParts(owner, create, updated);
     const { created, exhausted } = parts;
@@ -1255,7 +1265,10 @@ const writeVncConnectionUpdate$ = command(
           updatedAt: nowDate(),
         })
         .where(expectedConnection)
-        .returning({ ...metadata }),
+        .returning({
+          ...metadata,
+          auditEventId: vncConnectionAuditSql("connection.updated"),
+        }),
     );
     const complete = publication.completion(changed);
     const [updated] = await db
@@ -1328,7 +1341,10 @@ export const deleteVncConnection$ = command(
           eq(vncConnections.generation, args.expectedGeneration),
         ),
       )
-      .returning({ id: vncConnections.id });
+      .returning({
+        id: vncConnections.id,
+        auditEventId: vncConnectionAuditSql("connection.deleted"),
+      });
     signal.throwIfAborted();
     if (!deleted) {
       const [remaining] = await db

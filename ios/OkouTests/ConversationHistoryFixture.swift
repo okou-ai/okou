@@ -31,7 +31,7 @@ final class ConversationHistoryFixture: Sendable {
 
   init(
     rows initial: [String], beforeRequest: (@Sendable () throws -> Void)? = nil,
-    fileOrigin: URL? = nil,
+    file: (id: String, url: URL)? = nil,
     usage: ChatHTTPFixture.Handler? = nil, artifactResources: ChatHTTPFixture.Handler? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil, send: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
@@ -60,6 +60,9 @@ final class ConversationHistoryFixture: Sendable {
         ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
           try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
         } : nil
+      let fileResponse =
+        requestPath == "/api/web/file-url"
+        ? try file.map { try fixtureFileURLResponse(request, id: $0.id, url: $0.url) } : nil
       try beforeRequest?()
       requests.values.withLock {
         $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
@@ -82,14 +85,9 @@ final class ConversationHistoryFixture: Sendable {
         guard let usage else { throw URLError(.unsupportedURL) }
         return try await usage(request)
       case "/api/web/file-url":
-        guard let fileOrigin else { throw URLError(.unsupportedURL) }
-        let id =
-          URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
-          ?? "file"
-        return ChatHTTPResponse(
-          body:
-            "{\"url\":\"\(fileOrigin)/\(id)\",\"downloadUrl\":\"\(fileOrigin)/\(id)\",\"previewImageUrl\":null}"
-        )
+        if let fileResponse { return fileResponse }
+        return try await Self.fallbackResponse(
+          request, path: path, followup: followup, additional: additional)
       case path + "/event-snapshot":
         if let snapshot { return try await snapshot(request) }
         return ChatHTTPResponse(

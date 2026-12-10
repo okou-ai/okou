@@ -24,7 +24,10 @@ import { ChevronRight, Loader2, Mail, Search, Send, Trash } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import type { ThreadMailFilter } from "../../signals/chat-page/thread-mail.ts";
+import type {
+  MailResult,
+  ThreadMailFilter,
+} from "../../signals/chat-page/thread-mail.ts";
 import {
   navigateThreadMail$,
   openThreadMailList$,
@@ -462,6 +465,95 @@ function ThreadMailRowsSkeleton() {
   );
 }
 
+function formatThreadMailResult(
+  result: MailResult,
+  t: ReturnType<typeof useTranslation>["t"],
+): string {
+  if (
+    result.queued > 0 &&
+    result.notStarted === 0 &&
+    result.awaitingConfirmation === 0
+  ) {
+    if (result.failed > 0) {
+      return t(
+        ($) => {
+          return $.chat.mail.manager.resultQueuedFailed;
+        },
+        {
+          succeeded: result.succeeded,
+          queued: result.queued,
+          failed: result.failed,
+        },
+      );
+    }
+    if (result.succeeded > 0) {
+      return t(
+        ($) => {
+          return $.chat.mail.manager.resultQueued;
+        },
+        { succeeded: result.succeeded, queued: result.queued },
+      );
+    }
+    return t(
+      ($) => {
+        return $.chat.mail.manager.resultQueuedOnly;
+      },
+      { queued: result.queued },
+    );
+  }
+  if (result.notStarted > 0) {
+    if (result.awaitingConfirmation > 0) {
+      return t(
+        ($) => {
+          return $.chat.mail.manager.resultStoppedAwaiting;
+        },
+        {
+          succeeded: result.succeeded,
+          failed: result.failed,
+          awaitingConfirmation: result.awaitingConfirmation,
+          remaining: result.notStarted,
+        },
+      );
+    }
+    if (result.failed > 0) {
+      return t(
+        ($) => {
+          return $.chat.mail.manager.resultStoppedFailed;
+        },
+        {
+          succeeded: result.succeeded,
+          failed: result.failed,
+          remaining: result.notStarted,
+        },
+      );
+    }
+    return t(
+      ($) => {
+        return $.chat.mail.manager.resultStopped;
+      },
+      { succeeded: result.succeeded, remaining: result.notStarted },
+    );
+  }
+  if (result.awaitingConfirmation > 0) {
+    return t(
+      ($) => {
+        return $.chat.mail.manager.resultAwaiting;
+      },
+      {
+        succeeded: result.succeeded,
+        failed: result.failed,
+        awaitingConfirmation: result.awaitingConfirmation,
+      },
+    );
+  }
+  return t(
+    ($) => {
+      return $.chat.mail.manager.result;
+    },
+    { succeeded: result.succeeded, failed: result.failed },
+  );
+}
+
 function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const drafts = useLastLoadable(thread.mail.selectedMails$);
@@ -473,56 +565,7 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const signal = useGet(pageSignal$);
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
   const resultText = result
-    ? result.notStarted > 0
-      ? result.awaitingConfirmation > 0
-        ? t(
-            ($) => {
-              return $.chat.mail.manager.resultStoppedAwaiting;
-            },
-            {
-              succeeded: result.succeeded,
-              failed: result.failed,
-              awaitingConfirmation: result.awaitingConfirmation,
-              remaining: result.notStarted,
-            },
-          )
-        : result.failed > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultStoppedFailed;
-              },
-              {
-                succeeded: result.succeeded,
-                failed: result.failed,
-                remaining: result.notStarted,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.manager.resultStopped;
-              },
-              {
-                succeeded: result.succeeded,
-                remaining: result.notStarted,
-              },
-            )
-      : result.awaitingConfirmation > 0
-        ? t(
-            ($) => {
-              return $.chat.mail.manager.resultAwaiting;
-            },
-            {
-              succeeded: result.succeeded,
-              failed: result.failed,
-              awaitingConfirmation: result.awaitingConfirmation,
-            },
-          )
-        : t(
-            ($) => {
-              return $.chat.mail.manager.result;
-            },
-            { succeeded: result.succeeded, failed: result.failed },
-          )
+    ? formatThreadMailResult(result, t)
     : t(($) => {
         return $.chat.mail.manager.draftOnly;
       });
@@ -534,7 +577,7 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
       return mail.status === "draft";
     })
   ) {
-    return result && result.awaitingConfirmation > 0 ? (
+    return result && (result.awaitingConfirmation > 0 || result.queued > 0) ? (
       <p
         role="status"
         className="border-t border-border/60 p-4 text-xs text-muted-foreground"
@@ -662,13 +705,17 @@ function ThreadMailRow({
             ? t(($) => {
                 return $.chat.mail.status.sending;
               })
-            : mail.status === "sent"
+            : mail.status === "queued"
               ? t(($) => {
-                  return $.chat.mail.manager.sent;
+                  return $.chat.mail.status.queued;
                 })
-              : t(($) => {
-                  return $.chat.mail.manager.draft;
-                })}
+              : mail.status === "sent"
+                ? t(($) => {
+                    return $.chat.mail.manager.sent;
+                  })
+                : t(($) => {
+                    return $.chat.mail.manager.draft;
+                  })}
         </span>
         <ChevronRight size={14} className="text-muted-foreground" />
       </ThreadMailLink>

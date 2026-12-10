@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">이메일 초안</string>
+    <string name="mail_review_batch">이메일 묶음</string>
+    <string name="mail_review_no_subject">(제목 없음)</string>
+    <string name="mail_review_loading">이메일 초안을 불러오는 중…</string>
+    <string name="mail_review_draft_status">초안</string>
+    <string name="mail_review_sending">보내는 중…</string>
+    <string name="mail_review_sent">보냄</string>
+    <string name="mail_review_deleted">삭제됨</string>
+    <string name="mail_review_unavailable">이메일 초안을 사용할 수 없음</string>
+    <string name="mail_review_read_failed">이 초안을 불러오지 못했습니다.</string>
+    <string name="mail_review_rate_limited">이메일 서비스에서 요청을 제한하고 있습니다. 나중에 다시 시도해 주세요.</string>
+    <string name="mail_review_write_rejected">작업을 완료하지 못했습니다. 초안을 확인하고 다시 시도하세요.</string>
+    <string name="mail_review_changed">초안이 변경되었습니다. 계속하기 전에 최신 내용을 검토하세요.</string>
+    <string name="mail_review_send_unconfirmed">발송 여부를 확인하지 못했습니다. 계속하기 전에 상태를 확인하세요.</string>
+    <string name="mail_review_delete_unconfirmed">삭제 여부를 확인하지 못했습니다. 초안 상태를 확인하세요.</string>
+    <string name="mail_review_reconnect_required">다시 연결해야 함</string>
+    <string name="mail_review_reconnect">다시 연결</string>
+    <string name="mail_review_no_recipients">받는 사람 없음</string>
+    <string name="mail_review_to_summary">받는 사람 %1$s</string>
+    <string name="mail_review_to_more">받는 사람 %1$s 외 %2$d명</string>
+    <string name="mail_review_from">보낸 사람</string>
+    <string name="mail_review_to">받는 사람</string>
+    <string name="mail_review_cc">참조</string>
+    <string name="mail_review_bcc">숨은 참조</string>
+    <string name="mail_review_subject">제목</string>
+    <plurals name="mail_review_progress">
+        <item quantity="other">%2$d개 중 %1$d개 보냄</item>
+    </plurals>
+    <string name="mail_review_check_status">상태 확인</string>
+    <string name="mail_review_delete">삭제</string>
+    <string name="mail_review_delete_title">이메일 초안을 삭제할까요?</string>
+    <string name="mail_review_delete_description">이메일 계정에서 초안이 삭제됩니다.</string>
+    <string name="mail_review_detail_unavailable">초안의 세부 정보를 사용할 수 없습니다.</string>
+    <string name="mail_review_inline_image">이메일 이미지</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="other">이메일 %d개</item>
+    </plurals>
+</resources>

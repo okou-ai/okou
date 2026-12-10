@@ -78,23 +78,52 @@ pub struct ExecRequest<'a> {
     pub output_limits: ExecOutputLimits,
 }
 
+/// Bounded storage-manifest payload passed to the fixed guest helper.
+#[derive(Clone, Copy, Debug)]
+pub enum StorageManifestPayload<'a> {
+    /// Canonical JSON manifest bytes.
+    Json(&'a [u8]),
+    /// Validated binary storage-files input with borrowed payload slices.
+    Binary(&'a guest_contracts::storage_files::VectoredStorageInput<'a>),
+}
+
+impl StorageManifestPayload<'_> {
+    /// Materialize the payload into one contiguous buffer (mock/test only).
+    pub fn to_vec(&self) -> Vec<u8> {
+        match self {
+            Self::Json(bytes) => bytes.to_vec(),
+            Self::Binary(input) => input.to_vec(),
+        }
+    }
+}
+
 /// Request to apply one bounded storage manifest inside the guest.
 ///
 /// The provider selects the fixed guest helper and argument contract. Callers
-/// supply only the canonical manifest bytes and the run-scoped context needed
+/// supply only the canonical manifest payload and the run-scoped context needed
 /// by that helper. Manifests outside the provider's bounded transport belong
 /// on the caller's established fallback path.
 pub struct StorageManifestRequest<'a> {
-    /// Canonical JSON or `guest_contracts::storage_files::encode_input` output
+    /// Canonical JSON or validated vectored binary storage-files input
     /// passed to the fixed guest helper. Binary input has its own bounded section;
     /// it does not increase the generic exec-stdin limit.
-    pub manifest_json: &'a [u8],
+    pub payload: StorageManifestPayload<'a>,
     /// Run identity exposed to the helper through the guest run-id contract.
     pub run_id: &'a str,
     /// Absolute guest runtime directory exposed to the helper.
     pub runtime_dir: &'a str,
     /// Guest-side helper timeout.
     pub timeout: Duration,
+}
+
+/// Terminal outcome and host-measured duration for one batch in
+/// [`crate::Sandbox::apply_storage_manifest_pipeline_with_timing`].
+pub struct StorageManifestPipelineOutcome {
+    /// Helper execution result or provider error for this batch.
+    pub result: crate::Result<ExecResult>,
+    /// Host-observed wall time covering this batch's request write through
+    /// result decode (always at least `guest_duration_ms` when available).
+    pub duration: Duration,
 }
 
 /// Execute one fixed instruction action with bounded opaque metadata.

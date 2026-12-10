@@ -1,5 +1,75 @@
 # Changelog
 
+## [1.15.66](https://github.com/okou-ai/okou/compare/app-worker-v1.15.65...app-worker-v1.15.66) (2026-12-10)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.10.0
+    * @okouai/core bumped to 8.932.3
+
+## [1.15.65](https://github.com/okou-ai/okou/compare/app-worker-v1.15.64...app-worker-v1.15.65) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.9.0
+    * @okouai/core bumped to 8.932.2
+
+## [1.15.64](https://github.com/okou-ai/okou/compare/app-worker-v1.15.63...app-worker-v1.15.64) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.8.0
+    * @okouai/core bumped to 8.932.1
+
+## [1.15.63](https://github.com/okou-ai/okou/compare/app-worker-v1.15.62...app-worker-v1.15.63) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.7.0
+    * @okouai/core bumped to 8.932.0
+
+## [1.15.62](https://github.com/okou-ai/okou/compare/app-worker-v1.15.61...app-worker-v1.15.62) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.6.0
+    * @okouai/core bumped to 8.931.0
+
+## [1.15.61](https://github.com/okou-ai/okou/compare/app-worker-v1.15.60...app-worker-v1.15.61) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.5.0
+    * @okouai/core bumped to 8.930.0
+
+## [1.15.60](https://github.com/okou-ai/okou/compare/app-worker-v1.15.59...app-worker-v1.15.60) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.3
+    * @okouai/core bumped to 8.929.2
+
 ## [1.15.59](https://github.com/okou-ai/okou/compare/app-worker-v1.15.58...app-worker-v1.15.59) (2026-12-09)
 
 

@@ -509,109 +509,54 @@ async fn snapshot_uploads_archive_manifest_and_commits_new_version() -> Result<(
 
 #[tokio::test]
 async fn snapshot_archive_upload_failure_skips_manifest_and_commit() -> Result<(), AgentError> {
-    let _system_log_state_guard = crate::lock_system_log_test_state_async().await;
-    disable_system_log();
-    let server = MockServer::start();
-
-    let artifact_dir = tempfile::tempdir().unwrap();
-    let root = artifact_dir.path();
-    std::fs::write(root.join("alpha.txt"), "alpha").unwrap();
-    let mut files = archive::collect_file_metadata(root.to_str().unwrap()).unwrap();
-    files.sort_by(|left, right| left.path.cmp(&right.path));
-    let expected_files = file_json_values(&files);
-    let archive_url = format!("{}/test/failed-artifact-archive-upload", server.base_url());
-    let manifest_url = format!(
-        "{}/test/skipped-artifact-manifest-upload",
-        server.base_url()
-    );
-
-    let telemetry_dir = tempfile::tempdir().unwrap();
-    let telemetry_path = telemetry_dir.path().join("sandbox-ops.jsonl");
-    let _sandbox_ops_guard = crate::SandboxOpsTestGuard::with_override(&telemetry_path).await;
-
-    let prepare = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/storages/prepare")
-            .json_body(serde_json::json!({
-                "runId": "run-failed-archive-upload",
-                "storageId": SNAPSHOT_STORAGE_ID,
-                "files": expected_files,
-            }));
-        then.status(200).json_body(serde_json::json!({
-            "versionId": "v-failed-archive-upload",
-            "existing": false,
-            "uploads": {
-                "archive": {
-                    "key": "archive-key",
-                    "presignedUrl": archive_url,
-                },
-                "manifest": {
-                    "key": "manifest-key",
-                    "presignedUrl": manifest_url,
-                },
-            },
-        }));
-    });
-    let archive_upload = server.mock(|when, then| {
-        when.method(PUT)
-            .path("/test/failed-artifact-archive-upload");
-        then.status(500);
-    });
-    let manifest_upload = server.mock(|when, then| {
-        when.method(PUT)
-            .path("/test/skipped-artifact-manifest-upload");
-        then.status(200);
-    });
-    let commit = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/storages/commit");
-        then.status(200)
-            .json_body(serde_json::json!({ "success": true }));
-    });
-
-    let http = test_http_client(&server)?;
-    let result = create_snapshot(
-        &http,
-        CreateSnapshotRequest {
-            mount_path: root.to_str().unwrap(),
-            files,
-            storage_id: SNAPSHOT_STORAGE_ID,
-            run_id: "run-failed-archive-upload",
-            message: "snapshot message",
-            parent_version_id: "parent-v1",
-        },
+    check_snapshot_uploads(
+        &[500],
+        &[],
+        Some("artifact archive upload failed: http: PUT presigned: HTTP 500 Internal Server Error"),
     )
-    .await;
+    .await
+}
 
-    let Err(AgentError::Finalization(message)) = result else {
-        panic!("expected archive upload finalization error");
-    };
-    assert_eq!(
-        message,
-        "artifact archive upload failed: http: PUT presigned: HTTP 500 Internal Server Error"
-    );
-    prepare.assert_calls(1);
-    archive_upload.assert_calls(1);
-    manifest_upload.assert_calls(0);
-    commit.assert_calls(0);
-    assert_eq!(
-        sandbox_op_successes(&telemetry_path, "artifact_s3_upload")?,
-        vec![false]
-    );
-    prepare.delete_async().await;
-    archive_upload.delete_async().await;
-    manifest_upload.delete_async().await;
-    commit.delete_async().await;
-    Ok(())
+#[tokio::test]
+async fn snapshot_retries_archive_http_503_before_manifest() -> Result<(), AgentError> {
+    check_snapshot_uploads(&[503, 200], &[200], None).await
+}
+
+#[tokio::test]
+async fn snapshot_archive_http_503_retry_exhaustion_skips_manifest_and_commit()
+-> Result<(), AgentError> {
+    check_snapshot_uploads(
+        &[503, 503],
+        &[],
+        Some("artifact archive upload failed: http: PUT presigned: HTTP 503 Service Unavailable"),
+    )
+    .await
 }
 
 #[tokio::test]
 async fn snapshot_retries_manifest_http_500_before_commit() -> Result<(), AgentError> {
-    check_snapshot_manifest_upload(&[500, 200], None).await
+    check_snapshot_uploads(&[200], &[500, 200], None).await
+}
+
+#[tokio::test]
+async fn snapshot_retries_manifest_http_503_before_commit() -> Result<(), AgentError> {
+    check_snapshot_uploads(&[200], &[503, 200], None).await
+}
+
+#[tokio::test]
+async fn snapshot_manifest_http_503_retry_exhaustion_skips_commit() -> Result<(), AgentError> {
+    check_snapshot_uploads(
+        &[200],
+        &[503, 503],
+        Some("artifact manifest upload failed: http: PUT presigned: HTTP 503 Service Unavailable"),
+    )
+    .await
 }
 
 #[tokio::test]
 async fn snapshot_manifest_retry_exhaustion_skips_commit() -> Result<(), AgentError> {
-    check_snapshot_manifest_upload(
+    check_snapshot_uploads(
+        &[200],
         &[500, 500],
         Some(
             "artifact manifest upload failed: http: PUT presigned: HTTP 500 Internal Server Error",
@@ -622,15 +567,17 @@ async fn snapshot_manifest_retry_exhaustion_skips_commit() -> Result<(), AgentEr
 
 #[tokio::test]
 async fn snapshot_manifest_upload_failure_skips_commit() -> Result<(), AgentError> {
-    check_snapshot_manifest_upload(
+    check_snapshot_uploads(
+        &[200],
         &[403],
         Some("artifact manifest upload failed: http: PUT presigned: HTTP 403 Forbidden"),
     )
     .await
 }
 
-async fn check_snapshot_manifest_upload(
-    statuses: &'static [u16],
+async fn check_snapshot_uploads(
+    archive_statuses: &'static [u16],
+    manifest_statuses: &'static [u16],
     expected_error: Option<&str>,
 ) -> Result<(), AgentError> {
     let _system_log_state_guard = crate::lock_system_log_test_state_async().await;
@@ -661,12 +608,12 @@ async fn check_snapshot_manifest_upload(
         when.method(POST)
             .path("/api/webhooks/run/storages/prepare")
             .json_body(serde_json::json!({
-                "runId": "run-manifest-upload",
+                "runId": "run-snapshot-upload",
                 "storageId": SNAPSHOT_STORAGE_ID,
                 "files": expected_files,
             }));
         then.status(200).json_body(serde_json::json!({
-            "versionId": "v-manifest-upload",
+            "versionId": "v-snapshot-upload",
             "existing": false,
             "uploads": {
                 "archive": {
@@ -680,22 +627,36 @@ async fn check_snapshot_manifest_upload(
             },
         }));
     });
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let capture = |step| {
+        let requests = Arc::clone(&requests);
+        move |request: &HttpMockRequest| {
+            let mut requests = requests.lock().ok()?;
+            let attempt = requests.iter().filter(|(name, _)| *name == step).count();
+            requests.push((step, request.body_ref().to_vec()));
+            Some(attempt)
+        }
+    };
+    let capture_archive = capture("archive");
     let archive_upload = server.mock(|when, then| {
         when.method(PUT)
-            .path("/test/artifact-archive-before-manifest");
-        then.status(200);
+            .path("/test/artifact-archive-before-manifest")
+            .header("Content-Type", "application/gzip");
+        then.respond_with(move |request| {
+            let status = capture_archive(request)
+                .and_then(|attempt| archive_statuses.get(attempt).copied())
+                .unwrap_or(400);
+            http_status(status)
+        });
     });
-    let manifest_bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
-    let captured_bodies = Arc::clone(&manifest_bodies);
+    let capture_manifest = capture("manifest");
     let manifest_upload = server.mock(|when, then| {
         when.method(PUT).path("/test/artifact-manifest-upload");
         let manifest_files = expected_files.clone();
         then.respond_with(move |request| {
-            let Ok(mut bodies) = captured_bodies.lock() else {
-                return http_status(503);
-            };
-            let status = statuses.get(bodies.len()).copied().unwrap_or(400);
-            bodies.push(request.body_ref().to_vec());
+            let status = capture_manifest(request)
+                .and_then(|attempt| manifest_statuses.get(attempt).copied())
+                .unwrap_or(400);
             if status == 200 {
                 manifest_upload_response(request, &manifest_files)
             } else {
@@ -703,24 +664,37 @@ async fn check_snapshot_manifest_upload(
             }
         });
     });
+    let capture_commit = capture("commit");
     let commit = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/storages/commit")
             .json_body(serde_json::json!({
-                "runId": "run-manifest-upload",
+                "runId": "run-snapshot-upload",
                 "storageId": SNAPSHOT_STORAGE_ID,
-                "versionId": "v-manifest-upload",
+                "versionId": "v-snapshot-upload",
                 "parentVersionId": "parent-v1",
                 "files": expected_files,
                 "message": "snapshot message",
             }));
-        then.status(200).json_body(serde_json::json!({
-            "success": true,
-            "versionId": "v-manifest-upload",
-            "storageName": "storage-upload",
-            "size": 5,
-            "fileCount": 1,
-        }));
+        then.respond_with(move |request| {
+            if capture_commit(request).is_none() {
+                return http_status(500);
+            }
+            HttpMockResponse::builder()
+                .status(200)
+                .header("Content-Type", "application/json")
+                .body(
+                    serde_json::json!({
+                        "success": true,
+                        "versionId": "v-snapshot-upload",
+                        "storageName": "storage-upload",
+                        "size": 5,
+                        "fileCount": 1,
+                    })
+                    .to_string(),
+                )
+                .build()
+        });
     });
 
     let http = test_http_client(&server)?;
@@ -730,7 +704,7 @@ async fn check_snapshot_manifest_upload(
             mount_path,
             files,
             storage_id: SNAPSHOT_STORAGE_ID,
-            run_id: "run-manifest-upload",
+            run_id: "run-snapshot-upload",
             message: "snapshot message",
             parent_version_id: "parent-v1",
         },
@@ -744,23 +718,31 @@ async fn check_snapshot_manifest_upload(
         };
         assert_eq!(message, expected_error);
     } else {
-        assert_eq!(result?.version_id, "v-manifest-upload");
+        assert_eq!(result?.version_id, "v-snapshot-upload");
     }
     prepare.assert_calls(1);
-    archive_upload.assert_calls(1);
-    manifest_upload.assert_calls(statuses.len());
+    archive_upload.assert_calls(archive_statuses.len());
+    manifest_upload.assert_calls(manifest_statuses.len());
+    commit.assert_calls(usize::from(succeeded));
     {
-        let bodies = manifest_bodies
+        let requests = requests
             .lock()
-            .map_err(|_| AgentError::Execution("manifest capture lock poisoned".into()))?;
-        assert_eq!(bodies.len(), statuses.len());
+            .map_err(|_| AgentError::Execution("snapshot request capture lock poisoned".into()))?;
+        assert_eq!(
+            requests.iter().map(|(step, _)| *step).collect::<Vec<_>>(),
+            [
+                vec!["archive"; archive_statuses.len()],
+                vec!["manifest"; manifest_statuses.len()],
+                vec!["commit"; usize::from(succeeded)],
+            ]
+            .concat(),
+        );
         assert!(
-            bodies
-                .array_windows::<2>()
-                .all(|[left, right]| left == right)
+            requests.array_windows::<2>().all(
+                |[(first_step, first), (next_step, next)]| first_step != next_step || first == next
+            )
         );
     }
-    commit.assert_calls(usize::from(succeeded));
     assert_eq!(
         sandbox_op_successes(&telemetry_path, "artifact_s3_upload")?,
         vec![succeeded]

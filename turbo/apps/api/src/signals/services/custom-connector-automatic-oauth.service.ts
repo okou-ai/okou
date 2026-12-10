@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command } from "ccstate";
 import type { CustomConnectorNetworkSnapshot } from "./custom-connector-network-authority.service";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
@@ -337,7 +338,7 @@ export function retireCustomConnectorDcrRegistrationSql(
         FROM ${customConnectorAccountOauthBindings}
         WHERE ${eq(customConnectorAccountOauthBindings.dcrRegistrationId, registrationId)})`,
     )}
-    RETURNING ${connectors.id}
+    RETURNING ${connectors.id}, ${connectorAccountAuditSql("account.reconnect_required")} AS audit_event_id
   ), deleted_bindings AS (
     DELETE FROM ${customConnectorAccountOauthBindings}
     WHERE ${eq(customConnectorAccountOauthBindings.dcrRegistrationId, registrationId)}

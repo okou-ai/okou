@@ -1,5 +1,88 @@
 # Changelog
 
+## [11.3.5](https://github.com/okou-ai/okou/compare/cli-v11.3.4...cli-v11.3.5) (2026-12-10)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.10.0
+    * @okouai/core bumped to 8.932.3
+    * @okouai/pi-agent-runtime bumped to 1.54.10
+
+## [11.3.4](https://github.com/okou-ai/okou/compare/cli-v11.3.3...cli-v11.3.4) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.9.0
+    * @okouai/core bumped to 8.932.2
+    * @okouai/pi-agent-runtime bumped to 1.54.9
+
+## [11.3.3](https://github.com/okou-ai/okou/compare/cli-v11.3.2...cli-v11.3.3) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.8.0
+    * @okouai/core bumped to 8.932.1
+    * @okouai/pi-agent-runtime bumped to 1.54.8
+
+## [11.3.2](https://github.com/okou-ai/okou/compare/cli-v11.3.1...cli-v11.3.2) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.7.0
+    * @okouai/core bumped to 8.932.0
+    * @okouai/pi-agent-runtime bumped to 1.54.7
+
+## [11.3.1](https://github.com/okou-ai/okou/compare/cli-v11.3.0...cli-v11.3.1) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.6.0
+    * @okouai/core bumped to 8.931.0
+    * @okouai/pi-agent-runtime bumped to 1.54.6
+
+## [11.3.0](https://github.com/okou-ai/okou/compare/cli-v11.2.4...cli-v11.3.0) (2026-12-09)
+
+
+### Features
+
+* add owner-managed workflow access ([#55283](https://github.com/okou-ai/okou/issues/55283)) ([2560d54](https://github.com/okou-ai/okou/commit/2560d54fd4cb9a13aa134bdcedca6c4dd781fd35))
+* **desktop:** raise shell session limit with idle lru eviction ([#55309](https://github.com/okou-ai/okou/issues/55309)) ([2cca4e9](https://github.com/okou-ai/okou/commit/2cca4e99dff19ef0dc283a383cc9874515f5aaef))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.5.0
+    * @okouai/core bumped to 8.930.0
+    * @okouai/pi-agent-runtime bumped to 1.54.5
+
+## [11.2.4](https://github.com/okou-ai/okou/compare/cli-v11.2.3...cli-v11.2.4) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.4.3
+    * @okouai/core bumped to 8.929.2
+    * @okouai/pi-agent-runtime bumped to 1.54.4
+
 ## [11.2.3](https://github.com/okou-ai/okou/compare/cli-v11.2.2...cli-v11.2.3) (2026-12-09)
 
 

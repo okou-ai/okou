@@ -310,10 +310,11 @@ internal fun ArtifactPreviewSequence(
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
+                        selected,
                         linkSource,
                         current?.item?.title.orEmpty(),
                         model,
-                        export.onLinkCopied,
+                        export.onLinkCopyFeedback,
                     ) { links ->
                         ImageViewerToolbar(
                             backLabel,

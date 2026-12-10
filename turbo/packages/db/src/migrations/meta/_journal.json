@@ -4481,6 +4481,55 @@
       "when": 1796790393357,
       "tag": "1718_add_mail_draft_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 1719,
+      "version": "7",
+      "when": 1796806759900,
+      "tag": "1719_unified_access_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 1720,
+      "version": "7",
+      "when": 1796815922824,
+      "tag": "1720_workflow_organization_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 1721,
+      "version": "7",
+      "when": 1796818319266,
+      "tag": "1721_add_chat_thread_followup_omissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1722,
+      "version": "7",
+      "when": 1796819833454,
+      "tag": "1722_add_gmail_send_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 1723,
+      "version": "7",
+      "when": 1796823880038,
+      "tag": "1723_add_workspaces_and_host_skills",
+      "breakpoints": true
+    },
+    {
+      "idx": 1724,
+      "version": "7",
+      "when": 1796851395504,
+      "tag": "1724_drop_retired_remote_toggle_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 1725,
+      "version": "7",
+      "when": 1796867552778,
+      "tag": "1725_retire_v8_chat_event_snapshots",
+      "breakpoints": true
     }
   ]
 }

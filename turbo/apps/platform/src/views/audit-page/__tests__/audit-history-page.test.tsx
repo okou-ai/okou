@@ -1,0 +1,530 @@
+import {
+  auditEventsContract,
+  type AuditEvent,
+} from "@okouai/api-contracts/contracts/audit-events";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
+import { expect, test } from "vitest";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
+
+const context = testContext();
+
+function setDesktopViewport(matches: boolean, signal: AbortSignal): void {
+  const original = window.matchMedia.bind(window);
+  window.matchMedia = ((query: string): MediaQueryList => {
+    const base = original(query);
+    if (query === "(min-width: 1024px)") {
+      return {
+        ...base,
+        matches,
+        media: query,
+        addEventListener: () => {
+          return undefined;
+        },
+        removeEventListener: () => {
+          return undefined;
+        },
+        addListener: () => {
+          return undefined;
+        },
+        removeListener: () => {
+          return undefined;
+        },
+        dispatchEvent: () => {
+          return false;
+        },
+      };
+    }
+    return base;
+  }) as typeof window.matchMedia;
+  signal.addEventListener(
+    "abort",
+    () => {
+      window.matchMedia = original;
+    },
+    { once: true },
+  );
+}
+
+function controlLabel(element: HTMLElement): string {
+  return (
+    element.getAttribute("aria-label") ??
+    element.textContent ??
+    ""
+  ).trim();
+}
+
+function getControl(
+  role: "button" | "link" | "radio",
+  matcher: string | RegExp,
+  container?: HTMLElement,
+): HTMLElement {
+  const found = queryAllByRoleFast(role, container).find((element) => {
+    const text = controlLabel(element);
+    return typeof matcher === "string" ? text === matcher : matcher.test(text);
+  });
+  if (!found) {
+    throw new Error(`Could not find ${role} matching ${String(matcher)}`);
+  }
+  return found;
+}
+
+async function findControl(
+  role: "button" | "link" | "radio",
+  matcher: string | RegExp,
+  container?: HTMLElement,
+): Promise<HTMLElement> {
+  return await waitFor(() => {
+    return getControl(role, matcher, container);
+  });
+}
+
+const AUDIT_ENABLED = Object.freeze({
+  [FeatureSwitchKey.AuditEvents]: true,
+  [FeatureSwitchKey.RemoteDevices]: true,
+});
+
+const THREAD_DEPLOY = "10000000-0000-4000-8000-000000000001";
+const THREAD_MEETINGS = "10000000-0000-4000-8000-000000000002";
+const RUN_DEPLOY = "20000000-0000-4000-8000-000000008c9e";
+const DEVICE_MAC = "30000000-0000-4000-8000-000000000011";
+const DEVICE_BUILD = "30000000-0000-4000-8000-000000000012";
+const CONN_SSH = "40000000-0000-4000-8000-000000000021";
+const ACCOUNT_GH = "50000000-0000-4000-8000-000000000031";
+const ACCOUNT_GMAIL = "50000000-0000-4000-8000-000000000032";
+const ACCOUNT_NOTION = "50000000-0000-4000-8000-000000000033";
+
+const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
+  {
+    id: "0196d2e4-89b2-7000-8123-4a5a0a90d337",
+    type: "remote_device",
+    action: "operation.completed",
+    outcome: "success",
+    actorType: "agent",
+    actorUserId: "user_1",
+    connectorSlug: null,
+    customConnectorId: null,
+    customConnectorName: null,
+    accountId: null,
+    deviceId: DEVICE_MAC,
+    deviceName: "Yuma Mac",
+    connectionId: CONN_SSH,
+    connectionKind: "ssh",
+    threadId: THREAD_DEPLOY,
+    threadTitle: "Review deployment",
+    runId: RUN_DEPLOY,
+    sessionId: "sess_9911223344",
+    requestId: null,
+    source: "runner.remote",
+    details: { operation: "ssh.exec", exitCode: 0, displayName: "Yuma Mac" },
+    occurredAt: "2026-12-09T10:08:12.000Z",
+  },
+  {
+    id: "0196d2e4-89b2-7000-8123-4a5a0a90d336",
+    type: "connector",
+    action: "request.completed",
+    outcome: "denied",
+    actorType: "agent",
+    actorUserId: "user_1",
+    connectorSlug: "github",
+    customConnectorId: null,
+    customConnectorName: null,
+    accountId: ACCOUNT_GH,
+    deviceId: null,
+    deviceName: null,
+    connectionId: null,
+    connectionKind: null,
+    threadId: THREAD_DEPLOY,
+    threadTitle: "Review deployment",
+    runId: RUN_DEPLOY,
+    sessionId: null,
+    requestId: null,
+    source: "runner.network",
+    details: {
+      displayName: "Work account",
+      method: "POST",
+      host: "api.github.com",
+      permission: "repos.write",
+      status: 403,
+      reason: "policy_or_credential_blocked",
+    },
+    occurredAt: "2026-12-09T10:07:58.000Z",
+  },
+  {
+    id: "0196d2e4-89b2-7000-8123-4a5a0a90d335",
+    type: "remote_device",
+    action: "device.access_changed",
+    outcome: "success",
+    actorType: "user",
+    actorUserId: "user_1",
+    connectorSlug: null,
+    customConnectorId: null,
+    customConnectorName: null,
+    accountId: null,
+    deviceId: DEVICE_MAC,
+    deviceName: "Yuma Mac",
+    connectionId: null,
+    connectionKind: null,
+    threadId: THREAD_DEPLOY,
+    threadTitle: "Review deployment",
+    runId: null,
+    sessionId: null,
+    requestId: null,
+    source: "api.remote_devices",
+    details: { displayName: "Yuma Mac", allowed: true },
+    occurredAt: "2026-12-09T10:06:41.000Z",
+  },
+  {
+    id: "0196d2e4-89b2-7000-8123-4a5a0a90d334",
+    type: "connector",
+    action: "request.completed",
+    outcome: "success",
+    actorType: "agent",
+    actorUserId: "user_1",
+    connectorSlug: "gmail",
+    customConnectorId: null,
+    customConnectorName: null,
+    accountId: ACCOUNT_GMAIL,
+    deviceId: null,
+    deviceName: null,
+    connectionId: null,
+    connectionKind: null,
+    threadId: THREAD_MEETINGS,
+    threadTitle: "Prepare tomorrow’s meetings",
+    runId: "20000000-0000-4000-8000-0000000032ac",
+    sessionId: null,
+    requestId: null,
+    source: "runner.network",
+    details: { displayName: "Personal account", permission: "messages.read" },
+    occurredAt: "2026-12-09T09:52:09.000Z",
+  },
+  {
+    id: "0196d2e4-89b2-7000-8123-4a5a0a90d333",
+    type: "remote_device",
+    action: "operation.completed",
+    outcome: "failure",
+    actorType: "agent",
+    actorUserId: "user_1",
+    connectorSlug: null,
+    customConnectorId: null,
+    customConnectorName: null,
+    accountId: null,
+    deviceId: DEVICE_BUILD,
+    deviceName: null,
+    connectionId: CONN_SSH,
+    connectionKind: "ssh",
+    threadId: null,
+    threadTitle: null,
+    runId: null,
+    sessionId: null,
+    requestId: null,
+    source: "runner.remote",
+    details: {
+      operation: "ssh.exec",
+      exitCode: 1,
+      displayName: "Build server",
+    },
+    occurredAt: "2026-12-09T09:48:32.000Z",
+  },
+  {
+    id: "0196d2e4-89b2-7000-8123-4a5a0a90d332",
+    type: "connector",
+    action: "account.disconnected",
+    outcome: "success",
+    actorType: "user",
+    actorUserId: "user_1",
+    connectorSlug: "notion",
+    customConnectorId: null,
+    customConnectorName: null,
+    accountId: ACCOUNT_NOTION,
+    deviceId: null,
+    deviceName: null,
+    connectionId: null,
+    connectionKind: null,
+    threadId: null,
+    threadTitle: null,
+    runId: null,
+    sessionId: null,
+    requestId: null,
+    source: "api.connectors",
+    details: { displayName: "Project account" },
+    occurredAt: "2026-12-09T09:30:24.000Z",
+  },
+]);
+
+function mockDevices() {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [] });
+  });
+}
+
+test("hides the Audit rail entry and renders NotFound when AuditEvents is disabled", async () => {
+  let requested = false;
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    requested = true;
+    return respond(200, { events: [], nextCursor: null });
+  });
+
+  await setupPage({
+    context,
+    path: "/audit",
+    featureSwitches: { [FeatureSwitchKey.AuditEvents]: false },
+  });
+
+  const rail = await screen.findByTestId("labeled-nav-rail");
+  expect(within(rail).queryByLabelText("Audit")).toBeNull();
+  expect(requested).toBeFalsy();
+  expect(screen.queryByRole("heading", { name: "Audit history" })).toBeNull();
+});
+
+test("renders task-journey layout on All activity and opens the detail sheet on selection", async () => {
+  setDesktopViewport(true, context.signal);
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  mockDevices();
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
+  });
+
+  await setupPage({ context, path: "/", featureSwitches: AUDIT_ENABLED });
+  const rail = await screen.findByTestId("labeled-nav-rail");
+  click(await within(rail).findByLabelText("Audit"));
+
+  await screen.findByRole("heading", { name: "Audit history" });
+  expect(window.location.pathname).toBe("/audit");
+
+  const threadLink = await findControl("link", "Review deployment");
+  expect(threadLink).toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
+
+  expect(threadLink.closest("[data-audit-layout='journey']")).not.toBeNull();
+  expect(screen.getByText("Connector + remote device")).toBeInTheDocument();
+  expect(screen.getByText("Changes you made")).toBeInTheDocument();
+
+  const deployCard = threadLink.closest("article");
+  expect(deployCard).not.toBeNull();
+  const stepButtons = queryAllByRoleFast("button", deployCard as HTMLElement);
+  expect(
+    stepButtons.map((button) => {
+      return button.getAttribute("aria-label");
+    }),
+  ).toStrictEqual([
+    "Device access approved on Yuma Mac",
+    "Connector request blocked on Github",
+    "Remote operation completed on Yuma Mac",
+  ]);
+
+  click(stepButtons[1]);
+  const detailRegion = await screen.findByRole("region", {
+    name: "Audit event details",
+  });
+  expect(
+    within(detailRegion).getByText("POST api.github.com"),
+  ).toBeInTheDocument();
+  expect(within(detailRegion).getByText("repos.write")).toBeInTheDocument();
+  expect(
+    within(detailRegion).getByText(
+      "Only your activity in this workspace is shown.",
+    ),
+  ).toBeInTheDocument();
+
+  click(getControl("button", "Close event details", detailRegion));
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("region", { name: "Audit event details" }),
+    ).toBeNull();
+  });
+});
+
+test("switches to the side-detail split layout when filtering Connectors or Remote devices", async () => {
+  setDesktopViewport(true, context.signal);
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  mockDevices();
+
+  const observedTypes: (string | undefined)[] = [];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    observedTypes.push(query.type);
+    const events = SAMPLE_EVENTS.filter((event) => {
+      return !query.type || event.type === query.type;
+    });
+    return respond(200, { events, nextCursor: null });
+  });
+
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  await findControl("link", "Review deployment");
+
+  click(getControl("radio", "Connectors"));
+  const connectorDetail = await screen.findByRole("region", {
+    name: "Audit event details",
+  });
+  expect(connectorDetail.closest("[data-audit-layout='split']")).not.toBeNull();
+  expect(
+    within(connectorDetail).getByRole("heading", {
+      name: "Connector request blocked",
+    }),
+  ).toBeInTheDocument();
+
+  click(getControl("button", /Account disconnected/u));
+  expect(
+    within(connectorDetail).getByRole("heading", {
+      name: "Account disconnected",
+    }),
+  ).toBeInTheDocument();
+
+  click(getControl("button", "Close event details", connectorDetail));
+  expect(
+    screen.queryByRole("region", { name: "Audit event details" }),
+  ).toBeNull();
+
+  click(getControl("radio", "Remote devices"));
+  const remoteDetail = await screen.findByRole("region", {
+    name: "Audit event details",
+  });
+  expect(remoteDetail.closest("[data-audit-layout='split']")).not.toBeNull();
+  expect(
+    within(remoteDetail).getByRole("heading", {
+      name: "Remote operation completed",
+    }),
+  ).toBeInTheDocument();
+  expect(within(remoteDetail).getByText("ssh.exec")).toBeInTheDocument();
+
+  click(getControl("radio", "All activity"));
+  await waitFor(() => {
+    expect(
+      document.querySelector("[data-audit-layout='journey']"),
+    ).not.toBeNull();
+  });
+  expect(
+    screen.queryByRole("region", { name: "Audit event details" }),
+  ).toBeNull();
+  expect(observedTypes).toStrictEqual([
+    undefined,
+    "connector",
+    "remote_device",
+    undefined,
+  ]);
+});
+
+test("supports debounced search, cursor pagination, and error retry recovery", async () => {
+  setDesktopViewport(true, context.signal);
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  mockDevices();
+
+  const cursorTwo = "0196d2e4-89b2-7000-8123-4a5a0a90d335";
+  const seenBefore: (string | undefined)[] = [];
+  const seenSearch: (string | undefined)[] = [];
+
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    seenBefore.push(query.before);
+    seenSearch.push(query.q);
+    if (query.q === "not-found-token") {
+      return respond(200, { events: [], nextCursor: null });
+    }
+    if (query.before === cursorTwo) {
+      return respond(200, { events: [SAMPLE_EVENTS[3]], nextCursor: null });
+    }
+    return respond(200, {
+      events: SAMPLE_EVENTS.slice(0, 3),
+      nextCursor: cursorTwo,
+    });
+  });
+  let failNext = true;
+  context.mocks.http.get("*/api/audit-events", () => {
+    if (!failNext) {
+      return undefined;
+    }
+    failNext = false;
+    return HttpResponse.json(
+      { error: { code: "INTERNAL_ERROR", message: "Temporary error" } },
+      { status: 500 },
+    );
+  });
+
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  await screen.findByRole("heading", { name: "Couldn’t load activity" });
+  click(getControl("button", "Try again"));
+
+  await screen.findByText("Showing 1–3");
+  expect(getControl("button", "Previous")).toBeDisabled();
+  expect(getControl("button", "Next")).toBeEnabled();
+
+  click(getControl("button", "Next"));
+  await screen.findByText("Showing 26–26");
+  expect(getControl("button", "Next")).toBeDisabled();
+  expect(getControl("button", "Previous")).toBeEnabled();
+
+  click(getControl("button", "Previous"));
+  await screen.findByText("Showing 1–3");
+  expect(seenBefore).toStrictEqual([undefined, cursorTwo, undefined]);
+
+  const user = userEvent.setup();
+  const searchBox = screen.getByPlaceholderText(
+    "Search resources, events, or IDs",
+  );
+  await user.type(searchBox, "not-found-token");
+  await screen.findByRole("heading", { name: "No matching activity" });
+  expect(seenSearch.at(-1)).toBe("not-found-token");
+
+  click(getControl("button", "Clear filters"));
+  await screen.findByText("Showing 1–3");
+});
+
+test("keeps loading without entering an error state when typing while a search fetch is in flight", async () => {
+  setDesktopViewport(true, context.signal);
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  mockDevices();
+
+  const initialSearchStarted = createDeferredPromise<void>(context.signal);
+  const initialSearchGate = createDeferredPromise<void>(context.signal);
+  let initialSearchAborted = false;
+
+  context.mocks.api(
+    auditEventsContract.list,
+    async ({ query, request, respond }) => {
+      if (query.q === "git") {
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            initialSearchAborted = true;
+          },
+          { once: true },
+        );
+        initialSearchStarted.resolve();
+        await initialSearchGate.promise;
+        return respond(200, { events: [SAMPLE_EVENTS[1]], nextCursor: null });
+      }
+      return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
+    },
+  );
+
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  await screen.findByText("Showing 1–6");
+
+  const user = userEvent.setup();
+  const searchBox = screen.getByPlaceholderText(
+    "Search resources, events, or IDs",
+  );
+  await user.type(searchBox, "git");
+  await initialSearchStarted.promise;
+
+  fireEvent.change(searchBox, { target: { value: "gith" } });
+  fireEvent.change(searchBox, { target: { value: "git" } });
+  expect(initialSearchAborted).toBeFalsy();
+  expect(
+    screen.queryByRole("heading", { name: "Couldn’t load activity" }),
+  ).toBeNull();
+
+  initialSearchGate.resolve();
+  await screen.findByText("Showing 1–1");
+  expect(
+    screen.queryByRole("heading", { name: "Couldn’t load activity" }),
+  ).toBeNull();
+});

@@ -4,6 +4,7 @@ import Synchronization
 
 public struct ChatHTTPResponse: Sendable {
   public var status = 200
+  fileprivate var didDeliver: (@Sendable () -> Void)?
   public var body: String
   public var headers = ["Content-Type": "application/json"]
 
@@ -17,11 +18,12 @@ public struct ChatHTTPResponse: Sendable {
   }
 
   public init<Value: Encodable>(
-    status: Int = 200, json: Value,
+    status: Int = 200, didDeliver: (@Sendable () -> Void)? = nil, json: Value,
     headers: [String: String] = ["Content-Type": "application/json"]
   ) throws {
     let body = try JSONEncoder().encodeString(json)
     self.init(status: status, body: body, headers: headers)
+    self.didDeliver = didDeliver
   }
 }
 
@@ -150,9 +152,11 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
           url: url, statusCode: result.status,
           httpVersion: "HTTP/1.1", headerFields: result.headers)
       else { throw URLError(.badServerResponse) }
-      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-      client?.urlProtocol(self, didLoad: Data(result.body.utf8))
-      client?.urlProtocolDidFinishLoading(self)
+      guard let client else { return }
+      client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client.urlProtocol(self, didLoad: Data(result.body.utf8))
+      client.urlProtocolDidFinishLoading(self)
+      result.didDeliver?()
     } catch {
       guard !Task.isCancelled else { return }
       client?.urlProtocol(self, didFailWithError: error)
@@ -221,14 +225,17 @@ public func followupRequestEventID(_ request: URLRequest, threadID: String) thro
     let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
     body.count == 1, let id = body["userEventId"]
   else { throw URLError(.unsupportedURL) }
-  let value = id.lowercased()
-  guard
-    value == "00000000-0000-0000-0000-000000000000"
-      || value == "ffffffff-ffff-ffff-ffff-ffffffffffff"
-      || value.wholeMatch(
-        of: #/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/#) != nil
-  else { throw URLError(.unsupportedURL) }
+  guard isAPIUUID(id) else { throw URLError(.unsupportedURL) }
   return id
+}
+
+/// The API accepts RFC UUIDs, including the nil and max UUIDs.
+public func isAPIUUID(_ id: String) -> Bool {
+  let value = id.lowercased()
+  return value == "00000000-0000-0000-0000-000000000000"
+    || value == "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    || value.wholeMatch(
+      of: #/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/#) != nil
 }
 
 public func unavailableFollowupResponse(_ request: URLRequest, threadID: String) throws

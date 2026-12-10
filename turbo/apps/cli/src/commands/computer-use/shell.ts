@@ -225,7 +225,7 @@ No session + a command creates one. One live session is reused; multiple require
 An observation returning running is not command completion. Never replay uncertain input.
 Use the returned nextCursor to observe more output.
 Sessions and background jobs stay open until shell close, shell exit, Desktop Stop or logout.
-Close sessions you no longer need; a computer allows 8 live sessions.
+Close sessions you no longer need; a computer allows 64 live sessions (at the limit, the least recently used idle session is closed automatically).
 Expiry or revocation blocks new operations without closing PTYs.
 ${
   remoteDevicesEnabled === true

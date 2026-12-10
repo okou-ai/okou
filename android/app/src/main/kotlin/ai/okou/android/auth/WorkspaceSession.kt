@@ -52,6 +52,7 @@ import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
+import ai.okou.android.chat.ConversationRunUsageService
 import ai.okou.android.chat.ConversationShareService
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryBatch
@@ -122,6 +123,9 @@ interface WorkspaceSession :
     val conversationSharing: ConversationShareService?
         get() = null
 
+    val conversationRunUsage: ConversationRunUsageService?
+        get() = null
+
     val forYou: ai.okou.android.foryou.ForYouService?
         get() = null
 
@@ -129,6 +133,15 @@ interface WorkspaceSession :
         get() = null
 
     val conversationActions: WorkspaceConversationActionService?
+        get() = null
+
+    val mailDrafts: ai.okou.android.chat.MailDraftService?
+        get() = null
+
+    val browserSessions: ai.okou.android.chat.BrowserSessionService?
+        get() = null
+
+    val bankingActions: ai.okou.android.chat.BankingActionService?
         get() = null
 
     val workflowService: WorkflowService?
@@ -208,6 +221,10 @@ class CanonicalWorkspaceSession(
     override val conversationSharing: ConversationShareService
         get() = this
 
+    override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
+        api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
+    }
+
     override val workflowService: WorkflowService
         get() = this
 
@@ -231,6 +248,10 @@ class CanonicalWorkspaceSession(
 
     override val connectors = ConnectorService(api)
     override val conversationActions = WorkspaceConversationActionService(api)
+    override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
+    override val bankingActions = ai.okou.android.chat.BankingActionService(api)
+    override val mailDrafts: ai.okou.android.chat.MailDraftService =
+        ai.okou.android.chat.CanonicalMailDraftService(api)
     override val remoteDevices: RemoteDeviceActionService
         get() = this
 

@@ -3,10 +3,34 @@ import { type RustRouteBinding, rustRouteBindings } from "../routes";
 
 const expectedBindings = [
   {
+    method: "POST",
+    path: "/api/runners/runs/:runId/remote-audit",
+    rustModulePath: ["runners", "runs", "by_run_id", "remote_audit"],
+    rustConstName: "RECORD",
+  },
+  {
     method: "PUT",
     path: "/api/runners/runs/:runId/startup",
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
     rustConstName: "SET_STARTUP",
+  },
+  {
+    method: "POST",
+    path: "/api/runners/runs/:runId/browser/use",
+    rustModulePath: ["runners", "runs", "by_run_id", "browser", "use_browser"],
+    rustConstName: "USE",
+  },
+  {
+    method: "POST",
+    path: "/api/runners/runs/:runId/browser/create",
+    rustModulePath: ["runners", "runs", "by_run_id", "browser", "create"],
+    rustConstName: "CREATE",
+  },
+  {
+    method: "POST",
+    path: "/api/runners/runs/:runId/browser/restart",
+    rustModulePath: ["runners", "runs", "by_run_id", "browser", "restart"],
+    rustConstName: "RESTART",
   },
   ...(["resolve", "check"] as const).map((action) => {
     return {

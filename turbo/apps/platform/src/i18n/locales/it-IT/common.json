@@ -375,6 +375,7 @@
       },
       "navigation": {
         "artifacts": "Artefatti",
+        "audit": "Audit",
         "connectors": "Connettori",
         "settings": "Impostazioni",
         "workflows": "Flussi di lavoro",
@@ -829,6 +830,188 @@
       "continuePrompt": "Aiutami a lavorare con questo artefatto: {{url}}",
       "continueWithBrand": "Continua con {{brandName}}"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "Accesso account aggiornato",
+      "accountConnected": "Account connesso",
+      "accountCredentialsRefreshed": "Credenziali aggiornate",
+      "accountDefaultChanged": "Account predefinito modificato",
+      "accountDisconnected": "Account disconnesso",
+      "accountReconnected": "Account riconnesso",
+      "accountReconnectRequired": "Riconnessione richiesta",
+      "accountRenamed": "Account rinominato",
+      "accountSelected": "Account selezionato",
+      "connectionAccessChanged": "Accesso connessione aggiornato",
+      "connectionAccessed": "Connessione utilizzata",
+      "connectionCreated": "Connessione aggiunta",
+      "connectionDeleted": "Connessione eliminata",
+      "connectionHostKeyReset": "Chiave host reimpostata",
+      "connectionMoved": "Connessione spostata",
+      "connectionUpdated": "Connessione aggiornata",
+      "connectorCreated": "Connettore personalizzato creato",
+      "connectorDeleted": "Connettore personalizzato eliminato",
+      "connectorUpdated": "Connettore personalizzato aggiornato",
+      "credentialCreated": "Credenziale aggiunta",
+      "credentialDeleted": "Credenziale eliminata",
+      "credentialUpdated": "Credenziale aggiornata",
+      "deviceAccessChanged": "Accesso dispositivo aggiornato",
+      "deviceCreated": "Dispositivo aggiunto",
+      "deviceDeleted": "Dispositivo eliminato",
+      "deviceRenamed": "Dispositivo rinominato",
+      "operationCompleted": "Operazione remota completata",
+      "permissionChanged": "Autorizzazione aggiornata",
+      "requestCompleted": "Richiesta connettore completata",
+      "sessionEnded": "Sessione remota terminata",
+      "sessionStarted": "Sessione remota avviata"
+    },
+    "actors": {
+      "system": "Sistema",
+      "user": "Tu"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "Oggi, {{date}}",
+      "yesterday": "Ieri, {{date}}"
+    },
+    "deletedMarker": "Eliminato",
+    "description": "Controlla l’attività dei tuoi connettori e dispositivi remoti.",
+    "detail": {
+      "access": "Accesso",
+      "accessAllowed": "Consentito",
+      "accessBlocked": "Disattivato",
+      "actor": "Autore",
+      "ariaLabel": "Dettagli evento di audit",
+      "authMethod": "Metodo di autenticazione",
+      "changedFields": "Campi modificati",
+      "close": "Chiudi dettagli evento",
+      "connectionSubtitle": "Connessione {{kind}}",
+      "conversation": "Conversazione",
+      "copyEventId": "Copia ID evento",
+      "copyRunId": "Copia ID esecuzione",
+      "copySessionId": "Copia ID sessione",
+      "eventId": "ID evento",
+      "exitCode": "Codice di uscita",
+      "expiresAt": "Fino al {{date}}",
+      "filterByRun": "Filtra attività per questa esecuzione",
+      "occurredAt": "Data e ora",
+      "operation": "Operazione",
+      "permission": "Autorizzazione",
+      "permissionGrantItem": "{{permission}} ({{action}})",
+      "permissions": "Autorizzazioni",
+      "reason": "Motivo",
+      "request": "Richiesta",
+      "resource": "Risorsa",
+      "run": "Esecuzione",
+      "scopeNotice": "Viene mostrata solo la tua attività in questo spazio di lavoro.",
+      "sessionId": "ID sessione",
+      "status": "Stato"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "Accesso all’account consentito",
+      "accountAccessRevoked": "Accesso all’account revocato",
+      "connectionAccessAllowed": "Accesso alla connessione consentito",
+      "connectionAccessRevoked": "Accesso alla connessione revocato",
+      "deviceAccessApproved": "Accesso al dispositivo approvato",
+      "deviceAccessRevoked": "Accesso al dispositivo revocato",
+      "operationBlocked": "Operazione remota bloccata",
+      "operationFailed": "Operazione remota non riuscita",
+      "requestBlocked": "Richiesta connettore bloccata",
+      "requestFailed": "Richiesta connettore non riuscita"
+    },
+    "fallbacks": {
+      "connector": "Connettore",
+      "conversation": "Conversazione {{id}}",
+      "remoteDevice": "Dispositivo remoto"
+    },
+    "filters": {
+      "allActors": "Tutti gli attori",
+      "allEvents": "Tutti gli eventi",
+      "allResources": "Tutte le risorse",
+      "allResults": "Tutti i risultati",
+      "anyTime": "Qualsiasi periodo",
+      "clearRunFilter": "Rimuovi filtro esecuzione",
+      "clearSearch": "Cancella ricerca",
+      "clearThreadFilter": "Rimuovi filtro conversazione",
+      "deletedResourceOption": "{{name}} (Eliminato)",
+      "refresh": "Aggiorna cronologia",
+      "runChip": "Esecuzione {{id}}",
+      "searchAriaLabel": "Cerca nella cronologia di audit",
+      "searchPlaceholder": "Cerca risorse, eventi o ID",
+      "threadChip": "Conversazione {{id}}",
+      "typeAriaLabel": "Tipo di audit"
+    },
+    "inspectEventAriaLabel": "{{event}} su {{resource}}",
+    "journey": {
+      "backgroundRun": "Esecuzione {{id}}",
+      "changesYouMade": "Modifiche effettuate da te",
+      "multipleRunsMeta_one": "{{count}} esecuzione",
+      "multipleRunsMeta_many": "{{count}} esecuzioni",
+      "multipleRunsMeta_other": "{{count}} esecuzioni",
+      "singleRunMeta": "Esecuzione {{id}}",
+      "stepResourceWithRun": "{{resource}} · Esecuzione {{runId}}",
+      "systemActivity": "Attività di sistema"
+    },
+    "outcomes": {
+      "denied": "Negato",
+      "failure": "Non riuscito",
+      "success": "Riuscito"
+    },
+    "pagination": {
+      "loading": "Caricamento attività corrispondenti",
+      "next": "Successiva",
+      "previous": "Precedente",
+      "rows": "Righe",
+      "rowsPerPage": "Righe per pagina",
+      "showing": "Visualizzati {{start}}–{{end}}"
+    },
+    "permissionActions": {
+      "allow": "consenti",
+      "default": "predefinito",
+      "deny": "nega"
+    },
+    "scope": {
+      "currentWorkspace": "La tua attività in questo spazio di lavoro",
+      "inWorkspace": "La tua attività in {{workspace}}"
+    },
+    "scopeBadges": {
+      "connector": "Connettore",
+      "mixed": "Connettore + dispositivo remoto",
+      "remoteDevice": "Dispositivo remoto"
+    },
+    "states": {
+      "clearFilters": "Cancella filtri",
+      "emptyDescription": "L’attività dei tuoi connettori e dispositivi remoti apparirà qui.",
+      "emptyFooter": "Nessun risultato",
+      "emptyTitle": "Nessuna attività ancora",
+      "errorDescription": "Riprova a caricare la tua attività. I filtri sono salvati.",
+      "errorFooter": "Attività non disponibile",
+      "errorTitle": "Impossibile caricare l’attività",
+      "loadingFooter": "Caricamento attività…",
+      "loadingHeader": "La tua attività",
+      "noResultsDescription": "Prova un’altra ricerca o rimuovi i filtri.",
+      "noResultsTitle": "Nessuna attività corrispondente",
+      "tryAgain": "Riprova",
+      "viewConnectors": "Visualizza connettori"
+    },
+    "tabs": {
+      "all": "Tutta l’attività",
+      "connectors": "Connettori",
+      "remoteDevices": "Dispositivi remoti"
+    },
+    "timeRanges": {
+      "any": "Qualsiasi periodo",
+      "last24Hours": "Ultime 24 ore",
+      "last30Days": "Ultimi 30 giorni",
+      "last7Days": "Ultimi 7 giorni"
+    },
+    "title": "Cronologia di audit"
   },
   "auth": {
     "documentTitles": {
@@ -2937,6 +3120,9 @@
         "moreEmails_many": "+{{count}} altre",
         "moreEmails_other": "+{{count}} altre",
         "noDrafts": "Non ci sono più bozze",
+        "queuedCount_one": "{{count}} in coda",
+        "queuedCount_many": "{{count}} in coda",
+        "queuedCount_other": "{{count}} in coda",
         "review": "Controlla il gruppo di email",
         "selectEmail": "Seleziona {{subject}}",
         "selectReady": "Seleziona tutte le email pronte",
@@ -2982,6 +3168,9 @@
         "openEmail": "Apri email: {{subject}}",
         "result": "{{succeeded}} completate · {{failed}} non riuscite",
         "resultAwaiting": "{{succeeded}} completate · {{failed}} non riuscite · {{awaitingConfirmation}} In attesa della conferma di invio",
+        "resultQueued": "{{succeeded}} inviate · {{queued}} in coda",
+        "resultQueuedFailed": "{{succeeded}} inviate · {{queued}} in coda · {{failed}} non riuscite",
+        "resultQueuedOnly": "{{queued}} in coda",
         "resultStopped": "{{succeeded}} completate · {{remaining}} non inviate",
         "resultStoppedAwaiting": "{{succeeded}} completate · {{failed}} non riuscite · {{awaitingConfirmation}} In attesa della conferma di invio · {{remaining}} non inviate",
         "resultStoppedFailed": "{{succeeded}} completate · {{failed}} non riuscite · {{remaining}} non inviate",
@@ -3001,6 +3190,7 @@
       "noSubjectPlain": "Nessun oggetto",
       "openEmail": "Apri {{status}} email: {{subject}}",
       "openInProvider": "Apri in {{provider}}",
+      "queuedDescription": "In coda per l'invio. Lo stato si aggiornerà automaticamente una volta inviata.",
       "recipientsLine": "a {{recipients}}",
       "reconnectDescription": "Non hai più l'autorizzazione per accedere a questa email. Riconnetti {{provider}} per continuare.",
       "reconnecting": "Riconnessione…",
@@ -3012,6 +3202,7 @@
       "status": {
         "deleted": "Eliminato",
         "draft": "Bozza",
+        "queued": "In coda",
         "sending": "Invio in corso",
         "sent": "Inviato"
       },
@@ -6446,6 +6637,8 @@
         "usage": {
           "balanceDescription": "Quanto resta da spendere al tuo team.",
           "balanceTitle": "Saldo del credito",
+          "usageDashboardDescription": "Il tuo consumo di token dell’abbonamento e la cronologia dei crediti per thread.",
+          "usageDashboardTitle": "Utilizzo",
           "usageDescription": "Il tuo utilizzo dei crediti, raggruppato per conversazione.",
           "usageTitle": "Utilizzo del credito"
         }
@@ -7322,6 +7515,16 @@
       "unavailableThread": "Conversazione non disponibile",
       "untitled": "(senza titolo)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Nessun periodo di fatturazione attivo per il consumo di token dell’abbonamento.",
+      "emptyRange": "Nessun consumo di token dell’abbonamento in questo intervallo.",
+      "loadError": "Impossibile caricare il consumo di token dell’abbonamento.",
+      "noBucketUsage": "Nessun utilizzo in questo intervallo.",
+      "title": "Consumo token abbonamento",
+      "tokenCount": "{{value}} token",
+      "tokensUnit": "token"
+    },
     "units": {
       "credit_one": "{{value}} credito",
       "credit_many": "{{value}} crediti",
@@ -7980,6 +8183,16 @@
       "noWorkflows": "Nessun flusso di lavoro ancora. Creane uno in chat per continuare."
     },
     "detail": {
+      "access": {
+        "editorHelp": "I membri possono modificare contenuti e file",
+        "help": "Scegli chi può usare e modificare questo workflow.",
+        "label": "Accesso",
+        "onlyMeHelp": "Solo tu puoi accedere",
+        "ownerHelp": "Solo tu puoi modificare l’accesso o eliminare questo workflow.",
+        "sharedHelp": "Solo il proprietario può modificare l’accesso o eliminare questo workflow.",
+        "viewerHelp": "I membri possono usare e copiare",
+        "workspaceRole": "Spazio di lavoro · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} e tutte le automazioni associate verranno eliminate.",
         "dangerDescription": "Elimina questo flusso di lavoro e le relative automazioni. Questa azione non può essere annullata.",

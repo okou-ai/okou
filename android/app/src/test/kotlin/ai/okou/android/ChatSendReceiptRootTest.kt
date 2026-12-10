@@ -5,12 +5,15 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
+import android.content.ClipboardManager
+import android.os.Build
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -41,11 +45,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -395,6 +402,56 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun activeStopScrollsWithTheTranscriptInsteadOfAppearingInTheToolbar() {
+        val app = compose.activity.application as ComposerRootApplication
+        val api = app.fixture.chats
+        val lastId = UUID.randomUUID().toString()
+        val rows =
+            (1L..24L).map { sequence ->
+                historyEventWire(
+                    id = if (sequence == 24L) lastId else UUID.randomUUID().toString(),
+                    seq = sequence,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $sequence"}]}}""",
+                )
+            }
+        api.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        val originalHistory = api.historyRows
+        api.historyRows = { request ->
+            val url = checkNotNull(request.requestUrl)
+            if (url.pathSegments[2] != CHAT_PERSONAL) originalHistory(request)
+            else {
+                val since = checkNotNull(url.queryParameter("sinceSeqId")).toInt()
+                jsonResponse(
+                    """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":"$lastId","lastSeqId":${rows.size}},"hasMore":false}""",
+                )
+            }
+        }
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        captureOwners()
+
+        val stop = hasContentDescription(app.getString(R.string.controls_stop))
+        val inlineStop = stop and hasAnyAncestor(hasTestTag("conversation"))
+        compose.waitUntilExactlyOneExists(inlineStop, 10_000)
+        compose.onNode(stop).assertIsDisplayed().assertHasClickAction()
+
+        val transcript = compose.onNodeWithTag("conversation")
+        transcript.performScrollToIndex(12)
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_jump"), 5_000)
+        compose
+            .onNodeWithContentDescription(app.getString(R.string.chat_actions))
+            .assertIsDisplayed()
+        compose.onNode(stop).assertIsNotDisplayed()
+
+        compose.onNodeWithTag("conversation_jump").performClick()
+        compose.waitUntilExactlyOneExists(inlineStop, 5_000)
+        compose.onNode(stop).assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
     fun unclaimedSteerKeepsItsTimelineBubbleThroughStopAndTheNextRunClaim() {
         val app = compose.activity.application as ComposerRootApplication
         val api = app.fixture.chats
@@ -559,6 +616,121 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             awaitConversation { remote.inputs.size == 2 }
             assertEquals(submitted, remote.inputs.last())
             input.assertTextContains("Keep this unsent draft")
+        } finally {
+            app.sendGate.countDown()
+        }
+    }
+
+    @Test
+    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
+    fun provisionalConversationCopyReplyUsesWorkspaceFeedbackOnSuccessAndRejection() {
+        val app = compose.activity.application as ComposerRootApplication
+        if (Build.VERSION.SDK_INT == 32) {
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+        val prompt = "Ask from a provisional conversation"
+        val reply = "A provisional plain-text reply."
+        val previous = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath.orEmpty()
+            val provisionalId =
+                app.fixture.created.firstOrNull()?.get("clientThreadId")?.jsonPrimitive?.content
+            if (
+                provisionalId != null &&
+                    request.method == "GET" &&
+                    path == "/api/chat-threads/$provisionalId/event-rows"
+            ) {
+                val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
+                val promptId =
+                    app.fixture.inputs.values
+                        .firstOrNull { it["threadId"]?.jsonPrimitive?.content == provisionalId }
+                        ?.get("clientEventId")
+                        ?.jsonPrimitive
+                        ?.content
+                val rows =
+                    if (since == 0L && promptId != null) {
+                        listOf(
+                            historyEventWire(
+                                promptId,
+                                40,
+                                thread = provisionalId,
+                                type = "input.prompt",
+                                payload =
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$prompt"}]}}""",
+                            ),
+                            historyEventWire(
+                                "55241000-0000-4000-8000-000000000002",
+                                41,
+                                thread = provisionalId,
+                                payload = """{"content":"$reply"}""",
+                            ),
+                            historyEventWire(
+                                "55241000-0000-4000-8000-000000000003",
+                                42,
+                                thread = provisionalId,
+                                type = "run.completed",
+                                payload = "null",
+                            ),
+                        )
+                    } else emptyList()
+                val cursor =
+                    if (promptId == null) """{"lastEventId":null,"lastSeqId":$since}"""
+                    else """{"lastEventId":"55241000-0000-4000-8000-000000000003","lastSeqId":42}"""
+                jsonResponse(
+                    """{"rows":[${rows.joinToString(",")}],"cursor":$cursor,"hasMore":false}""",
+                )
+            } else previous(request)
+        }
+        app.contextGate.countDown()
+        try {
+            compose.onNodeWithText("New chat").performClick()
+            captureOwners()
+            awaitConversation { editor?.uiState?.value?.journal != null }
+            compose.onNodeWithTag("message_input").performTextInput(prompt)
+            compose.onNodeWithContentDescription("Send").performClick()
+            awaitConversation { app.fixture.inputs.size == 1 }
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready).chats.refresh()
+            }
+            compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
+            assertNull(editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId)
+
+            val copy = compose.onNodeWithContentDescription("Copy reply")
+            val copied =
+                hasText(app.getString(R.string.conversation_reply_copied)) and
+                    hasAnyAncestor(hasTestTag("conversation_feedback"))
+            val failed =
+                hasText(app.getString(R.string.conversation_reply_copy_failed)) and
+                    hasAnyAncestor(hasTestTag("conversation_feedback"))
+
+            copy.performClick()
+            val clipboard = compose.runOnIdle {
+                compose.activity.getSystemService(ClipboardManager::class.java)
+            }
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == reply
+                }
+            }
+            if (Build.VERSION.SDK_INT == 32) {
+                compose.waitUntilExactlyOneExists(copied, 5_000)
+            } else {
+                compose.onNode(copied).assertDoesNotExist()
+            }
+
+            compose.runOnIdle {
+                Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
+                    SecurityException("Clipboard blocked by fixture")
+            }
+            copy.performClick()
+            compose.waitUntilExactlyOneExists(failed, 5_000)
+            assertEquals(
+                reply,
+                compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
+            )
+            assertNull(editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId)
         } finally {
             app.sendGate.countDown()
         }

@@ -170,4 +170,16 @@
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">內部</string>
+    <string name="settings_about">關於</string>
+    <string name="settings_open_source_licenses">開放原始碼授權</string>
+    <string name="settings_licenses_search">搜尋授權</string>
+    <string name="settings_licenses_empty">找不到符合的授權</string>
+    <string name="settings_licenses_unavailable">無法讀取應用程式內的授權</string>
+    <string name="settings_license_name">授權</string>
+    <string name="settings_license_copyright">著作權</string>
+    <string name="settings_license_artifacts">構件</string>
+    <string name="settings_license_source">來源</string>
+    <string name="settings_license_website">專案網站</string>
+    <string name="settings_license_notices">聲明</string>
+    <string name="settings_license_text">授權條文</string>
 </resources>

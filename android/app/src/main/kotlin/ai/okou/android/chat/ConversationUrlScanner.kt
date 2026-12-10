@@ -17,6 +17,7 @@ internal data class ConversationActionContext(
     val threadId: String,
     val orgId: String? = null,
     val userId: String? = null,
+    val mailBatchEnabled: Boolean? = null,
 )
 
 internal sealed interface ConversationActionBlock {
@@ -48,6 +49,17 @@ internal sealed interface ConversationActionBlock {
         override val originalUrl: String,
         val request: ConversationWorkspaceRequest,
     ) : ConversationActionBlock
+
+    data class Mail(
+        override val originalUrl: String,
+        val review: MailReviewLink,
+    ) : ConversationActionBlock
+
+    data class Banking(override val originalUrl: String, val request: BankingAccessRequest) :
+        ConversationActionBlock
+
+    data class BrowserSession(override val originalUrl: String, val threadId: String) :
+        ConversationActionBlock
 }
 
 internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
@@ -56,6 +68,14 @@ internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
     Ssh("/ssh/authorize/"),
     Vnc("/vnc/authorize/"),
 }
+
+internal data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
+    val hasParentTraversal: Boolean
+        get() = rawPath.hasParentTraversal()
+}
+
+private fun String.hasParentTraversal(): Boolean =
+    split('/').any { it.replace("%2e", ".", ignoreCase = true) == ".." }
 
 internal object TrustedPlatformUrls {
     private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
@@ -183,12 +203,19 @@ internal object TrustedPlatformUrls {
     }
 
     fun isTrustedPlatformRelativePath(value: String): Boolean {
-        if (!value.startsWith("/") || value.startsWith("//")) return false
-        if (value.any { it.isWhitespace() || it == '\\' }) return false
-        val pathOnly = value.substringBefore('#').substringBefore('?')
-        if (pathOnly.split('/').any { it == ".." }) return false
+        if (!value.startsWith("/")) return false
+        val pathOnly = rawHttpPath(value) ?: return false
         if (pathOnly == BankingAccessPath) return true
         return relativePrefixes.any { value.startsWith(it) }
+    }
+
+    fun parseHttpUrl(value: String, relativeBase: HttpUrl? = null): ParsedHttpUrl? {
+        val rawPath = rawHttpPath(value) ?: return null
+        val relative = value.startsWith("/")
+        val url =
+            (if (relative) relativeBase?.resolve(value) else value.toHttpUrlOrNull()) ?: return null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        return ParsedHttpUrl(url, relative, rawPath)
     }
 
     fun parseTrustedPlatformUrl(
@@ -196,6 +223,14 @@ internal object TrustedPlatformUrls {
         webOrigin: String = defaultWebOrigin,
         apiOrigin: String = defaultApiOrigin,
     ): HttpUrl? {
+        val parsed = parseHttpUrl(value, webOrigin.toHttpUrlOrNull()) ?: return null
+        return parsed.url.takeIf {
+            !parsed.hasParentTraversal &&
+                (parsed.relative || isTrustedPlatformOrigin(it, webOrigin, apiOrigin))
+        }
+    }
+
+    private fun rawHttpPath(value: String): String? {
         if (
             value.isBlank() ||
                 value.any { it.isWhitespace() || it == '\\' } ||
@@ -205,10 +240,8 @@ internal object TrustedPlatformUrls {
         }
         if (value.startsWith("/")) {
             val pathOnly = value.substringBefore('#').substringBefore('?')
-            if (pathOnly.split('/').any { it == ".." }) return null
-            val base = webOrigin.toHttpUrlOrNull() ?: return null
-            val resolved = base.resolve(value) ?: return null
-            return resolved.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+            if (pathOnly.hasParentTraversal()) return null
+            return pathOnly
         }
         if (
             (!value.startsWith("https://", ignoreCase = true) &&
@@ -217,8 +250,12 @@ internal object TrustedPlatformUrls {
         ) {
             return null
         }
-        val parsed = value.toHttpUrlOrNull() ?: return null
-        return parsed.takeIf { isTrustedPlatformOrigin(it, webOrigin, apiOrigin) }
+        return value
+            .substringBefore('#')
+            .substringBefore('?')
+            .substringAfter("://")
+            .substringAfter('/', "")
+            .let { "/$it" }
     }
 }
 
@@ -433,33 +470,40 @@ private val strictJson = Json { ignoreUnknownKeys = false }
 private const val PermissionSinglePath = "/connectors/permissions"
 private const val PermissionBatchPath = "/connectors/permissions/batch"
 internal const val BankingAccessPath = "/banking/access"
-private const val MailDraftBatchPath = "/mail/drafts/batch"
+internal const val MailDraftBatchPath = "/mail/drafts/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
-private const val MaxMailDraftBatchItems = 20
-private const val MaxMailDraftBatchTitleLength = 120
 private const val MaxConnectorSlugLength = 64
 private const val MaxPermissionLength = 128
 private const val MaxReasonLength = 500
 private const val MaxBrowserCallbackPromptLength = 200
 
-internal fun isMailDraftBatchUrl(
+internal sealed interface MailReviewLink {
+    val id: String
+
+    data class Single(override val id: String) : MailReviewLink
+
+    data class Batch(override val id: String) : MailReviewLink
+}
+
+internal fun mailReviewLink(
     value: String,
+    batchEnabled: Boolean,
     webOrigin: String = BuildConfig.WEB_ORIGIN,
     apiOrigin: String = BuildConfig.API_ORIGIN,
-): Boolean {
+): MailReviewLink? {
+    if (!value.contains("/mail/drafts/")) return null
     val url =
-        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return false
-    if (url.encodedPath != MailDraftBatchPath || url.fragment != null) return false
-    val searchUrl = url.withFormQuerySpaces()
-    val idsParams = searchUrl.queryParameterValues("ids")
-    val titles = searchUrl.queryParameterValues("title")
-    if (idsParams.size != 1 || titles.size > 1) return false
-    val rawIds = idsParams[0] ?: return false
-    val ids = rawIds.split(',')
-    if (ids.size !in 1..MaxMailDraftBatchItems || !ids.all(::isStrictUuid)) return false
-    val title = titles.singleOrNull()
-    return title == null || title.trim().length in 1..MaxMailDraftBatchTitleLength
+        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    val path = url.encodedPath
+    if (path != MailDraftBatchPath) {
+        if (!path.startsWith("/mail/drafts/")) return null
+        val id = path.removePrefix("/mail/drafts/").removeSuffix("/")
+        return if (isStrictUuid(id)) MailReviewLink.Single(id.lowercase(Locale.ROOT)) else null
+    }
+    if (!batchEnabled || url.querySize != 1 || !url.encodedFragment.isNullOrEmpty()) return null
+    val id = url.queryParameter("batch") ?: return null
+    return if (isStrictUuid(id)) MailReviewLink.Batch(id.lowercase(Locale.ROOT)) else null
 }
 
 private fun isStrictUuid(value: String?): Boolean =
@@ -526,6 +570,12 @@ internal fun classifyConversationActionUrl(
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
+    if (path.startsWith("/browsers/")) {
+        val id = path.removePrefix("/browsers/").removeSuffix("/")
+        return if (chatActionIdMatches(id, context.threadId))
+            ConversationActionBlock.BrowserSession(value, id.lowercase(Locale.ROOT))
+        else null
+    }
     if (
         path == "/" &&
             TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin) &&
@@ -739,10 +789,26 @@ internal fun classifyConversationActionUrl(
     }
 
     if (path == BankingAccessPath) {
-        val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val reason = searchUrl.queryParameterValues("reason").singleOrNull()?.trim().orEmpty()
         val valid =
-            reason.length in 1..MaxReasonLength && isValidRequiredCallback(searchUrl, context)
-        return if (valid) null else invalid
+            url.fragment == null &&
+                url.username.isEmpty() &&
+                url.password.isEmpty() &&
+                hasValidPercentEncoding(value) &&
+                searchUrl.queryParameterValues("threadId").size == 1 &&
+                searchUrl.queryParameterValues("callbackPrompt").size == 1 &&
+                reason.length in 1..MaxReasonLength &&
+                isValidRequiredCallback(searchUrl, context)
+        return if (valid)
+            ConversationActionBlock.Banking(
+                value,
+                BankingAccessRequest(
+                    context.threadId.lowercase(Locale.ROOT),
+                    reason,
+                    checkNotNull(searchUrl.queryParameter("callbackPrompt")),
+                ),
+            )
+        else invalid
     }
 
     if (path.startsWith("/browser/actions/")) {

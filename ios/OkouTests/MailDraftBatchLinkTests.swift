@@ -3,6 +3,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import Okou
@@ -11,6 +12,36 @@ import XCTest
 @MainActor
 final class MailDraftBatchLinkTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
+
+  func testOnlyCanonicalBatchReadsReachTheResponseAndReadCount() async throws {
+    let rejected = Mutex<[String]>([])
+    let responses = Mutex<[String]>([])
+    let fixture = Fixture(
+      onUnhandledRequest: { message in rejected.withLock { $0.append(message) } },
+      beforeResponse: { request, _ in responses.withLock { $0.append(request.url!.path) } })
+    let client = fixture.http.client
+    let path = Fixture.batchPath(Fixture.batchID)
+    for (method, target) in [
+      ("POST", path), ("GET", Fixture.batchPath("not-a-uuid")), ("GET", path + "/extra")
+    ] {
+      do {
+        _ = try await client.data(target, method: method)
+        XCTFail("Expected \(method) \(target) to be rejected")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .unsupportedURL)
+      }
+    }
+    XCTAssertEqual(rejected.withLock { $0.count }, 3)
+    XCTAssertTrue(responses.withLock { $0.isEmpty })
+    XCTAssertEqual(fixture.batchReadCount(), 0)
+
+    let missing = try await client.mailDraftBatch(id: Fixture.otherBatchID)
+    let stored = try await client.mailDraftBatch(id: Fixture.batchID)
+    XCTAssertNil(missing)
+    XCTAssertEqual(stored?.drafts.map(\.mailDraftId), Fixture.ids)
+    XCTAssertEqual(responses.withLock { $0 }, [Fixture.batchPath(Fixture.otherBatchID), path])
+    XCTAssertEqual(fixture.batchReadCount(), 1)
+  }
 
   func testCardReadsOnlyTheStoredBatchAndReadsItAgainWhenReactivated() async throws {
     let fixture = Fixture()

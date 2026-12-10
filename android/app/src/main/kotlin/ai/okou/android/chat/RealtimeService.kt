@@ -40,6 +40,10 @@ data class ChatChanges(
     val wallet: Boolean = false,
     val connectorAccountAccess: Boolean = false,
     val runModels: Boolean = false,
+    val mailDraftIds: Set<String> = emptySet(),
+    val mailConnectorSlugs: Set<String> = emptySet(),
+    val browserSessionThreads: Set<String> = emptySet(),
+    val bankingAccess: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -55,6 +59,10 @@ data class ChatChanges(
             wallet || other.wallet,
             connectorAccountAccess || other.connectorAccountAccess,
             runModels || other.runModels,
+            mailDraftIds + other.mailDraftIds,
+            mailConnectorSlugs + other.mailConnectorSlugs,
+            browserSessionThreads + other.browserSessionThreads,
+            bankingAccess || other.bankingAccess,
         )
 }
 
@@ -76,6 +84,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
         "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
         "runModelsChanged" -> return ChatChanges(runModels = true)
+        "bankingAccessChanged" -> return ChatChanges(bankingAccess = true)
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")
@@ -84,6 +93,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "chatThreadMessageCreated" -> ChatChanges(messageThreads = setOf(id))
         "chatThreadDetailChanged" -> ChatChanges(detailThreads = setOf(id))
         "chatArtifactCatalogChanged" -> ChatChanges(artifactThreads = setOf(id))
+        "mailDraftChanged" -> ChatChanges(mailDraftIds = setOf(id.lowercase()))
         else -> null
     }
 }

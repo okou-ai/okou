@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -152,7 +153,7 @@ internal fun ChatComposerField(
     attachmentPicker: ChatAttachmentPicker? = null,
     openUploadedAttachment: ((ChatAttachmentReference) -> Unit)? = null,
     attachmentImages: InlineArtifactImages? = null,
-    stopPlacement: ConversationStopPlacement? = null,
+    workflowOverlay: ComposerWorkflowOverlay? = null,
     appBarHeight: Dp = 64.dp,
     inputLabel: Int = R.string.composer_message,
     focusOnOpen: Boolean = false,
@@ -334,6 +335,7 @@ internal fun ChatComposerField(
         else null
     var dismissedWorkflowInput by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     var workflowAnchor by remember(target.key) { mutableStateOf(IntRect.Zero) }
+    val workflowOwner = remember(target.key) { Any() }
     var composerBounds by remember(target.key) { mutableStateOf(Rect.Zero) }
     val workflowQuery = workflowToken?.query.orEmpty()
     val workflowCandidates =
@@ -358,7 +360,10 @@ internal fun ChatComposerField(
             !workflowDismissed &&
             conversationSnackbar?.currentSnackbarData == null
     val workflowOpen =
-        workflowSuggestionsAvailable && workflowHeight != null && compactWorkflow == null
+        LocalWorkspacePaneInteractive.current &&
+            workflowSuggestionsAvailable &&
+            workflowHeight != null &&
+            compactWorkflow == null
     val compactToken = workflowToken.takeIf {
         workflowSuggestionsAvailable &&
             workflowHeight == null &&
@@ -382,26 +387,14 @@ internal fun ChatComposerField(
         if (editingEnabled && editorFocus.requestFocus() && wasVisible) keyboard?.show()
         restoreWorkflowKeyboard = null
     }
-    var popupHeight by remember(workflowOpen) { mutableStateOf(0) }
-    val popupGap = with(LocalDensity.current) { 8.dp.toPx() }
-    LaunchedEffect(workflowOpen, composerBounds, popupHeight, popupGap, stopPlacement) {
-        if (workflowOpen && popupHeight > 0) {
-            val bottom = composerBounds.top - popupGap
-            stopPlacement?.reportWorkflowBounds(
-                Rect(composerBounds.left, bottom - popupHeight, composerBounds.right, bottom),
-            )
-        } else stopPlacement?.reportWorkflowBounds(null)
-    }
-    DisposableEffect(stopPlacement) {
-        onDispose { stopPlacement?.reportWorkflowBounds(null) }
-    }
     fun dismissWorkflow() {
         dismissedWorkflowInput = latestInput.value
     }
-    DisposableEffect(stopPlacement, target.key, workflowOpen, composerBounds) {
-        if (workflowOpen)
-            stopPlacement?.registerWorkflowDismissal(composerBounds, ::dismissWorkflow)
-        onDispose { if (workflowOpen) stopPlacement?.registerWorkflowDismissal(null, null) }
+    if (workflowOpen && workflowOverlay != null) {
+        DisposableEffect(workflowOverlay, workflowOwner) {
+            workflowOverlay.register(workflowOwner, composerBounds, ::dismissWorkflow)
+            onDispose { workflowOverlay.unregister(workflowOwner) }
+        }
     }
     fun chooseWorkflow(item: ComposerWorkflowsItem, token: WorkflowToken?) {
         if (!editingEnabled) return
@@ -592,7 +585,11 @@ internal fun ChatComposerField(
                         val x = position.x.roundToInt()
                         val y = position.y.roundToInt()
                         workflowAnchor = IntRect(x, y, x + it.size.width, y + it.size.height)
-                        composerBounds = it.boundsInRoot()
+                        if (workflowOverlay != null) {
+                            val bounds = it.boundsInRoot()
+                            composerBounds = bounds
+                            workflowOverlay.updateComposerBounds(workflowOwner, bounds)
+                        }
                     }
                     .testTag("chat_input_card")
                     .clip(cardShape)
@@ -857,7 +854,6 @@ internal fun ChatComposerField(
                         workflowCandidates,
                         workflowPosition,
                         highlightedWorkflow,
-                        onHeight = { popupHeight = it },
                     ) {
                         chooseWorkflow(it, workflowToken)
                     }

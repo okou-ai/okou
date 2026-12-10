@@ -115,11 +115,10 @@ export function discordIngressFailureSql(args: {
       RETURNING user_id, org_id, last_seq_id
     ), failure_sort_inserted AS (
       INSERT INTO ${chatThreadEvents}
-        (id, user_id, org_id, seq_id, chat_thread_id, kind,
-         cloud_browser_enabled, created_at)
+        (id, user_id, org_id, seq_id, chat_thread_id, kind, created_at)
       SELECT ${event.id}::uuid, reserved.user_id, reserved.org_id,
         reserved.last_seq_id, touched.id, 'sort_touched',
-        false, date_trunc('milliseconds', touched.last_message_at)
+        date_trunc('milliseconds', touched.last_message_at)
       FROM failure_sort_reserved AS reserved CROSS JOIN failure_touched AS touched
       ON CONFLICT (id) DO NOTHING
       RETURNING id

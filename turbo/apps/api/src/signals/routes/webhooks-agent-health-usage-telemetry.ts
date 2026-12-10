@@ -1,3 +1,4 @@
+import { recordConnectorRequestAudit$ } from "../services/connector-request-audit.service";
 import { command } from "ccstate";
 import { delay } from "signal-timers";
 import type { HomeReuseResult } from "@okouai/api-contracts/contracts/runner-primitives";
@@ -841,6 +842,7 @@ function telemetryOomEvents(
 function recordTelemetrySandboxOperations(
   body: TelemetryBody,
   attribution: SandboxOperationAttribution,
+  userId?: string,
 ): void {
   const sourceDimensions = sandboxOperationSourceDimensions(attribution);
   for (const op of body.sandboxOperations ?? []) {
@@ -850,6 +852,7 @@ function recordTelemetrySandboxOperations(
       durationMs: op.duration_ms,
       success: op.success,
       runId: body.runId ?? op.run_id,
+      ...(userId === undefined ? {} : { userId }),
       timestamp: op.ts,
       dimensions: sandboxOperationDimensions(op, body, sourceDimensions),
     });
@@ -899,10 +902,24 @@ const runnerTelemetry$ = command(
         }
       }
     }
-    recordTelemetrySandboxOperations(body, { runnerAuthType: runnerAuth.type });
+    recordTelemetrySandboxOperations(
+      body,
+      { runnerAuthType: runnerAuth.type },
+      runnerAuth.type === "user" ? runnerAuth.userId : undefined,
+    );
     return { status: 200 as const, body: { success: true } };
   },
 );
+
+function networkTelemetryEvents(
+  entries: NonNullable<TelemetryBody["networkLogs"]>,
+  runId: string,
+  userId: string,
+) {
+  return entries.map(({ timestamp, ...rest }) => {
+    return { ...rest, _time: timestamp, runId, userId };
+  });
+}
 
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
 const runOperationAttributionColumns = Object.freeze({
@@ -945,6 +962,8 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [run] = await db
     .select({
       id: agentRuns.id,
+      orgId: agentRuns.orgId,
+      threadId: agentRuns.chatThreadId,
       ...(body.sandboxOperations?.length
         ? { attribution: runOperationAttributionColumns }
         : {}),
@@ -997,16 +1016,15 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   if (body.networkLogs && body.networkLogs.length > 0) {
+    await set(
+      recordConnectorRequestAudit$,
+      { orgId: run.orgId, userId: auth.userId, runId, threadId: run.threadId },
+      body.networkLogs,
+    );
+    signal.throwIfAborted();
     telemetryBatches.push({
       dataset: getDatasetName(SANDBOX_TELEMETRY_NETWORK_DATASET),
-      events: body.networkLogs.map(({ timestamp, ...rest }) => {
-        return {
-          ...rest,
-          _time: timestamp,
-          runId: runId,
-          userId: auth.userId,
-        };
-      }),
+      events: networkTelemetryEvents(body.networkLogs, runId, auth.userId),
     });
   }
 
@@ -1033,7 +1051,7 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   if (run.attribution) {
-    recordTelemetrySandboxOperations(body, run.attribution);
+    recordTelemetrySandboxOperations(body, run.attribution, auth.userId);
   }
 
   return {

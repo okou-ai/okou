@@ -141,7 +141,7 @@ export const updateWorkflow$ = command(
               eq(workflows.ownerUserId, args.member.userId),
               and(
                 eq(workflows.visibility, "public"),
-                sql`${args.member.role === "admin"}`,
+                eq(workflows.organizationRole, "editor"),
               ),
             ),
             exists(
