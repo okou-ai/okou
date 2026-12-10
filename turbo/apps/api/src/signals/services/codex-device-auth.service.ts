@@ -1,5 +1,8 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import type { CodexDeviceAuthMode } from "@okouai/api-contracts/contracts/codex-device-auth";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
@@ -885,6 +888,7 @@ interface ImportedCodexPasteArgs {
     readonly tokenExpiresAt: Date | null;
     readonly workspaceName: string | null;
     readonly planType: string | null;
+    readonly modelAccess?: ModelProviderSubscriptionModelAccess;
     readonly subscriptionResetPeriod?: string | null;
     readonly subscriptionNextResetAt?: Date | null;
   };
@@ -906,12 +910,13 @@ const importCodexAuthJson$ = command(
     args: ImportCodexAuthJsonArgs,
     signal: AbortSignal,
   ): Promise<ImportCodexAuthJsonResult> => {
+    const featureSwitchContext = await get(
+      userFeatureSwitchContext(args.orgId, args.userId),
+    );
+    signal.throwIfAborted();
     const common = {
       rawAuthJson: args.rawAuthJson,
       upsert: async (pasteArgs: ImportedCodexPasteArgs) => {
-        const featureSwitchContext = await get(
-          userFeatureSwitchContext(args.orgId, args.userId),
-        );
         return await set(
           upsertPersonalModelProviderAccount$,
           {
@@ -934,6 +939,10 @@ const importCodexAuthJson$ = command(
       {
         orgId: args.orgId,
         userId: args.userId,
+        modelAvailabilityEnabled: isFeatureEnabled(
+          FeatureSwitchKey.SubscriptionModelAvailability,
+          featureSwitchContext,
+        ),
         ...common,
       },
       signal,

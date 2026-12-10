@@ -13,6 +13,8 @@ import {
 } from "zod";
 
 import { logger } from "../../lib/log";
+import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
+import { fetchAntigravitySubscriptionModelAccess } from "./subscription-model-catalog.service";
 import {
   onRejection,
   readBoundedResponseText,
@@ -178,6 +180,7 @@ interface CandidateBucket {
 }
 
 interface AntigravitySubscriptionMetadata {
+  readonly modelAccess?: ModelProviderSubscriptionModelAccess;
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
@@ -422,6 +425,7 @@ function resetMetadataFromUsage(
  */
 export async function fetchAntigravitySubscriptionMetadata(
   args: {
+    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
   },
   signal: AbortSignal,
@@ -441,8 +445,8 @@ export async function fetchAntigravitySubscriptionMetadata(
     throw new Error("Google AI loadCodeAssist response shape unrecognized");
   }
   const project = projectId(loaded.data);
-  const summary = quotaSummarySchema.safeParse(
-    await postCloudCode(
+  const [quotaSummary, modelAccess] = await Promise.all([
+    postCloudCode(
       {
         accessToken: args.accessToken,
         method: "retrieveUserQuotaSummary",
@@ -450,8 +454,14 @@ export async function fetchAntigravitySubscriptionMetadata(
       },
       signal,
     ),
-  );
+    args.modelAvailabilityEnabled
+      ? settleIncludingAbort(
+          fetchAntigravitySubscriptionModelAccess({ ...args, project }, signal),
+        )
+      : undefined,
+  ]);
   signal.throwIfAborted();
+  const summary = quotaSummarySchema.safeParse(quotaSummary);
   if (!summary.success) {
     throw new Error(
       "Google AI retrieveUserQuotaSummary response shape unrecognized",
@@ -459,10 +469,11 @@ export async function fetchAntigravitySubscriptionMetadata(
   }
   const planType = planTypeFromTiers(loaded.data);
   const subscriptionUsage = usageFromQuotaSummary(summary.data);
-  if (!planType && !subscriptionUsage) {
+  if (!planType && !subscriptionUsage && !modelAccess?.ok) {
     return undefined;
   }
   return {
+    ...(modelAccess?.ok ? { modelAccess: modelAccess.value } : {}),
     ...(planType ? { planType } : {}),
     ...resetMetadataFromUsage(subscriptionUsage),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),

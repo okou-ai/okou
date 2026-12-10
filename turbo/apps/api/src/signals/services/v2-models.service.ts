@@ -18,6 +18,7 @@ import { command, type Computed } from "ccstate";
 import {
   memberModelRouteContext,
   type MemberModelRouteIdentity,
+  type MemberModelRouteContext,
 } from "./effective-model-route.service";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import {
@@ -26,17 +27,18 @@ import {
 } from "./model-catalog.service";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { userModelPreference } from "./user-data.service";
+import {
+  subscriptionModelVisible,
+  subscriptionModelServiceTiers,
+} from "./subscription-model-access.service";
 
-interface MemberSubscription {
-  readonly type:
-    "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
-  readonly needsReconnect: boolean;
-}
+type MemberSubscription = MemberModelRouteContext["subscriptions"][number];
 
 interface SubscriptionProjectionOptions {
   readonly catalog: OrderedModelCatalog;
   readonly personalPlanRestricted: boolean;
   readonly ultrafastEnabled: boolean;
+  readonly modelAvailabilityEnabled: boolean;
 }
 
 function resolveSubscriptionTiers(
@@ -105,7 +107,14 @@ function buildSubscriptionV2Model(
 
   const tiers = resolveSubscriptionTiers(
     subscription.type,
-    route.serviceTiers,
+    options.modelAvailabilityEnabled
+      ? subscriptionModelServiceTiers(
+          subscription,
+          row.model,
+          route.upstreamModel,
+          route.serviceTiers,
+        )
+      : route.serviceTiers,
     options.ultrafastEnabled,
   );
   const fastMultiplier = tiers.includes("priority")
@@ -153,7 +162,15 @@ function buildSubscriptionV2Models(
         continue;
       }
       const subscription = subscriptionByType.get(route.subscriptionType);
-      if (!subscription) {
+      if (
+        !subscription ||
+        (options.modelAvailabilityEnabled &&
+          !subscriptionModelVisible(
+            subscription,
+            row.model,
+            route.upstreamModel,
+          ))
+      ) {
         continue;
       }
       items.push(buildSubscriptionV2Model(row, route, subscription, options));
@@ -210,6 +227,10 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         {
           catalog,
           personalPlanRestricted: capabilities?.status !== "active",
+          modelAvailabilityEnabled: isFeatureEnabled(
+            FeatureSwitchKey.SubscriptionModelAvailability,
+            switchContext,
+          ),
           ultrafastEnabled: isFeatureEnabled(
             FeatureSwitchKey.CodexSubscriptionUltrafast,
             switchContext,

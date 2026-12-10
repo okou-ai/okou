@@ -7,7 +7,11 @@ import {
   getAllowedSecretNamesForType,
   getSecretNamesForAuthMethod,
 } from "../../lib/model-provider-config";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -41,6 +45,7 @@ import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-usage.service";
+import { fetchClaudeSubscriptionModelAccess } from "./subscription-model-catalog.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
@@ -269,14 +274,18 @@ function subscriptionMetadataValues(
   // Unread Google metadata must survive a same-identity update. On insert,
   // omitting these nullable columns starts the new identity without a plan.
   const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
-  const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
+  const subscriptionUsageCache =
+    metadata?.subscriptionUsageCache ??
+    (metadata?.modelAccess ? { modelAccess: metadata.modelAccess } : null);
   return {
     planType: normalizedText(metadata?.planType) ?? missing,
     subscriptionResetPeriod:
       normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
     subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
     subscriptionUsageCache,
-    subscriptionUsageCachedAt: subscriptionUsageCache ? nowDate() : null,
+    subscriptionUsageCachedAt: metadata?.subscriptionUsageCache
+      ? nowDate()
+      : null,
   };
 }
 
@@ -369,6 +378,16 @@ function selectMutationTarget(args: {
   );
 }
 
+function retainedSubscriptionModelAccessCache(
+  cache: AccountRow["subscriptionUsageCache"],
+  previous: AccountRow["subscriptionUsageCache"] | undefined,
+): AccountRow["subscriptionUsageCache"] {
+  const priorAccess = previous?.modelAccess;
+  return cache?.modelAccess === undefined && priorAccess !== undefined
+    ? { ...cache, modelAccess: priorAccess }
+    : cache;
+}
+
 function planAccountMutation(args: {
   readonly accounts: readonly AccountRow[];
   readonly type: PersonalSubscriptionProviderType;
@@ -408,6 +427,10 @@ function planAccountMutation(args: {
     retiring: replacing ? target : null,
     values: {
       ...args.metadata,
+      subscriptionUsageCache: retainedSubscriptionModelAccessCache(
+        args.metadata.subscriptionUsageCache,
+        selected?.subscriptionUsageCache,
+      ),
       authMethod: args.authMethod,
       isActive: active,
       disconnectedAt: null,
@@ -473,11 +496,23 @@ async function resolveConnectionIdentityMetadata(
   ) {
     return args.metadata;
   }
-  const profile = await settle(
-    fetchClaudeCodeProfileMetadata({ accessToken }, signal),
-  );
+  const [profile, modelAccess] = await Promise.all([
+    settle(fetchClaudeCodeProfileMetadata({ accessToken }, signal)),
+    isFeatureEnabled(
+      FeatureSwitchKey.SubscriptionModelAvailability,
+      args.featureSwitchContext,
+    )
+      ? settle(fetchClaudeSubscriptionModelAccess({ accessToken }, signal))
+      : undefined,
+  ]);
   signal.throwIfAborted();
-  return profile.ok ? { ...args.metadata, ...profile.value } : args.metadata;
+  return {
+    ...args.metadata,
+    ...(profile.ok ? profile.value : {}),
+    ...(modelAccess?.ok && modelAccess.value !== undefined
+      ? { modelAccess: modelAccess.value }
+      : {}),
+  };
 }
 
 function invalidateAccountExpiry(

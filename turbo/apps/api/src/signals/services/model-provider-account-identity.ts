@@ -1,4 +1,7 @@
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
+import type {
+  ModelProviderSubscriptionModelAccess,
+  ModelProviderSubscriptionUsageCache,
+} from "@okouai/db/jsonb-contracts/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
 import { and, eq } from "drizzle-orm";
 
@@ -29,6 +32,7 @@ export function logicalProviderIdentityValues(
 }
 
 export interface PersonalProviderAccountMetadata {
+  readonly modelAccess?: ModelProviderSubscriptionModelAccess;
   readonly externalAccountId?: string | null;
   readonly accountEmail?: string | null;
   readonly tokenExpiresAt?: Date | null;

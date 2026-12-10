@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DeviceAuthSessionPublication } from "./model-provider-device-session-publication";
 
 import type { ClaudeCodeDeviceAuthMode } from "@okouai/api-contracts/contracts/claude-code-device-auth";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
@@ -776,20 +778,24 @@ const importClaudeCodeOAuthToken$ = command(
       }
     | PersonalProviderAccountErrorResponse
   > => {
+    const featureSwitchContext = await get(
+      userFeatureSwitchContext(args.orgId, args.userId),
+    );
+    signal.throwIfAborted();
     const metadata = await tapError(
       fetchClaudeCodeSubscriptionMetadata(
         {
           accessToken: args.accessToken,
+          modelAvailabilityEnabled: isFeatureEnabled(
+            FeatureSwitchKey.SubscriptionModelAvailability,
+            featureSwitchContext,
+          ),
         },
         signal,
       ),
     );
     signal.throwIfAborted();
 
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(args.orgId, args.userId),
-    );
-    signal.throwIfAborted();
     return await set(
       upsertPersonalModelProviderAccount$,
       {
