@@ -14,7 +14,7 @@ use guest_telemetry::log_warn;
 use http_body::{Frame, SizeHint};
 use pin_project_lite::pin_project;
 use reqwest::header::CONTENT_TYPE;
-use reqwest::{Client, RequestBuilder, Response};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
 use serde_json::Value;
 use std::future::Future;
@@ -1052,26 +1052,57 @@ impl HttpClient {
         Self::check_presigned_put_status(status)
     }
 
-    /// Upload a generated snapshot manifest. Its source stays stable until commit.
+    /// Upload a generated snapshot archive, with one retry on HTTP 503.
+    pub(crate) async fn put_presigned_archive(
+        &self,
+        url: &str,
+        path: &Path,
+    ) -> Result<(), AgentError> {
+        self.put_presigned_snapshot_file(
+            url,
+            path,
+            "application/gzip",
+            &[StatusCode::SERVICE_UNAVAILABLE],
+        )
+        .await
+    }
+
+    /// Upload a generated snapshot manifest, with one retry on HTTP 500 or 503.
     pub(crate) async fn put_presigned_manifest(
         &self,
         url: &str,
         path: &Path,
     ) -> Result<(), AgentError> {
-        let deadline =
-            tokio::time::Instant::now() + Duration::from_secs(constants::HTTP_UPLOAD_TIMEOUT_SECS);
-        let status = self
-            .send_presigned_file(url, path, "application/json")
-            .await?;
-        if status != reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+        self.put_presigned_snapshot_file(
+            url,
+            path,
+            "application/json",
+            &[
+                StatusCode::INTERNAL_SERVER_ERROR,
+                StatusCode::SERVICE_UNAVAILABLE,
+            ],
+        )
+        .await
+    }
+
+    async fn put_presigned_snapshot_file(
+        &self,
+        url: &str,
+        path: &Path,
+        content_type: &str,
+        retry_statuses: &[StatusCode],
+    ) -> Result<(), AgentError> {
+        let deadline = Instant::now() + Duration::from_secs(constants::HTTP_UPLOAD_TIMEOUT_SECS);
+        let status = self.send_presigned_file(url, path, content_type).await?;
+        if !retry_statuses.contains(&status) {
             return Self::check_presigned_put_status(status);
         }
 
-        // The second PUT reopens the file and shares the first attempt's upload budget.
+        // The generated file stays stable until commit, so replay it to the same
+        // key within the time left after the first attempt.
         let status = tokio::time::timeout_at(deadline, async {
             tokio::time::sleep(self.retry_delay).await;
-            self.send_presigned_file(url, path, "application/json")
-                .await
+            self.send_presigned_file(url, path, content_type).await
         })
         .await
         .map_err(|_| {
