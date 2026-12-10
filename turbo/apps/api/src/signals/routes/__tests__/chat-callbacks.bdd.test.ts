@@ -774,7 +774,9 @@ function captureGeneratedText(replies: {
         })
         .join("\n");
       const isTitle = system.includes("Generate a short, descriptive title");
-      const isFollowup = system.includes("recommended follow-up message");
+      const isFollowup =
+        parsed.model === "gemini-3.8-flash" ||
+        system.includes("recommended follow-up message");
       if (isTitle) {
         recorded.title.push(user);
       } else if (isFollowup) {
@@ -1606,20 +1608,19 @@ describe("CHAT-02: generated follow-ups", () => {
         [200],
       );
       expect(thread.body).toMatchObject({ title: "Structured Context" });
-      const label = `${style.name} (illustration)`;
+      const titleLabel = `${style.name} (illustration)`;
+      const followupTemplateLabel = `[Template: ${style.name}]`;
       expect(generated.title).toStrictEqual([
         expect.stringContaining("first structured request"),
       ]);
-      expect(generated.title[0]).toContain(label);
+      expect(generated.title[0]).toContain(titleLabel);
       expect(generated.followups).toHaveLength(1);
       const [followup] = generated.followups;
       for (const rule of [
-        "It is a quick reply, not a task brief.",
-        "Usefulness is a hard requirement",
-        "Express exactly one intent in one simple clause or question.",
+        "Predict one concise, directly sendable next message the human user is most likely to send",
+        "Write strictly from the human USER perspective addressing the assistant",
         "Match the user's language and conversational tone.",
-        "Remove every word that is not necessary.",
-        "Generate exactly one follow-up message:",
+        'Return {"kind":"none"} when:',
       ]) {
         expect(followup?.system).toContain(rule);
       }
@@ -1627,7 +1628,7 @@ describe("CHAT-02: generated follow-ups", () => {
         "first structured request",
         "second structured request",
         "second structured answer",
-        label,
+        followupTemplateLabel,
       ]) {
         expect(followup?.user).toContain(text);
       }
@@ -2378,8 +2379,8 @@ describe("CHAT-02: workflow and email follow-ups", () => {
         userEventId,
       );
       expect(generated.followups).toHaveLength(1);
-      expect(generated.followups[0]?.system).toContain('"kind":"workflow"');
-      expect(generated.followups[0]?.system).toContain('"kind":"email"');
+      expect(generated.followups[0]?.system).toContain('- "workflow":');
+      expect(generated.followups[0]?.system).toContain('- "email":');
       expect(suggested.body).toStrictEqual({
         userEventId,
         status: "available",
