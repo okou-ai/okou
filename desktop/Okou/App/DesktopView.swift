@@ -131,26 +131,39 @@ struct DesktopView: View {
             Text(organization).foregroundStyle(muted).font(.system(size: 12))
           }
           Spacer()
-          Button("Switch workspace") { model.switchWorkspace() }
+          Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
+          Button("Sign out") { model.signOut() }.disabled(model.busy)
+        }
+      } else if model.signedIn {
+        Text("Select a workspace").font(.system(size: 24, weight: .semibold))
+        Text("Choose the workspace that should receive this Mac as a Computer Use runtime.")
+          .foregroundStyle(muted).font(.system(size: 14)).lineSpacing(3)
+        if !model.email.isEmpty {
+          Text(model.email)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(muted)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
+        HStack(spacing: 12) {
+          Button {
+            model.switchWorkspace()
+          } label: {
+            Label("Select workspace", systemImage: "building.2")
+          }.buttonStyle(BrandButtonStyle()).disabled(model.busy)
           Button("Sign out") { model.signOut() }
+            .buttonStyle(WorkspaceButtonStyle(primary: false))
+            .disabled(model.busy)
         }
       } else {
-        Text(
-          model.signedIn
-            ? "Select a workspace" : model.busy ? "Finish signing in" : "Sign in to Okou"
-        ).font(.system(size: 24, weight: .semibold))
-        Text(
-          model.signedIn
-            ? "Choose the workspace that should receive this Mac as a Computer Use runtime."
-            : "Connect this Mac to an Okou account before Computer Use can register a runtime."
-        )
-        .foregroundStyle(muted).font(.system(size: 14)).lineSpacing(3)
+        Text(model.busy ? "Finish signing in" : "Sign in to Okou")
+          .font(.system(size: 24, weight: .semibold))
+        Text("Connect this Mac to an Okou account before Computer Use can register a runtime.")
+          .foregroundStyle(muted).font(.system(size: 14)).lineSpacing(3)
         Button {
-          model.signedIn ? model.switchWorkspace() : model.signIn()
+          model.signIn()
         } label: {
-          Label(
-            model.signedIn ? "Select workspace" : "Sign in",
-            systemImage: model.signedIn ? "building.2" : "arrow.up.right.square")
+          Label("Sign in", systemImage: "arrow.up.right.square")
         }.buttonStyle(BrandButtonStyle()).disabled(model.busy)
       }
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
@@ -254,10 +267,10 @@ struct DesktopView: View {
       Menu {
         if model.online {
           Button("Stop", role: .destructive) { model.goOffline() }
-        } else {
-          Button("Switch workspace") { model.switchWorkspace() }
-          Button("Sign out", role: .destructive) { model.signOut() }
+          Divider()
         }
+        Button("Switch workspace") { model.switchWorkspace() }
+        Button("Sign out", role: .destructive) { model.signOut() }
       } label: {
         Image(systemName: "ellipsis").frame(width: 26, height: 26)
       }
@@ -733,6 +746,13 @@ private struct WorkspacePicker: View {
             .font(.system(size: 20, weight: .semibold))
           Text("Choose where this Mac connects to Okou.")
             .font(.system(size: 13)).foregroundStyle(muted)
+          if !model.email.isEmpty {
+            Text(model.email)
+              .font(.system(size: 12, weight: .medium))
+              .foregroundStyle(muted)
+              .lineLimit(1)
+              .truncationMode(.middle)
+          }
         }
         if model.organizations.isEmpty {
           VStack(spacing: 10) {
@@ -774,6 +794,8 @@ private struct WorkspacePicker: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(24)
       HStack(spacing: 10) {
+        Button("Sign out") { model.signOut() }
+          .buttonStyle(WorkspaceButtonStyle(primary: false))
         Spacer()
         Button("Cancel") { model.showWorkspaces = false }
           .buttonStyle(WorkspaceButtonStyle(primary: false))

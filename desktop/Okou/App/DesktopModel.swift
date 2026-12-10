@@ -344,6 +344,8 @@ final class DesktopModel: ObservableObject {
   }
   func signOut() {
     perform {
+      self.showWorkspaces = false
+      self.organizations = []
       self.sessionCoordinator.setOnlineIntent(false)
       try await self.sessionCoordinator.transition {
         var remoteError: Error?
