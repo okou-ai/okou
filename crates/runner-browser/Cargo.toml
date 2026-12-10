@@ -1,6 +1,6 @@
 [package]
 name = "runner-browser"
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 publish = false
 description = "Window-scoped Chrome DevTools Protocol for the Runner"
