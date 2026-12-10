@@ -70,6 +70,8 @@ struct OpenRequest {
     service: Option<String>,
     #[serde(default)]
     args: Option<Vec<String>>,
+    #[serde(default)]
+    reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -387,7 +389,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     let mut streams: HashMap<u32, StreamSlot> = HashMap::new();
 
     let mut paired = false;
-    let mut forward_activity: Option<(String, String)> = None;
+    let mut forward_activity: Option<(String, String, Option<String>)> = None;
     let mut live = false;
     let pair_deadline = Instant::now() + PIPE_PAIR_TIMEOUT;
     let mut last_peer_heard = Instant::now();
@@ -526,7 +528,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                                 started_at: started_at.clone(),
                                                 ..Default::default()
                                             });
-                                            forward_activity = Some((id, started_at));
+                                            forward_activity = Some((id, started_at, None));
                                         }
                                     }
                                 }
@@ -662,6 +664,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                                 tokio::spawn(crate::remote_exec::serve_rsync_stream(
                                                     frame.stream_id,
                                                     req.args.unwrap_or_default(),
+                                                    req.reason,
                                                     to_local_rx,
                                                     inbound_buffered,
                                                     outbound_tx.clone(),
@@ -685,6 +688,28 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                             && req.service.is_none()
                                             && req.port == allowed_port =>
                                     {
+                                        if let Some(reason) = req
+                                            .reason
+                                            .as_deref()
+                                            .map(str::trim)
+                                            .filter(|s| !s.is_empty())
+                                            && let Some((id, started_at, saved_reason)) =
+                                                forward_activity.as_mut()
+                                            && saved_reason.is_none()
+                                        {
+                                            let owned = reason.to_string();
+                                            *saved_reason = Some(owned.clone());
+                                            append_activity_record(&PipeActivityRecord {
+                                                id: id.clone(),
+                                                kind: "pipe",
+                                                status: "running",
+                                                reason: Some(owned),
+                                                host: Some("localhost".to_string()),
+                                                port: Some(allowed_port),
+                                                started_at: started_at.clone(),
+                                                ..Default::default()
+                                            });
+                                        }
                                         let (to_local_tx, to_local_rx) =
                                             mpsc::channel(STREAM_INBOUND_CHANNEL_CAPACITY);
                                         let inbound_buffered =
@@ -836,11 +861,12 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     for (_, slot) in streams {
         slot.close_with_reset();
     }
-    if let Some((id, started_at)) = forward_activity {
+    if let Some((id, started_at, reason)) = forward_activity {
         append_activity_record(&PipeActivityRecord {
             id,
             kind: "pipe",
             status: "succeeded",
+            reason,
             host: Some("localhost".to_string()),
             port: Some(allowed_port),
             started_at,

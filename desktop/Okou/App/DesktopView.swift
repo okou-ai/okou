@@ -415,8 +415,8 @@ struct DesktopView: View {
 
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          if entry.hasExpandableCommand {
-            commandDisclosureCard(entry)
+          if entry.shouldShowCommandSection, let commandText = entry.displayCommand {
+            commandDisclosureCard(entry, commandText: commandText)
           }
           switch entry.content {
           case .output(let text, let errorText, let truncatedPath):
@@ -481,51 +481,61 @@ struct DesktopView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
-  private func commandDisclosureCard(_ entry: CommandLogEntry) -> some View {
-    let isExpanded = expandedCommandLogId == entry.id
+  private func commandDisclosureCard(_ entry: CommandLogEntry, commandText: String) -> some View {
+    let canExpand = entry.canExpandCommand
+    let isExpanded = canExpand && expandedCommandLogId == entry.id
     let lineCount = entry.commandLineCount
-    let label = lineCount > 1 ? "Command · \(lineCount) lines" : "Full command"
+    let label = lineCount > 1 ? "Command · \(lineCount) lines" : "Command"
     return VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 10) {
-        Button {
-          expandedCommandLogId = isExpanded ? nil : entry.id
-        } label: {
-          HStack(spacing: 6) {
-            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-              .font(.system(size: 10, weight: .semibold))
-              .foregroundStyle(muted)
-              .frame(width: 10)
-            Text(label)
-              .font(.system(size: 12, weight: .medium))
-              .foregroundStyle(muted)
+        if canExpand {
+          Button {
+            expandedCommandLogId = isExpanded ? nil : entry.id
+          } label: {
+            HStack(spacing: 6) {
+              Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(muted)
+                .frame(width: 10)
+              Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(muted)
+            }
+            .contentShape(Rectangle())
           }
-          .contentShape(Rectangle())
+          .buttonStyle(.plain)
+        } else {
+          Text(label)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(muted)
         }
-        .buttonStyle(.plain)
         Spacer()
         Button(copiedCommandLogId == entry.id ? "Copied" : "Copy command") {
-          copyCommandText(entry)
+          copyCommandText(entry, commandText: commandText)
         }
         .buttonStyle(.plain)
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(muted)
-        Button(isExpanded ? "Hide" : "Show") {
-          expandedCommandLogId = isExpanded ? nil : entry.id
+        if canExpand {
+          Button(isExpanded ? "Collapse" : "Expand") {
+            expandedCommandLogId = isExpanded ? nil : entry.id
+          }
+          .buttonStyle(.plain)
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
         }
-        .buttonStyle(.plain)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
       }
       .padding(.horizontal, 12)
-      .padding(.vertical, 9)
+      .padding(.vertical, 8)
+
+      Rectangle()
+        .fill(foreground.opacity(0.085))
+        .frame(height: 1 / displayScale)
 
       if isExpanded {
-        let previewHeight = min(220, max(56, CGFloat(max(lineCount, 2)) * 18 + 24))
-        Rectangle()
-          .fill(foreground.opacity(0.085))
-          .frame(height: 1 / displayScale)
+        let previewHeight = min(220, max(64, CGFloat(max(lineCount, 3)) * 18 + 24))
         ScrollView {
-          Text(entry.title)
+          Text(commandText)
             .font(.system(size: 12, design: .monospaced))
             .foregroundStyle(foreground)
             .lineSpacing(3)
@@ -535,6 +545,18 @@ struct DesktopView: View {
         }
         .frame(height: previewHeight)
         .background(.white)
+      } else {
+        Text(commandText)
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(foreground)
+          .lineSpacing(3)
+          .lineLimit(2)
+          .truncationMode(.tail)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 10)
+          .background(.white)
       }
     }
     .background(
@@ -547,9 +569,9 @@ struct DesktopView: View {
         .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
     }
   }
-  private func copyCommandText(_ entry: CommandLogEntry) {
+  private func copyCommandText(_ entry: CommandLogEntry, commandText: String) {
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(entry.title, forType: .string)
+    NSPasteboard.general.setString(commandText, forType: .string)
     copiedCommandLogId = entry.id
     let entryId = entry.id
     Task { @MainActor in

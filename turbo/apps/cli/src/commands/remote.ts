@@ -122,6 +122,18 @@ function parsePort(value: string): number {
   return port;
 }
 
+const MAX_REASON_LENGTH = 200;
+
+function parseReason(value: string): string {
+  const normalized = value.replaceAll(/\s+/g, " ").trim();
+  if (normalized.length === 0 || normalized.length > MAX_REASON_LENGTH) {
+    throw new InvalidArgumentError(
+      `--reason must be 1–${MAX_REASON_LENGTH} characters`,
+    );
+  }
+  return normalized;
+}
+
 export const remoteCommand = new Command("remote").description(
   "Run commands, transfer files, forward ports, and manage access on Remote Devices",
 );
@@ -251,6 +263,11 @@ remoteCommand
     "--connection-id <id>",
     "Exact Desktop or SSH connection ID from okou remote list --json",
   )
+  .requiredOption(
+    "--reason <reason>",
+    "Short description shown as the entry title in Desktop Logs (1–200 characters)",
+    parseReason,
+  )
   .argument("<command>", "Command to run on the remote computer")
   .option("--cwd <path>", "Working directory on the remote computer")
   .option(
@@ -290,6 +307,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
         command: string,
         options: {
           readonly connectionId: string;
+          readonly reason: string;
           readonly cwd?: string;
           readonly wait?: number;
           readonly maxOutput?: number;
@@ -305,6 +323,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             connectionId: resolved.id,
             command,
             cwd: options.cwd,
+            reason: options.reason,
             waitSeconds: options.wait,
             maxOutputBytes: options.maxOutput,
             maxTransferBytes: options.maxTransfer,
@@ -343,6 +362,11 @@ remoteCommand
     "--connection-id <id>",
     "Exact Desktop or SSH connection ID from okou remote list --json",
   )
+  .requiredOption(
+    "--reason <reason>",
+    "Short description shown as the entry title in Desktop Logs (1–200 characters)",
+    parseReason,
+  )
   .argument("<local-path>", "Local source file (or directory for Desktop)")
   .argument("<remote-path>", "Destination path on the remote computer")
   .option("--overwrite", "Replace an existing destination file (SSH)")
@@ -353,6 +377,7 @@ remoteCommand
         remotePath: string,
         options: {
           readonly connectionId: string;
+          readonly reason: string;
           readonly overwrite?: boolean;
         },
       ) => {
@@ -365,6 +390,7 @@ remoteCommand
             direction: "upload",
             sourcePath: localPath,
             destinationPath: remotePath,
+            reason: options.reason,
           });
           console.log(`Uploaded ${localPath} -> ${remotePath}`);
           return;
@@ -396,6 +422,11 @@ remoteCommand
     "--connection-id <id>",
     "Exact Desktop or SSH connection ID from okou remote list --json",
   )
+  .requiredOption(
+    "--reason <reason>",
+    "Short description shown as the entry title in Desktop Logs (1–200 characters)",
+    parseReason,
+  )
   .argument("<remote-path>", "Source path on the remote computer")
   .argument("<local-path>", "Local destination path in the sandbox")
   .option("--overwrite", "Replace an existing local file (SSH)")
@@ -406,6 +437,7 @@ remoteCommand
         localPath: string,
         options: {
           readonly connectionId: string;
+          readonly reason: string;
           readonly overwrite?: boolean;
         },
       ) => {
@@ -421,6 +453,7 @@ remoteCommand
             direction: "download",
             sourcePath: remotePath,
             destinationPath: localPath,
+            reason: options.reason,
           });
           console.log(`Downloaded ${remotePath} -> ${localPath}`);
           return;
@@ -452,6 +485,11 @@ remoteCommand
     "--connection-id <id>",
     "Exact Desktop connection ID from okou remote list --json",
   )
+  .requiredOption(
+    "--reason <reason>",
+    "Short description shown as the entry title in Desktop Logs (1–200 characters)",
+    parseReason,
+  )
   .argument("<port>", "Sandbox port to listen on (127.0.0.1)", parsePort)
   .option(
     "--remote-port <port>",
@@ -464,6 +502,7 @@ remoteCommand
         port: number,
         options: {
           readonly connectionId: string;
+          readonly reason: string;
           readonly remotePort?: number;
         },
       ) => {
@@ -494,7 +533,13 @@ remoteCommand
         );
         let server: Server;
         try {
-          server = await serveForward(connection, port, remotePort, log);
+          server = await serveForward(
+            connection,
+            port,
+            remotePort,
+            log,
+            options.reason,
+          );
         } catch (error) {
           connection.close("Could not bind local forward port");
           throw error;

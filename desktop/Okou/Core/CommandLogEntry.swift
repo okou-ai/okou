@@ -27,6 +27,7 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
 
   public let id: String
   public let title: String
+  public let command: String?
   public let isMonospaceTitle: Bool
   public let status: Status
   public let startedAt: Date
@@ -38,6 +39,7 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
   public init(
     id: String,
     title: String,
+    command: String? = nil,
     isMonospaceTitle: Bool,
     status: Status,
     startedAt: Date,
@@ -48,6 +50,7 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
   ) {
     self.id = id
     self.title = title
+    self.command = command
     self.isMonospaceTitle = isMonospaceTitle
     self.status = status
     self.startedAt = startedAt
@@ -63,14 +66,25 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
       .joined(separator: " ")
   }
 
-  public var commandLineCount: Int {
-    let trimmed = title.trimmingCharacters(in: .newlines)
-    guard !trimmed.isEmpty else { return 0 }
-    return trimmed.components(separatedBy: .newlines).count
+  public var displayCommand: String? {
+    if let command, !command.isEmpty { return command }
+    return isMonospaceTitle ? title : nil
   }
 
-  public var hasExpandableCommand: Bool {
-    isMonospaceTitle && (commandLineCount > 1 || title.count > 120)
+  public var commandLineCount: Int {
+    let source = (displayCommand ?? title).trimmingCharacters(in: .newlines)
+    guard !source.isEmpty else { return 0 }
+    return source.components(separatedBy: .newlines).count
+  }
+
+  public var canExpandCommand: Bool {
+    guard let source = displayCommand else { return false }
+    return commandLineCount > 2 || source.count > 140
+  }
+
+  public var shouldShowCommandSection: Bool {
+    guard let source = displayCommand, !source.isEmpty else { return false }
+    return !isMonospaceTitle || canExpandCommand
   }
 
   public var copyableText: String {
@@ -504,6 +518,7 @@ public enum RemoteActivityReader {
     let id: String
     let kind: String
     let status: String?
+    let reason: String?
     let command: String?
     let cwd: String?
     let path: String?
@@ -533,6 +548,7 @@ public enum RemoteActivityReader {
     var id: String
     var kind: String
     var status: String?
+    var reason: String?
     var command: String?
     var cwd: String?
     var path: String?
@@ -586,6 +602,9 @@ public enum RemoteActivityReader {
       if var existing = byId[record.id] {
         if !record.kind.isEmpty { existing.kind = record.kind }
         if let status = record.status { existing.status = status }
+        if let reason = record.reason, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          existing.reason = reason
+        }
         if let command = record.command { existing.command = command }
         if let cwd = record.cwd { existing.cwd = cwd }
         if let path = record.path { existing.path = path }
@@ -613,6 +632,7 @@ public enum RemoteActivityReader {
           id: record.id,
           kind: record.kind,
           status: record.status,
+          reason: record.reason,
           command: record.command,
           cwd: record.cwd,
           path: record.path,
@@ -650,10 +670,17 @@ public enum RemoteActivityReader {
     let status = resolveStatus(record)
     let cwd = record.cwd.map { TerminalOutputFormatter.abbreviateHome($0, homePath: homePath) }
 
+    let cleanReason = record.reason?
+      .split(whereSeparator: \.isWhitespace)
+      .joined(separator: " ")
+    let nonEmptyReason = (cleanReason?.isEmpty == false) ? cleanReason : nil
+
     switch record.kind {
     case "exec":
-      let title = record.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      guard !title.isEmpty else { return nil }
+      let rawCommand = record.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard !rawCommand.isEmpty || nonEmptyReason != nil else { return nil }
+      let title = nonEmptyReason ?? rawCommand
+      let isMonospace = nonEmptyReason == nil
       let stdoutText = readOutput(
         inline: record.stdout, filePath: record.stdoutPath, maxBytes: maxOutputBytes)
       let stderrText = readOutput(
@@ -678,7 +705,8 @@ public enum RemoteActivityReader {
       return CommandLogEntry(
         id: record.id,
         title: title,
-        isMonospaceTitle: true,
+        command: rawCommand.isEmpty ? nil : rawCommand,
+        isMonospaceTitle: isMonospace,
         status: status,
         startedAt: record.startedAt,
         completedAt: record.finishedAt,
@@ -698,7 +726,8 @@ public enum RemoteActivityReader {
       let fileName =
         rawTarget.isEmpty ? nil : URL(fileURLWithPath: rawTarget).lastPathComponent
       let verb = isUpload ? "Upload" : "Download"
-      let title = fileName.map { "\(verb) \($0)" } ?? verb
+      let fallbackTitle = fileName.map { "\(verb) \($0)" } ?? verb
+      let title = nonEmptyReason ?? fallbackTitle
       if let error = record.error, !error.isEmpty {
         return CommandLogEntry(
           id: record.id,
@@ -711,6 +740,9 @@ public enum RemoteActivityReader {
           content: .output(text: "", errorText: error, truncatedPath: nil))
       }
       var rows: [CommandLogDetailRow] = []
+      if nonEmptyReason != nil {
+        rows.append(CommandLogDetailRow(label: "Action", value: verb))
+      }
       if let displayTarget {
         rows.append(
           CommandLogDetailRow(label: isUpload ? "Destination" : "Source", value: displayTarget))
@@ -732,7 +764,7 @@ public enum RemoteActivityReader {
     case "pipe":
       let host = record.host ?? "localhost"
       let address = record.port.map { "\(host):\($0)" } ?? host
-      let title = "Forward \(address)"
+      let title = nonEmptyReason ?? "Forward \(address)"
       let stateLabel = status == .running ? "Open" : status == .failed ? "Failed" : "Closed"
       let rows = [
         CommandLogDetailRow(label: "Address", value: address),

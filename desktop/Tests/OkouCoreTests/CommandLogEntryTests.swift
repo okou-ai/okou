@@ -278,24 +278,39 @@ final class CommandLogEntryTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_765_351_000)
     let multiline = CommandLogEntry(
       id: "multi",
-      title: "set -e\n  mkdir -p /tmp/test\n  echo done\n",
-      isMonospaceTitle: true,
+      title: "Inspect test files",
+      command: "set -e\n  mkdir -p /tmp/test\n  echo done\n",
+      isMonospaceTitle: false,
       status: .succeeded,
       startedAt: now,
       content: .output(text: "done\n", errorText: nil, truncatedPath: nil))
-    XCTAssertEqual(multiline.compactTitle, "set -e mkdir -p /tmp/test echo done")
+    XCTAssertEqual(multiline.compactTitle, "Inspect test files")
     XCTAssertEqual(multiline.commandLineCount, 3)
-    XCTAssertTrue(multiline.hasExpandableCommand)
+    XCTAssertTrue(multiline.canExpandCommand)
+    XCTAssertTrue(multiline.shouldShowCommandSection)
+
+    let twoLine = CommandLogEntry(
+      id: "two-line",
+      title: "Check status",
+      command: "echo one\necho two",
+      isMonospaceTitle: false,
+      status: .succeeded,
+      startedAt: now,
+      content: .output(text: "one\ntwo\n", errorText: nil, truncatedPath: nil))
+    XCTAssertEqual(twoLine.commandLineCount, 2)
+    XCTAssertFalse(twoLine.canExpandCommand)
+    XCTAssertTrue(twoLine.shouldShowCommandSection)
 
     let longSingle = CommandLogEntry(
       id: "long",
-      title: String(repeating: "a", count: 140),
+      title: String(repeating: "a", count: 160),
       isMonospaceTitle: true,
       status: .succeeded,
       startedAt: now,
       content: .output(text: "", errorText: nil, truncatedPath: nil))
     XCTAssertEqual(longSingle.commandLineCount, 1)
-    XCTAssertTrue(longSingle.hasExpandableCommand)
+    XCTAssertTrue(longSingle.canExpandCommand)
+    XCTAssertTrue(longSingle.shouldShowCommandSection)
 
     let shortOneLiner = CommandLogEntry(
       id: "short",
@@ -304,15 +319,50 @@ final class CommandLogEntryTests: XCTestCase {
       status: .succeeded,
       startedAt: now,
       content: .output(text: "", errorText: nil, truncatedPath: nil))
-    XCTAssertFalse(shortOneLiner.hasExpandableCommand)
+    XCTAssertFalse(shortOneLiner.canExpandCommand)
+    XCTAssertFalse(shortOneLiner.shouldShowCommandSection)
 
     let uploadEntry = CommandLogEntry(
       id: "upload",
-      title: "Upload " + String(repeating: "x", count: 140),
+      title: "Upload " + String(repeating: "x", count: 160),
       isMonospaceTitle: false,
       status: .succeeded,
       startedAt: now,
       content: .details([]))
-    XCTAssertFalse(uploadEntry.hasExpandableCommand)
+    XCTAssertFalse(uploadEntry.canExpandCommand)
+    XCTAssertFalse(uploadEntry.shouldShowCommandSection)
+  }
+
+  func testRemoteActivityReaderUsesReasonAsTitleAcrossAllKinds() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let lines = [
+      #"{"id":"exec-r","kind":"exec","status":"exited","reason":"Run transport tests","command":"pnpm test\necho ok\necho done","exitCode":0,"startedAt":"2026-12-10T07:00:00Z","finishedAt":"2026-12-10T07:00:01Z","stdout":"ok\n"}"#,
+      #"{"id":"up-r","kind":"upload","status":"succeeded","reason":"Upload preview build","destination":"/Users/ethan/Desktop/app.zip","bytesTransferred":1024,"startedAt":"2026-12-10T07:01:00Z","finishedAt":"2026-12-10T07:01:01Z"}"#,
+      #"{"id":"pipe-r","kind":"pipe","status":"running","reason":"Preview local Vite server","host":"localhost","port":5173,"startedAt":"2026-12-10T07:02:00Z"}"#,
+    ]
+    let logURL = dir.appendingPathComponent("activity.jsonl")
+    try (lines.joined(separator: "\n") + "\n").write(to: logURL, atomically: true, encoding: .utf8)
+
+    let entries = RemoteActivityReader.load(from: logURL, homePath: "/Users/ethan")
+    XCTAssertEqual(entries.map(\.id), ["pipe-r", "up-r", "exec-r"])
+
+    XCTAssertEqual(entries[0].title, "Preview local Vite server")
+    XCTAssertFalse(entries[0].isMonospaceTitle)
+
+    XCTAssertEqual(entries[1].title, "Upload preview build")
+    XCTAssertEqual(
+      entries[1].content,
+      .details([
+        CommandLogDetailRow(label: "Action", value: "Upload"),
+        CommandLogDetailRow(label: "Destination", value: "~/Desktop/app.zip"),
+        CommandLogDetailRow(label: "Size", value: "1.0 KB"),
+      ]))
+
+    XCTAssertEqual(entries[2].title, "Run transport tests")
+    XCTAssertFalse(entries[2].isMonospaceTitle)
+    XCTAssertEqual(entries[2].command, "pnpm test\necho ok\necho done")
+    XCTAssertTrue(entries[2].canExpandCommand)
   }
 }

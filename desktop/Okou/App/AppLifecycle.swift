@@ -93,6 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       // Prevent SwiftUI intrinsic content size from expanding NSWindow beyond screen/Metal limits.
       hostingView.sizingOptions = []
       window.contentView = hostingView
+      // Enforce minimum window size after assigning NSHostingView so users cannot drag it smaller.
+      window.contentMinSize = NSSize(width: 840, height: 580)
+      window.minSize = NSSize(width: 840, height: 580)
       window.titlebarSeparatorStyle = .none
       window.center()
       let backgroundUpdateVersion = UserDefaults.standard.string(

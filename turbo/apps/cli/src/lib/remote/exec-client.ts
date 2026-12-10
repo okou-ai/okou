@@ -20,6 +20,7 @@ export interface RemoteExecOptions {
   readonly connectionId: string;
   readonly command: string;
   readonly cwd?: string;
+  readonly reason?: string;
   readonly waitSeconds?: number;
   readonly maxOutputBytes?: number;
   readonly maxTransferBytes?: number;
@@ -267,6 +268,7 @@ export async function runDesktopRemoteExec(
         type: "exec",
         command: options.command,
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+        ...(options.reason !== undefined ? { reason: options.reason } : {}),
         maxTransferBytes,
         ...(options.outFile !== undefined ? { outFile: options.outFile } : {}),
       };

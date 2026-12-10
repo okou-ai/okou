@@ -53,12 +53,14 @@ export type DaemonRequest =
       readonly jobId?: string;
       readonly command: string;
       readonly cwd?: string;
+      readonly reason?: string;
       readonly maxTransferBytes: number;
       readonly outFile?: string;
     }
   | {
       readonly type: "rsync";
       readonly args: readonly string[];
+      readonly reason?: string;
     };
 
 export type DaemonExecEvent =
@@ -361,6 +363,7 @@ async function handleExecRequest(
     jobId,
     command: req.command,
     ...(req.cwd !== undefined ? { cwd: req.cwd } : {}),
+    ...(req.reason !== undefined ? { reason: req.reason } : {}),
     maxTransferBytes: req.maxTransferBytes,
   };
   try {
@@ -388,6 +391,7 @@ async function handleRsyncRequest(
       port: REMOTE_PIPE_PORT,
       service: "rsync",
       args: req.args,
+      ...(req.reason !== undefined ? { reason: req.reason } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

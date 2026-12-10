@@ -9,6 +9,7 @@ export type RemoteTransferDirection = "upload" | "download";
 
 const RSH_SOCK_ENV = "OKOU_REMOTE_RSYNC_SOCK";
 const RSH_LITERAL_PATH_ENV = "OKOU_REMOTE_LITERAL_PATH";
+const RSH_REASON_ENV = "OKOU_REMOTE_RSYNC_REASON";
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
@@ -37,6 +38,7 @@ export interface RemoteRsyncOptions {
   readonly direction: RemoteTransferDirection;
   readonly sourcePath: string;
   readonly destinationPath: string;
+  readonly reason?: string;
   readonly socketPath?: string;
   readonly rshProgram?: string;
 }
@@ -76,6 +78,7 @@ export async function runDesktopRemoteRsync(
         ...process.env,
         [RSH_SOCK_ENV]: sockPath,
         [RSH_LITERAL_PATH_ENV]: remotePath,
+        ...(options.reason ? { [RSH_REASON_ENV]: options.reason } : {}),
       },
     });
     let stderr = "";
@@ -143,9 +146,11 @@ export async function runRemoteRshBridge(
     };
 
     socket.once("connect", () => {
+      const reason = process.env[RSH_REASON_ENV]?.trim();
       const req: DaemonRequest = {
         type: "rsync",
         args: serverArgs,
+        ...(reason ? { reason } : {}),
       };
       socket.write(`${JSON.stringify(req)}\n`);
     });

@@ -20,6 +20,7 @@ export interface PipeActivityRecord {
   readonly id: string;
   readonly kind: "exec" | "upload" | "download" | "pipe";
   readonly status: "running" | "exited" | "succeeded" | "failed";
+  readonly reason?: string;
   readonly command?: string;
   readonly cwd?: string;
   readonly path?: string;

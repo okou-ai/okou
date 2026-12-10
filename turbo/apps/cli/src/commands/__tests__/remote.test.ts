@@ -117,7 +117,14 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
 
   await expect(
     remoteCommand.parseAsync(
-      ["exec", "--connection-id", desktopConnectionId, "echo hi"],
+      [
+        "exec",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Echo greeting",
+        "echo hi",
+      ],
       { from: "user" },
     ),
   ).rejects.toThrow("process.exit called");
@@ -137,7 +144,14 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
 
   await expect(
     remoteCommand.parseAsync(
-      ["pipe", "--connection-id", connectionId, "3000"],
+      [
+        "pipe",
+        "--connection-id",
+        connectionId,
+        "--reason",
+        "Forward dev server",
+        "3000",
+      ],
       { from: "user" },
     ),
   ).rejects.toThrow("process.exit called");
@@ -148,13 +162,31 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
   error.mockClear();
   await expect(
     remoteCommand.parseAsync(
-      ["exec", "--connection-id", iosConnectionId, "echo hi"],
+      [
+        "exec",
+        "--connection-id",
+        iosConnectionId,
+        "--reason",
+        "Echo greeting",
+        "echo hi",
+      ],
       { from: "user" },
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
     "supported for Desktop and SSH connections",
   );
+
+  // Verify --reason is required on exec, upload, download, and pipe.
+  for (const name of ["exec", "upload", "download", "pipe"]) {
+    const sub = remoteCommand.commands.find((c) => {
+      return c.name() === name;
+    });
+    const reasonOpt = sub?.options.find((opt) => {
+      return opt.long === "--reason";
+    });
+    expect(reasonOpt?.required).toBe(true);
+  }
 });
 
 it("builds a remote-mode wake command with gateway capability check and node fallback", () => {

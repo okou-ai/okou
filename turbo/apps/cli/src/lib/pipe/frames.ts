@@ -115,6 +115,7 @@ export interface OpenRequest {
   readonly port: number;
   readonly service?: PipeServiceKind;
   readonly args?: readonly string[];
+  readonly reason?: string;
 }
 
 export function encodeOpenRequest(request: OpenRequest): Uint8Array {
@@ -123,6 +124,40 @@ export function encodeOpenRequest(request: OpenRequest): Uint8Array {
 
 const MAX_OPEN_ARGS = 64;
 const MAX_OPEN_ARG_BYTES = 4096;
+const MAX_OPEN_REASON_BYTES = 512;
+
+function parseOptionalOpenArgs(
+  raw: unknown,
+): { readonly ok: true; readonly value?: string[] } | { readonly ok: false } {
+  if (raw === undefined) return { ok: true };
+  if (
+    !Array.isArray(raw) ||
+    raw.length > MAX_OPEN_ARGS ||
+    !raw.every((item) => {
+      return (
+        typeof item === "string" &&
+        Buffer.byteLength(item, "utf8") <= MAX_OPEN_ARG_BYTES
+      );
+    })
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, value: raw };
+}
+
+function parseOptionalOpenReason(
+  raw: unknown,
+): { readonly ok: true; readonly value?: string } | { readonly ok: false } {
+  if (raw === undefined) return { ok: true };
+  if (
+    typeof raw !== "string" ||
+    Buffer.byteLength(raw, "utf8") > MAX_OPEN_REASON_BYTES
+  ) {
+    return { ok: false };
+  }
+  const trimmed = raw.trim();
+  return { ok: true, value: trimmed.length > 0 ? trimmed : undefined };
+}
 
 export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   let parsed: unknown;
@@ -149,27 +184,16 @@ export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
     }
     service = record.service;
   }
-  let args: string[] | undefined;
-  if (record.args !== undefined) {
-    if (
-      !Array.isArray(record.args) ||
-      record.args.length > MAX_OPEN_ARGS ||
-      !record.args.every((item) => {
-        return (
-          typeof item === "string" &&
-          Buffer.byteLength(item, "utf8") <= MAX_OPEN_ARG_BYTES
-        );
-      })
-    ) {
-      return null;
-    }
-    args = record.args;
-  }
+  const parsedArgs = parseOptionalOpenArgs(record.args);
+  if (!parsedArgs.ok) return null;
+  const parsedReason = parseOptionalOpenReason(record.reason);
+  if (!parsedReason.ok) return null;
   return {
     v: record.v,
     port: record.port,
     ...(service !== undefined ? { service } : {}),
-    ...(args !== undefined ? { args } : {}),
+    ...(parsedArgs.value !== undefined ? { args: parsedArgs.value } : {}),
+    ...(parsedReason.value !== undefined ? { reason: parsedReason.value } : {}),
   };
 }
 

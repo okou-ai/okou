@@ -239,6 +239,7 @@ describe("unified remote transport over okou pipe", () => {
       runDesktopRemoteExec({
         connectionId,
         command: "printf 'alpha\\n'; printf 'err-a\\n' >&2",
+        reason: "Check stdout and stderr",
         socketPath: daemon?.socketPath,
       }),
       runDesktopRemoteExec({
@@ -464,13 +465,14 @@ if (args[0] === "--server") {
 import { createConnection } from "node:net";
 const sockPath = process.env.OKOU_REMOTE_RSYNC_SOCK;
 const literalPath = process.env.OKOU_REMOTE_LITERAL_PATH;
+const reason = process.env.OKOU_REMOTE_RSYNC_REASON;
 const args = process.argv.slice(2);
 const serverIdx = args.indexOf("--server");
 const serverArgs = args.slice(serverIdx);
 serverArgs[serverArgs.length - 1] = literalPath;
 const sock = createConnection({ path: sockPath, allowHalfOpen: true });
 let buf = Buffer.alloc(0);
-sock.once("connect", () => sock.write(JSON.stringify({ type: "rsync", args: serverArgs }) + "\\n"));
+sock.once("connect", () => sock.write(JSON.stringify({ type: "rsync", args: serverArgs, ...(reason ? { reason } : {}) }) + "\\n"));
 const onHeader = (chunk) => {
   buf = Buffer.concat([buf, chunk]);
   const nl = buf.indexOf(10);
@@ -499,6 +501,7 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
       direction: "upload",
       sourcePath: localFile,
       destinationPath: remoteFile,
+      reason: "Upload test payload",
       socketPath: daemon?.socketPath,
       rshProgram: rshScript,
     });
@@ -509,6 +512,7 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
       direction: "download",
       sourcePath: remoteFile,
       destinationPath: downloadedFile,
+      reason: "Download test payload",
       socketPath: daemon?.socketPath,
       rshProgram: rshScript,
     });
@@ -524,6 +528,7 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
             return JSON.parse(line) as {
               readonly kind: string;
               readonly status: string;
+              readonly reason?: string;
               readonly destination?: string;
               readonly source?: string;
             };
@@ -533,6 +538,7 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
             return (
               r.kind === "upload" &&
               r.status === "succeeded" &&
+              r.reason === "Upload test payload" &&
               r.destination === remoteFile
             );
           }),
@@ -542,6 +548,7 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
             return (
               r.kind === "download" &&
               r.status === "succeeded" &&
+              r.reason === "Download test payload" &&
               r.source === remoteFile
             );
           }),

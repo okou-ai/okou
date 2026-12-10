@@ -19,6 +19,8 @@ pub(crate) struct PipeActivityRecord {
     pub kind: &'static str,
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,

@@ -25,6 +25,7 @@ export interface RemoteExecRequest {
   readonly jobId: string;
   readonly command: string;
   readonly cwd?: string;
+  readonly reason?: string;
   readonly maxTransferBytes: number;
 }
 
@@ -174,10 +175,21 @@ export function parseRemoteExecRequest(raw: string): RemoteExecRequest | null {
   ) {
     return null;
   }
+  let reason: string | undefined;
+  if (record.reason !== undefined) {
+    if (typeof record.reason !== "string" || record.reason.length > 512) {
+      return null;
+    }
+    const trimmed = record.reason.trim();
+    if (trimmed.length > 0) {
+      reason = trimmed;
+    }
+  }
   return {
     jobId: record.jobId,
     command: record.command,
     ...(record.cwd !== undefined ? { cwd: record.cwd } : {}),
+    ...(reason !== undefined ? { reason } : {}),
     maxTransferBytes: record.maxTransferBytes,
   };
 }

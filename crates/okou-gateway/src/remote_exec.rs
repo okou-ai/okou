@@ -43,6 +43,8 @@ struct RemoteExecRequest {
     command: String,
     #[serde(default)]
     cwd: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
     max_transfer_bytes: usize,
 }
 
@@ -456,6 +458,12 @@ pub(crate) async fn serve_exec_stream(
     }
 
     let started_at = now_iso8601();
+    let reason = req
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
     let mut child = match Command::from(std_cmd).spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -465,6 +473,7 @@ pub(crate) async fn serve_exec_stream(
                 id: req.job_id.clone(),
                 kind: "exec",
                 status: "failed",
+                reason,
                 command: Some(req.command.clone()),
                 cwd: Some(cwd.display().to_string()),
                 started_at,
@@ -494,6 +503,7 @@ pub(crate) async fn serve_exec_stream(
         id: req.job_id.clone(),
         kind: "exec",
         status: "running",
+        reason,
         command: Some(req.command.clone()),
         cwd: Some(cwd.display().to_string()),
         pid: child.id(),
@@ -709,6 +719,7 @@ pub(crate) async fn serve_exec_stream(
 pub(crate) async fn serve_rsync_stream(
     stream_id: u32,
     args: Vec<String>,
+    reason: Option<String>,
     mut to_local_rx: mpsc::Receiver<StreamCommand>,
     inbound_buffered: Arc<AtomicUsize>,
     outbound_tx: mpsc::UnboundedSender<OutboundEvent>,
@@ -729,6 +740,11 @@ pub(crate) async fn serve_rsync_stream(
 
     let activity_id = Uuid::new_v4().to_string();
     let started_at = now_iso8601();
+    let clean_reason = reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
     let (kind, target_path) = parse_rsync_activity_meta(&args);
     let source = (kind == "download").then(|| target_path.clone()).flatten();
     let destination = (kind == "upload").then(|| target_path.clone()).flatten();
@@ -737,6 +753,7 @@ pub(crate) async fn serve_rsync_stream(
         id: activity_id.clone(),
         kind,
         status: "running",
+        reason: clean_reason.clone(),
         source: source.clone(),
         destination: destination.clone(),
         started_at: started_at.clone(),
@@ -758,6 +775,7 @@ pub(crate) async fn serve_rsync_stream(
                 id: activity_id,
                 kind,
                 status: "failed",
+                reason: clean_reason,
                 source,
                 destination,
                 started_at,
@@ -780,6 +798,7 @@ pub(crate) async fn serve_rsync_stream(
             id: activity_id,
             kind,
             status: "failed",
+            reason: clean_reason,
             source,
             destination,
             started_at,
@@ -896,6 +915,7 @@ pub(crate) async fn serve_rsync_stream(
         id: activity_id,
         kind,
         status: if ok { "succeeded" } else { "failed" },
+        reason: clean_reason,
         source,
         destination,
         bytes_transferred: Some(bytes_counter.load(Ordering::Relaxed)),

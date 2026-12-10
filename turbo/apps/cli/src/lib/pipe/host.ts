@@ -102,6 +102,7 @@ export function serveOpenRequest(
   allowedPort?: number,
   mode: PipeHostMode = "forward",
   activityLogPath?: string,
+  onForwardReason?: (reason: string) => void,
 ): void {
   if (!request || request.v !== PIPE_PROTOCOL_VERSION) {
     stream.reset("Unsupported okou pipe request");
@@ -113,7 +114,14 @@ export function serveOpenRequest(
       return;
     }
     if (request.service === "rsync") {
-      serveRsyncStream(connection, stream, request.args, log, activityLogPath);
+      serveRsyncStream(
+        connection,
+        stream,
+        request.args,
+        log,
+        activityLogPath,
+        request.reason,
+      );
       return;
     }
     stream.reset("Unsupported remote service request");
@@ -126,6 +134,9 @@ export function serveOpenRequest(
   if (allowedPort !== undefined && request.port !== allowedPort) {
     stream.reset("Port not authorized by pipe grant");
     return;
+  }
+  if (request.reason) {
+    onForwardReason?.(request.reason);
   }
   startTcp(connection, stream, request.port, log);
 }
@@ -152,6 +163,10 @@ export async function runPipeHost(
     ...options,
     log,
   });
+  let forwardActivityId: string | null = null;
+  let forwardStartedAt = "";
+  let forwardReason: string | undefined;
+
   connection.onOpenRequest = (stream, request) => {
     serveOpenRequest(
       connection,
@@ -161,6 +176,22 @@ export async function runPipeHost(
       allowedPort,
       mode,
       options.activityLogPath,
+      (reason) => {
+        if (forwardReason || !forwardActivityId) return;
+        forwardReason = reason;
+        appendPipeActivityRecord(
+          {
+            id: forwardActivityId,
+            kind: "pipe",
+            status: "running",
+            reason,
+            host: "localhost",
+            port: allowedPort,
+            startedAt: forwardStartedAt,
+          },
+          options.activityLogPath,
+        );
+      },
     );
   };
   await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
@@ -170,16 +201,17 @@ export async function runPipeHost(
     return connection.waitForClose();
   }
 
-  const activityId = randomUUID();
-  const startedAt = new Date().toISOString();
+  forwardActivityId = randomUUID();
+  forwardStartedAt = new Date().toISOString();
   appendPipeActivityRecord(
     {
-      id: activityId,
+      id: forwardActivityId,
       kind: "pipe",
       status: "running",
+      ...(forwardReason ? { reason: forwardReason } : {}),
       host: "localhost",
       port: allowedPort,
-      startedAt,
+      startedAt: forwardStartedAt,
     },
     options.activityLogPath,
   );
@@ -188,12 +220,13 @@ export async function runPipeHost(
   } finally {
     appendPipeActivityRecord(
       {
-        id: activityId,
+        id: forwardActivityId,
         kind: "pipe",
         status: "succeeded",
+        ...(forwardReason ? { reason: forwardReason } : {}),
         host: "localhost",
         port: allowedPort,
-        startedAt,
+        startedAt: forwardStartedAt,
         finishedAt: new Date().toISOString(),
       },
       options.activityLogPath,

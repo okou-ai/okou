@@ -368,6 +368,7 @@ async function runExecRequest(
         id: request.jobId,
         kind: "exec",
         status: "failed",
+        ...(request.reason ? { reason: request.reason } : {}),
         command: request.command,
         cwd,
         startedAt,
@@ -398,6 +399,7 @@ async function runExecRequest(
       id: request.jobId,
       kind: "exec",
       status: "running",
+      ...(request.reason ? { reason: request.reason } : {}),
       command: request.command,
       cwd,
       pid: child.pid,
@@ -620,6 +622,7 @@ export function serveExecStream(
 
 function createRsyncActivityTracker(
   args: readonly string[],
+  reason?: string,
   activityLogPath?: string,
 ) {
   const id = randomUUID();
@@ -631,11 +634,12 @@ function createRsyncActivityTracker(
       : kind === "upload"
         ? { destination: targetPath }
         : { source: targetPath };
+  const reasonField = reason ? { reason } : {};
   let bytesTransferred = 0;
   let done = false;
 
   appendPipeActivityRecord(
-    { id, kind, status: "running", ...pathField, startedAt },
+    { id, kind, status: "running", ...reasonField, ...pathField, startedAt },
     activityLogPath,
   );
 
@@ -652,6 +656,7 @@ function createRsyncActivityTracker(
           id,
           kind,
           status: ok ? "succeeded" : "failed",
+          ...reasonField,
           ...pathField,
           bytesTransferred,
           startedAt,
@@ -670,12 +675,13 @@ export function serveRsyncStream(
   args: readonly string[] | undefined,
   log: Log,
   activityLogPath?: string,
+  reason?: string,
 ): void {
   if (!args || args.length === 0 || args[0] !== "--server") {
     stream.reset("Remote rsync stream requires --server arguments");
     return;
   }
-  const tracker = createRsyncActivityTracker(args, activityLogPath);
+  const tracker = createRsyncActivityTracker(args, reason, activityLogPath);
   const env = captureLoginEnv();
   let child: ReturnType<typeof spawn>;
   try {
