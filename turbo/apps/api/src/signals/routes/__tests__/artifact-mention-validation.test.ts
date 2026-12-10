@@ -208,29 +208,33 @@ test("offers a standalone Library reference and resolves it for the new chat onl
     });
   };
   const projectId = (await project(actor, "Research")).id;
-  await accept(send({ kind: "project", projectId }), [403]);
-  const sent = await accept(send({ kind: "outside" }), [201]);
-  expect(sent.body.threadId).not.toBe(source.id);
-  const events = await fixture.waitForThreadMessages(
-    actor,
-    sent.body.threadId,
-    (items) => {
-      return items.some((event) => {
-        return event.eventType === "input.prompt" && !!event.runId;
-      });
-    },
-  );
-  const input = events.events.find((event) => {
-    return event.eventType === "input.prompt" && !!event.runId;
-  });
-  if (!input?.runId) {
-    throw new Error("Expected the new chat input to launch");
+  for (const destination of [
+    { kind: "project", projectId },
+    { kind: "outside" },
+  ] as const) {
+    const sent = await accept(send(destination), [201]);
+    expect(sent.body.threadId).not.toBe(source.id);
+    const events = await fixture.waitForThreadMessages(
+      actor,
+      sent.body.threadId,
+      (items) => {
+        return items.some((event) => {
+          return event.eventType === "input.prompt" && !!event.runId;
+        });
+      },
+    );
+    const input = events.events.find((event) => {
+      return event.eventType === "input.prompt" && !!event.runId;
+    });
+    if (!input?.runId) {
+      throw new Error("Expected the new chat input to launch");
+    }
+    const prepared = await fixture.api.executionInput(input.runId);
+    expect(prepared.prompt).toContain(
+      artifactReferencePath(fileId, "report.pptx"),
+    );
+    await fixture.cancelAndCompleteChatRun(actor, input.runId);
   }
-  const prepared = await fixture.api.executionInput(input.runId);
-  expect(prepared.prompt).toContain(
-    artifactReferencePath(fileId, "report.pptx"),
-  );
-  await fixture.cancelAndCompleteChatRun(actor, input.runId);
 
   await deleteResource(actor, artifactId);
   await accept(click(), [404]);
@@ -238,8 +242,12 @@ test("offers a standalone Library reference and resolves it for the new chat onl
 });
 
 describe("Project artifact reference send and materialization", () => {
-  it("keeps the document pure and resolves deduplicated main and note references to the backing file", async () => {
+  it("keeps the document pure and resolves deduplicated references across Projects to the backing file", async () => {
     const item = await resource();
+    const other = await project(item.actor, "Other");
+    const destination = await fixture.chat.createThread(item.actor, {
+      projectId: other.id,
+    });
     const userMessage: UserMessageInputDocument = {
       version: 1,
       parts: [
@@ -253,7 +261,7 @@ describe("Project artifact reference send and materialization", () => {
     };
     const eventId = randomUUID();
     const run = await fixture.sendChatRun(item.actor, {
-      threadId: item.destinationId,
+      threadId: destination.id,
       clientEventId: eventId,
       prompt: "Review the report",
       userMessage,
@@ -288,8 +296,6 @@ describe("Project artifact reference send and materialization", () => {
   });
 
   it.each([
-    "cross-project",
-    "moved-source",
     "deleted",
     "hidden-source",
     "foreign-chat",
@@ -302,24 +308,7 @@ describe("Project artifact reference send and materialization", () => {
       const item = await resource();
       let actor = item.actor;
       let destinationId = item.destinationId;
-      if (boundary === "cross-project") {
-        const other = await project(actor, "Other");
-        destinationId = (
-          await fixture.chat.createThread(actor, { projectId: other.id })
-        ).id;
-      } else if (boundary === "moved-source") {
-        const other = await project(actor, "Moved");
-        await accept(
-          setupApp({ context, routes: projectRoutes })(
-            projectsContract,
-          ).membership({
-            headers: fixture.sessionHeaders(actor),
-            params: { id: item.sourceThreadId },
-            body: { projectId: other.id, eventId: operation() },
-          }),
-          [200],
-        );
-      } else if (boundary === "deleted") {
+      if (boundary === "deleted") {
         await deleteResource(actor, item.artifactId);
       } else if (boundary === "hidden-source") {
         await fixture.chat.deleteThread(actor, item.sourceThreadId);
@@ -382,10 +371,11 @@ describe("Project artifact reference send and materialization", () => {
     },
   );
 
-  it("accepts a production-issued Agent token and materializes a valid active input", async () => {
+  it("accepts an Agent reference from a Project in a standalone active chat", async () => {
     const item = await resource();
+    const destination = await fixture.chat.createThread(item.actor, {});
     const active = await fixture.sendChatRun(item.actor, {
-      threadId: item.destinationId,
+      threadId: destination.id,
       prompt: "Keep working",
     });
     const { execution } = await fixture.runExecution(active.runId);
@@ -393,7 +383,7 @@ describe("Project artifact reference send and materialization", () => {
     await fixture.requestSendEventWithBearer(
       okouTokenFromExecution(execution),
       {
-        threadId: item.destinationId,
+        threadId: destination.id,
         clientEventId: eventId,
         prompt: "Read this report",
         userMessage: document(item.artifactId),
@@ -413,45 +403,56 @@ describe("Project artifact reference send and materialization", () => {
     await fixture.cancelChatRun(item.actor, active.runId);
   });
 
-  it("validates an existing Project destination for a first input without creating a Chat speculatively", async () => {
-    const item = await resource();
-    const clientThreadId = operation();
-    const clientEventId = randomUUID();
-    const response = await accept(
-      fixture.chatEventsClient().send({
-        headers: fixture.sessionHeaders(item.actor),
-        body: {
-          clientThreadId,
-          clientEventId,
-          chatThreadEventId: operation(),
-          destination: { kind: "project", projectId: item.current.id },
-          prompt: "Start from this report",
-          hasTextContent: true,
-          userMessage: document(item.artifactId),
+  it.each(["outside", "project"] as const)(
+    "resolves a Project reference in a new %s chat",
+    async (kind) => {
+      const item = await resource();
+      const destination =
+        kind === "outside"
+          ? { kind }
+          : { kind, projectId: (await project(item.actor, "Other")).id };
+      const clientThreadId = operation();
+      const clientEventId = randomUUID();
+      const response = await accept(
+        fixture.chatEventsClient().send({
+          headers: fixture.sessionHeaders(item.actor),
+          body: {
+            clientThreadId,
+            clientEventId,
+            chatThreadEventId: operation(),
+            destination,
+            prompt: "Start from this report",
+            hasTextContent: true,
+            userMessage: document(item.artifactId),
+          },
+        }),
+        [201],
+      );
+      expect(response.body.threadId).toBe(clientThreadId);
+      const events = await fixture.waitForThreadMessages(
+        item.actor,
+        clientThreadId,
+        (items) => {
+          return items.some((event) => {
+            return (
+              event.eventType === "input.prompt" && event.runId !== undefined
+            );
+          });
         },
-      }),
-      [201],
-    );
-    expect(response.body.threadId).toBe(clientThreadId);
-    const events = await fixture.waitForThreadMessages(
-      item.actor,
-      clientThreadId,
-      (items) => {
-        return items.some((event) => {
-          return (
-            event.eventType === "input.prompt" && event.runId !== undefined
-          );
-        });
-      },
-    );
-    const input = events.events.find((event) => {
-      return event.eventType === "input.prompt" && event.runId !== undefined;
-    });
-    if (!input?.runId) {
-      throw new Error("Expected the accepted first input to launch");
-    }
-    await fixture.cancelChatRun(item.actor, input.runId);
-  });
+      );
+      const input = events.events.find((event) => {
+        return event.eventType === "input.prompt" && event.runId !== undefined;
+      });
+      if (!input?.runId) {
+        throw new Error("Expected the accepted first input to launch");
+      }
+      const prepared = await fixture.api.executionInput(input.runId);
+      expect(prepared.prompt).toContain(
+        artifactReferencePath(item.fileId, "report.pptx"),
+      );
+      await fixture.cancelChatRun(item.actor, input.runId);
+    },
+  );
 
   it("gates new writes but retains persisted active readers when disabled and reports later deletion without a URL", async () => {
     const item = await resource();
@@ -495,7 +496,7 @@ describe("Project artifact reference send and materialization", () => {
     await fixture.cancelChatRun(item.actor, active.runId);
   });
 
-  it("rechecks queued inputs at launch and retains their title when the source moved", async () => {
+  it("keeps queued references available when their source moves Projects", async () => {
     mockEnv("CONCURRENT_RUN_LIMIT_CAP", "1");
     const item = await resource();
     const active = await fixture.sendChatRun(item.actor, {
@@ -523,9 +524,11 @@ describe("Project artifact reference send and materialization", () => {
     const run = await queued.launchedRun();
     const prepared = await fixture.api.executionInput(run.runId);
     expect(prepared.prompt).toContain(
-      '"title":"Captured report","status":"unavailable"',
+      '"title":"Captured report","status":"available"',
     );
-    expect(prepared.prompt).not.toContain(item.fileId);
+    expect(prepared.prompt).toContain(
+      artifactReferencePath(item.fileId, "report.pptx"),
+    );
     await fixture.cancelChatRun(item.actor, run.runId);
   });
 
@@ -590,7 +593,7 @@ describe("Project artifact reference send and materialization", () => {
     await fixture.cancelChatRun(item.actor, run.runId);
   });
 
-  it("resolves hosted presentations to a current authorized HTML deployment, not the catalog or Site UUID", async () => {
+  it("resolves a Project hosted presentation in a standalone chat to its current HTML deployment", async () => {
     const item = await resource();
     const source = await fixture.sendChatRun(item.actor, {
       threadId: item.sourceThreadId,
@@ -621,8 +624,9 @@ describe("Project artifact reference send and materialization", () => {
       throw new Error("Expected the hosted presentation in the catalog");
     }
     await fixture.cancelAndCompleteChatRun(item.actor, source.runId);
+    const destination = await fixture.chat.createThread(item.actor, {});
     const run = await fixture.sendChatRun(item.actor, {
-      threadId: item.destinationId,
+      threadId: destination.id,
       prompt: "Read the slides",
       userMessage: document(hosted.id),
     });
