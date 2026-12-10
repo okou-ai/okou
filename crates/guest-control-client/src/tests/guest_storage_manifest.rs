@@ -1021,14 +1021,19 @@ async fn storage_manifest_pipeline_drains_queued_error_after_predecessor_failure
 
 #[tokio::test]
 async fn storage_manifest_pipeline_awaits_active_batch_when_successor_fails_before_write() {
+    use std::future::Future;
+    use std::task::Poll;
+
     let (host_stream, guest_stream) = make_pair();
+    let (req0_seen_tx, mut req0_seen_rx) = oneshot::channel();
+    let (allow_reply_tx, allow_reply_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
     let guest = tokio::spawn(async move {
         let mut guest = MockGuest::new(guest_stream);
         guest.complete_handshake().await;
         let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
-        // Brief delay ensures batch 1's invalid-input failure happens before batch 0 replies.
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        req0_seen_tx.send(()).unwrap();
+        allow_reply_rx.await.unwrap();
         guest
             .send_response(
                 MSG_GUEST_STORAGE_MANIFEST_RESULT,
@@ -1057,9 +1062,24 @@ async fn storage_manifest_pipeline_awaits_active_batch_when_successor_fails_befo
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 2];
-    let outcomes = host
-        .guest_storage_manifest_pipeline(&requests, &mut timings)
-        .await;
+    let pipeline = host.guest_storage_manifest_pipeline(&requests, &mut timings);
+    tokio::pin!(pipeline);
+
+    tokio::select! {
+        outcomes = &mut pipeline => panic!("pipeline finished before req0 replied: {}", outcomes.len()),
+        seen = &mut req0_seen_rx => seen.unwrap(),
+    }
+    // Drive the pipeline through batch 1's synchronous pre-write rejection so
+    // it is already awaiting batch 0 before the guest replies.
+    std::future::poll_fn(|cx| {
+        assert!(pipeline.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert_eq!(pending_request_count(&host), 1);
+
+    allow_reply_tx.send(()).unwrap();
+    let outcomes = pipeline.await;
 
     assert_eq!(outcomes.len(), 2);
     assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"first-ok");
@@ -1078,16 +1098,21 @@ async fn storage_manifest_pipeline_awaits_active_batch_when_successor_fails_befo
 
 #[tokio::test]
 async fn storage_manifest_pipeline_gives_promoted_batch_full_timeout_budget() {
+    use std::future::Future;
+    use std::task::Poll;
+
     let (host_stream, guest_stream) = make_pair();
+    let (both_seen_tx, mut both_seen_rx) = oneshot::channel();
+    let (reply0_tx, reply0_rx) = oneshot::channel();
+    let (reply1_tx, reply1_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
     let guest = tokio::spawn(async move {
         let mut guest = MockGuest::new(guest_stream);
         guest.complete_handshake().await;
         let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
         let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
-        // Each batch takes 80ms, exceeding one 120ms budget if summed, while each
-        // individually fits 120ms once promoted to active.
-        tokio::time::sleep(Duration::from_millis(80)).await;
+        both_seen_tx.send(()).unwrap();
+        reply0_rx.await.unwrap();
         guest
             .send_response(
                 MSG_GUEST_STORAGE_MANIFEST_RESULT,
@@ -1095,7 +1120,7 @@ async fn storage_manifest_pipeline_gives_promoted_batch_full_timeout_budget() {
                 &exit_payload(0, b"slow-0"),
             )
             .await;
-        tokio::time::sleep(Duration::from_millis(80)).await;
+        reply1_rx.await.unwrap();
         guest
             .send_response(
                 MSG_GUEST_STORAGE_MANIFEST_RESULT,
@@ -1107,33 +1132,153 @@ async fn storage_manifest_pipeline_gives_promoted_batch_full_timeout_budget() {
     });
     let host = host_from_stream(host_stream).await.unwrap();
 
+    // Each batch waits 1.5s under a 2.0s budget: combined 3.0s exceeds one 2.0s
+    // budget, proving batch 1 gets a fresh 2.0s budget upon promotion.
+    let budget = Duration::from_secs(2);
     let requests = [
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{}"),
             run_id: "run-0",
             runtime_dir: "/run",
-            process_timeout_ms: 100,
-            request_timeout: Duration::from_millis(150),
+            process_timeout_ms: 1_500,
+            request_timeout: budget,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{}"),
             run_id: "run-1",
             runtime_dir: "/run",
-            process_timeout_ms: 100,
-            request_timeout: Duration::from_millis(150),
+            process_timeout_ms: 1_500,
+            request_timeout: budget,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 2];
-    let outcomes = host
-        .guest_storage_manifest_pipeline(&requests, &mut timings)
-        .await;
+    let pipeline = host.guest_storage_manifest_pipeline(&requests, &mut timings);
+    tokio::pin!(pipeline);
+
+    // Complete real socket I/O on running time before pausing only the timer phase.
+    tokio::select! {
+        outcomes = &mut pipeline => panic!("pipeline finished before req0 replied: {}", outcomes.len()),
+        seen = &mut both_seen_rx => seen.unwrap(),
+    }
+    std::future::poll_fn(|cx| {
+        assert!(pipeline.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert_eq!(pending_request_count(&host), 2);
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_millis(1_500)).await;
+    tokio::time::resume();
+
+    reply0_tx.send(()).unwrap();
+    // Wait on running time until req0's reply is routed by the reader and req1
+    // has been promoted with its refreshed response-wait budget.
+    while pending_request_count(&host) > 1 {
+        tokio::task::yield_now().await;
+    }
+    std::future::poll_fn(|cx| {
+        assert!(pipeline.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_millis(1_500)).await;
+    tokio::time::resume();
+
+    reply1_tx.send(()).unwrap();
+    let outcomes = pipeline.await;
 
     assert_eq!(outcomes.len(), 2);
     assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"slow-0");
     assert_eq!(outcomes[1].result.as_ref().unwrap().stdout, b"slow-1");
+    assert_eq!(pending_request_count(&host), 0);
     assert_eq!(
         normal_operation_readiness(&host),
         NormalOperationReadiness::Idle
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_bounds_stalled_abort_drain_and_marks_non_parkable() {
+    use std::future::Future;
+    use std::task::Poll;
+
+    let (host_stream, guest_stream) = make_pair();
+    let (reply0_sent_tx, mut reply0_sent_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let _req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(7, b"boom"),
+            )
+            .await;
+        reply0_sent_tx.send(()).unwrap();
+        // Intentionally stall req1's abort reply to verify the 5s drain cap.
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 55_000,
+            request_timeout: Duration::from_secs(60),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "run-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 55_000,
+            request_timeout: Duration::from_secs(60),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 2];
+    let pipeline = host.guest_storage_manifest_pipeline(&requests, &mut timings);
+    tokio::pin!(pipeline);
+
+    tokio::select! {
+        outcomes = &mut pipeline => panic!("pipeline exited before stalled drain: {}", outcomes.len()),
+        sent = &mut reply0_sent_rx => sent.unwrap(),
+    }
+    while pending_request_count(&host) > 1 {
+        tokio::task::yield_now().await;
+    }
+
+    // Pause before arming the abort-drain timer so the 5s deadline is measured
+    // solely on paused time, well below the 60s request_timeout.
+    tokio::time::pause();
+    let drain_started = tokio::time::Instant::now();
+    std::future::poll_fn(|cx| {
+        assert!(pipeline.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    tokio::time::advance(Duration::from_secs(5)).await;
+    assert_eq!(drain_started.elapsed(), Duration::from_secs(5));
+    tokio::time::resume();
+
+    let outcomes = pipeline.await;
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(
+        outcomes[0].result.as_ref().unwrap().termination,
+        ExecTermination::Exited { exit_code: 7 }
+    );
+    assert_eq!(pending_request_count(&host), 0);
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::NotParkable
     );
     release_tx.send(()).unwrap();
     guest.await.unwrap();

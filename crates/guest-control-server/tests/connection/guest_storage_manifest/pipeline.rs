@@ -136,10 +136,11 @@ esac
     send_request(&mut host, 501, 5_000, "batch-0", "/run", b"{}");
     wait_for_file(&b0_started, "batch 0 started");
 
-    // Stream >= 1 MiB 0x2A batch 1 while batch 0 is still active.
+    // Stream >= 1 MiB 0x2A batch 1 while batch 0 is still active, then use a
+    // FIFO MSG_PING/MSG_PONG round-trip to causally guarantee batch 1 is
+    // streamed into its sealed memfd and queued before checking/releasing b0.
     send_next_request(&mut host, 502, 501, 5_000, "batch-1", "/run", &input_1);
-    // Let batch 1 sit queued briefly so worker_wait_us is strictly positive.
-    std::thread::sleep(Duration::from_millis(15));
+    assert_ping_pong(&mut host, 901);
     assert!(
         !b1_started.exists(),
         "batch 1 must not start before batch 0 exits"
@@ -153,7 +154,7 @@ esac
     // Immediately admit 0x2A batch 2 on batch 0's reply while batch 1 is running.
     wait_for_file(&b1_started, "batch 1 started");
     send_next_request(&mut host, 503, 502, 5_000, "batch-2", "/run", &input_2);
-    std::thread::sleep(Duration::from_millis(10));
+    assert_ping_pong(&mut host, 902);
     fs::write(&b1_release, b"go").unwrap();
 
     let res1 = read_result(&mut host, 502);

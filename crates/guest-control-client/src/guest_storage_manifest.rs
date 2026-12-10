@@ -216,37 +216,19 @@ impl GuestControlClient {
         request_timeout: Duration,
         mut timing: Option<&mut StorageManifestRequestTiming>,
     ) -> io::Result<GuestStorageManifestResult> {
+        let request = GuestStorageManifestPipelineRequest {
+            payload,
+            run_id,
+            runtime_dir,
+            process_timeout_ms,
+            request_timeout,
+        };
         let response = normal_request_on_shared_with_timing_frame_builder(
             &self.shared,
             TERMINAL_MSG_TYPES,
             request_timeout,
             FrameWriteObserver::noop(),
-            |seq| match payload {
-                StorageManifestPayload::Json(manifest_json) => {
-                    let mut frame = Vec::new();
-                    encode_guest_storage_manifest_request_frame_into(
-                        &mut frame,
-                        seq,
-                        process_timeout_ms,
-                        run_id,
-                        runtime_dir,
-                        manifest_json,
-                    )
-                    .map_err(protocol_error::invalid_input)?;
-                    Ok(OutboundFrame::bytes(frame))
-                }
-                StorageManifestPayload::Binary(input) => {
-                    encode_guest_storage_manifest_request_frame_parts(
-                        seq,
-                        process_timeout_ms,
-                        run_id,
-                        runtime_dir,
-                        input,
-                    )
-                    .map(OutboundFrame::StorageManifest)
-                    .map_err(protocol_error::invalid_input)
-                }
-            },
+            |seq| build_storage_manifest_frame(seq, None, &request),
             timing.as_deref_mut().map(|timing| &mut timing.host),
         )
         .await?;

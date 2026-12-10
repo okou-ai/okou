@@ -194,12 +194,6 @@ printf 'done-%s' "$OKOU_RUN_ID"
         storage_files::encode_vectored_input(br#"{"storageMounts":[]}"#, &[("/m2", &files_2)])
             .unwrap();
 
-    let release_task = tokio::spawn(async move {
-        wait_for_path(&b0_started, Duration::from_secs(5)).await;
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        fs::write(&b0_release, b"go").unwrap();
-    });
-
     let requests = [
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{}"),
@@ -224,10 +218,20 @@ printf 'done-%s' "$OKOU_RUN_ID"
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 3];
-    let outcomes = host
-        .guest_storage_manifest_pipeline(&requests, &mut timings)
-        .await;
-    release_task.await.unwrap();
+    let release = async {
+        wait_for_path(&b0_started, Duration::from_secs(5)).await;
+        // A read-only control probe serializes behind batch 1 on the host
+        // writer and guest reader, proving batch 1 is streamed and queued
+        // before batch 0 is released.
+        host.file_write_status(Duration::from_secs(5))
+            .await
+            .unwrap();
+        fs::write(&b0_release, b"go").unwrap();
+    };
+    let (outcomes, ()) = tokio::join!(
+        host.guest_storage_manifest_pipeline(&requests, &mut timings),
+        release,
+    );
 
     assert_eq!(outcomes.len(), 3);
     for (idx, (outcome, timing)) in outcomes.into_iter().zip(timings.iter()).enumerate() {
