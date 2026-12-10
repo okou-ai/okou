@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1252.2](https://github.com/okou-ai/okou/compare/app-v0.1252.1...app-v0.1252.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **app:** let for you cards expand downward with page scroll ([#55356](https://github.com/okou-ai/okou/issues/55356)) ([c5a96c2](https://github.com/okou-ai/okou/commit/c5a96c25809ec6111f195aae45129be1d15b3410))
+
 ## [0.1252.1](https://github.com/okou-ai/okou/compare/app-v0.1252.0...app-v0.1252.1) (2026-12-09)
 
 
