@@ -211,8 +211,11 @@ internal constructor(
     private var visible: SettingsDestination? = null
     private var conversationVisible = false
 
+    private val settingsDebugObserved: Boolean
+        get() = visible in debugVisibleDestinations
+
     private val debugObserved: Boolean
-        get() = visible in debugVisibleDestinations || conversationVisible
+        get() = settingsDebugObserved || conversationVisible
 
     internal val featureSwitches =
         FeatureSwitchSettings(
@@ -232,7 +235,8 @@ internal constructor(
         debugRestore?.cancel()
         debugRestore = null
         debugRestored = true
-        debugRefreshedForVisit = true
+        if (visible != null) settingsDebugRefreshedForVisit = true
+        if (conversationVisible) conversationDebugRefreshedForVisit = true
         val confirmed = ConfirmedSetting(effective[OKOU_DEBUG_FEATURE_SWITCH] == true, nowMillis())
         mutable.update {
             it.copy(debugOptions = SettingsRead(confirmed.value, readAt = confirmed.readAt))
@@ -254,7 +258,8 @@ internal constructor(
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
     private var debugOptionsRead: Job? = null
-    private var debugRefreshedForVisit = false
+    private var settingsDebugRefreshedForVisit = false
+    private var conversationDebugRefreshedForVisit = false
     private var creditFailureReported = false
 
     private data class PendingResetKey(val key: String, val baselineCredits: Long)
@@ -332,8 +337,16 @@ internal constructor(
     }
 
     private fun synchronizeDebugOptions() {
-        if (visible == null && !conversationVisible) {
-            debugRefreshedForVisit = false
+        if (visible == null) {
+            settingsDebugRefreshedForVisit = false
+        }
+        if (!conversationVisible) {
+            conversationDebugRefreshedForVisit = false
+        }
+        if (
+            !debugObserved ||
+                (visible == SettingsDestination.FeatureSwitches && !conversationVisible)
+        ) {
             debugOptionsRead?.cancel()
             debugOptionsRead = null
         }
@@ -394,8 +407,10 @@ internal constructor(
     private fun refreshDebugOptions() {
         if (!canReadDebug()) return
         if (visible == SettingsDestination.FeatureSwitches) return
-        if (!debugObserved) return
-        if (debugRefreshedForVisit || debugOptionsRead?.isActive == true) return
+        val settingsNeedsRefresh = settingsDebugObserved && !settingsDebugRefreshedForVisit
+        val conversationNeedsRefresh = conversationVisible && !conversationDebugRefreshedForVisit
+        if (!settingsNeedsRefresh && !conversationNeedsRefresh) return
+        if (debugOptionsRead?.isActive == true) return
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
@@ -408,7 +423,11 @@ internal constructor(
                     ) { data ->
                         mutable.update { it.copy(debugOptions = data) }
                     }
-                    if (visible != null || conversationVisible) debugRefreshedForVisit = true
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) {
+                        if (settingsDebugObserved) settingsDebugRefreshedForVisit = true
+                        if (conversationVisible) conversationDebugRefreshedForVisit = true
+                    }
                 } finally {
                     if (debugOptionsRead === currentCoroutineContext()[Job]) debugOptionsRead = null
                 }
@@ -859,7 +878,8 @@ internal constructor(
     private fun synchronizeAfterSessionFailure() {
         if (authorized()) return
         accountsRefreshRequested = false
-        debugRefreshedForVisit = false
+        settingsDebugRefreshedForVisit = false
+        conversationDebugRefreshedForVisit = false
         val retiringRestore = restore
         restore = null
         val retiringDebugRestore = debugRestore

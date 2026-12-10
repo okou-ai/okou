@@ -251,14 +251,38 @@ class ConversationRunDebugActionTest {
             }
         }
 
-        compose
-            .onNode(hasContentDescription("View run logs") and hasClickAction())
-            .assertIsDisplayed()
-        compose.onNode(hasContentDescription("Copy reply") and hasClickAction()).assertIsDisplayed()
-        compose
-            .onNode(hasContentDescription("Share reply") and hasClickAction())
-            .assertIsDisplayed()
-        compose.onNodeWithContentDescription("Credit usage").assertIsDisplayed()
+        val controls =
+            listOf(
+                compose
+                    .onNode(hasContentDescription("View run logs") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+                compose
+                    .onNode(hasContentDescription("Copy reply") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+                compose
+                    .onNode(hasContentDescription("Share reply") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+                compose
+                    .onNodeWithContentDescription("Credit usage")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+            )
+        for (bounds in controls) {
+            assertTrue("Control clipped at left edge: $bounds", bounds.left >= 0.dp)
+            assertTrue("Control clipped past 320dp width: $bounds", bounds.right <= 320.dp)
+        }
+        for (i in controls.indices) {
+            for (j in i + 1 until controls.size) {
+                val a = controls[i]
+                val b = controls[j]
+                val overlaps =
+                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                assertFalse("Controls $i and $j overlapped: $a vs $b", overlaps)
+            }
+        }
     }
 
     @Test

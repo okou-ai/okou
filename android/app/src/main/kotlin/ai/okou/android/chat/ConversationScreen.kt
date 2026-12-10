@@ -614,9 +614,8 @@ internal fun ConversationRoute(
         fun debugRunId(entry: ConversationMessage): String? =
             if (!debugRunLinksEnabled || shareVisit != null || !entry.turnEnd) null
             else
-                (entry.message.runId ?: entry.replyTarget?.message?.runId)?.takeIf {
-                    it.isNotBlank()
-                }
+                entry.message.runId?.takeIf { it.isNotBlank() }
+                    ?: entry.replyTarget?.message?.runId?.takeIf { it.isNotBlank() }
         fun entryHasReplyActions(entry: ConversationMessage): Boolean {
             if (shareVisit != null) return false
             val usageRun = usageAnchors[entry.key]
