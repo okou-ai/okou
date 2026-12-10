@@ -424,6 +424,7 @@ internal fun FailureFeedbackCard(
     modifier: Modifier = Modifier,
     @StringRes description: Int? = null,
     testTag: String = "conversation_failure_card",
+    titleText: String? = null,
     content: @Composable () -> Unit = {},
 ) {
     Surface(
@@ -435,7 +436,7 @@ internal fun FailureFeedbackCard(
         ProvideDetailsCardWidth {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
-                    stringResource(title),
+                    titleText ?: stringResource(title),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 if (description != null)

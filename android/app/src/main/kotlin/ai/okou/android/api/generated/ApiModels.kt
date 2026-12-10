@@ -26,6 +26,477 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+enum class BrowserUserActionResponseState {
+    @SerialName("pending") PENDING,
+    @SerialName("applying") APPLYING,
+    @SerialName("succeeded") SUCCEEDED,
+    @SerialName("cancelled") CANCELLED,
+    @SerialName("stale") STALE,
+    @SerialName("uncertain") UNCERTAIN,
+}
+
+@Serializable
+data class BrowserUserActionResponseCallbackIdsSuccess(
+    val `clientEventId`: String,
+    val `chatThreadSortEventId`: String,
+)
+
+@Serializable
+data class BrowserUserActionResponseCallbackIdsCancellation(
+    val `clientEventId`: String,
+    val `chatThreadSortEventId`: String,
+)
+
+@Serializable
+data class BrowserUserActionResponseCallbackIds(
+    val `success`: BrowserUserActionResponseCallbackIdsSuccess,
+    val `cancellation`: BrowserUserActionResponseCallbackIdsCancellation,
+)
+
+@Serializable
+enum class BrowserUserActionResponseKind {
+    @SerialName("input") INPUT,
+}
+
+@Serializable
+enum class BrowserUserActionResponseFieldsItemFieldKind {
+    @SerialName("text") TEXT,
+    @SerialName("username") USERNAME,
+    @SerialName("password") PASSWORD,
+    @SerialName("one_time_code") ONE_TIME_CODE,
+    @SerialName("number") NUMBER,
+    @SerialName("range") RANGE,
+    @SerialName("color") COLOR,
+    @SerialName("date_time") DATE_TIME,
+    @SerialName("select") SELECT,
+    @SerialName("checkbox") CHECKBOX,
+    @SerialName("radio") RADIO,
+    @SerialName("file") FILE,
+}
+
+@Serializable
+enum class BrowserUserActionResponseFieldsItemControlTagName {
+    @SerialName("INPUT") INPUT,
+    @SerialName("TEXTAREA") TEXTAREA,
+    @SerialName("SELECT") SELECT,
+}
+
+@Serializable
+enum class BrowserUserActionResponseFieldsItemControlInputType {
+    @SerialName("textarea") TEXTAREA,
+    @SerialName("text") TEXT,
+    @SerialName("search") SEARCH,
+    @SerialName("email") EMAIL,
+    @SerialName("tel") TEL,
+    @SerialName("url") URL,
+    @SerialName("password") PASSWORD,
+    @SerialName("number") NUMBER,
+    @SerialName("range") RANGE,
+    @SerialName("color") COLOR,
+    @SerialName("date") DATE,
+    @SerialName("time") TIME,
+    @SerialName("datetime-local") DATETIME_LOCAL,
+    @SerialName("month") MONTH,
+    @SerialName("week") WEEK,
+    @SerialName("select-one") SELECT_ONE,
+    @SerialName("select-multiple") SELECT_MULTIPLE,
+    @SerialName("checkbox") CHECKBOX,
+    @SerialName("radio") RADIO,
+    @SerialName("file") FILE,
+}
+
+@Serializable
+data class BrowserUserActionResponseFieldsItemControlFilesItem(
+    val `name`: String,
+    val `type`: String,
+    val `size`: Long,
+)
+
+@Serializable
+data class BrowserUserActionResponseFieldsItemControlRadioOptionsItem(
+    val `index`: Long,
+    val `label`: String,
+    val `disabled`: Boolean,
+    val `selected`: Boolean,
+)
+
+@Serializable
+data class BrowserUserActionResponseFieldsItemControlOptionsItem(
+    val `index`: Long,
+    val `label`: String,
+    val `disabled`: Boolean,
+    val `selected`: Boolean,
+    val `empty`: Boolean,
+)
+
+@Serializable
+enum class BrowserUserActionResponseFieldsItemControlColorMode {
+    @SerialName("opaque-srgb") OPAQUE_SRGB,
+}
+
+@Serializable
+data class BrowserUserActionResponseFieldsItemControl(
+    val `tagName`: BrowserUserActionResponseFieldsItemControlTagName,
+    val `inputType`: BrowserUserActionResponseFieldsItemControlInputType,
+    val `siteRequired`: Boolean? = null,
+    val `accept`: String? = null,
+    val `fileSetFingerprint`: String? = null,
+    val `files`: List<BrowserUserActionResponseFieldsItemControlFilesItem>? = null,
+    val `checked`: Boolean? = null,
+    val `radioGroupFingerprint`: String? = null,
+    val `radioOptions`: List<BrowserUserActionResponseFieldsItemControlRadioOptionsItem>? = null,
+    val `multiple`: Boolean? = null,
+    val `optionSetFingerprint`: String? = null,
+    val `options`: List<BrowserUserActionResponseFieldsItemControlOptionsItem>? = null,
+    val `minLength`: Long? = null,
+    val `maxLength`: Long? = null,
+    val `pattern`: String? = null,
+    val `rangeValue`: String? = null,
+    val `colorValue`: String? = null,
+    val `colorMode`: BrowserUserActionResponseFieldsItemControlColorMode? = null,
+    val `min`: String? = null,
+    val `max`: String? = null,
+    val `step`: String? = null,
+)
+
+@Serializable
+data class BrowserUserActionResponseFieldsItem(
+    val `key`: String,
+    val `label`: String,
+    val `description`: String? = null,
+    val `fieldKind`: BrowserUserActionResponseFieldsItemFieldKind,
+    val `required`: Boolean,
+    val `control`: BrowserUserActionResponseFieldsItemControl,
+)
+
+@Serializable
+data class BrowserUserActionResponse(
+    val `requestToken`: String,
+    val `state`: BrowserUserActionResponseState,
+    val `completedAt`: String?,
+    val `threadId`: String,
+    val `callbackIds`: BrowserUserActionResponseCallbackIds,
+    val `callbackDelivered`: Boolean? = null,
+    val `kind`: BrowserUserActionResponseKind,
+    val `title`: String? = null,
+    val `reason`: String? = null,
+    val `siteOrigin`: String,
+    val `fields`: List<BrowserUserActionResponseFieldsItem>,
+)
+
+@Serializable data object BrowserUserActionEmptyRequest
+
+@Serializable
+data class BrowserUserActionFileUploadPrepareRequest(
+    val `key`: String,
+    val `index`: Long,
+    val `size`: Long,
+)
+
+@Serializable
+data class BrowserUserActionFileUploadPrepareResponse(
+    val `uploadUrl`: String,
+)
+
+@Serializable(with = BrowserUserActionApplyRequestValuesItemSerializer::class)
+sealed interface BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant1(
+    val `key`: String,
+    val `value`: String,
+) : BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant2(
+    val `key`: String,
+    val `observedValue`: String,
+    val `observedMin`: String? = null,
+    val `observedMax`: String? = null,
+    val `observedStep`: String? = null,
+    val `value`: String,
+) : BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant3(
+    val `key`: String,
+    val `observedColor`: String,
+    val `value`: String,
+) : BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant4(
+    val `key`: String,
+    val `optionIndexes`: List<Long>,
+    val `optionSetFingerprint`: String,
+) : BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant5(
+    val `key`: String,
+    val `checked`: Boolean,
+    val `observedChecked`: Boolean,
+) : BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant6(
+    val `key`: String,
+    val `memberIndex`: Long,
+    val `observedSelectedIndex`: Long,
+    val `groupFingerprint`: String,
+) : BrowserUserActionApplyRequestValuesItem
+
+@Serializable
+enum class BrowserUserActionApplyRequestValuesItemVariant7Operation {
+    @SerialName("keep") KEEP,
+    @SerialName("replace") REPLACE,
+    @SerialName("clear") CLEAR,
+}
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant7FilesItem(
+    val `name`: String,
+    val `type`: String,
+    val `size`: Long,
+)
+
+@Serializable
+data class BrowserUserActionApplyRequestValuesItemVariant7(
+    val `key`: String,
+    val `observedFingerprint`: String,
+    val `operation`: BrowserUserActionApplyRequestValuesItemVariant7Operation,
+    val `files`: List<BrowserUserActionApplyRequestValuesItemVariant7FilesItem>,
+) : BrowserUserActionApplyRequestValuesItem
+
+object BrowserUserActionApplyRequestValuesItemSerializer :
+    KSerializer<BrowserUserActionApplyRequestValuesItem> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItem",
+        )
+
+    override fun deserialize(decoder: Decoder): BrowserUserActionApplyRequestValuesItem {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for BrowserUserActionApplyRequestValuesItem",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for BrowserUserActionApplyRequestValuesItem",
+                )
+        val matches =
+            listOf(
+                value.containsKey("key") &&
+                    value.containsKey("value") &&
+                    !value.containsKey("observedValue") &&
+                    !value.containsKey("observedColor") &&
+                    !value.containsKey("optionIndexes") &&
+                    !value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("checked") &&
+                    !value.containsKey("observedChecked") &&
+                    !value.containsKey("memberIndex") &&
+                    !value.containsKey("observedSelectedIndex") &&
+                    !value.containsKey("groupFingerprint") &&
+                    !value.containsKey("observedFingerprint") &&
+                    !value.containsKey("operation") &&
+                    !value.containsKey("files"),
+                value.containsKey("key") &&
+                    value.containsKey("observedValue") &&
+                    value.containsKey("value") &&
+                    !value.containsKey("observedColor") &&
+                    !value.containsKey("optionIndexes") &&
+                    !value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("checked") &&
+                    !value.containsKey("observedChecked") &&
+                    !value.containsKey("memberIndex") &&
+                    !value.containsKey("observedSelectedIndex") &&
+                    !value.containsKey("groupFingerprint") &&
+                    !value.containsKey("observedFingerprint") &&
+                    !value.containsKey("operation") &&
+                    !value.containsKey("files"),
+                value.containsKey("key") &&
+                    value.containsKey("observedColor") &&
+                    value.containsKey("value") &&
+                    !value.containsKey("observedValue") &&
+                    !value.containsKey("optionIndexes") &&
+                    !value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("checked") &&
+                    !value.containsKey("observedChecked") &&
+                    !value.containsKey("memberIndex") &&
+                    !value.containsKey("observedSelectedIndex") &&
+                    !value.containsKey("groupFingerprint") &&
+                    !value.containsKey("observedFingerprint") &&
+                    !value.containsKey("operation") &&
+                    !value.containsKey("files"),
+                value.containsKey("key") &&
+                    value.containsKey("optionIndexes") &&
+                    value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("value") &&
+                    !value.containsKey("observedValue") &&
+                    !value.containsKey("observedColor") &&
+                    !value.containsKey("checked") &&
+                    !value.containsKey("observedChecked") &&
+                    !value.containsKey("memberIndex") &&
+                    !value.containsKey("observedSelectedIndex") &&
+                    !value.containsKey("groupFingerprint") &&
+                    !value.containsKey("observedFingerprint") &&
+                    !value.containsKey("operation") &&
+                    !value.containsKey("files"),
+                value.containsKey("key") &&
+                    value.containsKey("checked") &&
+                    value.containsKey("observedChecked") &&
+                    !value.containsKey("value") &&
+                    !value.containsKey("observedValue") &&
+                    !value.containsKey("observedColor") &&
+                    !value.containsKey("optionIndexes") &&
+                    !value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("memberIndex") &&
+                    !value.containsKey("observedSelectedIndex") &&
+                    !value.containsKey("groupFingerprint") &&
+                    !value.containsKey("observedFingerprint") &&
+                    !value.containsKey("operation") &&
+                    !value.containsKey("files"),
+                (value.containsKey("key") &&
+                    value.containsKey("memberIndex") &&
+                    value.containsKey("observedSelectedIndex") &&
+                    value.containsKey("groupFingerprint") &&
+                    !value.containsKey("value") &&
+                    !value.containsKey("observedValue") &&
+                    !value.containsKey("observedColor") &&
+                    !value.containsKey("optionIndexes") &&
+                    !value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("checked") &&
+                    !value.containsKey("observedChecked") &&
+                    !value.containsKey("observedFingerprint") &&
+                    !value.containsKey("operation") &&
+                    !value.containsKey("files")) &&
+                    (value["memberIndex"].let { field ->
+                        (field is JsonPrimitive &&
+                            !field.isString &&
+                            field.doubleOrNull?.let {
+                                it.isFinite() && it % 1.0 == 0.0 && it >= -1.0 && it <= 15.0
+                            } == true)
+                    }) &&
+                    (value["observedSelectedIndex"].let { field ->
+                        (field is JsonPrimitive &&
+                            !field.isString &&
+                            field.doubleOrNull?.let {
+                                it.isFinite() && it % 1.0 == 0.0 && it >= -1.0 && it <= 15.0
+                            } == true)
+                    }),
+                value.containsKey("key") &&
+                    value.containsKey("observedFingerprint") &&
+                    (value["operation"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("keep", "replace", "clear")
+                    } == true &&
+                    value.containsKey("files") &&
+                    !value.containsKey("value") &&
+                    !value.containsKey("observedValue") &&
+                    !value.containsKey("observedColor") &&
+                    !value.containsKey("optionIndexes") &&
+                    !value.containsKey("optionSetFingerprint") &&
+                    !value.containsKey("checked") &&
+                    !value.containsKey("observedChecked") &&
+                    !value.containsKey("memberIndex") &&
+                    !value.containsKey("observedSelectedIndex") &&
+                    !value.containsKey("groupFingerprint"),
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous BrowserUserActionApplyRequestValuesItem variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant3.serializer(),
+                    value,
+                )
+            3 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant4.serializer(),
+                    value,
+                )
+            4 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant5.serializer(),
+                    value,
+                )
+            5 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant6.serializer(),
+                    value,
+                )
+            6 ->
+                input.json.decodeFromJsonElement(
+                    BrowserUserActionApplyRequestValuesItemVariant7.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown BrowserUserActionApplyRequestValuesItem variant",
+                )
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: BrowserUserActionApplyRequestValuesItem) {
+        when (value) {
+            is BrowserUserActionApplyRequestValuesItemVariant1 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant1.serializer(),
+                    value,
+                )
+            is BrowserUserActionApplyRequestValuesItemVariant2 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant2.serializer(),
+                    value,
+                )
+            is BrowserUserActionApplyRequestValuesItemVariant3 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant3.serializer(),
+                    value,
+                )
+            is BrowserUserActionApplyRequestValuesItemVariant4 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant4.serializer(),
+                    value,
+                )
+            is BrowserUserActionApplyRequestValuesItemVariant5 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant5.serializer(),
+                    value,
+                )
+            is BrowserUserActionApplyRequestValuesItemVariant6 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant6.serializer(),
+                    value,
+                )
+            is BrowserUserActionApplyRequestValuesItemVariant7 ->
+                encoder.encodeSerializableValue(
+                    BrowserUserActionApplyRequestValuesItemVariant7.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class BrowserUserActionApplyRequest(
+    val `values`: List<BrowserUserActionApplyRequestValuesItem>,
+)
+
+@Serializable
 enum class BankingWorkspaceStatusConnectionStatus {
     @SerialName("active") ACTIVE,
     @SerialName("repair_required") REPAIR_REQUIRED,

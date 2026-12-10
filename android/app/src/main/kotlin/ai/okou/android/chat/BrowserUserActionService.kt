@@ -1,0 +1,245 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.generated.BrowserUserActionApplyRequest
+import ai.okou.android.api.generated.BrowserUserActionEmptyRequest
+import ai.okou.android.api.generated.BrowserUserActionFileUploadPrepareRequest
+import ai.okou.android.api.generated.BrowserUserActionResponse
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.IOException
+import java.io.InputStream
+import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okio.BufferedSink
+
+internal data class BrowserUserActionRequest(
+    val token: String,
+    val threadId: String,
+    val callbackPrompt: String,
+) {
+    fun matches(action: BrowserUserActionResponse): Boolean =
+        token == action.requestToken && threadId.equals(action.threadId, ignoreCase = true)
+
+    override fun toString() = "BrowserUserActionRequest"
+}
+
+class BrowserUserActionService
+internal constructor(
+    private val api: ApiClient,
+    private val transfers: SignedTransferClient,
+    private val files: BrowserInputFileSource,
+) {
+    internal suspend fun read(request: BrowserUserActionRequest) =
+        verify(request, api.read { browserUserAction(it, request.token) })
+
+    internal suspend fun preflight(request: BrowserUserActionRequest) =
+        verify(
+            request,
+            api.write {
+                preflightBrowserUserAction(it, request.token, BrowserUserActionEmptyRequest)
+            },
+        )
+
+    internal suspend fun apply(
+        request: BrowserUserActionRequest,
+        body: BrowserUserActionApplyRequest,
+    ) = verify(request, api.write { applyBrowserUserAction(it, request.token, body) })
+
+    internal suspend fun cancel(request: BrowserUserActionRequest) =
+        verify(
+            request,
+            api.write { cancelBrowserUserAction(it, request.token, BrowserUserActionEmptyRequest) },
+        )
+
+    internal suspend fun inspectFiles(uris: List<Uri>, multiple: Boolean): List<PickedBrowserFile> =
+        files.inspect(uris, multiple)
+
+    internal suspend fun uploadFiles(
+        request: BrowserUserActionRequest,
+        key: String,
+        selection: List<PickedBrowserFile>,
+    ) {
+        for ((index, file) in selection.withIndex()) {
+            val prepared = api.write {
+                prepareBrowserUserActionFileUpload(
+                    it,
+                    request.token,
+                    BrowserUserActionFileUploadPrepareRequest(key, index.toLong(), file.size),
+                )
+            }
+            val url =
+                prepared.uploadUrl.toHttpUrlOrNull()?.takeIf {
+                    it.username.isEmpty() && it.password.isEmpty()
+                } ?: throw ApiFailure.IncompatibleResponse()
+            transfers.upload(url, files.uploadBody(file), streamingBody = true)
+        }
+    }
+
+    private fun verify(
+        request: BrowserUserActionRequest,
+        action: BrowserUserActionResponse,
+    ): BrowserUserActionResponse {
+        if (!request.matches(action)) throw BrowserActionMismatch()
+        val ids = action.callbackIds
+        if (
+            listOf(
+                    ids.success.clientEventId,
+                    ids.success.chatThreadSortEventId,
+                    ids.cancellation.clientEventId,
+                    ids.cancellation.chatThreadSortEventId,
+                )
+                .any { !isChatId(it) }
+        )
+            throw ApiFailure.IncompatibleResponse()
+        return action
+    }
+}
+
+internal class BrowserActionMismatch : IOException("Browser action identity did not match")
+
+internal class BrowserFileRejected : IOException("Browser file could not be used")
+
+private const val BrowserFileBufferSize = 8192
+
+internal class BrowserInputFileSource(
+    private val resolver: () -> ContentResolver,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    suspend fun inspect(uris: List<Uri>, multiple: Boolean): List<PickedBrowserFile> =
+        runInterruptible(dispatcher) {
+            if (uris.size !in 1..(if (multiple) BrowserFileCountLimit else 1))
+                throw BrowserFileRejected()
+            val content = resolver()
+            var remaining = BrowserFileByteLimit
+            uris.map { uri ->
+                if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw BrowserFileRejected()
+                val file = inspect(content, uri, remaining)
+                remaining -= file.size
+                file
+            }
+        }
+
+    private fun inspect(content: ContentResolver, uri: Uri, remaining: Long): PickedBrowserFile {
+        val metadata =
+            try {
+                content
+                    .query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )
+                    ?.use { cursor ->
+                        if (!cursor.moveToFirst()) return@use null
+                        val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        val fileName = if (name >= 0) cursor.getString(name) else null
+                        val fileSize =
+                            if (size >= 0 && !cursor.isNull(size)) cursor.getLong(size) else null
+                        fileName?.let { it to fileSize }
+                    }
+            } catch (_: SecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            } ?: throw BrowserFileRejected()
+        val (name, knownSize) = metadata
+        if (!validBrowserFileName(name)) throw BrowserFileRejected()
+        val size =
+            knownSize?.takeIf { it >= 0 }
+                ?: open(content, uri).use { countBrowserBytes(it, remaining) }
+        if (size > remaining) throw BrowserFileRejected()
+        val type =
+            try {
+                content
+                    .getType(uri)
+                    .orEmpty()
+                    .lowercase(Locale.ROOT)
+                    .takeIf { it.length <= 128 && it.all { character -> character in ' '..'~' } }
+                    .orEmpty()
+            } catch (_: SecurityException) {
+                throw BrowserFileRejected()
+            } catch (_: IllegalArgumentException) {
+                throw BrowserFileRejected()
+            }
+        return PickedBrowserFile(uri.toString(), name, type, size)
+    }
+
+    suspend fun uploadBody(file: PickedBrowserFile): RequestBody {
+        val owner = currentCoroutineContext()
+        return object : RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+
+            override fun contentLength() = file.size
+
+            override fun isOneShot() = true
+
+            override fun writeTo(sink: BufferedSink) {
+                owner.ensureActive()
+                open(resolver(), Uri.parse(file.uri)).use { input ->
+                    copyExactBrowserBytes(input, file.size) { bytes, length ->
+                        owner.ensureActive()
+                        sink.write(bytes, 0, length)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun open(content: ContentResolver, uri: Uri): InputStream =
+        try {
+            content.openInputStream(uri) ?: throw BrowserFileRejected()
+        } catch (_: SecurityException) {
+            throw BrowserFileRejected()
+        } catch (_: IllegalArgumentException) {
+            throw BrowserFileRejected()
+        }
+}
+
+internal fun countBrowserBytes(input: InputStream, maximum: Long): Long {
+    val buffer = ByteArray(BrowserFileBufferSize)
+    var size = 0L
+    while (true) {
+        if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+        val count =
+            input.read(buffer, 0, (maximum - size + 1).coerceAtMost(buffer.size.toLong()).toInt())
+        if (count < 0) return size
+        size += count
+        if (size > maximum) throw BrowserFileRejected()
+    }
+}
+
+internal fun copyExactBrowserBytes(
+    input: InputStream,
+    expected: Long,
+    write: (ByteArray, Int) -> Unit,
+) {
+    val buffer = ByteArray(BrowserFileBufferSize)
+    var remaining = expected
+    while (remaining > 0) {
+        val count = input.read(buffer, 0, remaining.coerceAtMost(buffer.size.toLong()).toInt())
+        if (count < 0) throw BrowserFileRejected()
+        write(buffer, count)
+        remaining -= count
+    }
+    if (input.read() != -1) throw BrowserFileRejected()
+}
+
+private val safMimeType = Regex("[a-z0-9!#$&^_.+-]+/(?:[a-z0-9!#$&^_.+-]+|\\*)")
+
+internal fun browserPickerMimeTypes(accept: String?): Array<String> {
+    val types = accept.orEmpty().split(',').map { it.trim().lowercase(Locale.ROOT) }.distinct()
+    return if (types.all { safMimeType.matches(it) }) types.toTypedArray() else arrayOf("*/*")
+}

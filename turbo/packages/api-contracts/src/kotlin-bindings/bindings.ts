@@ -97,6 +97,7 @@ import {
   browserContract,
   browserSessionSchema,
 } from "../contracts/browser";
+import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { walletUserContract } from "../contracts/wallet";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
@@ -354,6 +355,35 @@ const connectorBindings = [
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
+  {
+    name: "browserUserAction",
+    response: "BrowserUserActionResponse",
+    route: browserUserActionsContract.get,
+  },
+  {
+    name: "preflightBrowserUserAction",
+    request: "BrowserUserActionEmptyRequest",
+    response: "BrowserUserActionResponse",
+    route: browserUserActionsContract.preflight,
+  },
+  {
+    name: "prepareBrowserUserActionFileUpload",
+    request: "BrowserUserActionFileUploadPrepareRequest",
+    response: "BrowserUserActionFileUploadPrepareResponse",
+    route: browserUserActionsContract.prepareFileUpload,
+  },
+  {
+    name: "applyBrowserUserAction",
+    request: "BrowserUserActionApplyRequest",
+    response: "BrowserUserActionResponse",
+    route: browserUserActionsContract.apply,
+  },
+  {
+    name: "cancelBrowserUserAction",
+    request: "BrowserUserActionEmptyRequest",
+    response: "BrowserUserActionResponse",
+    route: browserUserActionsContract.cancel,
+  },
   {
     name: "bankingStatus",
     response: "BankingWorkspaceStatus",
@@ -1044,6 +1074,31 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "BrowserUserActionResponse",
+    schema: browserUserActionsContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "BrowserUserActionEmptyRequest",
+    schema: browserUserActionsContract.preflight.body,
+    direction: "input",
+  },
+  {
+    name: "BrowserUserActionFileUploadPrepareRequest",
+    schema: browserUserActionsContract.prepareFileUpload.body,
+    direction: "input",
+  },
+  {
+    name: "BrowserUserActionFileUploadPrepareResponse",
+    schema: browserUserActionsContract.prepareFileUpload.responses[200],
+    direction: "output",
+  },
+  {
+    name: "BrowserUserActionApplyRequest",
+    schema: browserUserActionsContract.apply.body,
+    direction: "input",
+  },
   {
     name: "BankingWorkspaceStatus",
     schema: bankingWorkspaceContract.accessRequestStatus.responses[200],

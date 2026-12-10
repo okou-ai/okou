@@ -359,11 +359,29 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun validFutureActionUrlsRemainPortableLinks() {
+    fun browserInputPromotesOnlyTheExactCurrentThreadRequest() {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
+        val url = "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue+task"
+        assertEquals(
+            ConversationActionBlock.BrowserUserAction(
+                url,
+                BrowserUserActionRequest(validToken, threadId, "Continue task"),
+            ),
+            classifyConversationActionUrl(url, context),
+        )
+        for (invalid in
+            listOf(
+                url.replace(threadId, otherThreadId),
+                "$url#fragment",
+                "$url&threadId=$threadId",
+            )) {
+            assertEquals(
+                ConversationActionBlock.Unavailable(invalid),
+                classifyConversationActionUrl(invalid, context),
+            )
+        }
         val validUrls =
             listOf(
-                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
                 // Non-app service origins stay ordinary links on /connectors/:slug/connect
                 "https://api.okou.ai/connectors/github/connect",
                 "https://www.okou.ai/connectors/github/connect",
