@@ -432,6 +432,7 @@ const resolvePublicReference$ = command(
               expiresAt: shared.expiresAt,
               downloadUrl: shared.downloadUrl,
               sharedThreadSnapshot: shared.sharedThreadSnapshot,
+              ...("site" in shared ? { site: shared.site } : {}),
               preview: {
                 filename: shared.filename,
                 contentType: shared.contentType,
@@ -560,6 +561,20 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
       set(setResHeader$, "Cache-Control", "private, no-store");
       set(setResHeader$, "Referrer-Policy", "no-referrer");
       return await set(authorizedRead$, signal);
+    }),
+  },
+  {
+    route: artifactDownloadsContract.publicFiles,
+    handler: command(async ({ get, set }, signal: AbortSignal) => {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      set(setResHeader$, "Referrer-Policy", "no-referrer");
+      const { reference } = get(
+        pathParamsOf(artifactDownloadsContract.publicFiles),
+      );
+      const result = await set(resolvePublicReference$, { reference }, signal);
+      return result.status === 200 && "site" in result.body && result.body.site
+        ? { status: 200 as const, body: result.body.site }
+        : notFound("Artifact unavailable");
     }),
   },
   {

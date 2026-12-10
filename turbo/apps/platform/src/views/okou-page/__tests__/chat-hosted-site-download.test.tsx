@@ -1,8 +1,14 @@
+import {
+  serveGrantedPublication,
+  captureDownloadFailure,
+  grantedPublicationMembers,
+} from "./hosted-download-grant-boundaries.ts";
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { test, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { unzipSync, strFromU8 } from "fflate";
 import { HttpResponse } from "msw";
+import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { click } from "../../../__tests__/page-helper.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
@@ -198,12 +204,19 @@ test.each([
   "%s reports a failed publication without saving a partial file",
   async (_id, failure) => {
     const browser = context.mocks.browser.blobDownload();
+    const sentry = captureDownloadFailure(context);
     servePublication(context, failure);
     await downloadFromLink("/");
     await expect(
       screen.findByText("Download failed"),
     ).resolves.toBeInTheDocument();
     expect(browser.downloads).toStrictEqual([]);
+    expect(sentry.reports).toContainEqual(
+      expect.objectContaining({
+        type: "message",
+        message: "Hosted publication download failed",
+      }),
+    );
   },
 );
 test("chat-hosted-site-download-013 the public page remains downloadable after its manifest returns not found", async () => {
@@ -234,5 +247,183 @@ test.each([
     expect(
       new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
     ).toStrictEqual(catPng);
+  },
+);
+
+test.each([false, true])(
+  "downloads a single original page through member grants (public: %s)",
+  async (publicPage) => {
+    const browser = context.mocks.browser.blobDownload();
+    serveGrantedPublication(context, { single: true, publicPage });
+    await downloadFromLink("/", "hosted-site");
+    await waitFor(() => {
+      return expect(browser.downloads[0]?.filename).toBe("launch-site.html");
+    });
+    await expect(browser.downloads[0]!.blob!.text()).resolves.toBe(entryHtml);
+  },
+);
+
+test.each([false, true])(
+  "downloads all original publication bytes through member grants (public: %s)",
+  async (publicPage) => {
+    const browser = context.mocks.browser.blobDownload();
+    serveGrantedPublication(context, { publicPage });
+    await downloadFromLink("/", "hosted-site");
+    await waitFor(() => {
+      return expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
+    });
+    const files = unzipSync(
+      new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
+    );
+    expect(Object.keys(files).sort()).toStrictEqual([
+      "assets/cat.png",
+      "assets/site.css",
+      "index.html",
+    ]);
+    expect(strFromU8(files["index.html"]!)).toBe(entryHtml);
+    expect(strFromU8(files["assets/site.css"]!)).toBe(stylesheet);
+    expect(files["assets/cat.png"]).toStrictEqual(catPng);
+  },
+);
+
+test.each([
+  ["/assets/cat.png", false],
+  ["/image/", true],
+  ["/%69mage", true],
+] as const)(
+  "downloads a private member at %s without the rest of its site",
+  async (path, imageRoute) => {
+    const browser = context.mocks.browser.blobDownload();
+    serveGrantedPublication(context, { imageRoute });
+    await downloadFromLink(path, undefined, true);
+    await waitFor(() => {
+      return expect(browser.downloads[0]?.filename).toBe("cat.png");
+    });
+    expect(
+      new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
+    ).toStrictEqual(catPng);
+    expect(browser.downloads).toHaveLength(1);
+  },
+);
+
+test.each([true, false])(
+  "shows streaming byte progress for authorized downloads (single: %s)",
+  async (single) => {
+    const browser = context.mocks.browser.blobDownload();
+    const metadata = serveGrantedPublication(context, { single });
+    const release = context.mocks.deferred<void>();
+    const html = new TextEncoder().encode(entryHtml);
+    const split = Math.floor(html.length / 2);
+    const site = metadata();
+    context.mocks.http.get(
+      `${new URL(site.files[0]!.downloadUrl).origin}/.okou/download/:token`,
+      ({ request }) => {
+        const member = grantedPublicationMembers().find((file) => {
+          return file.path === new URL(request.url).searchParams.get("path");
+        })!;
+        return new HttpResponse(
+          member.path === "/index.html"
+            ? new ReadableStream<Uint8Array>({
+                async start(controller) {
+                  controller.enqueue(html.slice(0, split));
+                  await release.promise;
+                  controller.enqueue(html.slice(split));
+                  controller.close();
+                },
+              })
+            : member.bytes,
+          { headers: { "Content-Type": member.contentType } },
+        );
+      },
+    );
+    const panel = await downloadFromLink("/");
+    try {
+      const ring = await within(panel).findByRole("progressbar", {
+        name: "Download artifact",
+      });
+      await waitFor(() => {
+        expect(ring).toHaveAttribute(
+          "aria-valuenow",
+          String(
+            Math.floor(((site.size - html.length + split) / site.size) * 100),
+          ),
+        );
+      });
+      expect(browser.downloads).toHaveLength(0);
+    } finally {
+      release.resolve();
+    }
+    await waitFor(() => {
+      expect(browser.downloads[0]?.filename).toBe(
+        single ? "launch-site.html" : "launch-site.zip",
+      );
+      expect(within(panel).queryByRole("progressbar")).not.toBeInTheDocument();
+    });
+    const bytes = new Uint8Array(
+      await browser.downloads[0]!.blob!.arrayBuffer(),
+    );
+    const savedHtml = single ? bytes : unzipSync(bytes)["index.html"]!;
+    expect(strFromU8(savedHtml)).toBe(entryHtml);
+  },
+);
+
+test("renews expired grants for the next parallel batch and preserves every member", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  const metadata = serveGrantedPublication(context, { slow: "renew" });
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let lists = 0;
+  context.mocks.api(hostContract.files, async ({ respond }) => {
+    lists += 1;
+    if (lists > 1) {
+      if (lists === 2) {
+        requested.resolve();
+      }
+      await release.promise;
+    }
+    return respond(200, metadata());
+  });
+  await downloadFromLink("/");
+  try {
+    await requested.promise;
+    expect(browser.downloads).toHaveLength(0);
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    return expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
+  });
+  const files = unzipSync(
+    new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
+  );
+  expect(Object.keys(files).sort()).toStrictEqual(
+    grantedPublicationMembers()
+      .map((file) => {
+        return file.path.slice(1);
+      })
+      .sort(),
+  );
+  for (const member of grantedPublicationMembers()) {
+    expect(files[member.path.slice(1)]).toStrictEqual(member.bytes);
+  }
+});
+
+test.each(["revoked", "redeployed"] as const)(
+  "does not save a partial or mixed ZIP when renewal sees %s content",
+  async (slow) => {
+    const browser = context.mocks.browser.blobDownload();
+    const sentry = captureDownloadFailure(context);
+    serveGrantedPublication(context, { slow });
+    await downloadFromLink("/");
+    await expect(
+      screen.findByText("Download failed"),
+    ).resolves.toBeInTheDocument();
+    expect(browser.downloads).toStrictEqual([]);
+    expect(sentry.reports).toContainEqual(
+      expect.objectContaining({
+        type: "message",
+        message: "Hosted publication download failed",
+      }),
+    );
   },
 );

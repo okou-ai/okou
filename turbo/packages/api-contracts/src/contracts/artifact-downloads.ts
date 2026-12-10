@@ -40,6 +40,19 @@ export type ArtifactDownloadResponse = zInfer<
 >;
 
 export const artifactDownloadsContract = c.router({
+  publicFiles: {
+    method: "GET",
+    path: "/api/artifact-references/:reference/public-files",
+    pathParams,
+    responses: {
+      200: hostedSiteFilesResponseSchema,
+      400: apiErrorSchema,
+      404: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "List original members of a public hosted artifact or conversation snapshot",
+  },
   download: {
     method: "GET",
     path: "/api/artifact-references/:reference/download",
