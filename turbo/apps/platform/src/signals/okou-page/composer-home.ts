@@ -340,6 +340,8 @@ function createHomeDiscoverySignals(
   );
   return {
     task$,
+    /** The Create type that Create's own entry reopens. */
+    creationTask$: creationTask.task$,
     menuTask$,
     menuRevision$,
     layout,

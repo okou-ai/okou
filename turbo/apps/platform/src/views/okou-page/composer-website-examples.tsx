@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button, Input, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
@@ -18,14 +19,20 @@ import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { TemplateCategoryTabs } from "./template-category-tabs.tsx";
 
-// Beside the purpose column, three covers share a row in the widest tray;
-// a narrower tray, or a phone, takes two.
-const EXAMPLE_GRID = "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3";
+const EXAMPLE_GRID =
+  "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4";
 
+/**
+ * Website's examples under their purposes. The purposes take the tray's top
+ * edge, with the search and the tray's close control at the end of their row;
+ * the examples scroll in a taller window below.
+ */
 export function ComposerWebsiteExamples({
   signals,
+  closeButton,
 }: {
   readonly signals: ComposerSignals;
+  readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
   const copy = t(
@@ -40,36 +47,7 @@ export function ComposerWebsiteExamples({
   const setCategory = useSet(filters.category$);
   const query = useGet(filters.query$);
   const setQuery = useSet(filters.query$);
-  const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  const matches = (catalog?.websites ?? []).flatMap((item) => {
-    const example = hasWebsiteExampleCopy(item.slug)
-      ? {
-          ...copy.items[item.slug],
-          purpose: WEBSITE_EXAMPLE_PURPOSES[item.slug],
-        }
-      : { title: item.title, prompt: copy.defaultPrompt, purpose: null };
-    if (category !== "all" && category !== example.purpose) {
-      return [];
-    }
-    const categoryLabel = example.purpose
-      ? copy.categories[example.purpose]
-      : "";
-    const searchable = [
-      item.title,
-      item.slug,
-      item.description,
-      example.title,
-      example.prompt,
-      categoryLabel,
-    ]
-      .join(" ")
-      .toLocaleLowerCase();
-    return words.every((word) => {
-      return searchable.includes(word);
-    })
-      ? [{ item, title: example.title, prompt: example.prompt }]
-      : [];
-  });
+  const matches = useWebsiteExampleMatches(catalog?.websites ?? [], filters);
 
   return (
     <section
@@ -84,16 +62,21 @@ export function ComposerWebsiteExamples({
         categories={WEBSITE_EXAMPLE_CATEGORIES.map((value) => {
           return { value, label: copy.categories[value] };
         })}
-        column={<WebsiteExampleSearch filters={filters} label={copy.search} />}
-        className="-mt-1 h-[min(46dvh,25rem)]"
+        actions={
+          <>
+            <WebsiteExampleSearch filters={filters} label={copy.search} />
+            {closeButton}
+          </>
+        }
+        className="@container"
       >
-        <TabsContent value={category} className="min-h-0 min-w-0 flex-1">
-          <CapabilityTrayBody className="mt-0 h-full">
+        <TabsContent value={category} className="min-w-0">
+          <CapabilityTrayBody className="h-[min(46dvh,25rem)]">
             <div className="@container">
               {isLoading ? (
                 <div className={EXAMPLE_GRID}>
                   {templateCardSkeletons({
-                    columns: 3,
+                    columns: 4,
                     leadingCount: 0,
                     ratio: "aspect-video",
                   })}
@@ -150,6 +133,55 @@ export function ComposerWebsiteExamples({
   );
 }
 
+/**
+ * The catalog's websites under the chosen purpose whose titles, descriptions
+ * or example copy contain every word of the search.
+ */
+function useWebsiteExampleMatches(
+  websites: readonly BuiltinWebsiteTemplateItem[],
+  filters: ComposerSignals["taskChips"]["websiteExamples"],
+) {
+  const { t } = useTranslation();
+  const copy = t(
+    ($) => {
+      return $.chat.websiteExamples;
+    },
+    { returnObjects: true },
+  );
+  const category = useGet(filters.category$);
+  const query = useGet(filters.query$);
+  const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+  return websites.flatMap((item) => {
+    const example = hasWebsiteExampleCopy(item.slug)
+      ? {
+          ...copy.items[item.slug],
+          purpose: WEBSITE_EXAMPLE_PURPOSES[item.slug],
+        }
+      : { title: item.title, prompt: copy.defaultPrompt, purpose: null };
+    if (category !== "all" && category !== example.purpose) {
+      return [];
+    }
+    const categoryLabel = example.purpose
+      ? copy.categories[example.purpose]
+      : "";
+    const searchable = [
+      item.title,
+      item.slug,
+      item.description,
+      example.title,
+      example.prompt,
+      categoryLabel,
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    return words.every((word) => {
+      return searchable.includes(word);
+    })
+      ? [{ item, title: example.title, prompt: example.prompt }]
+      : [];
+  });
+}
+
 function WebsiteExampleSearch({
   filters,
   label,
@@ -160,7 +192,7 @@ function WebsiteExampleSearch({
   const query = useGet(filters.query$);
   const setQuery = useSet(filters.query$);
   return (
-    <div className="relative min-w-0 shrink-0">
+    <div className="relative w-32 shrink-0 @lg:w-40">
       <Search
         size={15}
         aria-hidden

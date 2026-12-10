@@ -28,6 +28,12 @@ async function setupWebsitePage() {
 
 async function openWebsite() {
   await clickComposerAddMenuItem("Create");
+  // While Website is the composer's task, Create returns straight to its
+  // examples, whose purposes stand in for the type tabs.
+  const examples = screen.queryByRole("region", { name: "Website examples" });
+  if (examples) {
+    return examples;
+  }
   const types = await screen.findByRole("radiogroup", { name: "Create" });
   const website = await findAction("radio", "Website", types);
   if (website.getAttribute("aria-checked") !== "true") {
@@ -47,6 +53,18 @@ test("the purpose filters use the catalog's covers, full previews and template I
   await fill(editor, "Make it bilingual.");
   const gallery = await openWebsite();
   await within(gallery).findByText("Court and lesson booking");
+  // The purposes, the search and the close control take the tray's top edge
+  // in place of the capability and type tabs.
+  expect(
+    within(gallery).getByRole("tablist", { name: "Website purpose" }),
+  ).toBeVisible();
+  expect(getNamedButton("All capabilities", gallery)).toBeVisible();
+  expect(
+    screen.queryByRole("radiogroup", { name: "Create" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
+  ).not.toBeInTheDocument();
   expect(within(gallery).queryByText(court.title)).not.toBeInTheDocument();
   expect(
     Array.from(gallery.querySelectorAll("img"), (image) => {
@@ -151,4 +169,19 @@ test("a new catalog entry is visible and selectable before it has localized exam
       { type: "website", selection: { websiteTemplateId: item.id } },
     ]);
   });
+});
+
+test("Create opens on its type tabs once Website is no longer the composer's task", async () => {
+  mockTemplateChat();
+  await setupWebsitePage();
+  await openWebsite();
+  // Research keeps Website as Create's last type, but Create returns to its
+  // type tabs rather than to a tray without them.
+  await clickComposerAddMenuItem("Research");
+  await screen.findByRole("tablist", { name: "Explore Okou capabilities" });
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  await expect(
+    findAction("radio", "Presentation", types),
+  ).resolves.toHaveAttribute("aria-checked", "true");
 });

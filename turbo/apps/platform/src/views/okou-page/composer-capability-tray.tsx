@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -57,7 +56,9 @@ import {
 } from "./composer-rail.tsx";
 import {
   WORKFLOW_KINDS,
+  hasTemplateCategories,
   useComposerCapabilities,
+  useCreateEntry,
   useCreateTabs,
 } from "./composer-capabilities.ts";
 
@@ -161,6 +162,15 @@ const CAPABILITY_TAB_INDICATOR = cn(
   "after:absolute after:bottom-0 after:left-full after:size-4 after:bg-[radial-gradient(circle_at_100%_0,transparent_15.5px,var(--capability-tray)_16px)]",
   "motion-safe:transition-[left,width] motion-safe:duration-300 motion-safe:ease-capability",
 );
+
+/** The tray slides up from behind the composer in its own tint. */
+const CAPABILITY_TRAY = cn(
+  "flex min-w-0 flex-col motion-safe:animate-capability-tray-in",
+  "[--capability-tray:color-mix(in_oklab,var(--color-foreground)_3%,var(--color-card))]",
+);
+/** The tray's tinted surface, under its tabs or on its own. */
+const CAPABILITY_TRAY_SURFACE =
+  "relative flex min-w-0 flex-col gap-4 rounded-t-3xl bg-(--capability-tray) px-4 pt-4 pb-10 outline-none sm:px-5";
 
 /**
  * The types are the shared segment control's trackless variant: the tray's
@@ -272,7 +282,9 @@ function CapabilityTabs({
  * in Dark, where the ink is light.
  *
  * Its capability tabs sit on its top edge, the open one in its tint; the tray
- * is that tab's panel.
+ * is that tab's panel. A type with template categories trades both rows of
+ * tabs for its categories, so its tray stands on its own, and closing it
+ * leads back to the other capabilities and types.
  */
 export function CapabilityTray({
   signals,
@@ -286,15 +298,28 @@ export function CapabilityTray({
   readonly className: string;
 }) {
   const { t } = useTranslation();
-  const switches = useLastResolved(featureSwitches$);
-  const websiteExamples =
-    selected === "website" &&
-    switches?.[FeatureSwitchKey.ComposerWebsiteExamples] === true;
   const tabs = useComposerCapabilities(signals);
   const open = useSet(signals.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
+  const switches = useLastResolved(featureSwitches$);
+  const createEntry = useCreateEntry(signals);
   const group = capabilityGroup(selected);
   const quickActions = useQuickActions(signals, selected === "quickActions");
+  const trayClassName = cn(CAPABILITY_TRAY, className);
+  if (hasTemplateCategories(selected, switches)) {
+    // The same root as with tabs, so arriving from the type tabs swaps the
+    // header without sliding the tray in again.
+    return (
+      <Tabs value={group} className={trayClassName}>
+        <div data-slot="capability-tray" className={CAPABILITY_TRAY_SURFACE}>
+          <ComposerWebsiteExamples
+            signals={signals}
+            closeButton={closeButton}
+          />
+        </div>
+      </Tabs>
+    );
+  }
   // The shared root and panel carry Base UI's tab semantics and keyboard
   // model; the list and its tabs are drawn here because the shared
   // `TabsList`/`TabsTrigger` are the segment-track skin, and these tabs are
@@ -306,13 +331,12 @@ export function CapabilityTray({
         if (value === "quickActions") {
           quickActions.selectTool(null);
         }
-        detach(open(value, pageSignal), Reason.DomCallback);
+        detach(
+          open(value === "create" ? createEntry : value, pageSignal),
+          Reason.DomCallback,
+        );
       }}
-      className={cn(
-        "flex min-w-0 flex-col motion-safe:animate-capability-tray-in",
-        "[--capability-tray:color-mix(in_oklab,var(--color-foreground)_3%,var(--color-card))]",
-        className,
-      )}
+      className={trayClassName}
     >
       <TabsPrimitive.List
         aria-label={t(($) => {
@@ -336,7 +360,7 @@ export function CapabilityTray({
         value={group}
         data-slot="capability-tray"
         className={cn(
-          "relative flex min-w-0 flex-col gap-4 rounded-t-3xl bg-(--capability-tray) px-4 pt-4 pb-10 outline-none sm:px-5",
+          CAPABILITY_TRAY_SURFACE,
           // The corner squares as the indicator arrives at the first tab and
           // rounds again as it leaves, on the indicator's own timing.
           "motion-safe:transition-[border-top-left-radius] motion-safe:duration-300 motion-safe:ease-capability",
@@ -369,8 +393,6 @@ export function CapabilityTray({
             kind={selected}
             headerAction={closeButton}
           />
-        ) : websiteExamples ? (
-          <ComposerWebsiteExamples signals={signals} />
         ) : selected === "report" ? (
           <p className="text-sm text-muted-foreground">
             {t(($) => {
