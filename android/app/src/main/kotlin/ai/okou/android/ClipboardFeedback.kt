@@ -9,11 +9,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+internal class LatestCopyJob {
+    private var active: Job? = null
+
+    fun cancel() {
+        active?.cancel()
+        active = null
+    }
+
+    fun launch(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit) {
+        active?.cancel()
+        active = scope.launch(block = block)
+    }
+}
 
 internal val hasSystemClipboardFeedback: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-internal suspend fun Clipboard.copyPlainText(text: String) {
+private suspend fun Clipboard.copyPlainText(text: String) {
     setClipEntry(ClipEntry(ClipData.newPlainText(null, text)))
 }
 

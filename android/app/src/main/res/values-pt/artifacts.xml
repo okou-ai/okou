@@ -92,6 +92,7 @@
     <string name="artifact_link_workspace">Membros do espaço de trabalho</string>
     <string name="artifact_link_public">Qualquer pessoa com o link</string>
     <string name="artifact_link_copied">Link copiado</string>
+    <string name="artifact_link_copy_failed">Não foi possível copiar o link.</string>
     <string name="artifact_private_link_copied">Link copiado. Só você e as pessoas convidadas podem abri-lo.</string>
     <string name="artifact_private_link_hint">Só você e as pessoas convidadas podem abrir este link.</string>
     <string name="artifact_link_version">Versão %1$d</string>

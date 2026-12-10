@@ -4,8 +4,14 @@ import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
+import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageHolder
+import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,14 +20,20 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -75,18 +87,7 @@ class ArtifactPreviewVisitTest {
             }
             show(gallery)
 
-            val paging =
-                hasContentDescription(first.title) and
-                    SemanticsMatcher("has a paging action") {
-                        it.config.getOrNull(SemanticsActions.CustomActions)?.size == 1
-                    }
-            val next =
-                compose
-                    .onNode(paging)
-                    .fetchSemanticsNode()
-                    .config[SemanticsActions.CustomActions]
-                    .single()
-            compose.runOnIdle { assertTrue(next.action()) }
+            advanceFrom(first)
             assertPage(second)
 
             // Leaving this slot temporarily retains its saveable state, as on navigation away.
@@ -101,9 +102,100 @@ class ArtifactPreviewVisitTest {
         }
     }
 
+    @Test
+    fun leavingThePageCancelsItsPendingOverflowCopy() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val first =
+                ArtifactItem(fixture.checklist.id, fixture.checklist.title, ArtifactKind.File, null)
+            val second =
+                ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
+            val url = "https://app.okou.ai/artifacts/ownerlink1"
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.path == "/api/artifacts/${first.id}/visibility") {
+                    jsonResponse(
+                        """{"artifactId":"${first.id}","kind":"file","visibility":"private","ownerUrl":"$url","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
+                    )
+                } else previous(request)
+            }
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            val clipboard = PendingClipboard()
+            val visit =
+                ArtifactPreviewVisit(
+                    CHAT_PERSONAL,
+                    listOf(first.previewEntry(), second.previewEntry()),
+                    0,
+                )
+            compose.runOnIdle { model.showArtifactVisit(visit) }
+            compose.setContent {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    OkouTheme(dark = false) {
+                        ChatArtifactSequence(model, visit, wide = false, onBack = {})
+                    }
+                }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.state.value.preview?.takeIf { it.id == first.id }?.linkSource != null
+            }
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Copy link")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Copy link").performClick()
+            compose.waitUntil(5_000) { clipboard.started.isCompleted }
+
+            advanceFrom(first)
+            assertPage(second)
+            compose.waitUntil(5_000) { clipboard.cancelled.isCompleted }
+            compose.onNodeWithText("Couldn’t copy link.").assertDoesNotExist()
+        }
+    }
+
+    private fun advanceFrom(item: ArtifactItem) {
+        val paging =
+            hasContentDescription(item.title) and
+                SemanticsMatcher("has a paging action") {
+                    it.config.getOrNull(SemanticsActions.CustomActions)?.size == 1
+                }
+        val next =
+            compose
+                .onNode(paging)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+                .single()
+        compose.runOnIdle { assertTrue(next.action()) }
+    }
+
     private fun assertPage(item: ArtifactItem) {
         compose
             .onNode(hasTestTag("artifact_preview_title") and hasText(item.title))
             .assertIsDisplayed()
+    }
+
+    private class PendingClipboard : Clipboard {
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+
+        override suspend fun getClipEntry(): ClipEntry? = null
+
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
     }
 }

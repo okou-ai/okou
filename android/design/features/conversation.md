@@ -718,6 +718,10 @@ Keep the preview, selection, and audience on recoverable failures. If the
 selection is too large, let Back return to edit it. Present the confirmed link
 and its scope, with Copy link and Manage access. For a link that others can
 view, Share link opens the Android chooser with the confirmed address.
+If Android rejects Copy link, show `Couldn’t copy link.` in the Link created
+panel and keep the confirmed address available for retry. Successful copying
+clears the prior error. Show `Link copied` on Android 12L and earlier and let
+Android 13 and later show the system clipboard confirmation.
 Scope edits retain the same link and take effect in the UI after server
 confirmation. A failed scope save keeps the draft and restores Save under the
 shared write rules. If the link becomes unavailable, clear its actions and keep the
@@ -741,6 +745,9 @@ operation or the link result returns to the original chat.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
+- Reject a clipboard write in Link created. Verify the inline error keeps the
+  address and action positions stable. Retry and verify the error clears on
+  both Android 12L and Android 13 or later.
 - Open Manage access, remove the link from another client, and try to save.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
