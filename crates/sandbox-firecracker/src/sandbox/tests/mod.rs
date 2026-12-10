@@ -3087,6 +3087,183 @@ async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_b
 }
 
 #[tokio::test]
+async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fences_crash() {
+    // 1. Gate opens while batch 0 is active -> 0x2A arrives before batch 0 replies, single admission.
+    {
+        let sandbox = test_sandbox_with_state(SandboxState::Running);
+        let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+        let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+        let requests = [
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{\"b\":0}"),
+                run_id: "run-gated",
+                runtime_dir: "/run/vm0/runs/run-gated",
+                timeout: Duration::from_secs(5),
+            },
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
+                run_id: "run-gated",
+                runtime_dir: "/run/vm0/runs/run-gated",
+                timeout: Duration::from_secs(5),
+            },
+        ];
+        let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+        let apply = sandbox.apply_storage_manifest_gated_pipeline_with_timing(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 1,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        let respond = async {
+            let req0 = read_vsock_message(&mut guest).await;
+            assert_eq!(
+                req0.msg_type,
+                guest_control_proto::MSG_GUEST_STORAGE_MANIFEST
+            );
+            gate_tx.send(true).unwrap();
+            let req1 = read_vsock_message(&mut guest).await;
+            assert_eq!(
+                req1.msg_type,
+                guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_NEXT
+            );
+            let decoded1 =
+                guest_control_proto::decode_guest_storage_manifest_next_request(&req1.payload)
+                    .unwrap();
+            assert_eq!(decoded1.after_seq, req0.seq);
+
+            for (seq, out) in [(req0.seq, b"gated-0"), (req1.seq, b"gated-1")] {
+                let payload = guest_control_proto::encode_guest_storage_manifest_result(
+                    guest_control_proto::DecodedExecResult {
+                        termination: guest_control_proto::ExecTermination::Exited { exit_code: 0 },
+                        duration_ms: 0,
+                        stdout: guest_control_proto::ExecCapturedOutput::Captured {
+                            bytes: out,
+                            truncated: false,
+                        },
+                        stderr: guest_control_proto::ExecCapturedOutput::Captured {
+                            bytes: b"",
+                            truncated: false,
+                        },
+                        diagnostic: "",
+                    },
+                    b"",
+                )
+                .unwrap();
+                let response = guest_control_proto::encode(
+                    guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    seq,
+                    &payload,
+                )
+                .unwrap();
+                guest.write_all(&response).await.unwrap();
+            }
+        };
+        let (result, ()) = tokio::join!(apply, respond);
+
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Completed
+        );
+        assert_eq!(result.outcomes.len(), 2);
+        assert!(timings[0].admission.is_some());
+        assert!(timings[1].admission.is_none());
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap().stdout,
+            b"gated-0"
+        );
+        assert_eq!(
+            result.outcomes[1].result.as_ref().unwrap().stdout,
+            b"gated-1"
+        );
+    }
+
+    // 2. Invalid gate index fails upfront validation before sending batch 0.
+    {
+        let sandbox = test_sandbox_with_state(SandboxState::Running);
+        let _guest = attach_mock_shutdown_guest(&sandbox).await;
+        let (_gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+        let requests = [
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-val",
+                runtime_dir: "/run/vm0/runs/run-val",
+                timeout: Duration::from_secs(5),
+            },
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-val",
+                runtime_dir: "/run/vm0/runs/run-val",
+                timeout: Duration::from_secs(5),
+            },
+        ];
+        let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+        let result = sandbox
+            .apply_storage_manifest_gated_pipeline_with_timing(
+                &requests,
+                Some(sandbox::StorageManifestPipelineGate {
+                    batch_index: 0,
+                    ready: gate_rx,
+                }),
+                &mut timings,
+            )
+            .await;
+        assert_eq!(result.outcomes.len(), 1);
+        assert!(result.outcomes[0].result.is_err());
+        assert!(timings[0].admission.is_some());
+        assert!(timings[0].request.host.frame_write.is_none());
+    }
+
+    // 3. Backend crash while waiting on gate classifies as BackendCrashed.
+    {
+        let sandbox = test_sandbox_with_state(SandboxState::Running);
+        let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+        let (_gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+        let requests = [
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-crash",
+                runtime_dir: "/run/vm0/runs/run-crash",
+                timeout: Duration::from_secs(5),
+            },
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-crash",
+                runtime_dir: "/run/vm0/runs/run-crash",
+                timeout: Duration::from_secs(5),
+            },
+        ];
+        let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+        let apply = sandbox.apply_storage_manifest_gated_pipeline_with_timing(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 1,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        let crash = async {
+            let _req0 = read_vsock_message(&mut guest).await;
+            sandbox
+                .state
+                .store(SandboxState::Crashed as u8, Ordering::Release);
+            sandbox.state_tx.send(SandboxState::Crashed).unwrap();
+        };
+        let (result, ()) = tokio::join!(apply, crash);
+        assert_eq!(result.outcomes.len(), 1);
+        assert!(matches!(
+            result.outcomes[0].result,
+            Err(SandboxError::Operation {
+                operation: SandboxOperation::Exec,
+                reason: SandboxOperationReason::BackendCrashed,
+                ..
+            })
+        ));
+    }
+}
+
+#[tokio::test]
 async fn observed_file_batch_uses_the_existing_admission_and_request_owner() {
     let sandbox = test_sandbox_with_state(SandboxState::Running);
     let mut guest = attach_mock_shutdown_guest(&sandbox).await;

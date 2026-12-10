@@ -126,6 +126,36 @@ pub struct StorageManifestPipelineOutcome {
     pub duration: Duration,
 }
 
+/// Readiness gate deferring transmission of a pipeline suffix until an external
+/// host producer succeeds.
+pub struct StorageManifestPipelineGate {
+    /// Batch index (`1..requests.len()`) whose transmission waits for `ready`.
+    pub batch_index: usize,
+    /// Resolves to `true` when continuation is admitted, `false` when declined.
+    pub ready: tokio::sync::oneshot::Receiver<bool>,
+}
+
+/// Terminal continuation status reported alongside batch outcomes from
+/// [`crate::Sandbox::apply_storage_manifest_gated_pipeline_with_timing`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StorageManifestPipelineContinuation {
+    /// No gate blocked execution (ungated, admitted, or an earlier batch failed first).
+    Completed,
+    /// Prefix batches succeeded, and the readiness gate explicitly declined continuation.
+    Declined,
+    /// Prefix batches succeeded, and the readiness gate sender dropped before signaling.
+    Lost,
+}
+
+/// Batch outcomes and continuation status returned by
+/// [`crate::Sandbox::apply_storage_manifest_gated_pipeline_with_timing`].
+pub struct StorageManifestGatedPipelineResult {
+    /// Completed or failed batch outcomes in request order.
+    pub outcomes: Vec<StorageManifestPipelineOutcome>,
+    /// Continuation gate outcome when all prefix batches succeeded.
+    pub continuation: StorageManifestPipelineContinuation,
+}
+
 /// Execute one fixed instruction action with bounded opaque metadata.
 pub struct AgentInstructionsRequest<'a> {
     /// Check or publish; no arbitrary executable, arguments or identity.

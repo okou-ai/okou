@@ -9,14 +9,15 @@ use guest_contracts::storage_files::{self, StorageFile};
 use guest_contracts::storage_manifest::Manifest;
 use sandbox::{
     EXEC_OUTPUT_LIMIT_1_MIB, EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, Sandbox,
-    StorageManifestPayload, StorageManifestRequest, StorageManifestTiming,
+    StorageManifestPayload, StorageManifestPipelineContinuation, StorageManifestPipelineGate,
+    StorageManifestRequest, StorageManifestTiming,
 };
 use tracing::{info, warn};
 
 use super::{DEFAULT_EXEC_TIMEOUT, RunnerError, RunnerResult, guest_runtime_dir};
 use crate::helper_exec::{format_helper_exec_failure, helper_exec_succeeded};
-use crate::storage_cache::PendingGuestArchives;
 use crate::storage_cache::decoded::CachedFiles;
+use crate::storage_cache::{GuestStorageInput, PendingGuestArchives};
 use crate::telemetry::{JobTelemetry, StorageBatchDimensions};
 use guest_contracts::guest_binary::STORAGE_APPLY_PATH;
 use guest_contracts::runtime_paths::STORAGE_MANIFEST_PATH;
@@ -167,6 +168,12 @@ pub(super) async fn download_storages_with_files(
     .await
 }
 
+#[derive(Default)]
+struct BatchControl<'a> {
+    cancel: Option<&'a tokio_util::sync::CancellationToken>,
+    continuation_gate: Option<StorageManifestPipelineGate>,
+}
+
 pub(super) async fn download_storages_sequential(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
@@ -181,13 +188,14 @@ pub(super) async fn download_storages_sequential(
         manifest,
         files,
         telemetry,
-        None,
+        BatchControl::default(),
         pending_archives,
     )
     .await
 }
 
 /// Stop later batches on a sibling failure without abandoning accepted Guest IO.
+#[cfg(test)]
 pub(super) async fn download_storages_with_files_until_cancelled(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
@@ -203,10 +211,262 @@ pub(super) async fn download_storages_with_files_until_cancelled(
         manifest,
         files,
         telemetry,
-        Some(cancel),
+        BatchControl {
+            cancel: Some(cancel),
+            continuation_gate: None,
+        },
         pending_archives,
     )
     .await
+}
+
+async fn await_population_ready(
+    wait_population: tokio::sync::oneshot::Receiver<bool>,
+) -> RunnerResult<()> {
+    let populated = wait_population
+        .await
+        .map_err(|_| RunnerError::Internal("storage population completion was lost".into()))?;
+    if !populated {
+        return Err(RunnerError::Cancelled);
+    }
+    Ok(())
+}
+
+/// Apply `apply_prepared_storage` output using bounded 1-deep `0x2A` pipelining
+/// for post-population late handoffs and readiness-gated early-handoff continuations.
+pub(super) async fn download_prepared_storage(
+    sandbox: &dyn Sandbox,
+    context: &ExecutionContext,
+    input: GuestStorageInput,
+    telemetry: &mut JobTelemetry,
+    cancel: &tokio_util::sync::CancellationToken,
+    wait_population: tokio::sync::oneshot::Receiver<bool>,
+) -> RunnerResult<()> {
+    let GuestStorageInput {
+        initial,
+        decoded_tail,
+        pending_archives,
+    } = input;
+
+    if cancel.is_cancelled() {
+        pending_archives.finish_without_staging(telemetry);
+        return Err(RunnerError::Cancelled);
+    }
+
+    // Late handoff: host population already finished cleanly before sending
+    // `GuestStorageInput`, so ungated sequential/pipelined delivery is safe.
+    if decoded_tail.is_none() && initial.manifest.archive_readiness.is_none() {
+        return download_storages_sequential(
+            sandbox,
+            context,
+            initial.manifest,
+            &initial.files,
+            telemetry,
+            pending_archives,
+        )
+        .await;
+    }
+
+    let Some(tail) = decoded_tail else {
+        // Early-handoff non-split: gate any partitioned continuation (`batch[1..]`)
+        // on `wait_population` so decoded batches overlap with `batch[0]` once
+        // population succeeds while keeping single-batch early handoffs untouched.
+        return download_storages_with_files_inner(
+            sandbox,
+            context,
+            initial.manifest,
+            &initial.files,
+            telemetry,
+            BatchControl {
+                cancel: Some(cancel),
+                continuation_gate: Some(StorageManifestPipelineGate {
+                    batch_index: 1,
+                    ready: wait_population,
+                }),
+            },
+            pending_archives,
+        )
+        .await;
+    };
+
+    let has_cleanup = !initial.manifest.cleanup_paths.is_empty();
+    let can_inline_decline = has_cleanup && !pending_archives.is_empty();
+    let allow_inline = !pending_archives.is_empty()
+        && PendingGuestArchives::mounts_allow_inline(&initial.manifest);
+
+    if can_inline_decline
+        || !initial.files.is_empty()
+        || (!pending_archives.is_empty() && !allow_inline)
+    {
+        download_storages_with_files_inner(
+            sandbox,
+            context,
+            initial.manifest,
+            &initial.files,
+            telemetry,
+            BatchControl {
+                cancel: Some(cancel),
+                continuation_gate: None,
+            },
+            pending_archives,
+        )
+        .await?;
+        await_population_ready(wait_population).await?;
+        if cancel.is_cancelled() {
+            return Err(RunnerError::Cancelled);
+        }
+        return download_storages_sequential(
+            sandbox,
+            context,
+            tail.manifest,
+            &tail.files,
+            telemetry,
+            PendingGuestArchives::default(),
+        )
+        .await;
+    }
+
+    let prepare_started = Instant::now();
+    let initial_json = match manifest_json(&initial.manifest) {
+        Ok(json) => json,
+        Err(error) => {
+            telemetry.record(
+                "runner_storage_manifest_batch_prepare",
+                prepare_started.elapsed(),
+                false,
+                Some("storage_batch_prepare_failed"),
+            );
+            pending_archives.finish_without_staging(telemetry);
+            return Err(error);
+        }
+    };
+    let tail_inputs = prepare_delivery(tail.manifest, &tail.files)
+        .and_then(PreparedDelivery::into_ordinary_inputs);
+    telemetry.record(
+        "runner_storage_manifest_batch_prepare",
+        prepare_started.elapsed(),
+        tail_inputs.is_ok(),
+        tail_inputs
+            .as_ref()
+            .err()
+            .map(|_| "storage_batch_prepare_failed"),
+    );
+    let tail_inputs = match tail_inputs {
+        Ok(inputs) => inputs,
+        Err(error) => {
+            pending_archives.finish_without_staging(telemetry);
+            return Err(error);
+        }
+    };
+
+    if cancel.is_cancelled() {
+        pending_archives.finish_without_staging(telemetry);
+        return Err(RunnerError::Cancelled);
+    }
+
+    let total_batches = 1 + tail_inputs.len();
+    let mut wait_population = Some(wait_population);
+    let (mut result, succeeded_batches, inlined_counts) = if pending_archives.is_empty() {
+        let (result, succeeded_batches) = apply_prepared_split_batches(
+            sandbox,
+            context,
+            StorageInput::Json(initial_json),
+            tail_inputs,
+            telemetry,
+            cancel,
+            &mut wait_population,
+        )
+        .await;
+        pending_archives.finish_without_staging(telemetry);
+        (result, succeeded_batches, (0, 0))
+    } else {
+        let inline_attempt = if let Some(vectored) = pending_archives.inline_input(&initial_json) {
+            Ok(apply_prepared_split_batches(
+                sandbox,
+                context,
+                binary_storage_input(vectored),
+                tail_inputs,
+                telemetry,
+                cancel,
+                &mut wait_population,
+            )
+            .await)
+        } else {
+            Err(tail_inputs)
+        };
+        match inline_attempt {
+            Ok((result, succeeded_batches)) => {
+                let counts = (
+                    pending_archives.source_count(),
+                    pending_archives.fresh_source_count(),
+                );
+                pending_archives.finish_without_staging(telemetry);
+                (result, succeeded_batches, counts)
+            }
+            Err(tail_inputs) => {
+                pending_archives.stage(sandbox, telemetry).await?;
+                if cancel.is_cancelled() {
+                    return Err(RunnerError::Cancelled);
+                }
+                let (result, succeeded_batches) = apply_prepared_split_batches(
+                    sandbox,
+                    context,
+                    StorageInput::Json(initial_json),
+                    tail_inputs,
+                    telemetry,
+                    cancel,
+                    &mut wait_population,
+                )
+                .await;
+                (result, succeeded_batches, (0, 0))
+            }
+        }
+    };
+    if succeeded_batches >= 1 && inlined_counts.0 > 0 {
+        record_inline_archive_telemetry(telemetry, inlined_counts.0, inlined_counts.1);
+    }
+    record_storage_batch_count(telemetry, total_batches);
+    if result.is_ok()
+        && let Some(wait_population) = wait_population
+    {
+        result = await_population_ready(wait_population).await;
+    }
+    result
+}
+
+async fn apply_prepared_split_batches<'a>(
+    sandbox: &dyn Sandbox,
+    context: &ExecutionContext,
+    initial_input: StorageInput<'a>,
+    tail_inputs: Vec<PreparedStorageInput<'a>>,
+    telemetry: &mut JobTelemetry,
+    cancel: &tokio_util::sync::CancellationToken,
+    wait_population: &mut Option<tokio::sync::oneshot::Receiver<bool>>,
+) -> (RunnerResult<()>, usize) {
+    let total_batches = 1 + tail_inputs.len();
+    let mut target = StorageApplyTarget {
+        sandbox,
+        context,
+        telemetry,
+        cancel: Some(cancel),
+    };
+    let mut batches = Vec::with_capacity(total_batches);
+    batches.push(PlannedBatch {
+        input: initial_input,
+        ordered_pair_encoding: None,
+    });
+    batches.extend(tail_inputs.into_iter().map(|prepared| PlannedBatch {
+        input: prepared.into_input(),
+        ordered_pair_encoding: None,
+    }));
+    let gate = (total_batches >= 2)
+        .then(|| wait_population.take())
+        .flatten()
+        .map(|ready| StorageManifestPipelineGate {
+            batch_index: 1,
+            ready,
+        });
+    apply_batch_sequence_with_gate(&mut target, batches, (0, total_batches), gate).await
 }
 
 async fn download_storages_with_files_inner(
@@ -215,9 +475,13 @@ async fn download_storages_with_files_inner(
     manifest: Manifest,
     files: &[(String, Arc<CachedFiles>)],
     telemetry: &mut JobTelemetry,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    control: BatchControl<'_>,
     pending_archives: PendingGuestArchives,
 ) -> RunnerResult<()> {
+    let BatchControl {
+        cancel,
+        continuation_gate,
+    } = control;
     // Complete all fallible preparation before the first Guest mutation.
     let prepare_started = Instant::now();
     let has_cleanup = !manifest.cleanup_paths.is_empty();
@@ -245,7 +509,15 @@ async fn download_storages_with_files_inner(
     };
     if pending_archives.is_empty() {
         let inputs = delivery.into_ordinary_inputs()?;
-        return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await;
+        return apply_ordinary_batches(
+            sandbox,
+            context,
+            inputs,
+            telemetry,
+            cancel,
+            continuation_gate,
+        )
+        .await;
     }
     if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
         pending_archives.finish_without_staging(telemetry);
@@ -298,6 +570,7 @@ async fn download_storages_with_files_inner(
                         vec![PreparedStorageInput::Files(prepared_files)],
                         telemetry,
                         cancel,
+                        None,
                     )
                     .await;
                 }
@@ -316,6 +589,7 @@ async fn download_storages_with_files_inner(
                     vec![PreparedStorageInput::Files(prepared_files)],
                     telemetry,
                     cancel,
+                    None,
                 )
                 .await;
             }
@@ -328,7 +602,10 @@ async fn download_storages_with_files_inner(
         context,
         partitioned,
         telemetry,
-        cancel,
+        BatchControl {
+            cancel,
+            continuation_gate,
+        },
         pending_archives,
         InlineDeliveryPolicy {
             has_cleanup,
@@ -382,10 +659,14 @@ async fn apply_partitioned_with_archives<'a>(
     context: &ExecutionContext,
     partitioned: PartitionedManifest<'a>,
     telemetry: &mut JobTelemetry,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    control: BatchControl<'_>,
     pending_archives: PendingGuestArchives,
     policy: InlineDeliveryPolicy,
 ) -> RunnerResult<()> {
+    let BatchControl {
+        cancel,
+        continuation_gate,
+    } = control;
     let PartitionedManifest { ordinary, decoded } = partitioned;
     let Some(ordinary) = ordinary else {
         pending_archives.stage(sandbox, telemetry).await?;
@@ -393,7 +674,15 @@ async fn apply_partitioned_with_archives<'a>(
             .into_iter()
             .map(PreparedStorageInput::Files)
             .collect();
-        return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await;
+        return apply_ordinary_batches(
+            sandbox,
+            context,
+            inputs,
+            telemetry,
+            cancel,
+            continuation_gate,
+        )
+        .await;
     };
     let ordinary_json = match manifest_json(&ordinary) {
         Ok(json) => json,
@@ -439,6 +728,7 @@ async fn apply_partitioned_with_archives<'a>(
                         ordinary_json,
                         decoded,
                         batch_started,
+                        continuation_gate,
                     )
                     .await;
                 }
@@ -462,10 +752,9 @@ async fn apply_partitioned_with_archives<'a>(
         // 2. Try single-batch archive head + remaining decoded batches.
         if let Some(vectored) = pending_archives.inline_input(&ordinary_json) {
             let total_batches = 1 + decoded.len();
-            if policy.allow_direct_inline
-                && !policy.has_cleanup
-                && cancel.is_none()
+            if !policy.has_cleanup
                 && !decoded.is_empty()
+                && ((policy.allow_direct_inline && cancel.is_none()) || continuation_gate.is_some())
             {
                 let (result, succeeded_batches) = {
                     let mut target = StorageApplyTarget {
@@ -483,7 +772,13 @@ async fn apply_partitioned_with_archives<'a>(
                         input: binary_storage_input(decoded_batch.into_vectored()),
                         ordered_pair_encoding: None,
                     }));
-                    apply_batch_sequence(&mut target, batches, (0, total_batches)).await
+                    apply_batch_sequence_with_gate(
+                        &mut target,
+                        batches,
+                        (0, total_batches),
+                        continuation_gate,
+                    )
+                    .await
                 };
                 let source_count = pending_archives.source_count();
                 let fresh_count = pending_archives.fresh_source_count();
@@ -518,6 +813,7 @@ async fn apply_partitioned_with_archives<'a>(
                     ordinary_json,
                     decoded,
                     batch_started,
+                    continuation_gate,
                 )
                 .await;
             }
@@ -529,6 +825,20 @@ async fn apply_partitioned_with_archives<'a>(
             }
             record_storage_batch_count(telemetry, total_batches);
             result?;
+            let tail_gate = match continuation_gate {
+                Some(gate) if !decoded.is_empty() && gate.batch_index <= 1 => {
+                    await_population_ready(gate.ready).await?;
+                    if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+                        return Err(RunnerError::Cancelled);
+                    }
+                    None
+                }
+                Some(gate) if !decoded.is_empty() => Some(StorageManifestPipelineGate {
+                    batch_index: gate.batch_index - 1,
+                    ready: gate.ready,
+                }),
+                _ => None,
+            };
             let mut target = StorageApplyTarget {
                 sandbox,
                 context,
@@ -543,14 +853,20 @@ async fn apply_partitioned_with_archives<'a>(
                         ordered_pair_encoding: None,
                     })
                     .collect();
-                return apply_batch_sequence(&mut target, batches, (1, total_batches))
-                    .await
-                    .0;
+                return apply_batch_sequence_with_gate(
+                    &mut target,
+                    batches,
+                    (1, total_batches),
+                    tail_gate,
+                )
+                .await
+                .0;
             }
             return apply_prepared_batches(
                 target,
                 decoded.into_iter().map(PreparedStorageInput::Files),
                 (1, total_batches),
+                tail_gate,
             )
             .await;
         }
@@ -586,7 +902,15 @@ async fn apply_partitioned_with_archives<'a>(
 
     pending_archives.stage(sandbox, telemetry).await?;
     let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-    apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await
+    apply_ordinary_batches(
+        sandbox,
+        context,
+        inputs,
+        telemetry,
+        cancel,
+        continuation_gate,
+    )
+    .await
 }
 
 async fn stage_and_replay_partitioned<'a>(
@@ -595,6 +919,7 @@ async fn stage_and_replay_partitioned<'a>(
     ordinary_json: Vec<u8>,
     decoded: Vec<storage_files::PreparedInput<'a>>,
     declined_started: Instant,
+    continuation_gate: Option<StorageManifestPipelineGate>,
 ) -> RunnerResult<()> {
     target.telemetry.record(
         "runner_storage_mixed_inline_declined",
@@ -619,6 +944,7 @@ async fn stage_and_replay_partitioned<'a>(
         inputs,
         target.telemetry,
         target.cancel,
+        continuation_gate,
     )
     .await
 }
@@ -676,6 +1002,7 @@ async fn apply_multi_batch_archives<'a>(
                 ordinary_json,
                 decoded,
                 batch_started,
+                None,
             )
             .await;
         }
@@ -776,7 +1103,16 @@ struct PlannedBatch<'a> {
 async fn apply_batch_sequence<'a>(
     target: &mut StorageApplyTarget<'_>,
     batches: Vec<PlannedBatch<'a>>,
+    range: (usize, usize),
+) -> (RunnerResult<()>, usize) {
+    apply_batch_sequence_with_gate(target, batches, range, None).await
+}
+
+async fn apply_batch_sequence_with_gate<'a>(
+    target: &mut StorageApplyTarget<'_>,
+    batches: Vec<PlannedBatch<'a>>,
     (start_index, total_batches): (usize, usize),
+    gate: Option<StorageManifestPipelineGate>,
 ) -> (RunnerResult<()>, usize) {
     if batches.is_empty() {
         return (Ok(()), 0);
@@ -789,14 +1125,20 @@ async fn apply_batch_sequence<'a>(
     }
 
     let can_pipeline = batches.len() >= 2
-        && target.cancel.is_none()
+        && (target.cancel.is_none() || gate.is_some())
         && batches
             .iter()
             .all(|batch| batch.input.uses_dedicated_transport());
 
     if !can_pipeline {
+        let mut gate = gate;
         let mut succeeded_batches = 0;
         for (offset, batch) in batches.into_iter().enumerate() {
+            if let Some(active_gate) = gate.take_if(|active_gate| active_gate.batch_index == offset)
+                && let Err(error) = await_population_ready(active_gate.ready).await
+            {
+                return (Err(error), succeeded_batches);
+            }
             if target
                 .cancel
                 .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
@@ -864,10 +1206,21 @@ async fn apply_batch_sequence<'a>(
         r2_storage_sources = %r2_sources,
         "downloading storages"
     );
-    let outcomes = target
-        .sandbox
-        .apply_storage_manifest_pipeline_with_timing(&requests, &mut timings)
-        .await;
+    let (outcomes, continuation) = if gate.is_some() {
+        let result = target
+            .sandbox
+            .apply_storage_manifest_gated_pipeline_with_timing(&requests, gate, &mut timings)
+            .await;
+        (result.outcomes, result.continuation)
+    } else {
+        (
+            target
+                .sandbox
+                .apply_storage_manifest_pipeline_with_timing(&requests, &mut timings)
+                .await,
+            StorageManifestPipelineContinuation::Completed,
+        )
+    };
 
     let completed = outcomes.len();
     let mut succeeded_batches = 0;
@@ -929,6 +1282,20 @@ async fn apply_batch_sequence<'a>(
     if let Some(error) = first_error {
         return (Err(error), succeeded_batches);
     }
+    match continuation {
+        StorageManifestPipelineContinuation::Completed => {}
+        StorageManifestPipelineContinuation::Declined => {
+            return (Err(RunnerError::Cancelled), succeeded_batches);
+        }
+        StorageManifestPipelineContinuation::Lost => {
+            return (
+                Err(RunnerError::Internal(
+                    "storage population completion was lost".into(),
+                )),
+                succeeded_batches,
+            );
+        }
+    }
     if completed != batches.len() {
         return (
             Err(RunnerError::Internal(format!(
@@ -964,6 +1331,7 @@ async fn apply_ordinary_batches(
     inputs: Vec<PreparedStorageInput<'_>>,
     telemetry: &mut JobTelemetry,
     cancel: Option<&tokio_util::sync::CancellationToken>,
+    continuation_gate: Option<StorageManifestPipelineGate>,
 ) -> RunnerResult<()> {
     let batch_count = inputs.len();
     record_storage_batch_count(telemetry, batch_count);
@@ -974,7 +1342,7 @@ async fn apply_ordinary_batches(
         cancel,
     };
     if batch_count >= 2
-        && cancel.is_none()
+        && (cancel.is_none() || continuation_gate.is_some())
         && inputs
             .iter()
             .all(PreparedStorageInput::uses_dedicated_transport)
@@ -986,20 +1354,35 @@ async fn apply_ordinary_batches(
                 ordered_pair_encoding: None,
             })
             .collect();
-        return apply_batch_sequence(&mut target, batches, (0, batch_count))
-            .await
-            .0;
+        return apply_batch_sequence_with_gate(
+            &mut target,
+            batches,
+            (0, batch_count),
+            continuation_gate,
+        )
+        .await
+        .0;
     }
-    apply_prepared_batches(target, inputs.into_iter(), (0, batch_count)).await
+    apply_prepared_batches(
+        target,
+        inputs.into_iter(),
+        (0, batch_count),
+        continuation_gate,
+    )
+    .await
 }
 
 async fn apply_prepared_batches<'a>(
     target: StorageApplyTarget<'_>,
     inputs: impl Iterator<Item = PreparedStorageInput<'a>> + Send,
     (start_index, batch_count): (usize, usize),
+    mut gate: Option<StorageManifestPipelineGate>,
 ) -> RunnerResult<()> {
     // Only the current transport buffer is materialized across Guest IO.
     for (offset, prepared) in inputs.enumerate() {
+        if let Some(active_gate) = gate.take_if(|active_gate| active_gate.batch_index == offset) {
+            await_population_ready(active_gate.ready).await?;
+        }
         if target
             .cancel
             .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
