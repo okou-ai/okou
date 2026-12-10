@@ -895,14 +895,7 @@ export type StripeWebhookEvent =
       readonly object: StripeCheckoutSession;
     }
   | {
-      readonly kind:
-        | "invoice.paid"
-        | "invoice.created"
-        | "invoice.updated"
-        | "invoice.finalized"
-        | "invoice.deleted"
-        | "invoice.voided"
-        | "invoice.marked_uncollectible";
+      readonly kind: "invoice.paid";
       readonly id: string;
       readonly type: string;
       readonly created: number;
@@ -1113,12 +1106,6 @@ export async function constructStripeBillingWebhookEvent(
         object: event.data.object,
       };
     }
-    case "invoice.created":
-    case "invoice.updated":
-    case "invoice.finalized":
-    case "invoice.deleted":
-    case "invoice.voided":
-    case "invoice.marked_uncollectible":
     case "invoice.paid": {
       return { kind: event.type, ...envelope, object: event.data.object };
     }

@@ -153,13 +153,6 @@ export function createInvoiceGrantFixture(context: TestContext) {
   }
 
   function deliver(type: string, object: unknown, status: 200 | 500 = 200) {
-    if (
-      type === "invoice.created" ||
-      type === "invoice.updated" ||
-      type === "invoice.finalized"
-    ) {
-      context.mocks.stripe.invoices.retrieve.mockResolvedValue(object);
-    }
     return webhooks.postStripeEvent(
       {
         id: `evt_${randomUUID()}`,

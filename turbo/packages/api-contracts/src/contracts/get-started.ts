@@ -66,7 +66,6 @@ export const getStartedStatusSchema = object({
       earnedCredits: number().int().nonnegative(),
       canEarnMore: boolean(),
       pendingCount: number().int().nonnegative(),
-      offeredCount: number().int().nonnegative().optional(),
     }),
   ),
   recentGrants: array(getStartedClaimSchema),

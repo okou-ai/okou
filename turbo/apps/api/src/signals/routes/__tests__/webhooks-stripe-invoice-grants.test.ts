@@ -5,10 +5,9 @@ import { cronReconcileBillingEntitlementsContract } from "@okouai/api-contracts/
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise } from "../../utils";
 import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
 import {
   createConnectorBddApi,
@@ -246,13 +245,6 @@ test.each([
     };
     if (first === "legacy") {
       await legacy();
-      await deliver("invoice.created", { ...invoice, status: "draft" });
-      await expect(
-        taskProgress(context, w.admin, taskKey),
-      ).resolves.toMatchObject({
-        offeredCount: 0,
-        rewardAmount: target === "user" ? 100 : 2000,
-      });
       await deliver("invoice.paid", invoice);
     } else {
       await deliver("invoice.paid", invoice);
@@ -269,18 +261,17 @@ test.each([
     ).resolves.toMatchObject({
       claimedCount: 1,
       earnedCredits: 100,
-      offeredCount: 0,
     });
   },
 );
 
 test.each([
   { target: "user", taskKey: "connector", first: "legacy" },
-  { target: "user", taskKey: "connector", first: "offer" },
+  { target: "user", taskKey: "connector", first: "invoice" },
   { target: "org", taskKey: "slack", first: "legacy" },
-  { target: "org", taskKey: "slack", first: "offer" },
+  { target: "org", taskKey: "slack", first: "invoice" },
 ] as const)(
-  "links an advance $target offer to the same historical completion when $first pays first",
+  "links an original $target invoice to the same historical completion when $first pays first",
   async ({ target, taskKey, first }) => {
     const w = await workspace();
     const beforeOrg = await w.status();
@@ -310,16 +301,14 @@ test.each([
         credits: 100,
       });
     };
-    await deliver("invoice.updated", { ...draft, status: "draft" });
     if (first === "legacy") {
       await legacy();
     }
     await deliver("invoice.paid", paid);
-    if (first === "offer") {
+    if (first === "invoice") {
       await legacy();
     }
     await deliver("invoice.paid", paid);
-    await deliver("invoice.created", { ...draft, status: "draft" });
     await expect(w.status()).resolves.toMatchObject({
       credits: beforeOrg.credits + (target === "org" ? 100 : 0),
     });
@@ -331,12 +320,11 @@ test.each([
     ).resolves.toMatchObject({
       claimedCount: 1,
       earnedCredits: 100,
-      offeredCount: 0,
     });
   },
 );
 
-test("arbitrates concurrent advance and direct invoices and still pays a different completion", async () => {
+test("arbitrates concurrent original and direct invoices and still pays a different completion", async () => {
   const w = await workspace();
   const before = await w.credits();
   const metadata = {
@@ -346,7 +334,7 @@ test("arbitrates concurrent advance and direct invoices and still pays a differe
     taskKey: "connector",
   };
   const first = `connector:${w.admin.userId}:builtin:example`;
-  const advance = grantInvoice(w.customer, singleCreditPrice, 100, {
+  const original = grantInvoice(w.customer, singleCreditPrice, 100, {
     ...metadata,
     taskInstance: randomUUID(),
     taskCompletionKey: first,
@@ -356,10 +344,9 @@ test("arbitrates concurrent advance and direct invoices and still pays a differe
     taskInstance: first,
   });
   await Promise.all([
-    deliver("invoice.paid", advance),
+    deliver("invoice.paid", original),
     deliver("invoice.paid", direct),
   ]);
-  await deliver("invoice.updated", { ...advance, status: "draft" });
   await deliver(
     "invoice.paid",
     grantInvoice(w.customer, singleCreditPrice, 100, {
@@ -384,177 +371,10 @@ test("arbitrates concurrent advance and direct invoices and still pays a differe
   ).resolves.toMatchObject({
     claimedCount: 2,
     earnedCredits: 173,
-    offeredCount: 0,
   });
 });
 
-test("shows a task offer once a draft receives its item, then replaces it with the paid receipt", async () => {
-  const w = await workspace();
-  const initialMember = await w.credits();
-  const invoice = grantInvoice(w.customer, singleCreditPrice, 100, {
-    type: "credit_purchase",
-    orgId: w.orgId,
-    userId: w.admin.userId,
-    creditsExpiresAt: ends,
-    taskKey: "connector",
-    taskInstance: "builtin:github",
-  });
-  const draft = { ...invoice, status: "draft" };
-  const task = () => {
-    return taskProgress(context, w.admin, "connector");
-  };
-  const emptyDraft = {
-    ...draft,
-    subtotal: 0,
-    total_discount_amounts: [],
-    lines: { has_more: false, data: [] },
-  };
-  await deliver("invoice.created", emptyDraft);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 0,
-    claimedCount: 0,
-    rewardAmount: 100,
-  });
-  await deliver("invoice.updated", draft);
-  await deliver("invoice.updated", draft);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 1,
-    claimedCount: 0,
-    earnedCredits: 0,
-    rewardAmount: 100,
-  });
-  mockNow(now() + 1000);
-  await deliver("invoice.updated", emptyDraft);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 0,
-    rewardAmount: 100,
-  });
-  mockNow(now() + 1000);
-  await deliver("invoice.updated", draft);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 1,
-    rewardAmount: 100,
-  });
-  await expect(w.credits()).resolves.toStrictEqual(initialMember);
-  await deliver("invoice.paid", invoice);
-  await deliver("invoice.updated", draft);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 0,
-    claimedCount: 1,
-    earnedCredits: 100,
-    rewardAmount: 100,
-  });
-  await expect(w.credits()).resolves.toMatchObject({
-    bonusCredits: initialMember.bonusCredits + 100,
-  });
-});
-
-test("handles reordered updates and ID-only deletions within the owning preview", async () => {
-  const w = await workspace();
-  mockEnv("ENV", "preview");
-  mockOptionalEnv("OKOU_PREVIEW_JOB_REF", "pr-42");
-  const invoice = grantInvoice(w.customer, singleCreditPrice, 120, {
-    type: "credit_purchase",
-    orgId: w.orgId,
-    userId: w.admin.userId,
-    taskKey: "connector",
-    taskInstance: "same-second",
-    vm0_environment: "preview",
-    job_ref: "pr-42",
-  });
-  const draft = { ...invoice, status: "draft" };
-  const withOlderAmount = {
-    ...draft,
-    lines: {
-      ...draft.lines,
-      data: draft.lines.data.map((line) => {
-        return { ...line, quantity: 42 };
-      }),
-    },
-  };
-  await deliver("invoice.created", draft);
-  context.mocks.stripe.invoices.retrieve.mockResolvedValueOnce(draft);
-  await deliver("invoice.updated", withOlderAmount);
-  await deliver("invoice.deleted", {
-    ...draft,
-    metadata: { ...draft.metadata, job_ref: "pr-43" },
-  });
-  await deliver("invoice.deleted", {
-    id: `${invoice.id}_unrelated`,
-    object: "invoice",
-    deleted: true,
-  });
-  await expect(
-    taskProgress(context, w.admin, "connector"),
-  ).resolves.toMatchObject({ rewardAmount: 120, offeredCount: 1 });
-  await deliver("invoice.deleted", {
-    id: invoice.id,
-    object: "invoice",
-    deleted: true,
-  });
-  await deliver("invoice.updated", withOlderAmount);
-  await expect(
-    taskProgress(context, w.admin, "connector"),
-  ).resolves.toMatchObject({ rewardAmount: 100, offeredCount: 0 });
-  const second = { ...draft, id: `${invoice.id}_delayed` };
-  await deliver("invoice.deleted", {
-    id: second.id,
-    object: "invoice",
-    deleted: true,
-  });
-  context.mocks.stripe.invoices.retrieve.mockResolvedValueOnce({
-    id: second.id,
-    object: "invoice",
-    deleted: true,
-  });
-  await deliver("invoice.created", second);
-  await expect(
-    taskProgress(context, w.admin, "connector"),
-  ).resolves.toMatchObject({ rewardAmount: 100, offeredCount: 0 });
-});
-
-test("an ID-only deletion wins while the first draft lookup is still in flight", async () => {
-  const w = await workspace();
-  const invoice = grantInvoice(w.customer, singleCreditPrice, 137, {
-    type: "credit_purchase",
-    orgId: w.orgId,
-    userId: w.admin.userId,
-    taskKey: "connector",
-    taskInstance: "builtin:github",
-  });
-  const draft = { ...invoice, status: "draft" };
-  const lookupStarted = createDeferredPromise<void>(context.signal);
-  const stripeResponse = createDeferredPromise<typeof draft>(context.signal);
-  context.mocks.stripe.invoices.retrieve.mockImplementationOnce(() => {
-    lookupStarted.resolve(undefined);
-    return stripeResponse.promise;
-  });
-  const creation = deliver("invoice.created", draft);
-  await lookupStarted.promise;
-  await Promise.all([
-    creation,
-    deliver("invoice.deleted", {
-      id: invoice.id,
-      object: "invoice",
-      deleted: true,
-    }).finally(() => {
-      stripeResponse.resolve(draft);
-    }),
-  ]);
-  await expect(
-    taskProgress(context, w.admin, "connector"),
-  ).resolves.toMatchObject({
-    offeredCount: 0,
-    rewardAmount: 100,
-  });
-});
-
-test("rejects charged task offers and keeps the original recipient fixed through payment", async () => {
+test("settles a zero-value task invoice at its original amount and rejects a charged task invoice", async () => {
   const w = await workspace();
   const initial = await w.credits();
   const metadata = {
@@ -563,213 +383,25 @@ test("rejects charged task offers and keeps the original recipient fixed through
     userId: w.admin.userId,
     taskKey: "workflow",
   };
-  const charged = grantInvoice(
-    w.customer,
-    singleCreditPrice,
-    500,
-    metadata,
-    "paid",
+  await deliver(
+    "invoice.paid",
+    grantInvoice(w.customer, singleCreditPrice, 500, metadata, "paid"),
   );
-  await deliver("invoice.created", { ...charged, status: "draft" });
-  await deliver("invoice.paid", charged);
-  await expect(
-    taskProgress(context, w.admin, "workflow"),
-  ).resolves.toMatchObject({ rewardAmount: 1000, earnedCredits: 0 });
-  const free = grantInvoice(w.customer, singleCreditPrice, 500, metadata);
-  await deliver("invoice.created", { ...free, status: "draft" });
-  const changed = {
-    ...free,
-    metadata: { ...metadata, userId: "user_other_recipient" },
-  };
-  await deliver("invoice.updated", { ...changed, status: "draft" });
-  await deliver("invoice.paid", changed);
+  await expect(w.credits()).resolves.toStrictEqual(initial);
+  const invoice = grantInvoice(w.customer, singleCreditPrice, 500, metadata);
+  await deliver("invoice.paid", invoice);
+  await deliver("invoice.paid", invoice);
+  await expect(w.credits()).resolves.toMatchObject({
+    bonusCredits: initial.bonusCredits + 500,
+  });
   await expect(
     taskProgress(context, w.admin, "workflow"),
   ).resolves.toMatchObject({
     rewardAmount: 1000,
-    offeredCount: 0,
-    earnedCredits: 0,
-  });
-  await expect(w.credits()).resolves.toStrictEqual(initial);
-});
-
-test("preserves the original offered amount and restores the amount fallback after withdrawal", async () => {
-  const w = await workspace();
-  const task = () => {
-    return taskProgress(context, w.admin, "connector");
-  };
-  await expect(task()).resolves.toMatchObject({
-    rewardAmount: 100,
-    offeredCount: 0,
-    pendingCount: 0,
-  });
-  const draft = {
-    ...grantInvoice(w.customer, singleCreditPrice, 137, {
-      type: "credit_purchase",
-      orgId: w.orgId,
-      userId: w.admin.userId,
-      taskKey: "connector",
-      taskInstance: "builtin:github",
-    }),
-    status: "draft",
-  };
-  await deliver("invoice.created", draft);
-  await expect(task()).resolves.toMatchObject({
-    rewardAmount: 137,
-    offeredCount: 1,
-  });
-  await deliver("invoice.deleted", draft);
-  await expect(task()).resolves.toMatchObject({
-    rewardAmount: 100,
-    offeredCount: 0,
-  });
-  await expect(
-    taskProgress(context, w.admin, "imessage"),
-  ).resolves.toMatchObject({ rewardAmount: 1000, offeredCount: 0 });
-});
-
-test("a member's paid task in one workspace preserves the historical offer in their other workspace", async () => {
-  const first = await workspace();
-  const secondOrgId = `org_${randomUUID()}`;
-  const second = bdd.user({ orgId: secondOrgId, userId: first.admin.userId });
-  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
-    id: secondOrgId,
-    createdBy: second.userId,
-    maxAllowedMemberships: 3,
-  });
-  await bdd.bootstrapLimitedFreeOnboarding(second);
-  const before = await taskProgress(context, second, "connector");
-  expect(before).toMatchObject({ offeredCount: 0, rewardAmount: 100 });
-
-  await deliver(
-    "invoice.paid",
-    grantInvoice(first.customer, singleCreditPrice, 137, {
-      type: "credit_purchase",
-      orgId: first.orgId,
-      userId: first.admin.userId,
-      taskKey: "connector",
-      taskInstance: "builtin:github",
-    }),
-  );
-  await expect(
-    taskProgress(context, first.admin, "connector"),
-  ).resolves.toMatchObject({
     claimedCount: 1,
-    earnedCredits: 137,
-    rewardAmount: 100,
-  });
-  await expect(
-    taskProgress(context, second, "connector"),
-  ).resolves.toMatchObject({
-    offeredCount: 0,
-    rewardAmount: before?.rewardAmount,
+    earnedCredits: 500,
   });
 });
-
-test("replaces the draft for one task instance and never resurfaces an older offer when the latest one is deleted", async () => {
-  const w = await workspace();
-  const metadata = {
-    type: "credit_purchase",
-    orgId: w.orgId,
-    userId: w.admin.userId,
-    taskKey: "connector",
-    taskInstance: "builtin:github",
-    creditsExpiresAt: ends,
-  };
-  const draft = (quantity: number) => {
-    return {
-      ...grantInvoice(w.customer, singleCreditPrice, quantity, metadata),
-      status: "draft",
-    };
-  };
-  const task = () => {
-    return taskProgress(context, w.admin, "connector");
-  };
-  const first = draft(100);
-  await deliver("invoice.created", first);
-  mockNow(now() + 1000);
-  const second = draft(200);
-  await deliver("invoice.created", second);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 1,
-    rewardAmount: 200,
-  });
-
-  await deliver("invoice.deleted", second);
-  await deliver("invoice.updated", first);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 0,
-    rewardAmount: 100,
-  });
-
-  mockNow(now() + 1000);
-  const third = draft(300);
-  await deliver("invoice.created", third);
-  await deliver("invoice.deleted", first);
-  await deliver("invoice.created", second);
-  await expect(task()).resolves.toMatchObject({
-    pendingCount: 0,
-    offeredCount: 1,
-    rewardAmount: 300,
-  });
-  mockNow(Date.parse(ends));
-  await expect(task()).resolves.toMatchObject({
-    offeredCount: 0,
-    rewardAmount: 100,
-    pendingCount: 0,
-  });
-});
-
-test.each([
-  {
-    opened: "invoice.created",
-    status: "draft",
-    removed: "invoice.deleted",
-    terminalStatus: "draft",
-  },
-  {
-    opened: "invoice.finalized",
-    status: "open",
-    removed: "invoice.voided",
-    terminalStatus: "void",
-  },
-])(
-  "withdraws a task offer on $removed and ignores a late $opened",
-  async ({ opened, status, removed, terminalStatus }) => {
-    const w = await workspace();
-    const initialMember = await w.credits();
-    const invoice = grantInvoice(w.customer, singleCreditPrice, 101, {
-      type: "credit_purchase",
-      orgId: w.orgId,
-      userId: w.admin.userId,
-      taskKey: "connector",
-      taskInstance: "builtin:github",
-    });
-    const offer = { ...invoice, status };
-    const task = () => {
-      return taskProgress(context, w.admin, "connector");
-    };
-    await deliver(opened, offer);
-    await expect(task()).resolves.toMatchObject({
-      pendingCount: 0,
-      offeredCount: 1,
-      rewardAmount: 101,
-      claimedCount: 0,
-    });
-    await deliver(removed, { ...offer, status: terminalStatus });
-    await deliver(opened, offer);
-    await expect(task()).resolves.toMatchObject({
-      pendingCount: 0,
-      offeredCount: 0,
-      rewardAmount: 100,
-      claimedCount: 0,
-      earnedCredits: 0,
-    });
-    await expect(w.credits()).resolves.toStrictEqual(initialMember);
-  },
-);
 
 test("settles concurrent paid member credit invoices once and preserves the workspace balance", async () => {
   const w = await workspace();
