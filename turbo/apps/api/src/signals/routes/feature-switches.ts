@@ -40,6 +40,9 @@ function featureSwitchResponseBody(params: {
         userId: params.userId,
         overrides: params.switches,
       }),
+      // Keep this released capability until the replacement App is published and
+      // its enforced floor excludes old Web flag readers; follow-up #55518.
+      dailyCheckins: true,
       // Older iOS builds require this response field to review and apply batches.
       batchConnectorPermissions: true,
       // Older clients use this field to choose the member policy controls (#50170).
@@ -75,7 +78,8 @@ const enabledFeatureSwitchesResponse$ = command(
     });
     return {
       status: 200 as const,
-      body: { enabled },
+      // Same old-Web bridge as effectiveSwitches; remove after #55518's App/floor gate.
+      body: { enabled: [...enabled, "dailyCheckins"] },
     };
   },
 );
