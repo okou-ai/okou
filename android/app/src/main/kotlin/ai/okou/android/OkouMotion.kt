@@ -75,7 +75,7 @@ private class ContentFade(var target: Any) {
 
 /** Fade replacement content in place, keeping only the current body live. */
 @Composable
-internal fun rememberContentFade(
+internal fun Modifier.contentFade(
     target: Any,
     resetKey: Any? = null,
     enabled: Boolean = true,
@@ -92,9 +92,9 @@ internal fun rememberContentFade(
         fade.target = target
         fade.opacity = opacity
     }
-    if (opacity == null) return Modifier
+    if (opacity == null) return this
     LaunchedEffect(opacity) {
         opacity.animateTo(1f, tween(OkouMotion.Short3, easing = OkouMotion.Standard))
     }
-    return Modifier.graphicsLayer { alpha = opacity.value }
+    return graphicsLayer { alpha = opacity.value }
 }

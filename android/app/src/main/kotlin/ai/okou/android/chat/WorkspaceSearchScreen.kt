@@ -19,9 +19,9 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.connectors.ConnectorDirectoryStatus
+import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.observeReturnFocus
-import ai.okou.android.rememberContentFade
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -451,13 +451,16 @@ internal fun WorkspaceSearchScreen(
                 trailingFilter(::dismissInputIme)
             }
         }
-        val resultsFade =
-            rememberContentFade(
-                search.type,
-                resetKey = search to keyword,
-                enabled = !search.hasPendingInput,
-            )
-        Box(contentWidth.weight(1f).nestedScroll(dismissImeOnScroll).then(resultsFade)) {
+        Box(
+            contentWidth
+                .weight(1f)
+                .nestedScroll(dismissImeOnScroll)
+                .contentFade(
+                    search.type,
+                    resetKey = search to keyword,
+                    enabled = !search.hasPendingInput,
+                ),
+        ) {
             when (search.type) {
                 WorkspaceSearchType.Artifacts ->
                     artifactsTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Artifacts))

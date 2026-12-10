@@ -973,7 +973,9 @@ internal fun WorkspaceTransitionSnapshotHost(
             retainedKey = false.takeIf { retainInactiveSnapshot },
         )
     val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
-    Box(modifier.clipToBounds(), contentAlignment = contentAlignment) {
+    // Inactive share motion must leave room for the new-chat destination editor above its footer.
+    val viewportModifier = if (enabled) modifier.clipToBounds() else modifier
+    Box(viewportModifier, contentAlignment = contentAlignment) {
         val outgoingSnapshot = snapshots.outgoing
         if (inFlight && outgoingSnapshot != null) {
             Box(
@@ -989,12 +991,14 @@ internal fun WorkspaceTransitionSnapshotHost(
             )
         }
         key(liveState) {
-            Box(
-                sizeModifier
-                    .graphicsLayer {
+            val liveLayer =
+                if (enabled) {
+                    sizeModifier.graphicsLayer {
                         alpha = if (!inFlight) 1f else if (liveState) trueAlpha else falseAlpha
                     }
-                    .then(snapshots.recordModifier),
+                } else sizeModifier
+            Box(
+                liveLayer.then(snapshots.recordModifier),
                 contentAlignment = contentAlignment,
             ) {
                 content(liveState)
