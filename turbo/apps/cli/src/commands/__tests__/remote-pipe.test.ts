@@ -201,12 +201,15 @@ afterEach(async () => {
 });
 
 describe("okou remote pipe command", () => {
-  it("exposes remote in okou help when computer-use:shell:write is granted without a duplicate top-level pipe command", () => {
+  it("shows remote in okou help only when the run token grants a remote capability", () => {
     const allowedCli = new Command();
     registerCommands(allowedCli);
-    const help = allowedCli.helpInformation();
-    expect(help).toMatch(/\bremote\b/);
-    expect(help).not.toMatch(/^\s+pipe\s/m);
+    expect(allowedCli.helpInformation()).toMatch(/\bremote\b/);
+
+    vi.stubEnv("OKOU_TOKEN", createSandboxToken(["computer-use:write"]));
+    const deniedCli = new Command();
+    registerCommands(deniedCli);
+    expect(deniedCli.helpInformation()).not.toMatch(/\bremote\b/);
   });
 
   it("rejects invalid ports at argument parsing", async () => {
