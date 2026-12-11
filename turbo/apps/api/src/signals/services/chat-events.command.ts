@@ -1,5 +1,4 @@
 import {
-  copyWorkflowTaskFact,
   workflowRewardQueuedEventInsert,
   workflowRewardSourceEventId,
 } from "./workflow-reward-source-publication";
@@ -1936,10 +1935,6 @@ function normalSendFinalWrites(
         },
         normalChatInputWriteGate(after),
       ),
-    });
-    writes.push({
-      name: "normal_send_task_fact",
-      statement: copyWorkflowTaskFact("normal_send_workflow_source"),
     });
     after = "normal_send_workflow_source";
   }
