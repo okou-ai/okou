@@ -209,7 +209,12 @@ class TunnelStream implements NodeTunnelStream {
           controller.close();
         },
         cancel: () => {
-          if (!this.remoteEnded) this.reset("cancelled", "Reader cancelled");
+          if (this.remoteEnded) {
+            // Nothing more arrives, and what is queued will not be read.
+            this.discardQueued();
+            return;
+          }
+          this.reset("cancelled", "Reader cancelled");
         },
       },
       { highWaterMark: 0 },
@@ -228,7 +233,17 @@ class TunnelStream implements NodeTunnelStream {
   }
 
   reset(code: string, message: string): void {
-    if (this.done) return;
+    if (this.done) {
+      // Both directions have ended, so there is nothing to reset on the wire.
+      // Data the reader has not taken is dropped: return its credit, and fail
+      // the reader so the loss does not look like a complete stream.
+      if (this.queuedBytes > 0 && this.failure === null) {
+        this.failure = new NodeTunnelError(code, message);
+        this.discardQueued();
+        this.wakeReader();
+      }
+      return;
+    }
     this.session.sendFrame(
       encodeFrame(FRAME.RST, this.id, encodeJson({ code, message })),
     );
@@ -274,9 +289,7 @@ class TunnelStream implements NodeTunnelStream {
     this.done = true;
     this.failure = error;
     // A failed stream delivers nothing more; return what it still holds.
-    this.session.consumed(this.queuedBytes);
-    this.queue.length = 0;
-    this.queuedBytes = 0;
+    this.discardQueued();
     this.sendCredit.release();
     this.wakeReader();
     this.session.forget(this.id);
@@ -335,6 +348,13 @@ class TunnelStream implements NodeTunnelStream {
     this.session.sendFrame(
       encodeFrame(FRAME.WINDOW, this.id, encodeUint32(increment)),
     );
+  }
+
+  /** Returns to the connection window what is queued and will not be read. */
+  private discardQueued(): void {
+    this.session.consumed(this.queuedBytes);
+    this.queue.length = 0;
+    this.queuedBytes = 0;
   }
 
   private wakeReader(): void {
@@ -522,6 +542,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
   }
 
   private nextControl(timeoutMs: number): Promise<Record<string, unknown>> {
+    // A closed session sends and receives nothing, so only the timer could
+    // settle this wait. Fail the caller now instead.
+    if (this.closeReason !== null) {
+      throw new NodeTunnelError("internal", this.closeReason);
+    }
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
         const index = this.pendingControls.indexOf(entry);

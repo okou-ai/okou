@@ -267,7 +267,8 @@ export const chatThreadHandlers = [
   }),
 
   // POST /api/node-tunnel/tickets — mocked hosts predate the node tunnel by
-  // default; tests override this to exercise the tunnel path.
+  // default, and the `nodeTunnel` switch is off, so the App only asks when a
+  // test enables the switch; such tests override this to exercise the tunnel.
   mockApi(nodeTunnelContract.createTicket, ({ respond }) => {
     return respond(409, {
       error: {

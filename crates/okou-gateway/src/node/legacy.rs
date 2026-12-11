@@ -1,6 +1,13 @@
 //! N2: remove — the retired Swift loopback endpoints (`/ping`, `/directories`,
 //! `/files/search`) served with the same Origin allowlist, CORS, and
-//! `localToken` authentication for browser tabs opened before N1.
+//! `localToken` authentication.
+//!
+//! Serves clients on the legacy transports: web tabs and CLIs from before the
+//! node tunnel, and current ones while the `nodeTunnel` switch is off for
+//! their account. Gates (docs/fallback.md section 7): the `nodeTunnel` switch
+//! is on for everyone and removed; old app -> API: the web client floor
+//! excludes pre-tunnel builds; old runner/sandbox: pre-tunnel CLI instances
+//! have drained.
 
 use std::io;
 use std::path::Path;

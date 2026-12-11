@@ -334,8 +334,9 @@ function createBrowseDirectoryCommand(
         return;
       }
 
-      // N2: remove. Hosts without the node tunnel use the Desktop loopback
-      // server and the directories pipe.
+      // N2: remove. A connection that cannot use the tunnel is browsed through
+      // the Desktop loopback server and the directories pipe. Surface and
+      // gates are on the `unsupported` outcome in node-tunnel-transport.ts.
       const localListing = await set(
         browseLocalDirectories$,
         connectionId,

@@ -603,7 +603,7 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             );
             return;
           }
-          // N2: remove — legacy `forward` pipe mode for pre-node hosts.
+          // N2: remove — legacy `forward` mode; gates: domains/node-tunnel.ts.
           const grant = await createDesktopShellPipeGrant({
             hostId: resolved.id,
             port: remotePort,

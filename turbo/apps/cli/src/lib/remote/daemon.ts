@@ -500,7 +500,7 @@ export async function serveRemoteDaemon(
             );
             return;
           }
-          // N2: remove — legacy `remote` pipe mode for pre-node hosts.
+          // N2: remove — legacy `remote` mode; gates: domains/node-tunnel.ts.
           if (connection) {
             await handleExecRequest(
               connection,
@@ -517,7 +517,7 @@ export async function serveRemoteDaemon(
             await handleTunnelRsyncRequest(tunnel, req, socket, rest, log);
             return;
           }
-          // N2: remove — legacy `remote` pipe mode for pre-node hosts.
+          // N2: remove — legacy `remote` mode; gates: domains/node-tunnel.ts.
           if (connection) {
             await handleRsyncRequest(connection, req, socket, rest, thread);
           }
@@ -603,7 +603,7 @@ export async function runRemoteDaemonProcess(
     }
     return;
   }
-  // N2: remove — legacy `remote` pipe mode for pre-node hosts.
+  // N2: remove — legacy `remote` mode; gates: domains/node-tunnel.ts.
   const grant = await createDesktopShellPipeGrant({
     hostId: connectionId,
     port: REMOTE_PIPE_PORT,

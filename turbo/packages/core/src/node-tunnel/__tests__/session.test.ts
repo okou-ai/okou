@@ -331,6 +331,75 @@ describe("node tunnel session", () => {
     expect(decodeUint32(connection.payload)).toBe(256 * 1024);
   });
 
+  it("returns connection credit for bytes a reader cancels after the node ended the stream", async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    let markAnswered!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      markAnswered = resolve;
+    });
+    const link = fakeNode((node, frame) => {
+      if (frame.type === FRAME.OPEN) {
+        node.reply(FRAME.OPEN_OK, frame.streamId);
+        for (let i = 0; i < 4; i += 1) {
+          node.reply(FRAME.DATA, frame.streamId, chunk);
+        }
+        node.reply(FRAME.END, frame.streamId);
+        queueMicrotask(markAnswered);
+      }
+    });
+    const session = await start(link);
+    const stream = await session.openStream("svc:fs");
+    await answered;
+
+    await stream.readable.cancel();
+
+    const connection = await link.waitFor((f) => {
+      return f.type === FRAME.WINDOW && f.streamId === 0;
+    });
+    expect(decodeUint32(connection.payload)).toBe(256 * 1024);
+  });
+
+  it("returns connection credit for unread bytes when a finished stream is reset", async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    let markAnswered!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      markAnswered = resolve;
+    });
+    const link = fakeNode((node, frame) => {
+      if (frame.type === FRAME.OPEN) {
+        node.reply(FRAME.OPEN_OK, frame.streamId);
+      }
+      // The node answers and ends once the client has finished sending.
+      if (frame.type === FRAME.END) {
+        for (let i = 0; i < 4; i += 1) {
+          node.reply(FRAME.DATA, frame.streamId, chunk);
+        }
+        node.reply(FRAME.END, frame.streamId);
+        queueMicrotask(markAnswered);
+      }
+    });
+    const session = await start(link);
+    const stream = await session.openStream("tcp://127.0.0.1:8080");
+    await stream.writable.close();
+    await answered;
+
+    stream.reset("cancelled", "Local client went away");
+
+    const connection = await link.waitFor((f) => {
+      return f.type === FRAME.WINDOW && f.streamId === 0;
+    });
+    expect(decodeUint32(connection.payload)).toBe(256 * 1024);
+    // The dropped bytes must not read as a complete stream.
+    await expect(stream.readable.getReader().read()).rejects.toMatchObject({
+      code: "cancelled",
+    });
+    expect(
+      link.sent.some((f) => {
+        return f.type === FRAME.RST;
+      }),
+    ).toBe(false);
+  });
+
   it("refuses new streams after GOAWAY", async () => {
     const link = fakeNode();
     const session = await start(link);
@@ -352,6 +421,16 @@ describe("node tunnel session", () => {
     const session = await start(link);
     await session.reauth("next");
     expect(session.welcome.ticketExp).toBe(42);
+  });
+
+  it("rejects re-authentication at once when the session has closed", async () => {
+    const link = fakeNode();
+    const session = await start(link);
+    link.close("relay closed the pipe");
+    await expect(session.reauth("next")).rejects.toMatchObject({
+      code: "internal",
+      message: "relay closed the pipe",
+    });
   });
 
   it.each([false, true])(

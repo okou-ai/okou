@@ -292,14 +292,20 @@ pub async fn run_gateway(
                                             let pipes_ref = direct_pipes.clone();
                                             let node_ref = node.clone();
                                             let pipe_id = req.pipe_id.clone();
+                                            // The node owns its tunnel sessions: `revoke_all` and its
+                                            // shutdown token end them with the matching close reason.
+                                            // The claim above only de-duplicates the wake.
+                                            let session_cancel = node.session_token();
                                             tokio::spawn(async move {
-                                                let reason = link_relay::run_relay_tunnel(&req.host_url, node_ref, pipe_cancel).await;
+                                                let reason = link_relay::run_relay_tunnel(&req.host_url, node_ref, session_cancel).await;
                                                 tracing::info!(%reason, "Relay tunnel session closed");
                                                 pipes_ref.lock().await.finish(&pipe_id);
                                             });
                                             continue;
                                         }
                                         // N2: remove — legacy forward/remote/directories pipe modes.
+                                        // Clients and removal gates are stated in
+                                        // `node/control.rs` `start_pipe`.
                                         let pipes_ref = direct_pipes.clone();
                                         let dirs_ref = directories.clone();
                                         let pipe_id = req.pipe_id.clone();

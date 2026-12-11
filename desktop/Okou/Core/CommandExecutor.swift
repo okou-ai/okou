@@ -54,7 +54,11 @@ public actor CommandExecutor {
     switch mode {
     case "tunnel":
       break
-    // N2: remove — legacy directories/remote/forward pipe modes.
+    // N2: remove — legacy directories/remote/forward pipe modes. They serve web
+    // tabs and CLIs from before the node tunnel, and current ones while the
+    // `nodeTunnel` switch is off. Gates (docs/fallback.md section 7): the switch
+    // is on for everyone and removed; the web client floor excludes pre-tunnel
+    // builds; pre-tunnel CLI instances have drained.
     case "directories", "remote", "forward":
       break
     default:

@@ -42,7 +42,8 @@ where
         if path == "/v1/tunnel" {
             return link_ws::accept(io, request, ctx).await;
         }
-        // N2: remove — legacy Swift loopback endpoints for old browser tabs.
+        // N2: remove — legacy Swift loopback endpoints. Clients and removal
+        // gates are stated in `legacy.rs`.
         if matches!(path.as_str(), "/ping" | "/directories" | "/files/search") {
             return legacy::serve(io, &request, &ctx).await;
         }
@@ -215,24 +216,25 @@ async fn fs_search<S: AsyncWrite + Unpin>(
 }
 
 /// Resolves an absolute request path, enforcing the optional `fs_root` boundary.
+/// With a root, the caller gets the resolved path that passed the check: a raw
+/// `<symlink>/..` names one directory to the OS and another to code that
+/// removes `..` lexically, so the path that is used must be the checked one.
 fn checked_path(ctx: &NodeContext, raw: &str) -> Option<PathBuf> {
     if !raw.starts_with('/') || raw.contains('\0') {
         return None;
     }
     let path = PathBuf::from(raw);
-    if let Some(root) = &ctx.fs_root {
-        let root = std::fs::canonicalize(root).ok()?;
-        let probe = std::fs::canonicalize(&path)
-            .or_else(|_| {
-                let parent = path.parent().unwrap_or(Path::new("/"));
-                std::fs::canonicalize(parent).map(|p| p.join(path.file_name().unwrap_or_default()))
-            })
-            .ok()?;
-        if !probe.starts_with(&root) {
-            return None;
-        }
-    }
-    Some(path)
+    let Some(root) = &ctx.fs_root else {
+        return Some(path);
+    };
+    let root = std::fs::canonicalize(root).ok()?;
+    let resolved = std::fs::canonicalize(&path)
+        .or_else(|_| {
+            let parent = path.parent().unwrap_or(Path::new("/"));
+            std::fs::canonicalize(parent).map(|p| p.join(path.file_name().unwrap_or_default()))
+        })
+        .ok()?;
+    resolved.starts_with(&root).then_some(resolved)
 }
 
 fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {

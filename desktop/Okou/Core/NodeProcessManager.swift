@@ -114,6 +114,7 @@ public typealias NodeLauncher =
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   // N2: remove — legacy pipe capabilities served by the node's old pipe modes.
+  // Same clients and gates as `CommandExecutor.handlePipeWake`.
   public static let pipeDirectCapability = "pipe.direct"
   public static let directoriesPipeCapability = "directories.pipe"
   public static let nodeTunnelCapability = "node.tunnel.v1"

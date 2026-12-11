@@ -414,6 +414,8 @@ async fn run_login(
 /// N2: remove — `--no-shell` was removed because access to a host is granted
 /// per device. Service units installed with it must fail loudly instead of
 /// silently gaining remote execution after an upgrade.
+/// Gate: the minimum supported Gateway release is past this one, so no
+/// installed unit still passes the flag.
 fn reject_removed_no_shell(no_shell: bool) -> Result<(), String> {
     if no_shell {
         return Err(

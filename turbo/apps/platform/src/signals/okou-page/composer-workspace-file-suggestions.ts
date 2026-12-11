@@ -46,8 +46,9 @@ export function createComposerWorkspaceFileSuggestions(
         signal,
       );
       signal.throwIfAborted();
-      // N2: remove. Hosts without the node tunnel only support same-machine
-      // search through the Desktop loopback server.
+      // N2: remove. A connection that cannot use the tunnel only supports
+      // same-machine search through the Desktop loopback server. Surface and
+      // gates are on the `unsupported` outcome in node-tunnel-transport.ts.
       const response =
         tunneled.kind === "ok"
           ? tunneled.value

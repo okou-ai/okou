@@ -44,7 +44,8 @@ pub struct Permissions {
 #[derive(Debug, Clone, Default)]
 pub struct NodeState {
     pub node_id: Option<String>,
-    /// N2: remove — authenticates the legacy `/ping`, `/directories`, `/files/search`.
+    /// N2: remove — authenticates the legacy `/ping`, `/directories`,
+    /// `/files/search`. Clients and removal gates are stated in `legacy.rs`.
     pub local_token: Option<String>,
     pub workspaces: Vec<Workspace>,
     pub permissions: Option<Permissions>,

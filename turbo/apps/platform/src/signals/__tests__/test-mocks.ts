@@ -1655,11 +1655,22 @@ export interface BrowserWebSocketPeer {
   readonly id: number;
   readonly url: string;
   receive(data: string, onRead?: () => void): void;
+  /** Delivers one binary message as the `ArrayBuffer` a real socket hands over. */
+  receiveBinary(data: Uint8Array): void;
 }
 
 interface BrowserWebSocketOptions {
   readonly autoOpen?: boolean;
   readonly onConnecting?: (url: string, socket: { open(): void }) => void;
+  /**
+   * Receives each binary message the page sends. A binary protocol answers
+   * through `peer.receiveBinary`; text messages still go to `respond`.
+   */
+  readonly onBinary?: (
+    data: Uint8Array,
+    url: string,
+    peer: BrowserWebSocketPeer,
+  ) => void;
 }
 
 function mockBrowserWebSocket(
@@ -1679,6 +1690,9 @@ function mockBrowserWebSocket(
     static readonly CLOSING = 2;
     static readonly CLOSED = 3;
     readyState = TestWebSocket.CONNECTING;
+    binaryType: BinaryType = "blob";
+    // Nothing is ever queued: `send` hands the message to the test at once.
+    readonly bufferedAmount = 0;
     readonly id: number;
 
     constructor(readonly url: string) {
@@ -1702,7 +1716,22 @@ function mockBrowserWebSocket(
       this.dispatchEvent(new Event("open"));
     }
 
-    send(data: string): void {
+    send(data: string | ArrayBuffer | ArrayBufferView): void {
+      if (typeof data !== "string") {
+        if (!options.onBinary) {
+          throw new Error("Unexpected binary WebSocket message");
+        }
+        // A real socket copies the bytes; the page may reuse its buffer.
+        const bytes = ArrayBuffer.isView(data)
+          ? new Uint8Array(
+              data.buffer,
+              data.byteOffset,
+              data.byteLength,
+            ).slice()
+          : new Uint8Array(data.slice(0));
+        options.onBinary(bytes, this.url, this);
+        return;
+      }
       const response = respond(data, this.url, this);
       if (response === null) {
         return;
@@ -1724,6 +1753,14 @@ function mockBrowserWebSocket(
           });
         }
         this.dispatchEvent(incoming);
+      }
+    }
+
+    receiveBinary(data: Uint8Array): void {
+      if (this.readyState === TestWebSocket.OPEN) {
+        this.dispatchEvent(
+          new MessageEvent("message", { data: data.slice().buffer }),
+        );
       }
     }
 

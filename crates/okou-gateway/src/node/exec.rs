@@ -282,10 +282,16 @@ where
     .then(|| parse_rsync_activity_meta(argv.get(1..).unwrap_or_default()));
     let activity_id = uuid::Uuid::new_v4().to_string();
     let started_at = now_iso8601();
-    let (activity_kind, destination) = match &rsync_meta {
+    let (activity_kind, target) = match &rsync_meta {
         Some((kind, target)) => (*kind, target.clone()),
         None => ("exec", None),
     };
+    // A download reads the remote path and an upload writes it; Desktop Logs
+    // looks for each under its own field, as the legacy host wrote them.
+    let source = (activity_kind == "download")
+        .then(|| target.clone())
+        .flatten();
+    let destination = (activity_kind == "upload").then_some(target).flatten();
     let display = argv.join(" ");
     let cwd = Some(cwd.display().to_string());
     let ActivityLabels {
@@ -307,6 +313,8 @@ where
                 thread_title,
                 command: Some(display),
                 cwd,
+                source,
+                destination,
                 started_at,
                 finished_at: Some(now_iso8601()),
                 error: Some(message.clone()),
@@ -333,6 +341,7 @@ where
         thread_title: thread_title.clone(),
         command: Some(display.clone()),
         cwd: cwd.clone(),
+        source: source.clone(),
         destination: destination.clone(),
         pid: child.id(),
         started_at: started_at.clone(),
@@ -350,6 +359,7 @@ where
             thread_title,
             command: Some(display),
             cwd,
+            source,
             destination,
             pid: child.id(),
             started_at,

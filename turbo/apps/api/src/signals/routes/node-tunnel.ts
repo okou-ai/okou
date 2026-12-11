@@ -70,7 +70,10 @@ const hostOffline = Object.freeze({
 
 /**
  * The `nodeTunnel` switch is off for this user: answer like a host that
- * predates the tunnel, so the App and CLI keep their legacy paths.
+ * predates the tunnel, so the App and CLI keep their legacy paths. It shares
+ * `NODE_TUNNEL_UNSUPPORTED` with `tunnelUnsupported` on purpose, so the client
+ * fallbacks for that code cannot be removed while the switch is still off for
+ * anyone.
  */
 const tunnelDisabled = Object.freeze({
   status: 409 as const,
@@ -86,6 +89,10 @@ const featureContext$ = createUserFeatureSwitchContext(
   organizationAuthContext$,
 );
 
+// N2: remove, with the NODE_TUNNEL_UNSUPPORTED contract response. Old
+// Desktop/Gateway -> new API: a host from before the node tunnel keeps the
+// legacy transports. Gate: the minimum supported Desktop/Gateway release
+// includes the node tunnel; the App and CLI fallbacks go at the same time.
 const tunnelUnsupported = Object.freeze({
   status: 409 as const,
   body: Object.freeze({
@@ -175,7 +182,8 @@ const resolveNodeAccess$ = command(
             };
           }
           // N2: remove. Lets the browser fall back to the legacy Desktop
-          // loopback server, which also needed no approval.
+          // loopback server, which also needed no approval. Gate: the minimum
+          // supported Desktop release includes the node tunnel.
           if (local.status === "host_unsupported") {
             return { status: "denied", response: tunnelUnsupported };
           }

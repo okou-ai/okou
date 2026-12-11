@@ -375,9 +375,10 @@ and the run's chat thread, which the API returns with the ticket.
 
 ## Legacy Endpoints
 
-Until the minimum Desktop/Gateway version moves past N1, the node also serves
-on the same port, with `Authorization: Bearer <localToken>` and the same Origin
-allowlist and CORS rules as the retired Swift loopback server:
+For clients that still use the legacy transports (builds from before the
+tunnel, and current builds while the `nodeTunnel` switch is off), the node also
+serves on the same port, with `Authorization: Bearer <localToken>` and the same
+Origin allowlist and CORS rules as the retired Swift loopback server:
 
 - `GET /ping` → `{"hostId":string|null,"appVersion":string}`
 - `GET /directories?path=`

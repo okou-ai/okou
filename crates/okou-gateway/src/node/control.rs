@@ -173,6 +173,13 @@ pub fn start_pipe(
         return;
     }
     // N2: remove — legacy forward/remote/directories pipe modes.
+    //
+    // Serves clients on the legacy transports: web tabs and CLIs from before
+    // the node tunnel, and current ones while the `nodeTunnel` switch is off
+    // for their account. Gates (docs/fallback.md section 7): the `nodeTunnel`
+    // switch is on for everyone and removed; old app -> API: the web client
+    // floor excludes pre-tunnel builds; old runner/sandbox: pre-tunnel CLI
+    // instances have drained.
     let config = PipeHostConfig {
         mode,
         directories: Some(ctx.directories.clone()),

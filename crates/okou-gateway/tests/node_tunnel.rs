@@ -73,19 +73,28 @@ struct Node {
     ctx: Arc<NodeContext>,
 }
 
-async fn start_node() -> Node {
+fn static_keys() -> Arc<TicketKeys> {
     let mut keys = HashMap::new();
     keys.insert(
         "test".to_string(),
         key_pair().public_key().as_ref().to_vec(),
     );
+    TicketKeys::from_static(keys)
+}
+
+async fn start_node() -> Node {
+    start_node_with(None, static_keys()).await
+}
+
+/// `fs_root` is the boundary a Gateway gets from `--allow-dir`.
+async fn start_node_with(fs_root: Option<std::path::PathBuf>, keys: Arc<TicketKeys>) -> Node {
     let home = std::env::temp_dir();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some("9.9.9".to_string()),
-        fs_root: None,
-        keys: TicketKeys::from_static(keys),
-        directories: Arc::new(DirectoryBrowser::new(home, None)),
+        fs_root: fs_root.clone(),
+        keys,
+        directories: Arc::new(DirectoryBrowser::new(home, fs_root)),
         node_id: Some(NODE_ID.to_string()),
     });
     ctx.update_state(|state| {
@@ -217,6 +226,59 @@ async fn handshake_rejects_expired_wrong_audience_and_tampered_tickets() {
             "link closes after a handshake error"
         );
     }
+}
+
+#[tokio::test]
+async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
+    let api = httpmock::MockServer::start_async().await;
+    let public_key = URL_SAFE_NO_PAD.encode(key_pair().public_key().as_ref());
+    api.mock_async(|when, then| {
+        when.method(httpmock::Method::GET)
+            .path("/api/node-tunnel/keys");
+        then.status(200)
+            .json_body(json!({ "keys": [{ "kid": "test", "publicKey": public_key }] }));
+    })
+    .await;
+    let node = start_node_with(None, TicketKeys::from_api(&api.base_url())).await;
+    let mut client = Client::connect(node.port).await;
+    let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+
+    // An API from before the keys route answers 404: no ticket verifies.
+    let old_api = httpmock::MockServer::start_async().await;
+    let node = start_node_with(None, TicketKeys::from_api(&old_api.base_url())).await;
+    let mut client = Client::connect(node.port).await;
+    match client.hello(&ticket(&["svc:meta"]), "web").await {
+        Control::Error { code, .. } => assert_eq!(code, "ticket_invalid"),
+        other => panic!("expected error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_tunnel_upgrade_refuses_origins_outside_the_allowlist() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let node = start_node().await;
+    let url = format!("ws://127.0.0.1:{}/v1/tunnel", node.port);
+    let connect = |origin: &'static str| {
+        let mut request = url.as_str().into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("Origin", origin.parse().unwrap());
+        tokio_tungstenite::connect_async(request)
+    };
+
+    // A page from another site cannot open a tunnel to the local node.
+    match connect("https://app.okou.ai.example.com").await.map(|_| ()) {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+            assert_eq!(response.status().as_u16(), 403);
+        }
+        other => panic!("expected a 403 handshake response, got {other:?}"),
+    }
+    // The App's own origin upgrades and can start a session.
+    let (ws, _) = connect("https://app.okou.ai").await.unwrap();
+    let mut client = Client { ws };
+    let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
 }
 
 #[tokio::test]
@@ -808,6 +870,57 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
 }
 
 #[tokio::test]
+async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    // A stand-in `rsync` on the request's PATH keeps the real exec path
+    // without depending on an installed rsync.
+    let bin = tempfile::tempdir().unwrap();
+    let stand_in = ["/usr/bin/true", "/bin/true"]
+        .into_iter()
+        .find(|path| std::path::Path::new(path).exists())
+        .unwrap();
+    std::os::unix::fs::symlink(stand_in, bin.path().join("rsync")).unwrap();
+    let empty = tempfile::tempdir().unwrap();
+
+    // (direction flag, PATH for the request, record kind, final status)
+    let cases = [
+        (Some("--sender"), bin.path(), "download", "succeeded"),
+        (None, bin.path(), "upload", "succeeded"),
+        (Some("--sender"), empty.path(), "download", "failed"),
+    ];
+    for (sender, path_dir, kind, status) in cases {
+        let target = format!("/srv/{}/coverage.out", uuid::Uuid::new_v4());
+        let mut argv = vec!["rsync", "--server"];
+        argv.extend(sender);
+        argv.extend(["-logDtpre.iLsfxC", ".", target.as_str()]);
+        let mut client = Client::connect(node.port).await;
+        client.hello(&exec_ticket, "cli").await;
+        start_exec(
+            &mut client,
+            1,
+            &exec_ticket,
+            json!({ "argv": argv, "env": { "PATH": path_dir } }),
+        )
+        .await;
+
+        // A download reads the remote path (`source`); an upload writes it
+        // (`destination`). Desktop Logs shows each from its own field.
+        let (field, other) = match kind {
+            "download" => ("source", "destination"),
+            _ => ("destination", "source"),
+        };
+        let finished = activity_records(1, |record| {
+            record[field] == target.as_str() && record["status"] == status
+        })
+        .await;
+        assert_eq!(finished.len(), 1, "no {status} {kind} record for {target}");
+        assert_eq!(finished[0]["kind"], kind);
+        assert!(finished[0][other].is_null(), "{:?}", finished[0]);
+    }
+}
+
+#[tokio::test]
 async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
     let node = start_node().await;
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1189,6 +1302,92 @@ async fn fs_write_then_ranged_read_round_trips() {
     .await;
     assert!(read.starts_with("HTTP/1.1 206"), "{read}");
     assert!(read.ends_with("\r\n\r\nworld"), "{read}");
+}
+
+async fn fs_get(port: u16, fs_ticket: &str, target: &str) -> String {
+    direct_http(
+        port,
+        &format!("GET {target} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n"),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_allowed_root_confines_search_read_write_and_listing() {
+    let outer = tempfile::tempdir().unwrap();
+    let outer_path = outer.path().canonicalize().unwrap();
+    let root = outer_path.join("root");
+    std::fs::create_dir_all(root.join("releases/v2")).unwrap();
+    std::os::unix::fs::symlink("releases/v2", root.join("current")).unwrap();
+    std::fs::write(root.join("inside-note.txt"), "kept in the root").unwrap();
+    std::fs::write(outer_path.join("outside-secret.txt"), "beyond the root").unwrap();
+    let node = start_node_with(Some(root.clone()), static_keys()).await;
+    let fs_ticket = ticket(&["svc:fs"]);
+    let root = root.display();
+    let parent = outer_path.display();
+
+    // `..` after a symlink names the root to the OS and its parent to code
+    // that removes `..` lexically. The search scans what the check approved.
+    let through_symlink = format!("{root}/current/../..");
+    let outside = fs_get(
+        node.port,
+        &fs_ticket,
+        &format!("/v1/fs/search?workspace={through_symlink}&q=outside-secret"),
+    )
+    .await;
+    assert!(outside.starts_with("HTTP/1.1 200"), "{outside}");
+    assert!(!outside.contains("outside-secret"), "{outside}");
+    let inside = fs_get(
+        node.port,
+        &fs_ticket,
+        &format!("/v1/fs/search?workspace={through_symlink}&q=inside-note"),
+    )
+    .await;
+    assert!(inside.starts_with("HTTP/1.1 200"), "{inside}");
+    assert!(inside.contains("\"path\":\"inside-note.txt\""), "{inside}");
+
+    // Each service refuses a path outside the root.
+    let search = fs_get(
+        node.port,
+        &fs_ticket,
+        &format!("/v1/fs/search?workspace={parent}&q=outside-secret"),
+    )
+    .await;
+    assert!(search.starts_with("HTTP/1.1 403"), "{search}");
+    assert!(
+        search.contains("\"code\":\"permission_denied\""),
+        "{search}"
+    );
+    let list = fs_get(node.port, &fs_ticket, &format!("/v1/fs/list?path={parent}")).await;
+    assert!(list.starts_with("HTTP/1.1 403"), "{list}");
+    assert!(list.contains("\"code\":\"permission_denied\""), "{list}");
+    let read = fs_get(
+        node.port,
+        &fs_ticket,
+        &format!("/v1/fs/read?path={parent}/outside-secret.txt"),
+    )
+    .await;
+    assert!(read.starts_with("HTTP/1.1 400"), "{read}");
+    assert!(!read.contains("beyond the root"), "{read}");
+    let write = direct_http(
+        node.port,
+        &format!(
+            "PUT /v1/fs/write?path={parent}/planted.txt HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nContent-Length: 1\r\n\r\nx"
+        ),
+    )
+    .await;
+    assert!(write.starts_with("HTTP/1.1 400"), "{write}");
+    assert!(!outer_path.join("planted.txt").exists());
+
+    // Inside the root the same services answer.
+    let read = fs_get(
+        node.port,
+        &fs_ticket,
+        &format!("/v1/fs/read?path={root}/current/../../inside-note.txt"),
+    )
+    .await;
+    assert!(read.starts_with("HTTP/1.1 200"), "{read}");
+    assert!(read.ends_with("kept in the root"), "{read}");
 }
 
 #[tokio::test]

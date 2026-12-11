@@ -28,8 +28,9 @@ async function getNodeTunnelClient() {
 }
 
 /**
- * Issues a node ticket, or returns null when the device runs a Desktop or
- * Gateway release without the node tunnel.
+ * Issues a node ticket, or returns null when the legacy pipe must serve the
+ * connection: the device runs a Desktop or Gateway release without the node
+ * tunnel, or the API predates the tunnel routes.
  */
 export async function createNodeTunnelTicket(body: {
   readonly connectionId: string;
@@ -38,7 +39,18 @@ export async function createNodeTunnelTicket(body: {
   const client = await getNodeTunnelClient();
   const result = await client.createTicket({ body });
   if (result.status === 200) return result.body;
-  // N2: remove — pre-node Desktop/Gateway releases use the legacy pipe modes.
+  // N2: remove — new CLI -> old API. An API from before this additive route
+  // answers 404 while it serves during deployment or after a rollback; the
+  // legacy pipe modes still work there. Only the status is read: that
+  // response carries no API error object, and the route itself answers 404
+  // only to browser sessions. Remove after that API is neither serving nor
+  // retained as a production rollback target.
+  if (result.status === 404) return null;
+  // N2: remove — old Desktop/Gateway -> new CLI. The API answers
+  // NODE_TUNNEL_UNSUPPORTED for a host from before the node tunnel, and while
+  // the `nodeTunnel` switch is off; both keep the legacy pipe modes. Gates
+  // (docs/fallback.md section 7): the switch is on for everyone and removed,
+  // and the minimum supported Desktop/Gateway release includes the node tunnel.
   if (
     result.status === 409 &&
     result.body.error.code === "NODE_TUNNEL_UNSUPPORTED"

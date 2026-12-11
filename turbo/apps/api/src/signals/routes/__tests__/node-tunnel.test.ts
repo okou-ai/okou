@@ -11,7 +11,7 @@ import { number, object } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { now } from "../../../lib/time";
+import { now, withMockNowForTest } from "../../../lib/time";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -254,5 +254,88 @@ describe("node tunnel routes", () => {
       mode: "tunnel",
       relayUrl: pipe.body.relayUrl,
     });
+  });
+
+  it("hides connections the caller does not own, never outlives a time-limited approval, and reports a stopped host as offline", async () => {
+    const desktops = createComputerUseBddApi(context);
+    const owner = member();
+    const teammate = { ...member(), orgId: owner.orgId };
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: true,
+    });
+    const host = await desktops.startComputerUseHost(owner, {
+      hostName: "Node Mac",
+      supportedCapabilities: ["node.tunnel.v1"],
+      localPort: 43_127,
+    });
+    const teammateHost = await desktops.startComputerUseHost(teammate, {
+      hostName: "Teammate Mac",
+      supportedCapabilities: ["node.tunnel.v1"],
+      localPort: 43_127,
+    });
+    const requestBoth = async <Status extends 200 | 404 | 409>(
+      connectionId: string,
+      status: Status,
+    ) => {
+      createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+      const ticket = await accept(
+        nodeTunnelApi.createTicket({
+          headers,
+          body: { connectionId, services: ["svc:fs"] },
+        }),
+        [status],
+      );
+      const pipe = await accept(
+        nodeTunnelApi.createPipe({ headers, body: { connectionId } }),
+        [status],
+      );
+      return { ticket, pipe };
+    };
+
+    // A teammate's connection answers exactly like one that does not exist.
+    const missing = await requestBoth(randomUUID(), 404);
+    const foreign = await requestBoth(teammateHost.hostId, 404);
+    expect(missing.ticket.body.error.code).toBe("NOT_FOUND");
+    expect(foreign.ticket.body).toStrictEqual(missing.ticket.body);
+    expect(foreign.pipe.body).toStrictEqual(missing.pipe.body);
+
+    // An approval that ends in two minutes caps the five-minute ticket and
+    // the fifteen-minute browser pipe.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const device = directory.body.devices.find((candidate) => {
+      return candidate.connections.some((connection) => {
+        return connection.id === host.hostId;
+      });
+    });
+    if (!device) {
+      throw new Error("Expected the owner's Remote Device");
+    }
+    const approvedAt = now();
+    await accept(
+      remoteDevicesApi.setAccess({
+        headers,
+        params: { deviceId: device.id },
+        body: {
+          mode: "until",
+          expiresAt: new Date(approvedAt + 120_000).toISOString(),
+        },
+      }),
+      [200],
+    );
+    const capped = await withMockNowForTest(approvedAt, () => {
+      return requestBoth(host.hostId, 200);
+    });
+    expect(capped.ticket.body.ticketExp).toBe(
+      Math.floor(approvedAt / 1000) + 120,
+    );
+    expect(capped.pipe.body.exp).toBe(Math.floor(approvedAt / 1000) + 120);
+
+    // A stopped host is offline, not missing.
+    await desktops.stopComputerUseHost(host.connection);
+    const offline = await requestBoth(host.hostId, 409);
+    expect(offline.ticket.body.error.code).toBe("HOST_OFFLINE");
+    expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
   });
 });
