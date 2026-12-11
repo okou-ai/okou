@@ -43,6 +43,7 @@ run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
+remote_direct_pipe_release_1_floor=$(<"${repo_root}/.github/rollback-floors/remote-direct-pipe-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
 desktop_manifest_r2_reader_floor=$(<"${repo_root}/.github/rollback-floors/desktop-manifest-r2-reader")
@@ -222,6 +223,13 @@ case "${1:-}" in
           origin/main) exit 0 ;;
           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUN_EVENTS_RUNNER_VALID:-1}" = "1" ] ;;
           *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
       "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR")
@@ -1001,6 +1009,9 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/remote-direct-pipe-release-1")
+        printf '%s\n' "$MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/data-router-response-id")
         [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT-$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR}"
@@ -1178,6 +1189,7 @@ run_resolver() {
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
+    MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR="$remote_direct_pipe_release_1_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
     MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR="$desktop_manifest_r2_reader_floor" \
@@ -1624,6 +1636,8 @@ grep -Fxq "target_commit=${browser_rpc_boundary}" "${tmp_dir}/browser-rpc-exact.
 for component in API RUNNER; do
   queue_rejection "predates Run events Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
     "MOCK_RUN_EVENTS_${component}_VALID=0"
+  queue_rejection "predates remote direct pipe Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
+    "MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_${component}_VALID=0"
 done
 
 queue_rejection "predates gzip direct dispatch" '^curl .*releases/tags/|^ssh ' '' '' \
