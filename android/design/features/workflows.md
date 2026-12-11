@@ -34,6 +34,10 @@ readiness. Catalog rows and their loading placeholders use 16dp-inset Material
 trailing edges align with the expanded search field and row content sits at a 32dp
 inset.
 
+When a committed keyword has no matching workflows, replace the catalog header
+and rows with the search empty state and its clear-query action. Clearing the
+query restores the catalog header and `New` action.
+
 Tapping a workflow row from `Workflows` or from an `All` keyword result opens
 workflow detail directly with no intermediate summary sheet. Open a full detail
 page on phones or the right detail pane alongside the omnibox hub on wide

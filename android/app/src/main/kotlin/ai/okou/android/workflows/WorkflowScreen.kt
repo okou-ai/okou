@@ -39,6 +39,7 @@ import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -710,10 +711,14 @@ internal fun WorkflowCatalogBody(
                     }
                 else ->
                     BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val noMatches = keyword.isNotEmpty() && rows.isEmpty()
+                        val listPadding =
+                            if (noMatches) PaddingValues(bottom = workspaceSearchEmptyBottomPadding)
+                            else workflowDirectoryListPadding
                         val viewport =
                             (maxHeight -
-                                    48.dp -
-                                    workflowDirectoryListPadding.calculateBottomPadding())
+                                    listPadding.calculateBottomPadding() -
+                                    if (noMatches) 0.dp else 48.dp)
                                 .coerceAtLeast(0.dp)
                         @Composable
                         fun rowModifier(id: String): Modifier =
@@ -739,10 +744,10 @@ internal fun WorkflowCatalogBody(
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             state = position,
-                            contentPadding = workflowDirectoryListPadding,
+                            contentPadding = listPadding,
                             userScrollEnabled = inputEnabled,
                         ) {
-                            item(key = WORKFLOW_CATALOG_HEADER) { headerRow() }
+                            if (!noMatches) item(key = WORKFLOW_CATALOG_HEADER) { headerRow() }
                             if (createError != null) {
                                 item(key = WORKFLOW_CREATE_ERROR) {
                                     WorkflowNotice(

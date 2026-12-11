@@ -941,6 +941,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
         compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched workflow")
         val title = compose.onNodeWithText("No matching workflows").assertIsDisplayed()
+        compose.onNodeWithTag("workflow_create").assertDoesNotExist()
         val clear = compose.onNodeWithText("Clear search").assertIsEnabled()
         val tab = compose.onNodeWithTag("search_type_Workflows").getUnclippedBoundsInRoot()
         val titleBounds = title.getUnclippedBoundsInRoot()
@@ -958,6 +959,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
         clear.performClick()
         compose.onNodeWithTag(rowTag).assertIsDisplayed()
+        compose.onNodeWithTag("workflow_create").assertIsDisplayed()
     }
 
     @Test

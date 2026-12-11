@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.core.graphics.scale
 import kotlin.math.roundToInt
 
+internal val workspaceSearchEmptyBottomPadding = 24.dp
+
 internal enum class ContentIllustrationLayout {
     Viewport,
     Section,
