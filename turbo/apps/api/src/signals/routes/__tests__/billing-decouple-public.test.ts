@@ -23,6 +23,7 @@ import { boolean, object, string, uuid } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -86,6 +87,14 @@ test(
     onTestFinished(() => {
       clearMockNow();
     });
+    // Compaction deletes expired rows across every tenant.
+    const compactApi = (
+      await setupApp({
+        context,
+        routes: cronCompactUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronCompactUsageEventsContract);
     const startAt = Date.parse("2026-11-10T10:15:00Z");
     mockNow(startAt);
 
@@ -106,10 +115,6 @@ test(
       context,
       routes: webhooksAgentHealthUsageTelemetryRoutes,
     })(runWebhookContract);
-    const compactApi = setupApp({
-      context,
-      routes: cronCompactUsageEventsRoutes,
-    })(cronCompactUsageEventsContract);
     const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
       usageRecordContract,
     );
@@ -234,11 +239,19 @@ test(
 
 test(
   "keeps unpriced usage inside the compaction window and deletes it after the window",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     onTestFinished(() => {
       clearMockNow();
     });
+    // Compaction deletes expired rows across every tenant.
+    const compactApi = (
+      await setupApp({
+        context,
+        routes: cronCompactUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronCompactUsageEventsContract);
     const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
       chatThreadUsageContract,
     );
@@ -246,10 +259,6 @@ test(
       context,
       routes: webhooksAgentHealthUsageTelemetryRoutes,
     })(runWebhookContract);
-    const compactApi = setupApp({
-      context,
-      routes: cronCompactUsageEventsRoutes,
-    })(cronCompactUsageEventsContract);
 
     const settleUnpricedTurn = async (prompt: string) => {
       const owner = await publicChatActor(context, {
@@ -342,9 +351,11 @@ test(
       }),
       [200],
     );
-    // The held-row signal still reports the error rows it removes.
-    expect(compacted.body.billingErrorHeldRows).toBeGreaterThanOrEqual(1);
-    expect(compacted.body.billingErrorRowsDeleted).toBeGreaterThanOrEqual(1);
+    // The held-row signal still reports the error row it removes.
+    expect(compacted.body).toMatchObject({
+      billingErrorHeldRows: 1,
+      billingErrorRowsDeleted: 1,
+    });
 
     expect(await readTurnUsage(expired)).toStrictEqual([]);
     expect(await readTurnUsage(recent)).toStrictEqual(

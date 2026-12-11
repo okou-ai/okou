@@ -89,12 +89,19 @@ const compactionRowSchema = object({
 // idx_usage_event_processed_org_user index. Eligible rows are always non-null.
 const oldestProcessedEventOrder = sql`${asc(event.processedAt)} NULLS FIRST`;
 
-// Processed rows past the cutoff whose settlement keys are no longer retained.
-function expiredRawPredicate(cutoff: string): SQL {
+// Processed rows past the cutoff, before the settlement-key hold.
+function expiredProcessedPredicate(cutoff: string): SQL {
   return sql`${and(
     eq(event.status, sql`'processed'`),
     isNotNull(event.processedAt),
     lt(event.processedAt, sql`${cutoff}::timestamp`),
+  )}`;
+}
+
+// Processed rows past the cutoff whose settlement keys are no longer retained.
+function expiredRawPredicate(cutoff: string): SQL {
+  return sql`${and(
+    expiredProcessedPredicate(cutoff),
     // The checkpoint precedes publication of these raw events, so a snapshot
     // seeing an event also sees its retained identity. Do not key this on the
     // provider task: response cleanup must not shorten financial retention.
@@ -116,9 +123,9 @@ function eligibleRawPredicate(cutoff: string): SQL {
   return sql`${and(expiredRawPredicate(cutoff), isNull(event.billingError))}`;
 }
 
-// A billing error is logged when the row is priced and counted by the hold
-// probe above. The row never enters a rollup, so it leaves the hot table once
-// the compaction window passes instead of staying forever.
+// A billing error is logged when the row is priced. The row never enters a
+// rollup, so it leaves the hot table once the compaction window passes instead
+// of staying forever.
 function expiredBillingErrorPredicate(cutoff: string): SQL {
   return sql`${and(expiredRawPredicate(cutoff), isNotNull(event.billingError))}`;
 }
@@ -320,19 +327,23 @@ function compactUsageEventsSql(args: {
   `;
 }
 
-function compactionHoldProbeSql(cutoff: string, rawSeedLimit: number): SQL {
+// The oldest expired processed rows, served by the processed_at index. The
+// hold probe counts this window and the billing error deletion stays inside
+// it, so every deleted error row is first counted as held.
+function probeWindowCte(cutoff: string, rawSeedLimit: number): SQL {
   return sql`
-    WITH probed AS MATERIALIZED (
-      SELECT event.billing_error
+    probed AS MATERIALIZED (
+      SELECT event.id, event.billing_error
       FROM ${usageEvent} ${event}
-      WHERE ${and(
-        eq(event.status, sql`'processed'`),
-        isNotNull(event.processedAt),
-        lt(event.processedAt, sql`${cutoff}::timestamp`),
-      )}
+      WHERE ${expiredProcessedPredicate(cutoff)}
       ORDER BY ${oldestProcessedEventOrder}
       LIMIT ${rawSeedLimit}
-    )
+    )`;
+}
+
+function compactionHoldProbeSql(cutoff: string, rawSeedLimit: number): SQL {
+  return sql`
+    WITH ${probeWindowCte(cutoff, rawSeedLimit)}
     SELECT
       ${count()}::int AS "probedRawRows",
       ${count()} FILTER (WHERE billing_error IS NOT NULL)::int AS "billingErrorHeldRows"
@@ -342,20 +353,15 @@ function compactionHoldProbeSql(cutoff: string, rawSeedLimit: number): SQL {
 
 function deleteExpiredBillingErrorEventsSql(
   cutoff: string,
-  limit: number,
+  rawSeedLimit: number,
 ): SQL {
   return sql`
-    WITH expired AS MATERIALIZED (
-      SELECT event.id
-      FROM ${usageEvent} ${event}
-      WHERE ${expiredBillingErrorPredicate(cutoff)}
-      ORDER BY ${oldestProcessedEventOrder}
-      LIMIT ${limit}
-    ),
+    WITH ${probeWindowCte(cutoff, rawSeedLimit)},
     deleted AS (
       DELETE FROM ${usageEvent} ${event}
-      USING expired
-      WHERE event.id = expired.id
+      USING probed
+      WHERE event.id = probed.id
+        AND probed.billing_error IS NOT NULL
         AND ${expiredBillingErrorPredicate(cutoff)}
       RETURNING event.id
     )
@@ -398,6 +404,18 @@ const compactUsageEventBatch$ = command(
         "Usage event compaction hold probe returned no summary row",
       );
     }
+    signal.throwIfAborted();
+    const [billingErrorDeletion] = parseRawRows(
+      billingErrorDeletionRowSchema,
+      await db.execute(
+        deleteExpiredBillingErrorEventsSql(cutoff, rawSeedLimit),
+      ),
+    );
+    if (!billingErrorDeletion) {
+      throw new Error(
+        "Usage event billing error deletion returned no summary row",
+      );
+    }
     // The runtime count/total guard raises 22012 on failed reconciliation,
     // rolling back every compaction write inside this single statement.
     const query = compactUsageEventsSql({ cutoff, rawSeedLimit });
@@ -426,27 +444,15 @@ const compactUsageEventBatch$ = command(
       throw new Error("Usage event compaction reconciliation failed");
     }
     signal.throwIfAborted();
-    const [billingErrorDeletion] = parseRawRows(
-      billingErrorDeletionRowSchema,
-      await db.execute(
-        deleteExpiredBillingErrorEventsSql(cutoff, rawSeedLimit),
-      ),
-    );
-    if (!billingErrorDeletion) {
-      throw new Error(
-        "Usage event billing error deletion returned no summary row",
-      );
-    }
-    signal.throwIfAborted();
     const [remaining] = await db
       .select({ id: event.id })
       .from(event)
       .where(eligibleRawPredicate(cutoff))
       .limit(1);
     signal.throwIfAborted();
+    // A full probe window may leave expired billing error rows behind it.
     const hasMoreRaw =
-      remaining !== undefined ||
-      billingErrorDeletion.billingErrorRowsDeleted === rawSeedLimit;
+      remaining !== undefined || holdProbe.probedRawRows === rawSeedLimit;
 
     return {
       cutoff: cutoffDate.toISOString(),
