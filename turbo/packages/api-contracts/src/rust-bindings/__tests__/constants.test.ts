@@ -688,6 +688,12 @@ const expectedBindings = [
     value: rustString(MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_REFRESH_TOKEN),
     rustDoc: placeholderRustDoc("CHATGPT_REFRESH_TOKEN"),
   },
+  {
+    rustModulePath: ["model_provider_env", "placeholders"],
+    rustConstName: "ANTIGRAVITY_ACCESS_TOKEN",
+    value: rustString(MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN),
+    rustDoc: placeholderRustDoc("ANTIGRAVITY_ACCESS_TOKEN"),
+  },
 ] as const;
 
 const exampleModuleDocs = [
@@ -895,6 +901,9 @@ describe("Rust constant bindings", () => {
     );
     expect(firstRender).toContain(
       `pub const CHATGPT_REFRESH_TOKEN: &str = "${MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_REFRESH_TOKEN}";`,
+    );
+    expect(firstRender).toContain(
+      'pub const ANTIGRAVITY_ACCESS_TOKEN: &str = "okou-antigravity-local-access-placeholder";',
     );
     expect(firstRender).toContain("shared TypeScript/Rust contract values");
   });

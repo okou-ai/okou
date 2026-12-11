@@ -14,6 +14,7 @@ import {
 describe("model-provider contracts", () => {
   it("exposes unique namespaced placeholders with CLI-compatible shapes", () => {
     expect(Object.keys(MODEL_PROVIDER_ENV_PLACEHOLDERS).sort()).toEqual([
+      "ANTIGRAVITY_ACCESS_TOKEN",
       "CHATGPT_ACCESS_TOKEN",
       "CHATGPT_ACCOUNT_ID",
       "CHATGPT_REFRESH_TOKEN",
@@ -23,7 +24,11 @@ describe("model-provider contracts", () => {
     const values = MODEL_PROVIDER_ENV_PLACEHOLDERS;
     const allValues = Object.values(values);
     expect(new Set(allValues).size).toBe(allValues.length);
-    for (const value of Object.values(values)) {
+    const { ANTIGRAVITY_ACCESS_TOKEN, ...otherProviders } = values;
+    expect(ANTIGRAVITY_ACCESS_TOKEN).toBe(
+      "okou-antigravity-local-access-placeholder",
+    );
+    for (const value of Object.values(otherProviders)) {
       expect(value).toContain("OkouModelProvider");
     }
     expect(values.CLAUDE_CODE_OAUTH_TOKEN).toMatch(
