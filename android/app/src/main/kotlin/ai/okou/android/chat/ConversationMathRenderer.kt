@@ -75,8 +75,8 @@ internal class RaTeXMathRenderer(context: Context) : ConversationMathRenderer {
                 cached(request)?.let {
                     return@withLock it
                 }
-                val entry = drawFormula(request) ?: CacheEntry(MathRenderOutput.Unavailable, 0)
                 ensureActive()
+                val entry = drawFormula(request) ?: CacheEntry(MathRenderOutput.Unavailable, 0)
                 cache.put(request, entry)
                 entry.output
             }

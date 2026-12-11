@@ -3,9 +3,12 @@ package ai.okou.android.chat
 import io.ratex.DisplayItem
 import io.ratex.DisplayList
 import io.ratex.RaTeXColor
+import org.commonmark.node.Code
 import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
+import org.commonmark.node.StrongEmphasis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -99,7 +102,7 @@ class ConversationMarkdownMathTest {
                 "\\[ x \\]\n\nEnd"
         val nodes = parseHistoryMarkdownDocument(source).descendants().toList()
         assertEquals(
-            listOf(null, "x"),
+            listOf("x"),
             nodes.filterIsInstance<MarkdownMathBlock>().map { it.formula.source },
         )
         assertEquals(3, nodes.filterIsInstance<Paragraph>().size)
@@ -111,25 +114,43 @@ class ConversationMarkdownMathTest {
         val source = "- $$\n  Keep this paragraph.\n- $$\n  numerator\n  $$"
         val nodes = parseHistoryMarkdownDocument(source).descendants().toList()
         assertEquals(
-            listOf(null, "numerator"),
+            listOf("numerator"),
             nodes.filterIsInstance<MarkdownMathBlock>().map { it.formula.source },
         )
         assertEquals(1, nodes.filterIsInstance<Paragraph>().size)
     }
 
     @Test
-    fun unfinishedSingleLineDisplayKeepsItsRawSourceAndTheNextParagraph() {
-        val raw = """\[\frac{a_1}{b}"""
-        val source = "$raw\n\nNext paragraph."
-        val passes = conversationMarkdownFindPassages(source, false, emptyMap())
-        assertEquals(listOf(raw, "Next paragraph."), passes.map { it.text })
-        assertNull(
-            parseHistoryMarkdownDocument(source)
-                .descendants()
-                .filterIsInstance<MarkdownMathBlock>()
-                .single()
-                .formula
-                .source,
+    fun unclosedDisplayOpenersKeepOrdinaryMarkdownAndInlineMathIntact() {
+        val citation = """\[1] See **bold** and [docs](https://okou.ai) with \(x^2\)"""
+        val shell = """$$ expands to **PID** and `echo $$`"""
+        val wrapped = "Click\n\\[Continue] **now**\n\nThe shell variable\n$$\nis the PID."
+        val streaming = """\[\frac{a_1}{b}""" + "\n\nNext paragraph."
+
+        val citationNodes = parseConversationMarkdownWithLinks(citation).descendants().toList()
+        assertTrue(citationNodes.none { it is MarkdownMathBlock })
+        assertEquals(1, citationNodes.filterIsInstance<StrongEmphasis>().size)
+        assertEquals("https://okou.ai", citationNodes.filterIsInstance<Link>().single().destination)
+        assertEquals(
+            listOf("x^2"),
+            citationNodes.filterIsInstance<MarkdownMathInline>().map { it.formula.source },
+        )
+
+        val shellNodes = parseHistoryMarkdownDocument(shell).descendants().toList()
+        assertTrue(shellNodes.none { it is MarkdownMathBlock })
+        assertEquals(1, shellNodes.filterIsInstance<StrongEmphasis>().size)
+        assertEquals("echo $$", shellNodes.filterIsInstance<Code>().single().literal)
+
+        val wrappedNodes = parseHistoryMarkdownDocument(wrapped).descendants().toList()
+        assertTrue(wrappedNodes.none { it is MarkdownMathBlock })
+        assertEquals(2, wrappedNodes.filterIsInstance<Paragraph>().size)
+
+        val streamingNodes = parseHistoryMarkdownDocument(streaming).descendants().toList()
+        assertTrue(streamingNodes.none { it is MarkdownMathBlock })
+        assertEquals(2, streamingNodes.filterIsInstance<Paragraph>().size)
+        assertEquals(
+            listOf("[\\frac{a_1}{b}", "Next paragraph."),
+            conversationMarkdownFindPassages(streaming, false, emptyMap()).map { it.text },
         )
     }
 
@@ -184,6 +205,34 @@ class ConversationMarkdownMathTest {
             ),
             splitQuotedMath(source),
         )
+    }
+
+    @Test
+    fun quotedMathSkipsEmptyDisplayBlocksHandlesEscapedClosersAndStaysLinear() {
+        assertEquals(
+            listOf(
+                QuotedMathPart.Text("$$\n$$\nHello"),
+                QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true),
+            ),
+            splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"),
+        )
+        assertEquals(
+            listOf(
+                QuotedMathPart.Formula(
+                    MathFormula("""\(a \\) + b\)""", """a \\) + b"""),
+                    false,
+                ),
+            ),
+            splitQuotedMath("""\(a \\) + b\)"""),
+        )
+        assertEquals(
+            listOf(QuotedMathPart.Text("""\[a \\]""")),
+            splitQuotedMath("""\[a \\]"""),
+        )
+        val unclosedInline = "\\( ".repeat(5_000)
+        assertEquals(listOf(QuotedMathPart.Text(unclosedInline)), splitQuotedMath(unclosedInline))
+        val unclosedDisplay = "\\[\n".repeat(5_000)
+        assertEquals(listOf(QuotedMathPart.Text(unclosedDisplay)), splitQuotedMath(unclosedDisplay))
     }
 
     @Test

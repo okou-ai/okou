@@ -12,8 +12,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +38,8 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withTranslation
@@ -131,16 +136,22 @@ internal fun ConversationDisplayMath(
         }
     val paint = remember(output, fontSizePx) { output.painter(fontSizePx) }
     val scroll = rememberScrollState()
-    Box(
-        modifier.fillMaxWidth().horizontalScroll(scroll, enabled = scroll.maxValue > 0),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(
-            Modifier.size(width, height).testTag("conversation_math_block").semantics {
-                contentDescription = formula.raw
-            },
-        ) {
-            drawIntoCanvas { paint(it.nativeCanvas) }
+    val scrollable by remember(scroll) { derivedStateOf { scroll.maxValue > 0 } }
+    // Mathematical notation reads and scrolls left-to-right even in RTL locales.
+    Box(modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                Modifier.fillMaxWidth().horizontalScroll(scroll, enabled = scrollable),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(
+                    Modifier.size(width, height).testTag("conversation_math_block").semantics {
+                        contentDescription = formula.raw
+                    },
+                ) {
+                    drawIntoCanvas { paint(it.nativeCanvas) }
+                }
+            }
         }
     }
 }
@@ -170,35 +181,32 @@ internal fun computeInlineMathLayout(
     )
 }
 
-@Composable
 internal fun inlineMathContent(
     output: MathRenderOutput.Ready,
     textSizePx: Float,
     maxWidthPx: Float,
+    density: Density,
 ): InlineTextContent {
-    val density = LocalDensity.current
-    return remember(output, textSizePx, maxWidthPx, density) {
-        val layout = computeInlineMathLayout(output.metrics, textSizePx, maxWidthPx)
-        val paint = output.painter(layout.fontSizePx)
-        InlineTextContent(
-            with(density) {
-                Placeholder(
-                    layout.widthPx.toSp(),
-                    layout.heightPx.toSp(),
-                    PlaceholderVerticalAlign.TextCenter,
+    val layout = computeInlineMathLayout(output.metrics, textSizePx, maxWidthPx)
+    val paint = output.painter(layout.fontSizePx)
+    return InlineTextContent(
+        with(density) {
+            Placeholder(
+                layout.widthPx.toSp(),
+                layout.heightPx.toSp(),
+                PlaceholderVerticalAlign.TextCenter,
+            )
+        },
+    ) {
+        Canvas(
+            Modifier.size(
+                    with(density) { layout.widthPx.toDp() },
+                    with(density) { layout.heightPx.toDp() },
                 )
-            },
+                .testTag("conversation_math_inline"),
         ) {
-            Canvas(
-                Modifier.size(
-                        with(density) { layout.widthPx.toDp() },
-                        with(density) { layout.heightPx.toDp() },
-                    )
-                    .testTag("conversation_math_inline"),
-            ) {
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.withTranslation(y = layout.topPx) { paint(this) }
-                }
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.withTranslation(y = layout.topPx) { paint(this) }
             }
         }
     }

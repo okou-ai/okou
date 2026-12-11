@@ -113,11 +113,7 @@ internal class MarkdownMathBlockParserFactory(source: String) : BlockParserFacto
                 start,
             )
         }
-        if (!line.substring(innerStart).isHorizontalSpace()) {
-            return if (line.indexOf(delimiter.close, innerStart) < 0)
-                mathBlock(MathFormula(raw, null), first, start)
-            else BlockStart.none()
-        }
+        if (!line.substring(innerStart).isHorizontalSpace()) return BlockStart.none()
 
         val containers =
             generateSequence<Node>(matchedBlockParser.matchedBlockParser.block) { it.parent }
@@ -147,7 +143,7 @@ internal class MarkdownMathBlockParserFactory(source: String) : BlockParserFacto
             if (!indented && next.startsNewMathOrCodeBlock(nonSpace.index)) break
             continued.append('\n').append(next, offset, next.length)
         }
-        return mathBlock(MathFormula(raw, null), first, start)
+        return BlockStart.none()
     }
 
     private fun mathBlock(formula: MathFormula, lastLine: Int, start: Int): BlockStart =
@@ -245,45 +241,167 @@ internal sealed interface QuotedMathPart {
     data class Formula(val formula: MathFormula, val displayMode: Boolean) : QuotedMathPart
 }
 
-private val quotedMathStart = Regex("""^ {0,3}(?:\\\[|\$\$)|\\\(""", RegexOption.MULTILINE)
-private val quotedBracketMath =
-    Regex(
-        """ {0,3}\\\[(?:([^\r\n]*?)\\\][ \t]*|[ \t]*\r?\n([\s\S]*?)^ {0,3}\\\][ \t]*)(?=\r?$)""",
-        RegexOption.MULTILINE,
-    )
-private val quotedDollarMath =
-    Regex(
-        """ {0,3}\$\$(?:([^\r\n]*?)\$\$[ \t]*|[ \t]*\r?\n([\s\S]*?)^ {0,3}\$\$[ \t]*)(?=\r?$)""",
-        RegexOption.MULTILINE,
-    )
-private val quotedInlineMath = Regex("""\\\(([^\r\n]*?)\\\)""")
-
 /** Feedback quotes are plain text with optional math, as on Web. */
 internal fun splitQuotedMath(text: String): List<QuotedMathPart> = buildList {
-    var offset = 0
-    for (start in quotedMathStart.findAll(text)) {
-        val index = start.range.first
-        if (index < offset || text.isEscaped(index)) continue
-        val syntax =
-            when (start.value.trimStart()) {
-                "\\[" -> quotedBracketMath
-                "$$" -> quotedDollarMath
-                else -> quotedInlineMath
+    var textOffset = 0
+    var cursor = 0
+    var atLineStart = true
+    var unclosedInlineEnd = -1
+
+    while (cursor < text.length) {
+        if (atLineStart) {
+            val lineEnd = text.lineEnd(cursor)
+            val display = matchQuotedDisplayMath(text, cursor, lineEnd)
+            if (display != null) {
+                if (display.source != null) {
+                    val before =
+                        text.substring(textOffset, cursor).removeSuffix("\n").removeSuffix("\r")
+                    if (before.isNotEmpty()) add(QuotedMathPart.Text(before))
+                    add(
+                        QuotedMathPart.Formula(
+                            MathFormula(text.substring(cursor, display.end), display.source),
+                            displayMode = true,
+                        ),
+                    )
+                    textOffset = text.nextLineStart(display.end)
+                }
+                cursor = text.nextLineStart(display.end)
+                atLineStart = true
+                continue
             }
-        val match = syntax.matchAt(text, index) ?: continue
-        val source =
-            renderableMathSource(match.groups[1]?.value ?: match.groups[2]?.value.orEmpty())
-                ?: continue
-        val display = syntax != quotedInlineMath
-        val before =
-            text.substring(offset, index).let {
-                if (display) it.removeSuffix("\n").removeSuffix("\r") else it
+            atLineStart = false
+        }
+
+        val ch = text[cursor]
+        if (ch == '\r' || ch == '\n') {
+            cursor = text.nextLineStart(cursor)
+            atLineStart = true
+            continue
+        }
+        if (ch == '\\' && text.startsWith("\\(", cursor) && !text.isEscaped(cursor)) {
+            if (cursor >= unclosedInlineEnd) {
+                val close = findInlineMathCloser(text, cursor + 2)
+                if (close >= 0) {
+                    val end = close + 2
+                    val source = renderableMathSource(text.substring(cursor + 2, close))
+                    if (source != null) {
+                        if (cursor > textOffset) {
+                            add(QuotedMathPart.Text(text.substring(textOffset, cursor)))
+                        }
+                        add(
+                            QuotedMathPart.Formula(
+                                MathFormula(text.substring(cursor, end), source),
+                                displayMode = false,
+                            ),
+                        )
+                        textOffset = end
+                    }
+                    cursor = end
+                    continue
+                }
+                unclosedInlineEnd = text.lineEnd(cursor + 2)
             }
-        if (before.isNotEmpty()) add(QuotedMathPart.Text(before))
-        add(QuotedMathPart.Formula(MathFormula(match.value, source), display))
-        offset = match.range.last + 1
-        if (display && text.getOrNull(offset) == '\r') offset++
-        if (display && text.getOrNull(offset) == '\n') offset++
+            cursor += 2
+            continue
+        }
+        cursor++
     }
-    if (offset < text.length) add(QuotedMathPart.Text(text.substring(offset)))
+    if (textOffset < text.length) add(QuotedMathPart.Text(text.substring(textOffset)))
 }
+
+private data class QuotedDisplayMatch(val end: Int, val source: String?)
+
+private fun matchQuotedDisplayMath(
+    text: String,
+    lineStart: Int,
+    lineEnd: Int,
+): QuotedDisplayMatch? {
+    val start = text.skipUpToThreeSpaces(lineStart, lineEnd) ?: return null
+    val delimiter = text.displayMathDelimiter(start) ?: return null
+    val innerStart = start + delimiter.open.length
+    val trimmedEnd = text.trimEndHorizontalSpace(innerStart, lineEnd)
+    val closing = trimmedEnd - delimiter.close.length
+    if (
+        closing >= innerStart &&
+            text.startsWith(delimiter.close, closing) &&
+            !text.isEscaped(closing)
+    ) {
+        return QuotedDisplayMatch(
+            lineEnd,
+            renderableMathSource(text.substring(innerStart, closing)),
+        )
+    }
+    if (!text.isHorizontalSpace(innerStart, lineEnd)) return null
+
+    val bodyStart = text.nextLineStart(lineEnd)
+    var pos = bodyStart
+    while (pos < text.length) {
+        val nextEnd = text.lineEnd(pos)
+        val nonSpace = text.skipUpToThreeSpaces(pos, nextEnd)
+        if (nonSpace != null) {
+            if (text.isDisplayCloser(delimiter.close, nonSpace, nextEnd)) {
+                val body = text.substring(bodyStart, pos).removeSuffix("\n").removeSuffix("\r")
+                return QuotedDisplayMatch(nextEnd, renderableMathSource(body))
+            }
+            if (text.displayMathDelimiter(nonSpace) != null) return null
+        }
+        pos = text.nextLineStart(nextEnd)
+    }
+    return null
+}
+
+private fun findInlineMathCloser(text: String, from: Int): Int {
+    var index = from
+    while (index < text.length) {
+        when (text[index]) {
+            '\r',
+            '\n' -> return -1
+            '\\' ->
+                when (text.getOrNull(index + 1)) {
+                    ')' -> return index
+                    '\\' -> index += 2
+                    else -> index++
+                }
+            else -> index++
+        }
+    }
+    return -1
+}
+
+private fun String.lineEnd(from: Int): Int {
+    var index = from
+    while (index < length && this[index] != '\r' && this[index] != '\n') index++
+    return index
+}
+
+private fun String.nextLineStart(index: Int): Int =
+    when {
+        index >= length -> length
+        this[index] == '\r' && getOrNull(index + 1) == '\n' -> index + 2
+        this[index] == '\r' || this[index] == '\n' -> index + 1
+        else -> index
+    }
+
+private fun String.skipUpToThreeSpaces(from: Int, end: Int): Int? {
+    var index = from
+    while (index < end && index - from < 3 && this[index] == ' ') index++
+    return index.takeIf { it < end && this[it] != ' ' && this[it] != '\t' }
+}
+
+private fun String.trimEndHorizontalSpace(from: Int, end: Int): Int {
+    var index = end
+    while (index > from && (this[index - 1] == ' ' || this[index - 1] == '\t')) index--
+    return index
+}
+
+private fun String.isHorizontalSpace(from: Int, end: Int): Boolean {
+    for (index in from until end) {
+        if (this[index] != ' ' && this[index] != '\t') return false
+    }
+    return true
+}
+
+private fun String.isDisplayCloser(close: String, offset: Int, lineEnd: Int): Boolean =
+    offset + close.length <= lineEnd &&
+        startsWith(close, offset) &&
+        isHorizontalSpace(offset + close.length, lineEnd)

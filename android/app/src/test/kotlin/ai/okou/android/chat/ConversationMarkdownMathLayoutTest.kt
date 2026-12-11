@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,9 +26,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -146,6 +149,87 @@ class ConversationMarkdownMathLayoutTest {
             assertTrue(scroll(90f, 0f))
         }
         compose.waitUntil(timeoutMillis = 5_000) { range.value() > 0f }
+    }
+
+    @Test
+    fun wideDisplayStartsAtLeftEdgeAndScrollsRightInRtlLayout() {
+        val renderer = FakeMath()
+        val raw = "\\[wide\\]"
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalConversationMathRenderer provides renderer,
+                ) {
+                    Box(Modifier.width(260.dp).testTag("rtl_container")) {
+                        HistoryMarkdown(
+                            raw,
+                            MaterialTheme.typography.bodyLarge,
+                            null,
+                            "reply",
+                            "reply",
+                        )
+                    }
+                }
+            }
+        }
+        val container = compose.onNodeWithTag("rtl_container").getUnclippedBoundsInRoot()
+        val block = compose.onNodeWithTag("conversation_math_block", useUnmergedTree = true)
+        block.assertIsDisplayed()
+        assertEquals(container.left.value, block.getUnclippedBoundsInRoot().left.value, 1f)
+        val scroller =
+            compose.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
+                useUnmergedTree = true,
+            )
+        val range =
+            scroller.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertFalse(range.reverseScrolling)
+        assertTrue(range.maxValue() > 0f)
+        scroller.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertTrue(scroll(90f, 0f))
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { range.value() > 0f }
+    }
+
+    @Test
+    fun inlineMathRendersPreCachedAndDelayedFormulasInOneParagraph() {
+        val release = CompletableDeferred<Unit>()
+        val renderer = FakeMath(release, cachedSources = setOf("second"))
+        val source = "\\(first\\) and \\(second\\)"
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    HistoryMarkdown(
+                        source,
+                        MaterialTheme.typography.bodyLarge,
+                        null,
+                        "reply",
+                        "reply",
+                    )
+                }
+            }
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { renderer.entered.isCompleted }
+        assertEquals(
+            1,
+            compose
+                .onAllNodesWithTag("conversation_math_inline", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .size,
+        )
+        compose.runOnIdle { release.complete(Unit) }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose
+                .onAllNodesWithTag("conversation_math_inline", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .size == 2
+        }
+        val formulas = compose.onAllNodesWithTag("conversation_math_inline", useUnmergedTree = true)
+        assertTrue(
+            formulas[0].getUnclippedBoundsInRoot().left <
+                formulas[1].getUnclippedBoundsInRoot().left,
+        )
     }
 
     @Test
@@ -288,19 +372,26 @@ class ConversationMarkdownMathLayoutTest {
             listOf(HistoryBlock(HistoryBlockKind.Text, source)),
         )
 
-    private class FakeMath(private val release: CompletableDeferred<Unit>? = null) :
-        ConversationMathRenderer {
+    private class FakeMath(
+        private val release: CompletableDeferred<Unit>? = null,
+        private val cachedSources: Set<String> = emptySet(),
+    ) : ConversationMathRenderer {
         val requests = mutableListOf<MathRenderRequest>()
         val entered = CompletableDeferred<MathRenderRequest>()
 
-        override fun cached(request: MathRenderRequest): MathRenderOutput? = null
+        override fun cached(request: MathRenderRequest): MathRenderOutput? =
+            if (request.source in cachedSources) ready(request) else null
 
         override suspend fun render(request: MathRenderRequest): MathRenderOutput {
             requests += request
             entered.complete(request)
             release?.await()
             if (request.source == "invalid") return MathRenderOutput.Unavailable
-            return MathRenderOutput.Ready(
+            return ready(request)
+        }
+
+        private fun ready(request: MathRenderRequest): MathRenderOutput.Ready =
+            MathRenderOutput.Ready(
                 MathDisplayMetrics(if (request.source == "wide") 30f else 1.2f, 0.8f, 0.2f),
             ) { size ->
                 val paint = Paint().apply { color = request.ink }
@@ -309,6 +400,5 @@ class ConversationMarkdownMathLayoutTest {
                 }
                 draw
             }
-        }
     }
 }

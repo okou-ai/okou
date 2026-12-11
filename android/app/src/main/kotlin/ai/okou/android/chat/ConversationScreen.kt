@@ -1152,15 +1152,20 @@ internal fun ConversationRoute(
                                     }
                                 }
                             is ConversationMessage -> {
-                                val beforeRichContentResize = {
-                                    if (
-                                        !awaitingFindPosition &&
-                                            position.canScrollBackward &&
-                                            !position.isScrollInProgress
-                                    ) {
-                                        position.keepReplyTop(entry.key)
+                                val entryKey = entry.key
+                                val awaitingFind by rememberUpdatedState(awaitingFindPosition)
+                                val beforeRichContentResize =
+                                    remember(position, entryKey) {
+                                        {
+                                            if (
+                                                !awaitingFind &&
+                                                    position.canScrollBackward &&
+                                                    !position.isScrollInProgress
+                                            ) {
+                                                position.keepReplyTop(entryKey)
+                                            }
+                                        }
                                     }
-                                }
                                 if (sharing != null && shareReady) {
                                     val message = entry.message
                                     CompositionLocalProvider(

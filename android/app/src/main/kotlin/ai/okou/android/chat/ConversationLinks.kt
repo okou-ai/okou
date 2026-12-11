@@ -208,15 +208,19 @@ internal fun ConversationLinkText(
             formulas.associateWith { MathRenderRequest(it.item, false, ink) }
         }
     val drawings = rememberMathRenderings(remember(requests) { requests.values.toSet() })
+    val density = LocalDensity.current
     BoxWithConstraints(modifier, propagateMinConstraints = true) {
         val fontSizePx = mathTextSizePx(style)
         val maxWidthPx = constraints.maxWidth.coerceAtLeast(1).toFloat()
-        val inline = buildMap {
-            for ((range, request) in requests) {
-                val drawing = drawings[request] ?: continue
-                put(range, inlineMathContent(drawing, fontSizePx, maxWidthPx))
+        val inline =
+            remember(requests, drawings, fontSizePx, maxWidthPx, density) {
+                buildMap {
+                    for ((range, request) in requests) {
+                        val drawing = drawings[request] ?: continue
+                        put(range, inlineMathContent(drawing, fontSizePx, maxWidthPx, density))
+                    }
+                }
             }
-        }
         ConversationFormattedText(text, style, key, actions, alignment = alignment, math = inline)
     }
 }
@@ -367,7 +371,10 @@ private fun ConversationFormattedText(
                 }
             }
         }
-    val inlineContent = if (math.isEmpty()) icons else icons + math.mapKeys { mathInlineId(it.key) }
+    val inlineContent =
+        remember(icons, math) {
+            if (math.isEmpty()) icons else icons + math.mapKeys { mathInlineId(it.key) }
+        }
     if (focus == null || actions == null) {
         Text(
             rendered,
