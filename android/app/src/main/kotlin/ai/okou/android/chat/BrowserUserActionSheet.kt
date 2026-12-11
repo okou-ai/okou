@@ -123,11 +123,11 @@ internal fun BrowserUserActionSheet(
             editor.problem == BrowserEditorProblem.InvalidValue ->
                 R.string.browser_input_invalid to true
             editor.problem == BrowserEditorProblem.CheckFailed ->
-                R.string.browser_input_preflight_failed to true
+                R.string.browser_input_preflight_failed to false
             editor.problem == BrowserEditorProblem.FileFailed ->
                 R.string.browser_input_files_failed to true
             entry.problem == BrowserActionProblem.ReadFailed ->
-                R.string.chat_remote_check_failed to true
+                R.string.chat_remote_check_failed to false
             form?.resetFields == true -> R.string.browser_input_fields_changed to false
             else -> null
         }
