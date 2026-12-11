@@ -4642,13 +4642,6 @@
       "when": 1796961576478,
       "tag": "1741_custom_connector_icons",
       "breakpoints": true
-    },
-    {
-      "idx": 1742,
-      "version": "7",
-      "when": 1796975333576,
-      "tag": "1742_clear_retired_computer_use_commands",
-      "breakpoints": true
     }
   ]
 }
