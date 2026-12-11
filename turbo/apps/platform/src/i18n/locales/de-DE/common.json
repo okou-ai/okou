@@ -2314,6 +2314,8 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} unzustellbar",
+        "bouncedCount_other": "{{count}} unzustellbar",
         "collapseAll": "Alle einklappen",
         "collapseEmail": "{{subject}} einklappen",
         "discard": "Verwerfen",

@@ -2314,6 +2314,8 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} वापस आया",
+        "bouncedCount_other": "{{count}} वापस आए",
         "collapseAll": "सभी समेटें",
         "collapseEmail": "{{subject}} समेटें",
         "discard": "हटाएँ",

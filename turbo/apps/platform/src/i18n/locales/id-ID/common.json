@@ -2305,6 +2305,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "{{count}} dikembalikan",
         "collapseAll": "Ciutkan semua",
         "collapseEmail": "Ciutkan {{subject}}",
         "discard": "Buang",

@@ -2305,6 +2305,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "配信失敗 {{count}} 通",
         "collapseAll": "すべて折りたたむ",
         "collapseEmail": "{{subject}} を折りたたむ",
         "discard": "破棄",

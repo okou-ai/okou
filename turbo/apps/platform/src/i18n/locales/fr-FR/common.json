@@ -2351,6 +2351,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_many": "{{count}} non remis",
+        "bouncedCount_one": "{{count}} non remis",
+        "bouncedCount_other": "{{count}} non remis",
         "collapseAll": "Tout réduire",
         "collapseEmail": "Réduire {{subject}}",
         "discard": "Supprimer",

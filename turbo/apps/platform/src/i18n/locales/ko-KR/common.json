@@ -2305,6 +2305,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "{{count}}통 반송됨",
         "collapseAll": "모두 접기",
         "collapseEmail": "{{subject}} 접기",
         "discard": "삭제",

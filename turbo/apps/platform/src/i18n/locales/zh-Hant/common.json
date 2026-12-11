@@ -2305,6 +2305,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
         "collapseEmail": "收合 {{subject}}",
         "discard": "捨棄",

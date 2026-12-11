@@ -80,13 +80,13 @@ function useBatchCardBadge(
   drafts: number,
   queued: number,
   sent: number,
-  bounced: boolean,
+  bounced: number,
 ): {
   readonly badge: string | null;
   readonly badgeStatus: "bounced" | "sent" | "queued" | "draft";
 } {
   const { t } = useTranslation();
-  if (bounced && count === 1) {
+  if (bounced > 0 && count === 1) {
     return {
       badge: t(($) => {
         return $.chat.mail.status.bounced;
@@ -153,7 +153,7 @@ function useBatchCardLabels(
   });
   const title = resolved?.title ?? preview?.title ?? reviewLabel;
   const count = resolved?.mailDraftIds.length ?? preview?.count;
-  const { drafts = 0, queued = 0, sent = 0, bounced = false } = preview ?? {};
+  const { drafts = 0, queued = 0, sent = 0, bounced = 0 } = preview ?? {};
   const { badge, badgeStatus } = useBatchCardBadge(
     count,
     drafts,
@@ -161,7 +161,7 @@ function useBatchCardLabels(
     sent,
     bounced,
   );
-  const description = [
+  const progress = [
     count !== undefined &&
       t(
         ($) => {
@@ -189,7 +189,28 @@ function useBatchCardLabels(
   ]
     .filter(Boolean)
     .join(" · ");
-  return { reviewLabel, title, description, badgeStatus, badge };
+  // A multi-email batch keeps one status badge; its bounces join the
+  // progress line instead of a second badge. A one-email batch already says
+  // Bounced in its badge.
+  const bouncedCount =
+    bounced > 0 && count !== undefined && count > 1
+      ? t(
+          ($) => {
+            return $.chat.mail.batch.bouncedCount;
+          },
+          { count: bounced },
+        )
+      : null;
+  const description = [progress, bouncedCount].filter(Boolean).join(" · ");
+  return {
+    reviewLabel,
+    title,
+    progress,
+    bouncedCount,
+    description,
+    badgeStatus,
+    badge,
+  };
 }
 
 function MailDraftBatchCardContent({
@@ -201,27 +222,25 @@ function MailDraftBatchCardContent({
   readonly resolved: MailDraftBatchSignals | undefined;
   readonly preview: MailDraftBatchCardPreview | undefined;
 }) {
-  const { t } = useTranslation();
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === resolved;
-  const { reviewLabel, title, description, badgeStatus, badge } =
-    useBatchCardLabels(resolved, preview);
-  const bouncedLabel =
-    preview && preview.count > 1 && preview.bounced
-      ? t(($) => {
-          return $.chat.mail.status.bounced;
-        })
-      : null;
+  const {
+    reviewLabel,
+    title,
+    progress,
+    bouncedCount,
+    description,
+    badgeStatus,
+    badge,
+  } = useBatchCardLabels(resolved, preview);
   return (
     <button
       type="button"
       disabled={!resolved && !preview}
       aria-busy={!resolved}
       aria-label={reviewLabel}
-      aria-description={[title, description, badge, bouncedLabel]
-        .filter(Boolean)
-        .join(" · ")}
+      aria-description={[title, description, badge].filter(Boolean).join(" · ")}
       onClick={() => {
         detach(open(link, signal), Reason.DomCallback);
       }}
@@ -251,7 +270,15 @@ function MailDraftBatchCardContent({
         </span>
         {description ? (
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-            {description}
+            {progress}
+            {bouncedCount ? (
+              <>
+                {progress ? " · " : null}
+                <span className="text-destructive dark:text-red-300">
+                  {bouncedCount}
+                </span>
+              </>
+            ) : null}
           </span>
         ) : (
           <span
@@ -272,11 +299,6 @@ function MailDraftBatchCardContent({
         ) : badge ? (
           <MailDraftStatusBadge status={badgeStatus}>
             {badge}
-          </MailDraftStatusBadge>
-        ) : null}
-        {bouncedLabel ? (
-          <MailDraftStatusBadge status="bounced">
-            {bouncedLabel}
           </MailDraftStatusBadge>
         ) : null}
         <ChevronRight size={16} className="shrink-0" />

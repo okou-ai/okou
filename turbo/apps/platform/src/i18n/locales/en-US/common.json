@@ -2314,6 +2314,8 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} bounced",
+        "bouncedCount_other": "{{count}} bounced",
         "collapseAll": "Collapse all",
         "collapseEmail": "Collapse {{subject}}",
         "discard": "Discard",
