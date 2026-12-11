@@ -136,7 +136,7 @@ function textDetail(id: string, title: string): ArtifactDetail {
   };
 }
 
-test("The enabled Library defaults to the All category in grid view and supports a sortable list without opening a preview", async () => {
+test("The Library defaults to the All category in grid view and supports a sortable list without opening a preview", async () => {
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     expect(query).toStrictEqual({
       limit: 60,
@@ -157,7 +157,7 @@ test("The enabled Library defaults to the All category in grid view and supports
     });
   });
 
-  await setupLibraryPage();
+  await setupPage({ context, path: "/artifacts" });
 
   await expect(
     findArtifactAction("legacy-plan.txt"),
@@ -295,41 +295,35 @@ test("The view chooser keeps exactly one checked choice through clicks and arrow
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 
-test.each([undefined, false])(
-  "The default or disabled Library switch (%s) keeps the Presentation gallery",
-  async (enabled) => {
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      expect(query).toStrictEqual({ limit: 60, kind: "presentation" });
-      return respond(200, {
-        artifacts: [
-          artifact({ kind: "presentation", title: "Existing launch deck" }),
-        ],
-        nextCursor: null,
-      });
+test("A disabled Library switch keeps the Presentation gallery", async () => {
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    expect(query).toStrictEqual({ limit: 60, kind: "presentation" });
+    return respond(200, {
+      artifacts: [
+        artifact({ kind: "presentation", title: "Existing launch deck" }),
+      ],
+      nextCursor: null,
     });
+  });
 
-    await setupPage({
-      context,
-      path: "/artifacts",
-      featureSwitches:
-        enabled === undefined
-          ? undefined
-          : { [FeatureSwitchKey.ArtifactLibrary]: enabled },
-    });
+  await setupPage({
+    context,
+    path: "/artifacts",
+    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: false },
+  });
 
-    await expect(
-      findArtifactAction("Existing launch deck"),
-    ).resolves.toBeInTheDocument();
-    expect(getButtonByName("Show presentation artifacts")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByLabelText("Artifact kind filters")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("searchbox", { name: "Search artifacts" }),
-    ).not.toBeInTheDocument();
-  },
-);
+  await expect(
+    findArtifactAction("Existing launch deck"),
+  ).resolves.toBeInTheDocument();
+  expect(getButtonByName("Show presentation artifacts")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByLabelText("Artifact kind filters")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("searchbox", { name: "Search artifacts" }),
+  ).not.toBeInTheDocument();
+});
 
 test("Search debounces to the latest keyword and finds matches outside the loaded page", async () => {
   const searchQueries: ArtifactCatalogListQuery[] = [];

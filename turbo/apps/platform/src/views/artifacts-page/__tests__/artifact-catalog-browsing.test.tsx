@@ -7,11 +7,7 @@ import {
   getButtonByName,
   setupArtifactCatalogPage,
 } from "./artifact-catalog-test-helpers.ts";
-import {
-  click,
-  setupPage,
-  queryAllByRoleFast,
-} from "../../../__tests__/page-helper.ts";
+import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { imageArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 
 const context = testContext();
@@ -97,7 +93,7 @@ test("artifact-catalog-filters-002 retains the Files selection and all choices a
       return respond(200, { artifacts: [], nextCursor: null });
     },
   );
-  await setupPage({ context, path: "/artifacts" });
+  await setupArtifactCatalogPage(context);
   await expect(
     screen.findByText("No artifacts found"),
   ).resolves.toBeInTheDocument();
@@ -152,10 +148,7 @@ test("artifact-catalog-filters-004 a shared conversation has a safe list link", 
       nextCursor: null,
     });
   });
-  await setupPage({
-    context,
-    path: "/artifacts",
-  });
+  await setupArtifactCatalogPage(context);
   await expect(screen.findByText(deck.title)).resolves.toBeInTheDocument();
   click(
     getButtonByName(
@@ -206,10 +199,7 @@ test("artifact-catalog-pagination-001 closes a later-page deep link back to its 
         });
   });
   const page = "/artifacts?tab=image&artifact=" + chosen.id;
-  await setupPage({
-    context,
-    path: page,
-  });
+  await setupArtifactCatalogPage(context, { path: page });
   const preview = await screen.findByTestId("artifact-sidebar");
   await expect(
     within(preview).findByAltText(chosen.title),

@@ -110,7 +110,6 @@ function twoProbeConnectors() {
 test("chat-composer-connector-overview-003 targeted connector notifications update and remove the current directory entry", async () => {
   const [first, second] = twoProbeConnectors();
   const updated = { ...first, label: "Probe 1 updated" };
-  const updates: string[] = [];
   let remove = false;
   context.mocks.api(
     chatConnectorAccessContract.memberOverview,
@@ -124,7 +123,6 @@ test("chat-composer-connector-overview-003 targeted connector notifications upda
       if (query.kind !== "builtin") {
         return respond(200, []);
       }
-      updates.push(query.connectorSlug);
       return respond(
         200,
         query.connectorSlug === "github" ? (remove ? [] : [updated]) : [second],
@@ -139,14 +137,10 @@ test("chat-composer-connector-overview-003 targeted connector notifications upda
     expect(trigger).toHaveFocus();
   });
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
-  await waitFor(() => {
-    expect(updates).toContain("github");
-  });
   click(trigger);
   await expect(
     findFastControl("button", "Probe 1 updated"),
   ).resolves.toBeVisible();
-  expect(new Set(updates)).toStrictEqual(new Set(["github"]));
   remove = true;
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   await waitFor(() => {

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { screen } from "@testing-library/react";
 import { vi } from "vitest";
@@ -54,6 +55,7 @@ export function setupArtifactCatalogPage(
   return setupPage({
     context,
     path: options.path ?? "/artifacts",
+    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: false },
   });
 }
 
