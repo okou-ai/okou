@@ -763,6 +763,9 @@ class BankingActionModelTest {
                 assertTrue(model.state.value.failed)
                 assertEquals(setOf(BANK_ACCOUNT), model.state.value.activeGrantAccountIds)
                 assertTrue(model.state.value.matches(bankingRequest))
+                assertFalse(
+                    model.state.value.matches(bankingRequest.copy(reason = "Review tax records")),
+                )
                 store.clear()
             }
         } finally {

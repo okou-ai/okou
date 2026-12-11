@@ -402,6 +402,38 @@ class BankingActionCardTest {
     }
 
     @Test
+    fun cardAndSheetShowAccountCountAndExpiryOnlyForTheRequestedPurpose() {
+        BankingApiFixture().use { api ->
+            val status = bankingStatusFixture(granted = true)
+            api.status = status.copy(grant = status.grant!!.copy(purpose = "Review tax records"))
+            val store = ViewModelStore()
+            val activeCount = hasText("Accounts with access: 1")
+            val expires = hasText("Expires ", substring = true)
+            val inSheet = hasAnyAncestor(isDialog())
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNode(activeCount).assertDoesNotExist()
+                compose.onNode(expires).assertDoesNotExist()
+                compose.onNodeWithText("Select accounts").performClick()
+                compose.onNodeWithText("Allow access").assertIsEnabled()
+                compose.onNode(activeCount and inSheet).assertDoesNotExist()
+                compose.onNode(expires and inSheet).assertDoesNotExist()
+
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Continue") and inSheet, 5_000)
+                compose.onNode(activeCount and inSheet).assertIsDisplayed()
+                compose.onNode(expires and inSheet).assertIsDisplayed()
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNode(activeCount).assertIsDisplayed()
+                compose.onNode(expires).assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
     fun sentFollowupShowsOnlyManageAndCountsOnlyHealthyGrantedAccounts() {
         BankingApiFixture().use { api ->
             val base = bankingStatusFixture(granted = true, repair = true)
