@@ -58,4 +58,5 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   StrictModelProviderFirewall = "strictModelProviderFirewall",
   MarkdownTableReader = "markdownTableReader",
+  RunEstimate = "runEstimate",
 }

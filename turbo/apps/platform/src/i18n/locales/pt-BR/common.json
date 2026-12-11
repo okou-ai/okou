@@ -2671,6 +2671,11 @@
         "secondsShort_many": "{{count}} s",
         "secondsShort_other": "{{count}} s"
       },
+      "estimate": {
+        "credits": "cerca de {{credits}} créditos",
+        "duration": "previsão de cerca de {{duration}}",
+        "takingLonger": "Desta vez há bastante conteúdo e estamos caprichando. Obrigado pela paciência."
+      },
       "expandWorkHistory": "Expandir histórico de trabalho",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Modo rápido desativado",

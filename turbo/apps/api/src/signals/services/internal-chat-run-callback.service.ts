@@ -104,6 +104,7 @@ import {
   generateChatNotificationSummary,
   generateAndPersistChatThreadTitle$,
 } from "./chat-title.service";
+import { estimateLaunchedRun$ } from "./run-estimate.service";
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
 import type { FeishuDeliveryTarget } from "./feishu-chat-callback-payload";
 import {
@@ -1261,6 +1262,19 @@ export const recordQueuedPromptRunLaunch$ = command(
           integrationContext: args.integrationContext,
           includePriorRounds: true,
           titled: args.titled,
+        },
+        signal,
+      ),
+    );
+    waitUntil(
+      set(
+        estimateLaunchedRun$,
+        {
+          runId,
+          threadId,
+          userId,
+          orgId: args.orgId,
+          prompt: args.prompt,
         },
         signal,
       ),

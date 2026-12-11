@@ -2594,6 +2594,11 @@
         "secondsShort_one": "{{count}} 秒",
         "secondsShort_other": "{{count}} 秒"
       },
+      "estimate": {
+        "credits": "约 {{credits}} 积分",
+        "duration": "预计约 {{duration}}",
+        "takingLonger": "这次内容比较多，正在认真打磨，请再稍等一下"
+      },
       "expandWorkHistory": "展开工作记录",
       "fastModelName": "{{model}}快速模式",
       "fastModeOff": "快速模式已关闭",

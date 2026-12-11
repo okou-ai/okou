@@ -9,6 +9,7 @@ import type {
   chatThreadComputerUseHostContract as OriginalChatThreadComputerUseHostContract,
   chatThreadConnectorSelectionContract as OriginalChatThreadConnectorSelectionContract,
   chatThreadDraftContract as OriginalChatThreadDraftContract,
+  chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
   chatThreadMarkAllReadContract as OriginalChatThreadMarkAllReadContract,
   chatThreadMarkReadContract as OriginalChatThreadMarkReadContract,
@@ -202,6 +203,22 @@ export const chatThreadDraftContract: ClientDescriptor<
       204: true,
       400: true,
       401: true,
+      404: true,
+    },
+  },
+};
+
+export const chatThreadEstimatesContract: ClientDescriptor<
+  typeof OriginalChatThreadEstimatesContract
+> = {
+  read: {
+    method: "POST",
+    path: "/api/chat-threads/:id/estimates",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
       404: true,
     },
   },

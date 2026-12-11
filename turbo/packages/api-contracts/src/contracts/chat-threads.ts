@@ -620,6 +620,36 @@ export const chatThreadUsageContract = c.router({
   },
 });
 
+export const chatThreadRunEstimateSchema = object({
+  runId: uuid(),
+  kind: zEnum(["presentation", "document", "report", "website"]),
+  pages: number().int().positive().nullable(),
+  images: number().int().nonnegative(),
+  estimatedSeconds: number().int().positive(),
+  estimatedCredits: number().int().nonnegative(),
+});
+export type ChatThreadRunEstimate = zInfer<typeof chatThreadRunEstimateSchema>;
+
+export const chatThreadEstimatesContract = c.router({
+  read: {
+    method: "POST",
+    path: "/api/chat-threads/:id/estimates",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({
+      runIds: array(uuid()).min(1).max(CHAT_THREAD_USAGE_RUN_LIMIT),
+    }),
+    responses: {
+      200: object({ runs: array(chatThreadRunEstimateSchema) }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read duration and credit estimates for runs in a private chat thread",
+  },
+});
+
 export const chatThreadByIdContract = c.router({
   get: {
     method: "GET",

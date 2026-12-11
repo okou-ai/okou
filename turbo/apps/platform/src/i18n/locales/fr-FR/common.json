@@ -2671,6 +2671,11 @@
         "secondsShort_many": "{{count}} s",
         "secondsShort_other": "{{count}} s"
       },
+      "estimate": {
+        "credits": "environ {{credits}} crédits",
+        "duration": "environ {{duration}} prévues",
+        "takingLonger": "Il y a beaucoup de contenu cette fois, nous le peaufinons avec soin. Merci de votre patience."
+      },
       "expandWorkHistory": "Développer l'historique du travail",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Mode rapide désactivé",

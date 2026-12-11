@@ -2615,6 +2615,11 @@
         "secondsShort_one": "{{count}} sec",
         "secondsShort_other": "{{count}} sec"
       },
+      "estimate": {
+        "credits": "about {{credits}} credits",
+        "duration": "about {{duration}} expected",
+        "takingLonger": "This one has a lot in it, and we're polishing it carefully. Thanks for your patience."
+      },
       "expandWorkHistory": "Expand work history",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Fast mode off",
