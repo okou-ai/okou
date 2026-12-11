@@ -25,7 +25,7 @@ test("requires the cron credential for the ordinary background-job operator", as
 test("rejects retired source-preparation requests instead of running unrelated jobs", async () => {
   mockEnv("CRON_SECRET", "background-jobs-operator-secret");
   const response = await request(
-    "/api/cron/process-background-jobs?marketingRewardsOnly=true&maxRewardEvents=25",
+    "/api/cron/process-background-jobs?maxRewardEvents=25",
     {
       headers: { authorization: "Bearer background-jobs-operator-secret" },
     },
