@@ -9,11 +9,11 @@ import type {
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract as OriginalCronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract as OriginalCronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
@@ -138,19 +138,6 @@ export const cronCompactUsageEventsContract: ClientDescriptor<
   },
 };
 
-export const cronComputerUseScreenshotCleanupContract: ClientDescriptor<
-  typeof OriginalCronComputerUseScreenshotCleanupContract
-> = {
-  cleanup: {
-    method: "GET",
-    path: "/api/cron/computer-use-screenshot-cleanup",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
 export const cronConnectorCatalogContract: ClientDescriptor<
   typeof OriginalCronConnectorCatalogContract
 > = {
@@ -200,6 +187,19 @@ export const cronMonitorChatEventQueueContract: ClientDescriptor<
       200: true,
       401: true,
       500: true,
+    },
+  },
+};
+
+export const cronPhoneUseCleanupContract: ClientDescriptor<
+  typeof OriginalCronPhoneUseCleanupContract
+> = {
+  cleanup: {
+    method: "GET",
+    path: "/api/cron/phone-use-cleanup",
+    statuses: {
+      200: true,
+      401: true,
     },
   },
 };

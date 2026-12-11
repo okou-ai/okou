@@ -1,5 +1,6 @@
 import type { Data, Element, ElementContent, Root, RootContent } from "hast";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
+import markedFootnote from "marked-footnote";
 import { normalizeUri } from "micromark-util-sanitize-uri";
 import rehypeAttrs from "rehype-attr";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
@@ -34,6 +35,8 @@ declare module "hast" {
     colorPreview?: string;
     /** Set by `rehypeMermaid`: the diagram a placeholder stands for. */
     mermaid?: { code: string };
+    /** Only closed, explicitly enabled html-preview fences create this marker. */
+    htmlPreview?: { html: string };
     /** The viewing Chat for a table's cloud export. */
     tableExportThreadId?: string;
   }
@@ -59,6 +62,7 @@ interface MarkdownParseOptions {
   readonly escapeHtml?: boolean;
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
+  readonly footnotes?: boolean;
   /**
    * Replace closed ```mermaid fences with diagram marker nodes. Only surfaces
    * whose trees are prepared by a command enable this — the command resolves
@@ -66,6 +70,7 @@ interface MarkdownParseOptions {
    * code blocks.
    */
   readonly mermaid?: boolean;
+  readonly htmlPreview?: boolean;
   /**
    * Cards already registered for this document, keyed by slot URL. A paragraph
    * consisting of a single link whose href resolves here becomes the card; a
@@ -163,20 +168,33 @@ function isClosedFence(raw: string): boolean {
   );
 }
 
-function createMarkedRenderer(options: MarkdownParseOptions): Renderer {
+function createMarkedRenderer(
+  options: MarkdownParseOptions,
+  htmlBlocks: Map<string, string>,
+): Renderer {
   const renderer = new Renderer();
   if (options.escapeHtml) {
     renderer.html = (token) => {
       return escapeHtmlTags(token.text.replace(/&/g, "&amp;"));
     };
   }
-  if (!options.mermaid) {
+  if (!options.mermaid && !options.htmlPreview) {
     return renderer;
   }
   const renderCode = renderer.code.bind(renderer);
   renderer.code = (token) => {
+    if (
+      options.htmlPreview &&
+      token.lang?.trim() === "html-preview" &&
+      isClosedFence(token.raw)
+    ) {
+      // A per-parse opaque slot prevents authored HTML from forging a block.
+      const slot = crypto.randomUUID();
+      htmlBlocks.set(slot, token.text);
+      return `<div data-okou-html-preview="${slot}"></div>`;
+    }
     const html = renderCode(token);
-    if (!isMermaidCodeToken(token)) {
+    if (!options.mermaid || !isMermaidCodeToken(token)) {
       return html;
     }
     if (!html.startsWith("<pre>")) {
@@ -441,6 +459,163 @@ function rehypePlugins(options: MarkdownParseOptions): PluggableList {
   ];
 }
 
+function isTableRow(node: ElementContent): node is Element {
+  return node.type === "element" && node.tagName === "tr";
+}
+
+function isTableCell(node: ElementContent): node is Element {
+  return (
+    node.type === "element" && (node.tagName === "th" || node.tagName === "td")
+  );
+}
+
+interface TableSection {
+  readonly header: boolean;
+  readonly rows: Element[];
+}
+
+function collectTableSections(table: Element): TableSection[] {
+  const sections: TableSection[] = [];
+  let looseRows: Element[] = [];
+  const flushLooseRows = () => {
+    if (looseRows.length > 0) {
+      sections.push({ header: false, rows: looseRows });
+      looseRows = [];
+    }
+  };
+  for (const child of table.children) {
+    if (child.type !== "element") {
+      continue;
+    }
+    if (child.tagName === "tr") {
+      looseRows.push(child);
+    } else if (
+      child.tagName === "thead" ||
+      child.tagName === "tbody" ||
+      child.tagName === "tfoot"
+    ) {
+      flushLooseRows();
+      sections.push({
+        header: child.tagName === "thead",
+        rows: child.children.filter(isTableRow),
+      });
+    }
+  }
+  flushLooseRows();
+  return sections;
+}
+
+function isColumnHeaderRow(section: TableSection, cells: Element[]): boolean {
+  return (
+    section.header ||
+    (cells.length > 0 &&
+      cells.every((cell) => {
+        const scope = String(cell.properties.scope ?? "").toLowerCase();
+        return cell.tagName === "th" && scope !== "row" && scope !== "rowgroup";
+      }))
+  );
+}
+
+function cellSpans(
+  cell: Element,
+  remainingRows: number,
+): { colSpan: number; rowSpan: number } {
+  const colSpan = Math.min(
+    1000,
+    Math.max(1, Math.trunc(Number(cell.properties.colSpan)) || 1),
+  );
+  const rawRowSpan = Number(cell.properties.rowSpan ?? 1);
+  const rowSpan =
+    rawRowSpan === 0
+      ? remainingRows
+      : Math.min(65_534, Math.max(1, Math.trunc(rawRowSpan) || 1));
+  return { colSpan, rowSpan };
+}
+
+function recordHeaderLabel(
+  cell: Element,
+  column: number,
+  colSpan: number,
+  headers: string[],
+): void {
+  const label = collectText(cell).replace(/\s+/gu, " ").trim();
+  if (label === "") {
+    return;
+  }
+  for (let offset = 0; offset < colSpan; offset++) {
+    headers[column + offset] = label;
+  }
+}
+
+function stampColumnLabel(
+  cell: Element,
+  column: number,
+  headers: readonly string[],
+): void {
+  const label = column > 0 ? headers[column] : undefined;
+  if (label !== undefined && label !== "") {
+    cell.properties.dataColumnLabel = label;
+  }
+}
+
+/**
+ * Walks one row, skipping columns still covered by earlier rowspans, and
+ * returns the rowspan coverage carried into the next row.
+ */
+function annotateTableRow(
+  cells: Element[],
+  headerRow: boolean,
+  remainingRows: number,
+  rowSpans: readonly number[],
+  headers: string[],
+): number[] {
+  const nextRowSpans = [...rowSpans];
+  let column = 0;
+  for (const cell of cells) {
+    while ((nextRowSpans[column] ?? 0) > 0) {
+      column++;
+    }
+    const { colSpan, rowSpan } = cellSpans(cell, remainingRows);
+    if (headerRow) {
+      recordHeaderLabel(cell, column, colSpan, headers);
+    } else {
+      stampColumnLabel(cell, column, headers);
+    }
+    for (let offset = 0; offset < colSpan; offset++) {
+      nextRowSpans[column + offset] = Math.max(
+        nextRowSpans[column + offset] ?? 0,
+        rowSpan,
+      );
+    }
+    column += colSpan;
+  }
+  return nextRowSpans.map((remaining) => {
+    return Math.max(0, remaining - 1);
+  });
+}
+
+/**
+ * Stamps each non-primary body cell with its column header label so CSS-only
+ * bullet-list rendering can display `<header>: <value>` without touching React
+ * children or duplicating DOM nodes.
+ */
+function annotateTableColumnLabels(table: Element): void {
+  const headers: string[] = [];
+  for (const section of collectTableSections(table)) {
+    let rowSpans: number[] = [];
+    for (const [rowIndex, row] of section.rows.entries()) {
+      const cells = row.children.filter(isTableCell);
+      rowSpans = annotateTableRow(
+        cells,
+        isColumnHeaderRow(section, cells),
+        section.rows.length - rowIndex,
+        rowSpans,
+        headers,
+      );
+    }
+  }
+}
+
 /**
  * `react-markdown` ran this over the tree after the rehype chain, before
  * handing it to `hast-util-to-jsx-runtime`. It drops elements whose tag name
@@ -454,6 +629,7 @@ function postProcess(
   tree: Root,
   tableExportThreadId: string | undefined,
 ): Root {
+  const tables: Element[] = [];
   visit(tree, (node, index, parent) => {
     // Authored link/image titles and raw HTML must not reintroduce browser hints.
     // Iframe titles identify embedded documents to assistive technology.
@@ -461,15 +637,20 @@ function postProcess(
       delete node.properties.title;
     }
     if (node.type === "element") {
-      if (node.tagName === "table" && tableExportThreadId !== undefined) {
-        node.data = { ...node.data, tableExportThreadId };
+      if (node.tagName === "table") {
+        tables.push(node);
+        if (tableExportThreadId !== undefined) {
+          node.data = { ...node.data, tableExportThreadId };
+        }
       }
-      // Authored markup cannot impersonate transcript or feedback-source scopes.
+      // Authored markup cannot impersonate transcript, feedback-source, or
+      // table-column-label metadata.
       for (const property of Object.keys(node.properties)) {
         const normalized = property.replaceAll("-", "").toLowerCase();
         if (
           normalized === "datachatthreadcontainerid" ||
           normalized === "datachatscrollanchoreventid" ||
+          normalized === "datacolumnlabel" ||
           normalized.startsWith("datafeedbacksource")
         ) {
           delete node.properties[property];
@@ -491,6 +672,9 @@ function postProcess(
     }
     return undefined;
   });
+  for (const table of tables) {
+    annotateTableColumnLabels(table);
+  }
   return tree;
 }
 
@@ -499,15 +683,26 @@ export function parseMarkdownTree(
   options: MarkdownParseOptions,
 ): Root {
   const math = options.math ? createMarkdownMathContext() : undefined;
+  const htmlBlocks = new Map<string, string>();
   // Tiptap registers editor-only tokenizers on the global marked instance.
   // Keep display parsing independent of which editors have been opened.
   const parser = math ? new Marked(math.extension) : new Marked();
+  if (options.footnotes) {
+    parser.use(
+      markedFootnote({
+        // Multiple messages and document previews can share the same labels.
+        prefixId: `footnote-${crypto.randomUUID()}-`,
+        // Labels are authored Markdown, not safe HTML attribute content.
+        backRefLabel: "Back to reference",
+      }),
+    );
+  }
   parser.use(createCjkEmphasisExtension({ math: options.math === true }));
   const html = parser.parse(source, {
     async: false,
     renderer:
-      options.mermaid || options.escapeHtml
-        ? createMarkedRenderer(options)
+      options.mermaid || options.escapeHtml || options.htmlPreview
+        ? createMarkedRenderer(options, htmlBlocks)
         : null,
   });
   const tree: Root = {
@@ -516,6 +711,15 @@ export function parseMarkdownTree(
   };
   const processor = unified().use(rehypeRaw).use(rehypePlugins(options));
   const parsed = processor.runSync(tree, source);
+  visit(parsed, "element", (node) => {
+    const slot = node.properties.dataOkouHtmlPreview;
+    delete node.properties.dataOkouHtmlPreview;
+    const html = typeof slot === "string" ? htmlBlocks.get(slot) : undefined;
+    if (html !== undefined) {
+      node.data = { ...node.data, htmlPreview: { html } };
+      node.children = [];
+    }
+  });
   math?.embed(parsed);
   return postProcess(parsed, options.tableExportThreadId);
 }

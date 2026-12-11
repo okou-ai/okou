@@ -941,6 +941,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
         compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched workflow")
         val title = compose.onNodeWithText("No matching workflows").assertIsDisplayed()
+        compose.onNodeWithTag("workflow_create").assertDoesNotExist()
         val clear = compose.onNodeWithText("Clear search").assertIsEnabled()
         val tab = compose.onNodeWithTag("search_type_Workflows").getUnclippedBoundsInRoot()
         val titleBounds = title.getUnclippedBoundsInRoot()
@@ -958,6 +959,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
         clear.performClick()
         compose.onNodeWithTag(rowTag).assertIsDisplayed()
+        compose.onNodeWithTag("workflow_create").assertIsDisplayed()
     }
 
     @Test
@@ -2993,4 +2995,136 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             compose.onNodeWithTag("workflow_detail_title").getUnclippedBoundsInRoot(),
         )
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun keywordEmptyStatesAlignAcrossWorkspaceSearchCategories() {
+        ArtifactApiFixture(app.fixture.chats).apply { install() }
+        app.gate.countDown()
+        waitFor("Personal chat")
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched-item")
+
+        fun emptyArtBounds(tabTag: String, title: String) =
+            compose
+                .also {
+                    it.onNodeWithTag(tabTag).performScrollTo().performClick()
+                    waitFor(title)
+                }
+                .onNodeWithTag("content-empty-illustration")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+
+        val chats = emptyArtBounds("search_type_Chats", "No matching chats")
+        val messages = emptyArtBounds("search_type_Messages", "No matching messages")
+        val artifacts = emptyArtBounds("search_type_Artifacts", "No matching artifacts")
+        val workflows = emptyArtBounds("search_type_Workflows", "No matching workflows")
+        compose.onNodeWithTag("workflow_create").assertDoesNotExist()
+        val connectors = emptyArtBounds("search_type_Connectors", "No matching connectors")
+
+        for (bounds in listOf(messages, artifacts, workflows, connectors)) {
+            assertEquals(chats.top.value, bounds.top.value, 1f)
+            assertEquals(chats.bottom.value, bounds.bottom.value, 1f)
+            assertEquals(chats.left.value, bounds.left.value, 1f)
+            assertEquals(chats.right.value, bounds.right.value, 1f)
+        }
+
+        // Clearing search into another headerless empty catalog keeps the illustration anchored.
+        compose.onNodeWithTag("connector_filter").performClick()
+        compose.onNode(hasText("Connected only") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("connector_filter").performClick()
+        compose.onNode(hasText("Email") and hasAnyAncestor(isPopup())).performClick()
+        waitFor("No matching connectors")
+        compose.onNodeWithText("Clear search").performClick()
+        waitFor("No connectors in this category")
+        val clearedConnectors =
+            compose
+                .onNodeWithTag("content-empty-illustration")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(connectors.top.value, clearedConnectors.top.value, 1f)
+        assertEquals(connectors.bottom.value, clearedConnectors.bottom.value, 1f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun keywordNoMatchHidesWorkflowCreateErrorUntilSearchIsCleared() {
+        app.gate.countDown()
+        app.fixture.disconnectDraftRead = true
+        openWorkflowsHub()
+        waitForTag("workflow_row_$WORKFLOW_RELEASE")
+
+        val error = app.getString(R.string.workflow_draft_unavailable)
+        compose.onNodeWithTag("workflow_create").performClick()
+        waitFor(error)
+
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched-item")
+        waitFor("No matching workflows")
+        compose.onNodeWithTag("workflow_create").assertDoesNotExist()
+        compose.onNodeWithText(error).assertDoesNotExist()
+        val workflowArt =
+            compose
+                .onNodeWithTag("content-empty-illustration")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        waitFor("No matching connectors")
+        val connectorArt =
+            compose
+                .onNodeWithTag("content-empty-illustration")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(connectorArt.top.value, workflowArt.top.value, 1f)
+        assertEquals(connectorArt.bottom.value, workflowArt.bottom.value, 1f)
+
+        compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
+        waitFor("No matching workflows")
+        compose.onNodeWithText("Clear search").performClick()
+        waitForTag("workflow_row_$WORKFLOW_RELEASE")
+        compose.onNodeWithTag("workflow_create").assertIsDisplayed()
+        compose.onNodeWithText(error).assertIsDisplayed()
+    }
+
+    @Test
+    fun returningFromWorkflowCreationToNoMatchesFallsBackWithoutStealingSearchFocus() =
+        withHardwareKeyboard {
+            openWorkflowsHub()
+            app.gate.countDown()
+            waitForTag("workflow_row_$WORKFLOW_RELEASE")
+
+            val query = compose.onNodeWithTag("chat_search_query")
+            query.performTextInput("checklist")
+            compose.onNodeWithText(app.fixture.sharedTitle).assertDoesNotExist()
+            compose.onNodeWithTag("workflow_create").pressEnter()
+            waitForTag("message_input")
+
+            app.fixture.releaseInCatalog = false
+            val workflows = compose.runOnIdle {
+                checkNotNull(
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready
+                        ?.workflows,
+                )
+            }
+            compose.runOnIdle { workflows.searchVisibilityChanged(true) }
+            compose.waitUntil(10_000) {
+                compose.runOnIdle {
+                    workflows.state.value.catalog?.none { it.id == WORKFLOW_RELEASE } == true
+                }
+            }
+            compose.runOnIdle { workflows.searchVisibilityChanged(false) }
+
+            back()
+            waitFor("No matching workflows")
+            compose.onNodeWithTag("workflow_create").assertDoesNotExist()
+            compose.onNodeWithTag("search_type_Workflows").assertIsFocused()
+
+            compose.onNodeWithText("Clear search").pressEnter()
+            waitForTag("workflow_create")
+            query.assertIsFocused()
+            compose.onNodeWithTag("workflow_create").assertIsNotFocused()
+        }
 }

@@ -9,10 +9,9 @@ let package = Package(
     .package(url: "https://github.com/getsentry/sentry-cocoa.git", exact: "9.30.0")
   ],
   targets: [
-    .target(name: "ShellProcess", path: "ShellProcess", publicHeadersPath: "include"),
     .target(
       name: "OkouCore",
-      dependencies: ["ShellProcess", .product(name: "Sentry", package: "sentry-cocoa")],
+      dependencies: [.product(name: "Sentry", package: "sentry-cocoa")],
       path: "Okou/Core"),
     .testTarget(
       name: "OkouCoreTests",

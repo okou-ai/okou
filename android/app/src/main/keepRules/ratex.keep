@@ -1,0 +1,4 @@
+# The native RaTeX FFI resolves these JNI symbols by class and method name.
+-keepclasseswithmembernames class io.ratex.RaTeXEngine {
+    native <methods>;
+}

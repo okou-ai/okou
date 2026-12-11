@@ -104,6 +104,7 @@ export async function projectEditor(
     };
     copied.push(newProject);
     record(body.eventId, body.id, newProject.name, "created");
+    context.mocks.ably.trigger("threadListChanged");
     return respond(201, newProject);
   });
   context.mocks.api(
@@ -126,6 +127,7 @@ export async function projectEditor(
       })!;
       item.name = options.confirmedName ?? body.name;
       record(body.eventId, params.id, item.name, "renamed");
+      context.mocks.ably.trigger("threadListChanged");
       return respond(200, item);
     },
   );
@@ -147,6 +149,7 @@ export async function projectEditor(
         }),
         1,
       );
+      context.mocks.ably.trigger("threadListChanged");
       return respond(204);
     },
   );

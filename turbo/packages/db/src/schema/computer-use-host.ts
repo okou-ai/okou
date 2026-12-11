@@ -3,20 +3,12 @@ import {
   check,
   foreignKey,
   index,
-  integer,
-  jsonb,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type {
-  ComputerUseCommandAuditError,
-  ComputerUseCommandAuditRedactedResult,
-  ComputerUseCommandPayload,
-  ComputerUseCommandResult,
-} from "@okouai/db/jsonb-contracts/computer-use-host";
 import { computerUseHostColumns } from "../columns/computer-use-host";
 import { remoteDevices } from "./remote-device";
 export type { ComputerUsePermissions } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -43,87 +35,6 @@ export const computerUseHosts = pgTable(
         .on(table.gatewayCredentialHash)
         .where(sql`gateway_credential_hash IS NOT NULL AND revoked_at IS NULL`),
       index("idx_computer_use_hosts_org_user").on(table.orgId, table.userId),
-    ];
-  },
-);
-
-export const computerUseCommands = pgTable(
-  "computer_use_commands",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    runId: text("run_id"),
-    /** API-private grant identity; a replacement grant cannot revive queued input. */
-    shellAuthorizationId: uuid("shell_authorization_id"),
-    hostId: uuid("host_id")
-      .references(() => {
-        return computerUseHosts.id;
-      })
-      .notNull(),
-    kind: text("kind").notNull(),
-    status: text("status").default("queued").notNull(),
-    payload: jsonb("payload")
-      .$type<ComputerUseCommandPayload>()
-      .default({})
-      .notNull(),
-    result: jsonb("result").$type<ComputerUseCommandResult>(),
-    error: text("error"),
-    timeoutMs: integer("timeout_ms").notNull(),
-    claimedAt: timestamp("claimed_at"),
-    claimedConnectionGeneration: integer("claimed_connection_generation"),
-    completedAt: timestamp("completed_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at").defaultNow().notNull(),
-  },
-  (table) => {
-    return [
-      index("idx_computer_use_commands_host_status").on(
-        table.hostId,
-        table.status,
-      ),
-      // One running command per host. Claim polls race without locks, so
-      // this is what makes the losing poll's compare-and-set fail.
-      uniqueIndex("idx_computer_use_commands_running_host")
-        .on(table.hostId)
-        .where(sql`status = 'running'`),
-      index("idx_computer_use_commands_org_user").on(table.orgId, table.userId),
-      index("idx_computer_use_commands_created").on(table.createdAt),
-    ];
-  },
-);
-
-export const computerUseCommandAuditEvents = pgTable(
-  "computer_use_command_audit_events",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    commandId: uuid("command_id")
-      .references(() => {
-        return computerUseCommands.id;
-      })
-      .notNull(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    runId: text("run_id"),
-    hostId: uuid("host_id").references(() => {
-      return computerUseHosts.id;
-    }),
-    kind: text("kind").notNull(),
-    app: text("app"),
-    event: text("event").notNull(),
-    redactedResult:
-      jsonb("redacted_result").$type<ComputerUseCommandAuditRedactedResult>(),
-    error: jsonb("error").$type<ComputerUseCommandAuditError>(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-  },
-  (table) => {
-    return [
-      index("idx_computer_use_command_audit_command").on(table.commandId),
-      index("idx_computer_use_command_audit_org_user").on(
-        table.orgId,
-        table.userId,
-      ),
-      index("idx_computer_use_command_audit_created").on(table.createdAt),
     ];
   },
 );

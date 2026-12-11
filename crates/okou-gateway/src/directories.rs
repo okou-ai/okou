@@ -2,13 +2,17 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::api::CommandErrorPayload;
-
-pub const DIRECTORIES_LIST_CAPABILITY: &str = "directories.list";
 pub const DIRECTORIES_PIPE_CAPABILITY: &str = "directories.pipe";
 const DEFAULT_MAX_DIRECTORIES: usize = 200;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DirectoryError {
+    pub code: String,
+    pub message: String,
+}
 
 pub struct DirectoryBrowser {
     home: PathBuf,
@@ -25,7 +29,7 @@ impl DirectoryBrowser {
         }
     }
 
-    pub fn list(&self, raw_path: Option<&str>) -> Result<Value, CommandErrorPayload> {
+    pub fn list(&self, raw_path: Option<&str>) -> Result<Value, DirectoryError> {
         let home_normalized = normalize_lexical(&self.home);
         let default_root = self
             .root_boundary
@@ -35,7 +39,7 @@ impl DirectoryBrowser {
         let home_str = default_root.to_string_lossy().to_string();
         let trimmed = raw_path.map(str::trim).unwrap_or("");
         if trimmed.contains('\0') {
-            return Err(CommandErrorPayload {
+            return Err(DirectoryError {
                 code: "invalid_arguments".to_string(),
                 message: "Directory path is invalid".to_string(),
             });
@@ -52,7 +56,7 @@ impl DirectoryBrowser {
         } else if trimmed.starts_with('/') {
             PathBuf::from(trimmed)
         } else {
-            return Err(CommandErrorPayload {
+            return Err(DirectoryError {
                 code: "invalid_arguments".to_string(),
                 message: "Directory path must be absolute or start with ~".to_string(),
             });
@@ -75,7 +79,7 @@ impl DirectoryBrowser {
             Err(err) => return Err(map_fs_error(&err, "Directory does not exist")),
         };
         if !meta.is_dir() {
-            return Err(CommandErrorPayload {
+            return Err(DirectoryError {
                 code: "invalid_arguments".to_string(),
                 message: "Path is not a directory".to_string(),
             });
@@ -85,7 +89,7 @@ impl DirectoryBrowser {
             let resolved_real = fs::canonicalize(&resolved)
                 .map_err(|err| map_fs_error(&err, "Directory does not exist"))?;
             if !resolved_real.starts_with(boundary_real) {
-                return Err(CommandErrorPayload {
+                return Err(DirectoryError {
                     code: "permission_denied".to_string(),
                     message: "Directory is outside the allowed root".to_string(),
                 });
@@ -161,17 +165,17 @@ impl DirectoryBrowser {
     }
 }
 
-fn map_fs_error(err: &io::Error, not_found_message: &str) -> CommandErrorPayload {
+fn map_fs_error(err: &io::Error, not_found_message: &str) -> DirectoryError {
     match err.kind() {
-        io::ErrorKind::PermissionDenied => CommandErrorPayload {
+        io::ErrorKind::PermissionDenied => DirectoryError {
             code: "permission_denied".to_string(),
             message: "Permission denied reading directory".to_string(),
         },
-        io::ErrorKind::NotFound => CommandErrorPayload {
+        io::ErrorKind::NotFound => DirectoryError {
             code: "invalid_arguments".to_string(),
             message: not_found_message.to_string(),
         },
-        _ => CommandErrorPayload {
+        _ => DirectoryError {
             code: "invalid_arguments".to_string(),
             message: err.to_string(),
         },

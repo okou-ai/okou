@@ -235,19 +235,6 @@ pub(super) async fn dispatch(runtime: &SshRuntime, sessions: &sessions::Manager,
     drop(input);
     drop(output);
     drop(lease);
-    runtime
-        .authority
-        .audit(crate::audit::Operation {
-            run,
-            connection: request.connection,
-            kind: "ssh",
-            operation: "ssh.file",
-            session: None,
-            access_event_id: observation.access_event_id,
-            success: outcome.failure_reason.is_none(),
-            exit_code: None,
-        })
-        .await;
     if let Some(report) = report
         && let Ok(_permit) = Arc::clone(&runtime.reports).try_acquire_owned()
     {

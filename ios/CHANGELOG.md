@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.7](https://github.com/okou-ai/okou/compare/ios-v0.92.6...ios-v0.92.7) (2026-12-11)
+
+
+### CI
+
+* **ios:** reuse app test products across macos builds with one toolchain ([#55638](https://github.com/okou-ai/okou/issues/55638)) ([63d79a2](https://github.com/okou-ai/okou/commit/63d79a24384d1232a35fbf8af8060cd3b4f44843)) [#55148](https://github.com/okou-ai/okou/issues/55148)
+
 ## [0.92.6](https://github.com/okou-ai/okou/compare/ios-v0.92.5...ios-v0.92.6) (2026-12-10)
 
 

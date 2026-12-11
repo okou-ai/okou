@@ -14,8 +14,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -141,11 +144,14 @@ class ConnectorConversationCardTest {
             assertEquals(0, sent.size)
             compose.onNode(continueButton).performClick()
             compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
                 .onNodeWithText(
                     "The authorized account isn’t the default. Review the current default account before continuing.",
+                    useUnmergedTree = true,
                 )
                 .assertIsDisplayed()
+                .assertTextColor(colors.error)
             assertEquals(1, sent.size)
             compose.onNode(continueButton).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
@@ -361,6 +367,7 @@ class ConnectorConversationCardTest {
         ConnectorApiFixture().use { fixture ->
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
+            fixture.expiredExactAccountId = account
             val block = memberApprovalBlock(requestId)
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val chat = memberApprovalChat()
@@ -376,7 +383,13 @@ class ConnectorConversationCardTest {
 
             val continueButton = hasText("Continue") and hasClickAction()
             val allow = hasText("Allow for 1 hour") and hasClickAction()
+            val scope = "This approval applies to the account across your chats in this workspace."
             compose.waitUntilAtLeastOneExists(continueButton, 5_000)
+            compose.onNodeWithText("Google Calendar").assertIsDisplayed()
+            compose.onNodeWithText("工作日历").assertIsDisplayed()
+            compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
+            compose.onNodeWithText("Reauthorization required").assertIsDisplayed()
+            compose.onNodeWithText(scope).assertDoesNotExist()
             runBlocking {
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
@@ -384,8 +397,11 @@ class ConnectorConversationCardTest {
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
             }
-            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorAccountAccess = true))) }
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+            }
             compose.waitUntilAtLeastOneExists(allow, 5_000)
+            compose.onNodeWithText(scope).assertIsDisplayed()
 
             val input =
                 HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
@@ -417,6 +433,7 @@ class ConnectorConversationCardTest {
             }
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
             compose.onNode(allow).assertDoesNotExist()
+            compose.onNodeWithText(scope).assertDoesNotExist()
             assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
         }
     }
@@ -627,6 +644,30 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    fun rejectingTheFirstPermissionWriteKeepsDurationEditableAfterReopeningTheReview() {
+        val apiFixture = PermissionApi(rejectFirstWrite = true)
+        withPermissions(apiFixture) { service ->
+            renderActionCard(service, batchRequest()) { request ->
+                AcceptedInput(checkNotNull(request.threadId))
+            }
+            val review = compose.onNodeWithText("Review")
+            compose.waitUntilAtLeastOneExists(hasText("Review"), 5_000)
+            review.performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t save the request."), 5_000)
+            assertEquals(listOf("github:24h"), apiFixture.writes.toList())
+            compose.onNodeWithText("Cancel").performClick()
+
+            review.performClick()
+            compose.onNodeWithText("Access duration").assertIsEnabled().performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+            assertEquals(listOf("github:24h", "github:7d", "slack:7d"), apiFixture.writes.toList())
+        }
+    }
+
     private fun batchRequest() =
         ConversationActionBlock.Connector(
             "/connectors/permissions/batch",
@@ -681,6 +722,13 @@ class ConnectorConversationCardTest {
             compose.waitUntilAtLeastOneExists(allow, 10_000)
             compose.onNodeWithText("Access expires", substring = true).assertDoesNotExist()
             compose.onNodeWithText("Access duration").assertIsDisplayed()
+
+            apiFixture.missingGrantTarget = "github"
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf("github"))))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 5_000)
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
             assertTrue(apiFixture.writes.isEmpty())
         }
     }
@@ -746,8 +794,12 @@ class ConnectorConversationCardTest {
         }
     }
 
-    private class PermissionApi(private val failFirstSlackWrite: Boolean = false) : Dispatcher() {
+    private class PermissionApi(
+        private val failFirstSlackWrite: Boolean = false,
+        private val rejectFirstWrite: Boolean = false,
+    ) : Dispatcher() {
         val writes = CopyOnWriteArrayList<String>()
+        @Volatile var missingGrantTarget: String? = null
         private val grants = ConcurrentHashMap<String, String>()
         private val slackWrites = AtomicInteger()
 
@@ -782,6 +834,8 @@ class ConnectorConversationCardTest {
                     val grant = body.getValue("grants").jsonArray.single().jsonObject
                     val duration = grant.getValue("expiresIn").jsonPrimitive.content
                     writes += "$slug:$duration"
+                    if (rejectFirstWrite && writes.size == 1)
+                        return MockResponse().setResponseCode(400)
                     if (
                         slug == "slack" && failFirstSlackWrite && slackWrites.getAndIncrement() == 0
                     )
@@ -794,6 +848,7 @@ class ConnectorConversationCardTest {
         }
 
         private fun rules(slug: String): MockResponse {
+            if (slug == missingGrantTarget) return MockResponse().setResponseCode(404)
             val permission = grants[slug]
             val values =
                 if (permission == null) "[]"

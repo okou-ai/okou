@@ -7,6 +7,7 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouMotion
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
@@ -17,9 +18,11 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSegmentedListItemColors
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,6 +69,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -345,7 +349,7 @@ private fun ConnectorPermissionList(
                                     change,
                                 )
                             groups != null -> {
-                                for (group in groups) {
+                                groups.forEachIndexed { index, group ->
                                     val category = group.category
                                     val isExpanded = expanded[category] ?: (groups.size == 1)
                                     item(
@@ -366,6 +370,9 @@ private fun ConnectorPermissionList(
                                             readOnly,
                                             toggle = { expanded[category] = !isExpanded },
                                             batch = { change(names, it) },
+                                            topPadding =
+                                                if (index == 0) 0.dp
+                                                else 12.dp - ListItemDefaults.SegmentedGap,
                                         )
                                     }
                                     if (isExpanded) {
@@ -429,12 +436,7 @@ private fun ConnectorPermissionList(
                         }
                         if (inlineFooter && footer != null) item("permission-actions") { footer() }
                     }
-                    Box(
-                        Modifier.align(
-                                if (inlineFooter) Alignment.TopCenter else Alignment.BottomCenter,
-                            )
-                            .padding(vertical = 8.dp),
-                    ) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
                         readFeedback()
                     }
                 }
@@ -475,13 +477,14 @@ private fun PermissionGroupHeader(
     readOnly: Boolean,
     toggle: () -> Unit,
     batch: (ConnectorFirewallChoice) -> Unit,
+    topPadding: Dp,
 ) {
     val expansion =
         stringResource(
             if (expanded) R.string.connector_permissions_expanded
             else R.string.connector_permissions_collapsed,
         )
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(top = topPadding), verticalAlignment = Alignment.CenterVertically) {
         ConnectorNavigationRow(
             onClick = toggle,
             modifier =
@@ -513,7 +516,7 @@ private fun PermissionGroupHeader(
             ) { trigger, open ->
                 IconButton(open, modifier = trigger, enabled = editingEnabled) {
                     Icon(
-                        painterResource(R.drawable.ic_more_vert),
+                        painterResource(R.drawable.ic_more_horiz),
                         stringResource(R.string.connector_permissions_group_actions, title),
                     )
                 }
@@ -613,17 +616,22 @@ private fun ConnectorPermissionFooter(
             ConnectorPermissionSave.CatalogChanged -> R.string.connector_permissions_catalog_changed
             else -> null
         }
+    val statusMotion =
+        if (rememberReducedMotion()) Modifier
+        else Modifier.animateContentSize(OkouMotion.ContentSize)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (error != null) {
-            Text(
-                stringResource(error),
-                modifier =
-                    Modifier.padding(bottom = 8.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        Box(Modifier.fillMaxWidth().then(statusMotion)) {
+            if (error != null) {
+                Text(
+                    stringResource(error),
+                    modifier =
+                        Modifier.padding(bottom = 8.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
         OkouFormActions(
             cancelLabel = stringResource(R.string.settings_cancel),

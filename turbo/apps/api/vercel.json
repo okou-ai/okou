@@ -125,7 +125,7 @@
       "schedule": "0 * * * *"
     },
     {
-      "path": "/api/cron/computer-use-screenshot-cleanup",
+      "path": "/api/cron/phone-use-cleanup",
       "schedule": "0 * * * *"
     },
     {

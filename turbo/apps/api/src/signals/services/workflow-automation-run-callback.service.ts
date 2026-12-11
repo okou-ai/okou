@@ -5,10 +5,13 @@ import {
   type InFlightScheduleAdvance,
 } from "./workflow-schedule-settlement";
 import { command } from "ccstate";
+import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "../../lib/proactive-constants";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -38,6 +41,7 @@ export type TerminalRunSettlementResult =
 interface TerminalRunSettlementEnvelope {
   readonly runId: string;
   readonly status: "completed" | "failed";
+  readonly failureReason?: RunFailureReasonToken | null;
 }
 
 interface MorningBriefCallbackLineageCandidate {
@@ -178,18 +182,23 @@ const attemptUnjournaledWorkflowAutomationCallbackSettlement$ = command(
     const completedAt = nowDate();
     let isCreditError = false;
     if (args.callback.status === "failed") {
-      const [run] = await db
-        .select({ failureReason: agentRuns.failureReason })
-        .from(agentRuns)
-        .where(
-          and(
-            eq(agentRuns.id, args.callback.runId),
-            eq(agentRuns.orgId, automation.orgId),
-          ),
-        )
-        .limit(1);
-      signal?.throwIfAborted();
-      isCreditError = run?.failureReason === "insufficient_credits";
+      if (args.callback.failureReason !== undefined) {
+        isCreditError = args.callback.failureReason === "insufficient_credits";
+      } else {
+        const [terminal] = await db
+          .select({ failureReason: chatEvents.failureReason })
+          .from(chatEvents)
+          .where(
+            and(
+              eq(chatEvents.runId, args.callback.runId),
+              eq(chatEvents.orgId, automation.orgId),
+              chatEventTerminalPredicate(chatEvents.eventType),
+            ),
+          )
+          .limit(1);
+        signal?.throwIfAborted();
+        isCreditError = terminal?.failureReason === "insufficient_credits";
+      }
     }
     const nextRunAt = advanceTimeAutomationAfterCompletion({
       scheduleType: automation.scheduleType,

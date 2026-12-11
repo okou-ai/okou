@@ -292,10 +292,18 @@ test.each([1, 6])(
       `mailDraftChanged:${first}`,
     );
 
-    await within(card).findByText("Bounced");
+    // One email: the badge says Bounced. Several: the badge keeps its status
+    // and the progress line counts the bounce.
+    await within(card).findByText(count === 1 ? "Bounced" : "1 bounced");
     expect(
       within(card).getByText(count === 1 ? "Bounced" : "2 drafts"),
     ).toBeInTheDocument();
+    expect(within(card).getByText(/^\d+ emails?/)).toHaveTextContent(
+      count === 1 ? "1 email" : "6 emails · 4 sent · 1 bounced",
+    );
+    expect(within(card).queryAllByText("Bounced")).toHaveLength(
+      count === 1 ? 1 : 0,
+    );
     const panel = await openBatch(card);
     await findBatchStatus(panel, first, "Bounced");
     const row = batchRow(panel, first);
@@ -304,6 +312,9 @@ test.each([1, 6])(
     );
     await within(row).findByText("Message contents 1");
     expect(within(row).getByText("Bounced")).toBeInTheDocument();
+    expect(
+      within(row).getByText("reviewer@example.com · Address not found"),
+    ).toBeInTheDocument();
     if (count > 1) {
       await findBatchStatus(panel, ids[1]!, "Sent");
     }

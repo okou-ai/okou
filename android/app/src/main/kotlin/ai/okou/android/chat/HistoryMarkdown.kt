@@ -401,6 +401,13 @@ private fun HistoryMarkdownBlocks(
             val contentStyle =
                 if (highlighted) style.copy(color = colors.onSecondaryContainer) else style
             when (block) {
+                is HistoryMarkdownBlock.Math ->
+                    ConversationDisplayMath(
+                        block.formula,
+                        contentStyle,
+                        blockModifier,
+                        fenced = block.fenced,
+                    )
                 is HistoryMarkdownBlock.Code ->
                     if (code != null)
                         ConversationCodeCard(
@@ -975,6 +982,8 @@ private sealed interface HistoryMarkdownBlock {
 
     data class Code(val source: ConversationCodeSource) : HistoryMarkdownBlock
 
+    data class Math(val formula: MathFormula, val fenced: Boolean = false) : HistoryMarkdownBlock
+
     data object Divider : HistoryMarkdownBlock
 
     data class Quote(val blocks: List<HistoryMarkdownBlock>) : HistoryMarkdownBlock {
@@ -1121,6 +1130,7 @@ private fun HistoryMarkdownBlock.startsWithImage(): Boolean =
         is HistoryMarkdownBlock.ListItems ->
             items.firstOrNull()?.blocks?.firstOrNull()?.startsWithImage() == true
         is HistoryMarkdownBlock.Code,
+        is HistoryMarkdownBlock.Math,
         is HistoryMarkdownBlock.Divider,
         is HistoryMarkdownBlock.Table -> false
     }
@@ -1132,6 +1142,7 @@ private fun HistoryMarkdownBlock.endsWithImage(): Boolean =
         is HistoryMarkdownBlock.ListItems ->
             items.lastOrNull()?.blocks?.lastOrNull()?.endsWithImage() == true
         is HistoryMarkdownBlock.Code,
+        is HistoryMarkdownBlock.Math,
         is HistoryMarkdownBlock.Divider,
         is HistoryMarkdownBlock.Table -> false
     }
@@ -1194,6 +1205,8 @@ private fun HistoryMarkdownBlock.indexedContents(
 ): Sequence<Pair<String, HistoryMarkdownContent>> =
     when (this) {
         is HistoryMarkdownBlock.Paragraph -> sequenceOf(path to content)
+        is HistoryMarkdownBlock.Math ->
+            sequenceOf(path to HistoryMarkdownContent(AnnotatedString(formula.raw)))
         is HistoryMarkdownBlock.Code,
         is HistoryMarkdownBlock.Divider -> emptySequence()
         is HistoryMarkdownBlock.Quote ->
@@ -1284,6 +1297,7 @@ private fun HistoryMarkdownBlock.findText(): String =
     when (this) {
         is HistoryMarkdownBlock.Paragraph -> content.visibleFindSlice()
         is HistoryMarkdownBlock.Code -> source.text
+        is HistoryMarkdownBlock.Math -> formula.raw
         is HistoryMarkdownBlock.Divider -> ""
         is HistoryMarkdownBlock.Quote -> blocks.joinToString(" ") { it.findText() }
         is HistoryMarkdownBlock.Table ->
@@ -1539,12 +1553,23 @@ private fun Node.historyMarkdownBlock(
     readOnlyImageLabel: String?,
     timeFormat: MarkdownTimeFormat?,
 ): HistoryMarkdownBlock {
-    if (lineEndings != null && this is FencedCodeBlock) {
-        conversationCodeSource(lineEndings.value)?.let {
-            return HistoryMarkdownBlock.Code(it)
+    if (this is FencedCodeBlock) {
+        if (isMathFence()) {
+            val raw = literal.trimEnd('\n')
+            val source = if (closingFenceLength != null) renderableMathSource(raw) else null
+            val fallback = raw.ifEmpty {
+                fenceCharacter.orEmpty().repeat(openingFenceLength ?: 3) + info.orEmpty()
+            }
+            return HistoryMarkdownBlock.Math(MathFormula(fallback, source), fenced = true)
+        }
+        if (lineEndings != null) {
+            conversationCodeSource(lineEndings.value)?.let {
+                return HistoryMarkdownBlock.Code(it)
+            }
         }
     }
     return when (this) {
+        is MarkdownMathBlock -> HistoryMarkdownBlock.Math(formula)
         is BlockQuote ->
             HistoryMarkdownBlock.Quote(
                 children()
@@ -1691,6 +1716,7 @@ internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArt
         }
         .flatMap { it.artifacts() }
         .distinctBy { messageArtifactIdentity(it.link) ?: it.link }
+        .map { ReplyArtifact(it.link, it.title) }
         .toList()
 
 internal fun List<ReplyArtifact>.afterLatestReply(
@@ -1749,20 +1775,19 @@ private fun HistoryBlock.artifactMarkdownBlocks(
         )
     else emptyList()
 
-private fun HistoryMarkdownBlock.artifacts(): Sequence<ReplyArtifact> =
+private fun HistoryMarkdownBlock.artifacts(): Sequence<MarkdownCard> =
     when (this) {
-        is HistoryMarkdownBlock.Paragraph ->
-            cards.asSequence().map {
-                ReplyArtifact(it.link, text.text.substring(it.start, it.end))
-            }
+        is HistoryMarkdownBlock.Paragraph -> cards.asSequence()
         is HistoryMarkdownBlock.ListItems ->
             items.asSequence().flatMap { item ->
                 item.blocks.asSequence().flatMap { it.artifacts() }
             }
         is HistoryMarkdownBlock.Quote -> blocks.asSequence().flatMap { it.artifacts() }
+        is HistoryMarkdownBlock.Table ->
+            rows.asSequence().flatten().flatMap { it.content.cards.asSequence() }
         is HistoryMarkdownBlock.Code,
-        is HistoryMarkdownBlock.Divider,
-        is HistoryMarkdownBlock.Table -> emptySequence()
+        is HistoryMarkdownBlock.Math,
+        is HistoryMarkdownBlock.Divider -> emptySequence()
     }
 
 private fun historyMarkdownRows(
@@ -2114,12 +2139,20 @@ private fun renderHistoryMarkdownNode(
                     }
                     replyCopy?.lastContentEnd = length
                     append("\n\n")
+                } else if (node is MarkdownMathBlock) {
+                    append(node.formula.raw)
+                    append("\n\n")
                 } else visitChildren(node)
             }
 
             override fun visit(node: org.commonmark.node.CustomNode) {
                 when (node) {
                     is BareConversationLink -> visitBareLink(node)
+                    is MarkdownMathInline ->
+                        appendMath(
+                            node.formula,
+                            render = replyCopy == null && imageFallbackDepth == 0,
+                        )
                     is SafeHtmlSpanNode -> {
                         pushStyle(node.kind.spanStyle())
                         visitChildren(node)
@@ -2504,6 +2537,7 @@ private fun Node.imageDescription(): String =
     when (this) {
         is MarkdownText -> literal
         is BareConversationLink -> raw
+        is MarkdownMathInline -> formula.raw
         is Code -> literal
         is SoftLineBreak,
         is HardLineBreak -> " "

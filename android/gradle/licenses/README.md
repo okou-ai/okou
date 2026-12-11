@@ -19,6 +19,7 @@ checked-in texts are bound to their exact Maven versions in the policy.
 | `colormath.txt`       | [Colormath 3.6.1](https://github.com/ajalt/colormath/blob/3.6.1/LICENSE)                                                                                       |
 | `epitaph.txt`         | [epitaph v0.2.0](https://github.com/abovevacant/epitaph/blob/v0.2.0/LICENSE)                                                                                   |
 | `materialkolor.txt`   | [MaterialKolor 4.1.1](https://github.com/jordond/MaterialKolor/blob/4.1.1/LICENSE)                                                                             |
+| `ratex-android.txt`   | [RaTeX 0.1.16](https://github.com/erweixin/RaTeX/blob/v0.1.16/LICENSE)                                                                                        |
 | `sentry.txt`          | [Sentry Java 8.67.0](https://github.com/getsentry/sentry-java/blob/8.67.0/LICENSE)                                                                             |
 | `slf4j.txt`           | [SLF4J 1.7.21](https://github.com/qos-ch/slf4j/blob/v_1.7.21/LICENSE.txt)                                                                                      |
 
@@ -28,7 +29,10 @@ and the [d3-sankey license](https://github.com/botiverse/mermaid-native/blob/v0.
 distributed with the Mermaid Native source. The Mermaid Native AARs omit their
 primary license, so the catalog uses the bundled `Mermaid-Native-LICENSE.txt`
 with its upstream copyright. The other bundled notice files are next to the
-Android assets or the shared Geist font.
+Android assets or the shared Geist font. The RaTeX AAR bundles
+[KaTeX fonts](https://github.com/erweixin/RaTeX/blob/v0.1.16/licenses/KaTeX-fonts-NOTICE.txt)
+under the SIL Open Font License 1.1. The catalog includes both the font terms and
+the upstream attribution notice from the Android license assets.
 
 When a dependency update introduces an unapproved license, review its
 distribution terms before updating the policy. For a missing attribution,

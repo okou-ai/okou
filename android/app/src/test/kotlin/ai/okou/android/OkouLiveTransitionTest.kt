@@ -82,10 +82,14 @@ import ai.okou.android.foryou.ForYouState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
+import ai.okou.android.state.WorkflowScope
+import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberForYouCardPositions
 import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateUiState
+import ai.okou.android.workflows.WorkflowCatalogBody
+import ai.okou.android.workflows.WorkflowState
 import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -99,6 +103,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -1840,6 +1845,81 @@ internal class OkouLiveTransitionTest {
             }
         } finally {
             viewModels.clear()
+        }
+    }
+
+    @Test
+    fun inactiveUnderlayDefersWorkflowCreateFallbackFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fallbackFocus = FocusRequester()
+            val filterFocus = FocusRequester()
+            var restoreCreateFocus by mutableStateOf(true)
+            var restored = 0
+            val keyboardMode =
+                object : InputModeManager {
+                    override val inputMode = InputMode.Keyboard
+
+                    override fun requestInputMode(inputMode: InputMode) = true
+                }
+            renderUnderlay {
+                CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.size(48.dp)
+                                .focusRequester(fallbackFocus)
+                                .focusable()
+                                .testTag("workflow-fallback"),
+                        )
+                        WorkflowCatalogBody(
+                            state = WorkflowState(catalog = emptyList()),
+                            scope = WorkflowScope.All,
+                            selectedId = null,
+                            keyword = "unmatched",
+                            hasPendingInput = false,
+                            position = rememberLazyListState(),
+                            announced = PaneReadAnnouncements(),
+                            canNavigate = true,
+                            canCreate = true,
+                            waitingForWorkspace = false,
+                            startupRecovery = null,
+                            keepCreateFocus = false,
+                            createError = null,
+                            onCreate = {},
+                            restoreCreateFocus = restoreCreateFocus,
+                            onCreateFocusRestored = {
+                                restoreCreateFocus = false
+                                restored++
+                            },
+                            onScope = {},
+                            onClearQuery = {},
+                            onSelect = {},
+                            rowStillPresent = { false },
+                            returnFocus = rememberDirectoryReturnFocus(),
+                            fallbackFocus = fallbackFocus,
+                            filterFocus = filterFocus,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            drag()
+            compose.runOnIdle { assertEquals(0, restored) }
+
+            compose.runOnIdle { input.backCancelled() }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, restored) }
+
+            drag()
+            compose.runOnIdle { input.backCompleted() }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(1, restored) }
+            compose.onNodeWithTag("workflow-fallback").assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 

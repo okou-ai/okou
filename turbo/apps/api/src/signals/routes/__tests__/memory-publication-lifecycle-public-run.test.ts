@@ -3,7 +3,6 @@ import {
   runWebhookContract,
   webhookMemoryArchiveContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -12,9 +11,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise } from "../../utils";
-import { env, optionalEnv } from "../../../lib/env";
-import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
 import {
@@ -87,87 +83,12 @@ test(
     await owner.run(async () => {
       const prepared = await owner.prepare(run, [{ path: filename, content }]);
       await accept(storage.storageCommit(prepareCommit(run, prepared)), [200]);
-      const group = optionalEnv("RUNNER_DEFAULT_GROUP");
-      if (!group) {
-        throw new Error("Expected the publishing Runner group");
-      }
-      const peerHosts = [
-        "peer-a.example.com",
-        "peer-b.example.com",
-        "peer-c.example.com",
-      ] as const;
-      const [peer] = await Promise.all([
-        owner.api.registerDirectRunner(group, { hostname: peerHosts[0] }),
-        owner.api.registerDirectRunner(group, { hostname: "10.0.0.1" }),
-        owner.api.registerDirectRunner(`${group}-other`, {
-          hostname: "other-group.example.com",
-        }),
-        owner.api.registerDirectRunner(group, {
-          hostname: "draining.example.com",
-          heartbeat: { mode: "draining" },
-        }),
-        owner.api.registerDirectRunner(group, {
-          hostname: "inactive.example.com",
-          heartbeat: { ingressServiceActive: false },
-        }),
-      ]);
-      const requests: {
-        host: string;
-        path: string;
-        authorization: string | null;
-        generation: string | null;
-        archive: unknown;
-      }[] = [];
-      const peerRequest = createDeferredPromise<AbortSignal>(context.signal);
-      const releasePeer = createDeferredPromise<void>(context.signal);
-      let holdNextPeerReply = false;
-      server.use(
-        http.post(/\/control\/memory-warm$/, async ({ request }) => {
-          const url = new URL(request.url);
-          requests.push({
-            host: url.hostname,
-            path: url.pathname,
-            authorization: request.headers.get("authorization"),
-            generation: request.headers.get(
-              "x-okou-runner-heartbeat-generation",
-            ),
-            archive: await request.json(),
-          });
-          if (holdNextPeerReply) {
-            holdNextPeerReply = false;
-            peerRequest.resolve(request.signal);
-            await releasePeer.promise;
-          }
-          return new HttpResponse(null, { status: 503 });
-        }),
-      );
       const pending = await readPublished(run);
       expect(pending.body).toStrictEqual({});
-      await flushWaitUntilForTest();
-      expect(requests).toStrictEqual([]);
       await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);
-      await flushWaitUntilForTest();
-      expect(requests).toStrictEqual([]);
-      const cancelWarm = new AbortController();
-      const cancellableArchive = setupApp({
-        context,
-        routes: webhooksRunMemoryArchiveRoutes,
-        signal: cancelWarm.signal,
-      })(webhookMemoryArchiveContract);
-      holdNextPeerReply = true;
-      const published = await accept(
-        cancellableArchive.read({
-          headers: { authorization: `Bearer ${run.execution.firewallToken}` },
-        }),
-        [200],
-      );
-      const peerSignal = await peerRequest.promise;
+      const published = await readPublished(run);
       const repeated = await readPublished(run);
-      expect(peerSignal.aborted).toBeFalsy();
-      cancelWarm.abort();
-      expect(peerSignal.aborted).toBeTruthy();
-      releasePeer.resolve();
       expect(repeated.body.archive?.versionId).toBe(prepared.versionId);
       expect(published.headers.get("cache-control")).toBe("private, no-store");
       const expectedArchive = memoryArchive(filename, content);
@@ -178,32 +99,6 @@ test(
       if (!published.body.archive) {
         throw new Error("Expected the publication’s archive URL");
       }
-      await flushWaitUntilForTest();
-      expect(requests).toStrictEqual([
-        {
-          host: peerHosts[0],
-          path: `/runners/${peer.runnerId}/control/memory-warm`,
-          authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
-          generation: String(peer.heartbeatGeneration),
-          archive: published.body.archive,
-        },
-      ]);
-
-      // A second process on the first host must not consume another peer slot.
-      await Promise.all(
-        peerHosts.map((hostname) => {
-          return owner.api.registerDirectRunner(group, { hostname });
-        }),
-      );
-      requests.length = 0;
-      await readPublished(run);
-      await flushWaitUntilForTest();
-      const contactedHosts = requests.map(({ host }) => {
-        return host;
-      });
-      expect(contactedHosts).toHaveLength(2);
-      expect(new Set(contactedHosts).size).toBe(2);
-      expect(peerHosts).toStrictEqual(expect.arrayContaining(contactedHosts));
       await expect(
         archiveContents(published.body.archive.archiveUrl),
       ).resolves.toStrictEqual(expectedArchive);

@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
 import { and, count, eq, gte, isNotNull, sql } from "drizzle-orm";
@@ -20,14 +20,14 @@ export function unacceptedAccountCleanupCondition() {
         AND unaccepted_terminal_runs.org_id = ${modelProviderAccounts.orgId}
         AND unaccepted_terminal_runs.user_id = ${modelProviderAccounts.userId}
     ) AND NOT EXISTS (
-      SELECT 1 FROM ${agentRuns}
-      WHERE ${eq(agentRuns.modelProviderId, modelProviderAccounts.id)}
-        AND ${eq(agentRuns.orgId, modelProviderAccounts.orgId)}
-        AND ${eq(agentRuns.userId, modelProviderAccounts.userId)}
-        AND ${agentRuns.status} IN ('pending', 'running')
+      SELECT 1 FROM ${activeAgentRuns}
+      WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+        AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+        AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+        AND ${activeAgentRuns.status} IN ('pending', 'running')
         AND NOT EXISTS (
           SELECT 1 FROM unaccepted_terminal_runs
-          WHERE unaccepted_terminal_runs.id = ${agentRuns.id}
+          WHERE unaccepted_terminal_runs.id = ${activeAgentRuns.runId}
         )
     )`,
   );

@@ -218,10 +218,6 @@ public actor PipeHostManager {
     }
   }
 
-  public func activeCount() -> Int {
-    active.count
-  }
-
   private func handleExit(pipeId: String) {
     active.removeValue(forKey: pipeId)
   }

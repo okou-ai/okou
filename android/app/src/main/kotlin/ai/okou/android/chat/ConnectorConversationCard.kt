@@ -131,8 +131,30 @@ internal fun ConnectorConversationCard(
                 }
             }
             is MemberApproval -> {
-                entry?.member?.let { ConversationActionText(it.label) }
-                ConversationActionText(stringResource(R.string.chat_connector_member_scope))
+                val name = entry?.label ?: action.connector.takeUnless { action.custom }
+                if (name != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        entry?.icon?.let { ConnectorMark(it, 24.dp) }
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                entry?.member?.let { member ->
+                    ConversationActionText(member.label)
+                    member.identity?.let { ConversationActionText(it) }
+                    if (!member.enabled && phase != Phase.Sent) {
+                        ConversationActionText(stringResource(R.string.chat_connector_member_scope))
+                    }
+                    if (member.reconnectRequired) {
+                        RecoveryNote(
+                            stringResource(R.string.connector_needs_auth),
+                            error = true,
+                            announced = true,
+                        )
+                    }
+                }
             }
             is Permissions -> {
                 if (action.batch) {
@@ -184,10 +206,7 @@ internal fun ConnectorConversationCard(
         status?.let {
             RecoveryNote(
                 stringResource(it),
-                error =
-                    phase == Phase.ReadFailed ||
-                        phase == Phase.ApplyFailed ||
-                        phase == Phase.FollowupUnconfirmed,
+                error = phase == Phase.ApplyFailed,
                 announced = true,
             )
         }
@@ -316,7 +335,6 @@ internal fun ConnectorAccountAuthorizationHost(
             if (failed) {
                 RecoveryNote(
                     stringResource(R.string.chat_remote_check_failed),
-                    error = true,
                     announced = true,
                 )
             } else {

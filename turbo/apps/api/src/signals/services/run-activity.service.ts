@@ -1,8 +1,7 @@
 import { CANCELLATION_RECOVERY_STALE_AFTER_MS } from "@okouai/api-contracts/contracts/runners";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
-import { and, asc, eq, exists, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, lt, notInArray, sql } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
@@ -35,8 +34,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
       (async () => {
         // Only terminal, silent rows enter the oldest-first bounded batch.
         // Filtering terminal status after LIMIT would let pending/running rows
-        // starve a leaked thread slot indefinitely. The correlated PK lookup
-        // avoids a JOIN or CTE and excludes terminal rows with a recent heartbeat.
+        // starve a leaked thread slot indefinitely.
         const silent = await db
           .select({
             runId: activeAgentRuns.runId,
@@ -47,18 +45,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
           .where(
             and(
               lt(activeAgentRuns.lastHeartbeatAt, staleBefore),
-              exists(
-                db
-                  .select({ id: agentRuns.id })
-                  .from(agentRuns)
-                  .where(
-                    and(
-                      eq(agentRuns.id, activeAgentRuns.runId),
-                      notInArray(agentRuns.status, ["pending", "running"]),
-                      lt(agentRuns.completedAt, staleBefore),
-                    ),
-                  ),
-              ),
+              notInArray(activeAgentRuns.status, ["pending", "running"]),
             ),
           )
           .orderBy(

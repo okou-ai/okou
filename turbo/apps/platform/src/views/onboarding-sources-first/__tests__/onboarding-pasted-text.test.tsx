@@ -2,13 +2,23 @@ import { expect, test } from "vitest";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
+import { marketingHandoffsContract as legacyHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
-  marketingHandoffsContract,
-  type MarketingHandoffManifest,
-} from "@okouai/api-contracts/contracts/marketing-handoffs";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+  type PersistedAttachment,
+  chatEventsContract,
+  type ChatEventSendBody,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  mockAutoRunModel,
+  mockSubscriptionRunModel,
+} from "../../../mocks/handlers/api-run-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { textContinuityDraft } from "../../okou-page/__tests__/chat-continuity-test-helpers.ts";
 import {
   findAction,
   getAction,
@@ -17,6 +27,120 @@ import {
 const context = testContext();
 const hash = "a".repeat(64);
 const task = "Keep this draft. ";
+const storage = "https://onboarding-upload.example.test";
+
+function legacyTask(template?: string) {
+  const file = {
+    hash,
+    filename: "reference.txt",
+    contentType: "text/plain",
+    size: 4,
+  };
+  const attachment = {
+    id: crypto.randomUUID(),
+    filename: file.filename,
+    contentType: file.contentType,
+    size: file.size,
+    url: "https://cdn.okou.io/artifacts/reference.txt",
+  };
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
+    return respond(200, {
+      version: 1,
+      prompt: task,
+      options: { template },
+      files: [file],
+    });
+  });
+  context.mocks.api(legacyHandoffsContract.import, ({ respond }) => {
+    return respond(200, { files: [attachment] });
+  });
+  return "/onboarding?handoff=" + hash;
+}
+
+function artifactUploads(
+  available = () => {
+    return true;
+  },
+) {
+  const files = new Map<string, PersistedAttachment>();
+  const parts = new Map<string, Map<number, Uint8Array>>();
+  const received = context.mocks.deferred<string>();
+  context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
+    if (!available()) {
+      return respond(503, {
+        error: { code: "PROVIDER_UNAVAILABLE", message: "Upload unavailable" },
+      });
+    }
+    const id = crypto.randomUUID();
+    const file = {
+      id,
+      filename: body.filename,
+      size: body.size,
+      contentType: body.contentType,
+      url: "http://localhost/api/web/file-url?file_id=" + id,
+    };
+    files.set(id, file);
+    parts.set(id, new Map());
+    const partSize = 5 * 1024 * 1024;
+    return respond(
+      200,
+      body.multipart
+        ? {
+            ...file,
+            multipart: {
+              uploadId: id,
+              partSize,
+              parts: Array.from(
+                { length: Math.ceil(file.size / partSize) },
+                (_, index) => {
+                  return {
+                    partNumber: index + 1,
+                    uploadUrl: `${storage}/${id}?part=${String(index + 1)}`,
+                  };
+                },
+              ),
+            },
+          }
+        : {
+            ...file,
+            uploadUrl: `${storage}/${id}`,
+            uploadHeaders: {},
+          },
+    );
+  });
+  context.mocks.http.put(storage + "/:id", async ({ request, params }) => {
+    const id = String(params.id);
+    const index = Number(new URL(request.url).searchParams.get("part") ?? "1");
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    parts.get(id)!.set(index, bytes);
+    return new HttpResponse(null, { status: 200 });
+  });
+  const complete = (id: string) => {
+    const bytes = [...parts.get(id)!.entries()]
+      .sort(([a], [b]) => {
+        return a - b;
+      })
+      .map(([, part]) => {
+        return Buffer.from(part);
+      });
+    if (!received.settled()) {
+      received.resolve(Buffer.concat(bytes).toString("utf8"));
+    }
+    return files.get(id)!;
+  };
+  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
+    return respond(200, complete(body.id));
+  });
+  context.mocks.api(uploadsContract.completeMultipart, ({ body, respond }) => {
+    return respond(200, complete(body.id));
+  });
+  return { received, files };
+}
+
 async function openEditor(text: string, prefill = false) {
   const id = "c7897d85-46e8-452a-ba78-c22f1053e0af";
   if (prefill) {
@@ -41,53 +165,13 @@ test.each([false, true])(
   async (prefill) => {
     const text = "abcde".repeat(5000);
     const original = "Reply with only the number 5.";
-    let manifest: MarketingHandoffManifest | undefined;
+    const upload = artifactUploads();
     const user = userEvent.setup();
     const sent = context.mocks.deferred<{
       threadId: string;
       prompt: unknown;
       parts: unknown;
     }>();
-    const uploaded = context.mocks.deferred<string>();
-    const saved = context.mocks.deferred<MarketingHandoffManifest>();
-    context.mocks.api(marketingHandoffsContract.upload, ({ body, respond }) => {
-      if (!uploaded.settled()) {
-        uploaded.resolve(atob(body.data));
-      }
-      return respond(200, {
-        hash,
-        filename: body.filename,
-        contentType: body.contentType,
-        size: text.length,
-      });
-    });
-    context.mocks.api(marketingHandoffsContract.create, ({ body, respond }) => {
-      manifest = body;
-      if (!saved.settled()) {
-        saved.resolve(body);
-      }
-      return respond(200, { hash, shortHash: hash.slice(0, 12) });
-    });
-    context.mocks.api(marketingHandoffsContract.resolve, ({ respond }) => {
-      if (!manifest) {
-        throw new Error("No stored handoff");
-      }
-      return respond(200, manifest);
-    });
-    context.mocks.api(marketingHandoffsContract.import, ({ respond }) => {
-      if (!manifest) {
-        throw new Error("No stored file");
-      }
-      return respond(200, {
-        files: manifest.files.map((f) => {
-          return {
-            ...f,
-            id: "f0000000-0000-4000-a000-000000000001",
-            url: "https://cdn.okou.io/artifacts/onboarding/pasted.txt",
-          };
-        }),
-      });
-    });
     context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
       if (!body.threadId) {
         throw new Error("Missing chat destination");
@@ -107,7 +191,7 @@ test.each([false, true])(
     const editor = await openEditor(original, prefill);
     await user.click(editor);
     await user.paste(text);
-    await expect(uploaded.promise).resolves.toBe(text);
+    await expect(upload.received.promise).resolves.toBe(text);
     const file = await screen.findByText(/pasted.text-1\.txt/i);
     const filename = file.textContent;
     if (!filename) {
@@ -117,17 +201,13 @@ test.each([false, true])(
       return expect(getAction("button", "Next")).toBeEnabled();
     });
     click(getAction("button", "Next"));
-    await expect(saved.promise).resolves.toMatchObject({
-      prompt: original,
-      files: [{ hash, filename, contentType: "text/plain", size: 25_000 }],
-    });
     const submitted = await sent.promise;
     expect(submitted.prompt).toBe(original);
     expect(submitted.parts).toContainEqual(
       expect.objectContaining({
         type: "file",
         filenameSnapshot: filename,
-        fileId: "f0000000-0000-4000-a000-000000000001",
+        fileId: [...upload.files.keys()][0],
       }),
     );
     await expect(screen.findByText(original)).resolves.toBeVisible();
@@ -136,26 +216,238 @@ test.each([false, true])(
     expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
   },
 );
+test.each(["handoff", "legacy-api", "prefill"] as const)(
+  "an edited %s task sends the selected original file and pasted artifact together",
+  async (transport) => {
+    const upload = artifactUploads();
+    const originalFiles = ["removed.txt", "retained.txt"].map(
+      (filename, index) => {
+        return {
+          hash: String(index).repeat(64),
+          filename,
+          contentType: "text/plain",
+          size: 4,
+        };
+      },
+    );
+    const imported = originalFiles.map((file) => {
+      return {
+        id: crypto.randomUUID(),
+        url: "https://cdn.okou.io/artifacts/" + file.filename,
+        filename: file.filename,
+        contentType: file.contentType,
+        size: file.size,
+      };
+    });
+    const id = "c7897d85-46e8-452a-ba78-c22f1053e0af";
+    context.mocks.data.onboardingStatus({
+      needsOnboarding: true,
+      onboardingComplete: false,
+    });
+    context.mocks.data.availableRunModels([
+      mockAutoRunModel(),
+      mockSubscriptionRunModel("gpt-6-astra"),
+    ]);
+    const createdManifests: unknown[] = [];
+    const importedSources: { hash: string; indices: number[] | undefined }[] =
+      [];
+    const selectedHash = "b".repeat(64);
+    if (transport !== "prefill") {
+      context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
+        return respond(200, {
+          version: 1,
+          prompt: task,
+          options: { model: "gpt-6-astra" },
+          files: originalFiles,
+        });
+      });
+      context.mocks.api(legacyHandoffsContract.config, ({ respond }) => {
+        return respond(200, {
+          enabled: true,
+          ...(transport === "handoff"
+            ? { supportsFileSelection: true as const }
+            : {}),
+        });
+      });
+      context.mocks.api(legacyHandoffsContract.create, ({ body, respond }) => {
+        createdManifests.push(body);
+        return respond(200, {
+          hash: selectedHash,
+          shortHash: selectedHash.slice(0, 12),
+        });
+      });
+      context.mocks.api(
+        legacyHandoffsContract.import,
+        ({ body, params, respond }) => {
+          importedSources.push({ hash: params.hash, indices: body.indices });
+          return respond(200, { files: [imported[1]!] });
+        },
+      );
+    } else {
+      context.mocks.api(prefillsContract.resolve, ({ respond }) => {
+        return respond(200, {
+          version: 1,
+          prompt: task,
+          model: "gpt-6-astra",
+          files: originalFiles,
+        });
+      });
+      context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
+        return respond(200, {
+          files: body.indices.map((index) => {
+            return imported[index]!;
+          }),
+        });
+      });
+    }
+    const sent = context.mocks.deferred<ChatEventSendBody>();
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      if (!sent.settled()) {
+        sent.resolve(body);
+      }
+      return respond(201, {
+        threadId: body.threadId!,
+        createdAt: "2026-12-11T00:00:00Z",
+      });
+    });
+    await setupPage({
+      context,
+      path:
+        "/onboarding?" +
+        new URLSearchParams({
+          [transport === "prefill" ? "prefill" : "handoff"]:
+            transport === "prefill" ? id : hash,
+        }),
+    });
+    const editor = await screen.findByLabelText("Onboarding prompt");
+    click(getAction("button", "Remove removed.txt"));
+    const user = userEvent.setup();
+    await user.click(editor);
+    await user.paste("Synthetic appendix ".repeat(1000));
+    await upload.received.promise;
+    await fill(editor, "Summarize the corrected figures");
+    click(getAction("button", "Presentation"));
+    await waitFor(() => {
+      return expect(getAction("button", "Next")).toBeEnabled();
+    });
+    click(getAction("button", "Next"));
+    const body = await sent.promise;
+    expect(createdManifests).toStrictEqual(
+      transport === "legacy-api"
+        ? [
+            {
+              version: 1,
+              prompt: "",
+              options: {},
+              files: [originalFiles[1]],
+            },
+          ]
+        : [],
+    );
+    expect(importedSources).toStrictEqual(
+      transport === "prefill"
+        ? []
+        : [
+            {
+              hash: transport === "handoff" ? hash : selectedHash,
+              indices: transport === "handoff" ? [1] : undefined,
+            },
+          ],
+    );
+    const parts = body.userMessage!.parts;
+    expect(body.prompt).toBe(
+      "Summarize the corrected figures\n\nPresent the findings as a concise presentation with key results, recommendations, and next steps.",
+    );
+    expect(
+      parts.filter((part) => {
+        return part.type === "file";
+      }),
+    ).toStrictEqual([
+      expect.objectContaining({
+        fileId: imported[1]!.id,
+        filenameSnapshot: "retained.txt",
+      }),
+      expect.objectContaining({
+        fileId: [...upload.files.keys()][0],
+        filenameSnapshot: "Pasted text-1.txt",
+      }),
+    ]);
+    expect(parts).toContainEqual({
+      type: "model",
+      selectedModel: "gpt-6-astra",
+    });
+    await expect(
+      screen.findByText("retained.txt"),
+    ).resolves.toBeInTheDocument();
+    expect(location.pathname).toBe("/chats/" + body.threadId);
+  },
+);
+
+test("an unavailable legacy attachment can be removed before retrying the edited task", async () => {
+  const path = legacyTask();
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "File unavailable" },
+    });
+  });
+  const sent = context.mocks.deferred<ChatEventSendBody>();
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    if (!sent.settled()) {
+      sent.resolve(body);
+    }
+    return respond(201, {
+      threadId: body.threadId!,
+      createdAt: "2026-12-11T00:00:00Z",
+    });
+  });
+  await setupPage({ context, path });
+  const editor = await screen.findByLabelText("Onboarding prompt");
+  await fill(editor, "Keep the revised task");
+  click(getAction("button", "Document"));
+  click(getAction("button", "Clear selection"));
+  click(getAction("button", "Next"));
+  await screen.findByText(
+    "Your draft could not be sent. Check the selected files and try again.",
+  );
+  expect(editor).toHaveValue("Keep the revised task");
+  click(getAction("button", "Remove reference.txt"));
+  click(getAction("button", "Next"));
+  const message = await sent.promise;
+  expect(message.prompt).toBe("Keep the revised task");
+  expect(message.userMessage!.parts).toStrictEqual([
+    { type: "text", text: "Keep the revised task" },
+  ]);
+  await expect(
+    screen.findByText("Keep the revised task"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("a retired legacy style leaves the edited task and attachment in an editable composer", async () => {
+  const path = legacyTask("retired-onboarding-style");
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, textContinuityDraft("Existing workspace draft"));
+  });
+  await setupPage({ context, path });
+  const editor = await screen.findByLabelText("Onboarding prompt");
+  await fill(editor, "Keep the revised brief");
+  click(getAction("button", "Next"));
+  const composer = await screen.findByRole("textbox", { name: "Message" });
+  await waitFor(() => {
+    expect(composer).toHaveTextContent("Keep the revised brief");
+    expect(composer).toHaveTextContent("Existing workspace draft");
+  });
+  expect(getAction("button", "Remove reference.txt")).toBeInTheDocument();
+  await fill(composer, "The recovered task is editable");
+  expect(composer).toHaveTextContent("The recovered task is editable");
+  expect(location.pathname).toBe("/");
+});
+
 test("onboarding-pasted-text-007 retries exactly the retained text and removes either a successful or a failed paste", async () => {
   const user = userEvent.setup();
   const text = "unsubmitted data ".repeat(900);
   let available = false;
-  const retry = context.mocks.deferred<string>();
-  context.mocks.api(marketingHandoffsContract.upload, ({ body, respond }) => {
-    if (!available) {
-      return respond(503, {
-        error: { code: "PROVIDER_UNAVAILABLE", message: "Upload unavailable" },
-      });
-    }
-    if (!retry.settled()) {
-      retry.resolve(atob(body.data));
-    }
-    return respond(200, {
-      filename: body.filename,
-      hash,
-      size: text.length,
-      contentType: body.contentType,
-    });
+  const upload = artifactUploads(() => {
+    return available;
   });
   const editor = await openEditor("Review the workbook.");
   await user.click(editor);
@@ -164,7 +456,7 @@ test("onboarding-pasted-text-007 retries exactly the retained text and removes e
   expect(getAction("button", "Next")).toBeDisabled();
   available = true;
   click(await findAction("button", "Retry"));
-  await expect(retry.promise).resolves.toBe(text);
+  await expect(upload.received.promise).resolves.toBe(text);
   await waitFor(() => {
     return expect(getAction("button", "Next")).toBeEnabled();
   });
@@ -216,26 +508,20 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(marketingHandoffsContract.resolve, ({ respond }) => {
+  context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
     return respond(200, { version: 1, prompt: task, options: {}, files });
   });
   const held = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    marketingHandoffsContract.upload,
-    async ({ body, respond }) => {
-      if (!held.settled()) {
-        held.resolve();
-      }
-      await release.promise;
-      return respond(200, {
-        hash,
-        filename: body.filename,
-        contentType: body.contentType,
-        size: 10_001,
-      });
-    },
-  );
+  context.mocks.api(uploadsContract.preparePrivate, async ({ respond }) => {
+    if (!held.settled()) {
+      held.resolve();
+    }
+    await release.promise;
+    return respond(503, {
+      error: { code: "PROVIDER_UNAVAILABLE", message: "Cancelled upload" },
+    });
+  });
   await setupPage({ context, path: "/onboarding?handoff=" + hash });
   const editor = await screen.findByLabelText("Onboarding prompt");
   const fallback = "Q".repeat(10_001);
@@ -264,28 +550,13 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
 test("onboarding-pasted-text-010 a ten-megabyte UTF-8 document uploads intact at the inclusive limit", async () => {
   const bytes = 10 * 1024 * 1024;
   const text = "é".repeat((bytes - 2) / 2) + "\nZ";
-  const received = context.mocks.deferred<{
-    data: string;
-    contentType: string;
-  }>();
-  context.mocks.api(marketingHandoffsContract.upload, ({ body, respond }) => {
-    if (!received.settled()) {
-      received.resolve(body);
-    }
-    return respond(200, {
-      hash,
-      filename: body.filename,
-      contentType: body.contentType,
-      size: bytes,
-    });
-  });
+  const upload = artifactUploads();
   const user = userEvent.setup();
   const editor = await openEditor(task);
   await user.click(editor);
   await user.paste(text);
-  const payload = await received.promise;
-  expect(payload.contentType).toBe("text/plain");
-  const content = Buffer.from(payload.data, "base64");
+  const uploaded = await upload.received.promise;
+  const content = Buffer.from(uploaded, "utf8");
   expect(content.byteLength).toBe(bytes);
   expect(content.toString("utf8") === text).toBeTruthy();
   await expect(screen.findByText("Pasted text-1.txt")).resolves.toBeVisible();
@@ -317,17 +588,14 @@ test("onboarding-pasted-text-015 preview Skip cancels the ongoing text upload an
   const ingress = context.mocks.deferred<Request>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
-    marketingHandoffsContract.upload,
-    async ({ request, body, respond }) => {
+    uploadsContract.preparePrivate,
+    async ({ request, respond }) => {
       if (!ingress.settled()) {
         ingress.resolve(request);
       }
       await release.promise;
-      return respond(200, {
-        hash,
-        contentType: body.contentType,
-        filename: body.filename,
-        size: 12_500,
+      return respond(503, {
+        error: { code: "PROVIDER_UNAVAILABLE", message: "Cancelled upload" },
       });
     },
   );

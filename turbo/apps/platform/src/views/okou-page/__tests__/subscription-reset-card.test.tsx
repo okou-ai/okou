@@ -232,7 +232,7 @@ test("subscription-reset-card-014 an Antigravity account labels itself Google AI
   expect(main.queryByLabelText(/resets?$/u, { selector: "button" })).toBeNull();
   expect(main.queryByText(/Remaining resets:/u)).toBeNull();
   const icon = main.getByTestId("subscription-reset-card").querySelector("img");
-  expect(icon).toHaveAttribute("src", expect.stringContaining("google-one-"));
+  expect(icon).toHaveAttribute("src", expect.stringContaining("gemini-"));
 });
 test("subscription-reset-card-015 reloads live credits when runModelsChanged arrives", async () => {
   const member = account({ subscriptionResetCredits: 3 });

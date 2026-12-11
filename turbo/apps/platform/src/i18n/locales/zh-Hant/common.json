@@ -463,21 +463,6 @@
       "emptyDescription": "成果生成後會顯示在這裡。",
       "emptyTitle": "沒有找到成果",
       "error": "無法載入成果。",
-      "filters": {
-        "avatar": "虛擬形象",
-        "avatarAria": "顯示虛擬形象成果",
-        "file": "檔案",
-        "fileAria": "顯示檔案成果",
-        "image": "圖片",
-        "imageAria": "顯示圖片成果",
-        "label": "成果型別篩選",
-        "presentation": "簡報",
-        "presentationAria": "顯示簡報成果",
-        "sharedConversation": "分享的對話",
-        "sharedConversationAria": "顯示分享的對話成果",
-        "website": "網站",
-        "websiteAria": "顯示網站成果"
-      },
       "kindIcon": "{{kind}}成果",
       "loading": "正在載入成果"
     },
@@ -2305,6 +2290,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
         "collapseEmail": "收合 {{subject}}",
         "discard": "捨棄",
@@ -2332,6 +2318,18 @@
         "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
       },
       "bcc": "密送",
+      "bounceAll_other": "全部 {{count}} 位收件人退信",
+      "bounceMore_other": "另外 {{count}} 個地址退信",
+      "bounceReason": {
+        "address_not_found": "地址不存在",
+        "domain_not_found": "網域不存在",
+        "mailbox_full": "對方信箱已滿",
+        "rejected": "被對方伺服器拒收",
+        "sending_limit": "已達傳送上限",
+        "undeliverable": "無法投遞"
+      },
+      "bounceShowAddresses": "查看地址",
+      "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",
       "deleted": "這封草稿已刪除。",
@@ -4493,15 +4491,19 @@
       "columns_other": "{{formattedCount}} 列",
       "drive": "儲存到 Google Drive",
       "excel": "匯出 Excel",
+      "expand": "展開表格",
       "export": "匯出",
       "filename": "表格",
       "googleUnavailable": "請在你的聊天中儲存表格，或檢查 Google Drive 連線。",
+      "listView": "項目符號清單",
       "rows_other": "{{formattedCount}} 行",
       "savedDrive": "已儲存到 Google Drive",
       "savedSheets": "已儲存到 Google Sheets",
       "saving": "正在儲存…",
       "sheets": "儲存到 Google Sheets",
-      "uploadFailed": "表格上傳失敗，請重試。"
+      "tableView": "表格",
+      "uploadFailed": "表格上傳失敗，請重試。",
+      "viewMode": "表格檢視"
     }
   },
   "myOkou": {
@@ -5304,7 +5306,6 @@
     "create": "创建 Project",
     "delete": "删除",
     "deleteChoiceDescription": "可以只刪除 Project 並保留聊天，也可以同時刪除其中的聊天。",
-    "deleteError": "无法删除 Project",
     "deleteProjectAndThreads_other": "刪除 Project 和 {{count}} 個聊天",
     "deleteProjectOnly": "僅刪除 Project",
     "deleteThreadsDescription_other": "永久刪除此 Project 和 {{count}} 個聊天，包括封存聊天及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
@@ -6084,19 +6085,6 @@
       "imageModel": {
         "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
-        "modelDescriptions": {
-          "flux31Image": "逼真的 4K 產品圖",
-          "gptImage2": "擅長圖文排版",
-          "gptImage25Flare": "快速製作配圖",
-          "gptImage25Sunburst": "精準局部修圖",
-          "gptImage26Sunburst": "擅長複雜構圖",
-          "nanoBanana21": "換場景，保持主體一致",
-          "nanoBanana2Lite": "省點數出草稿",
-          "nanoBanana3": "透明素材與精確局部編輯",
-          "qwenImage3": "中文和多語言排版",
-          "recraft41Vector": "可編輯的向量圖",
-          "seedream55": "直接生成透明底圖"
-        },
         "saveError": "圖片模型沒有儲存成功。"
       },
       "loadError": "無法載入你的工具設定。",
@@ -6491,6 +6479,10 @@
       "description": "再試一次，或者聯絡我們",
       "help": "我們隨時為你提供幫助",
       "title": "哎呀，出了點小問題"
+    },
+    "htmlPreview": {
+      "label": "HTML 內容",
+      "loadError": "這部分內容無法顯示，下方保留了原始內容。"
     },
     "mermaid": {
       "diagramLabel": "圖表",

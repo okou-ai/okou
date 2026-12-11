@@ -395,6 +395,7 @@ export const completePrivateArtifact$ = command(
       readonly size: number;
       readonly checksumSha256?: string;
       readonly runId?: string;
+      readonly chatThreadId?: string;
       readonly registerArtifact?: boolean;
     },
     signal: AbortSignal,
@@ -439,6 +440,7 @@ export const completePrivateArtifact$ = command(
           contentType: updated.contentType,
           sourceUrl: args.url,
           runId: args.runId,
+          chatThreadId: args.chatThreadId,
           createdAt: updated.createdAt,
         },
         signal,

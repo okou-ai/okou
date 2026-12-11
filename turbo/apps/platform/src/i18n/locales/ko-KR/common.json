@@ -463,21 +463,6 @@
       "emptyDescription": "아티팩트가 준비되면 여기에 표시됩니다.",
       "emptyTitle": "아티팩트를 찾을 수 없습니다",
       "error": "아티팩트를 불러올 수 없습니다.",
-      "filters": {
-        "avatar": "아바타",
-        "avatarAria": "아바타 아티팩트 표시",
-        "file": "파일",
-        "fileAria": "파일 아티팩트 표시",
-        "image": "이미지",
-        "imageAria": "이미지 아티팩트 표시",
-        "label": "아티팩트 종류 필터",
-        "presentation": "프레젠테이션",
-        "presentationAria": "프레젠테이션 아티팩트 표시",
-        "sharedConversation": "공유된 대화",
-        "sharedConversationAria": "공유된 대화 아티팩트 표시",
-        "website": "웹사이트",
-        "websiteAria": "웹사이트 아티팩트 표시"
-      },
       "kindIcon": "{{kind}} 아티팩트",
       "loading": "아티팩트 로딩 중"
     },
@@ -2305,6 +2290,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "{{count}}통 반송됨",
         "collapseAll": "모두 접기",
         "collapseEmail": "{{subject}} 접기",
         "discard": "삭제",
@@ -2332,6 +2318,18 @@
         "unknownDescription": "재시도하기 전에 메일 서비스에서 상태를 확인하세요. 이 이메일은 자동으로 다시 발송되지 않습니다."
       },
       "bcc": "숨은 참조",
+      "bounceAll_other": "수신자 {{count}}명 모두 반송됨",
+      "bounceMore_other": "외 {{count}}개 주소 반송됨",
+      "bounceReason": {
+        "address_not_found": "주소를 찾을 수 없음",
+        "domain_not_found": "도메인을 찾을 수 없음",
+        "mailbox_full": "받는 사람 메일함이 가득 참",
+        "rejected": "받는 서버에서 거부됨",
+        "sending_limit": "발송 한도에 도달함",
+        "undeliverable": "전달할 수 없음"
+      },
+      "bounceShowAddresses": "주소 보기",
+      "bounceShowLess": "접기",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
       "deleted": "이 초안은 삭제되었습니다.",
@@ -4493,15 +4491,19 @@
       "columns_other": "{{formattedCount}}열",
       "drive": "Google Drive에 저장",
       "excel": "Excel로 내보내기",
+      "expand": "표 확대",
       "export": "내보내기",
       "filename": "표",
       "googleUnavailable": "내 채팅에서 이 표를 열거나 Google Drive 연결을 확인해 주세요.",
+      "listView": "글머리 기호 목록",
       "rows_other": "{{formattedCount}}행",
       "savedDrive": "Google Drive에 저장됨",
       "savedSheets": "Google Sheets에 저장됨",
       "saving": "저장 중…",
       "sheets": "Google Sheets에 저장",
-      "uploadFailed": "표를 업로드하지 못했습니다. 다시 시도해 주세요."
+      "tableView": "표",
+      "uploadFailed": "표를 업로드하지 못했습니다. 다시 시도해 주세요.",
+      "viewMode": "표 보기"
     }
   },
   "myOkou": {
@@ -5304,7 +5306,6 @@
     "create": "Create Project",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteError": "Could not delete Project",
     "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
     "deleteProjectOnly": "Delete project only",
     "deleteThreadsDescription_other": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
@@ -6084,19 +6085,6 @@
       "imageModel": {
         "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
-        "modelDescriptions": {
-          "flux31Image": "사실적인 4K 제품 이미지",
-          "gptImage2": "텍스트와 이미지 배치",
-          "gptImage25Flare": "일상용 이미지 빠르게 제작",
-          "gptImage25Sunburst": "이미지 일부를 정밀하게 편집",
-          "gptImage26Sunburst": "복잡한 구도도 세밀하게 표현",
-          "nanoBanana21": "장면이 바뀌어도 피사체 유지",
-          "nanoBanana2Lite": "적은 크레딧으로 초안 제작",
-          "nanoBanana3": "투명 배경 이미지와 정밀한 마스크 편집",
-          "qwenImage3": "중국어와 다국어 텍스트",
-          "recraft41Vector": "편집 가능한 벡터 그래픽",
-          "seedream55": "투명한 배경의 이미지 생성"
-        },
         "saveError": "이미지 모델이 저장되지 않았습니다."
       },
       "loadError": "도구 설정을 불러올 수 없습니다.",
@@ -6491,6 +6479,10 @@
       "description": "다시 시도하거나 문의해 주세요",
       "help": "도움을 드리겠습니다",
       "title": "앗! 문제가 발생했습니다"
+    },
+    "htmlPreview": {
+      "label": "HTML 콘텐츠",
+      "loadError": "이 섹션을 표시할 수 없습니다. 원본 내용이 아래에 표시됩니다."
     },
     "mermaid": {
       "diagramLabel": "다이어그램",

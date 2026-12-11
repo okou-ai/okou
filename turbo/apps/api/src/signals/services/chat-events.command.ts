@@ -374,6 +374,54 @@ function normalSendTriggerSource(
 ): "web" | "agent" {
   return auth.tokenType === "agent" ? "agent" : "web";
 }
+/**
+ * Resolves a run a person forwarded from another Chat. The forwarded reply is
+ * usually finished, and a finished run no longer has an `active_agent_runs`
+ * row, so ownership comes from the run's chat events, which outlive the run.
+ */
+const resolveForwardedChatRunSource$ = command(
+  async (
+    { get },
+    auth: OrganizationAuthContext,
+    sourceRunId: string,
+    timing: ChatEnqueueTimingCollector | undefined,
+    signal: AbortSignal,
+  ): Promise<ChatRunSourceAnnotation | null> => {
+    const db = get(db$);
+    const statement = db
+      .select({ threadId: chatThreads.id, title: chatThreads.title })
+      .from(chatEvents)
+      .innerJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, auth.orgId),
+          eq(chatThreads.userId, auth.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatEvents.runId, sourceRunId),
+          eq(chatEvents.userId, auth.userId),
+          eq(chatEvents.orgId, auth.orgId),
+        ),
+      )
+      .limit(1);
+    const [source] = await (timing
+      ? timing.observeSourceRunQuery(statement)
+      : statement);
+    signal.throwIfAborted();
+    if (!source) {
+      return null;
+    }
+    return {
+      runId: sourceRunId,
+      threadId: source.threadId,
+      titleSnapshot: chatRunSourceTitleSnapshot(source.title),
+    };
+  },
+);
+/** Resolves the calling agent's own run, which is active while it sends. */
 const resolveChatRunSourceById$ = command(
   async (
     { get },
@@ -466,24 +514,17 @@ const resolveNormalSendChatRunSource$ = command(
           ),
         };
       }
-      const resolved = await set(
-        resolveChatRunSourceById$,
+      const source = await set(
+        resolveForwardedChatRunSource$,
         params.auth,
         params.sourceRunId,
         params.enqueueTiming,
         signal,
       );
-      if (resolved === null) {
+      if (source === null) {
         return { response: badRequestMessage("Forward source run not found") };
       }
-      if (resolved.annotation === null) {
-        return {
-          response: badRequestMessage(
-            "Forward source run is not linked to a chat thread",
-          ),
-        };
-      }
-      return { source: resolved.annotation, sourceAutonomyBudget: null };
+      return { source, sourceAutonomyBudget: null };
     }
     if (params.auth.tokenType !== "agent") {
       return { source: null, sourceAutonomyBudget: null };

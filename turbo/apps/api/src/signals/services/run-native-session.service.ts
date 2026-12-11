@@ -1,4 +1,3 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-binding";
 import { and, eq, isNull, or } from "drizzle-orm";
@@ -77,18 +76,18 @@ export const captureRunNativeSession$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
-        id: agentRuns.id,
-        chatThreadId: agentRuns.chatThreadId,
-        frameworkSessionId: agentRuns.frameworkSessionId,
-        triggerSource: agentRuns.triggerSource,
-        launchSnapshot: agentRuns.launchSnapshot,
+        id: activeAgentRuns.runId,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        frameworkSessionId: activeAgentRuns.frameworkSessionId,
+        triggerSource: activeAgentRuns.triggerSource,
+        launchSnapshot: activeAgentRuns.launchSnapshot,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, payload.runId),
-          eq(agentRuns.userId, payload.owner.userId),
-          eq(agentRuns.orgId, payload.owner.orgId),
+          eq(activeAgentRuns.runId, payload.runId),
+          eq(activeAgentRuns.userId, payload.owner.userId),
+          eq(activeAgentRuns.orgId, payload.owner.orgId),
         ),
       )
       .limit(1);
@@ -100,53 +99,29 @@ export const captureRunNativeSession$ = command(
       return;
     }
     const { framework, sessionId } = resolved;
-    const capturedRun = db.$with("native_session_captured_run").as(
-      db
-        .update(agentRuns)
-        .set({
-          framework,
-          frameworkSessionId: sessionId,
-        })
-        .where(
-          and(
-            eq(agentRuns.id, run.id),
-            eq(agentRuns.userId, payload.owner.userId),
-            eq(agentRuns.orgId, payload.owner.orgId),
-            or(isNull(agentRuns.framework), eq(agentRuns.framework, framework)),
-            or(
-              isNull(agentRuns.frameworkSessionId),
-              eq(agentRuns.frameworkSessionId, sessionId),
-            ),
-          ),
-        )
-        .returning({
-          id: agentRuns.id,
-          userId: agentRuns.userId,
-          orgId: agentRuns.orgId,
-        }),
-    );
-    const capturedActive = db.$with("native_session_captured_active").as(
-      db
-        .update(activeAgentRuns)
-        .set({
-          framework,
-          frameworkSessionId: sessionId,
-        })
-        .from(capturedRun)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, capturedRun.id),
-            eq(activeAgentRuns.userId, capturedRun.userId),
-            eq(activeAgentRuns.orgId, capturedRun.orgId),
-          ),
-        )
-        .returning({ runId: activeAgentRuns.runId }),
-    );
+    // The active row is the identity authority.
     const [captured] = await db
-      .with(capturedRun, capturedActive)
-      .select({ id: capturedRun.id })
-      .from(capturedRun)
-      .leftJoin(capturedActive, eq(capturedActive.runId, capturedRun.id));
+      .update(activeAgentRuns)
+      .set({
+        framework,
+        frameworkSessionId: sessionId,
+      })
+      .where(
+        and(
+          eq(activeAgentRuns.runId, run.id),
+          eq(activeAgentRuns.userId, payload.owner.userId),
+          eq(activeAgentRuns.orgId, payload.owner.orgId),
+          or(
+            isNull(activeAgentRuns.framework),
+            eq(activeAgentRuns.framework, framework),
+          ),
+          or(
+            isNull(activeAgentRuns.frameworkSessionId),
+            eq(activeAgentRuns.frameworkSessionId, sessionId),
+          ),
+        ),
+      )
+      .returning({ id: activeAgentRuns.runId });
     if (!captured) {
       throw new Error("Run native session identity changed");
     }

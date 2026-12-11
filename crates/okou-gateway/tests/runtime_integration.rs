@@ -5,7 +5,6 @@ use std::time::Duration;
 use ably_subscriber::protocol::{
     AblyMessage, ConnectionDetails, ProtocolMessage, action, decode_msg, encode_msg, flags,
 };
-use base64::Engine as _;
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use httpmock::prelude::*;
@@ -22,366 +21,6 @@ use okou_gateway::config::GatewayConfig;
 use okou_gateway::runtime::{
     ACCESS_REVOKED_EVENT, GatewayRuntimeOptions, PIPE_WAKE_EVENT, run_gateway,
 };
-
-#[tokio::test]
-async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_and_stops() {
-    let temp_home = tempfile::tempdir().unwrap();
-    fs::create_dir(temp_home.path().join("project-alpha")).unwrap();
-
-    let host_id = Uuid::new_v4().to_string();
-    let dir_cmd_id = Uuid::new_v4().to_string();
-    let shell_cmd_id = Uuid::new_v4().to_string();
-    let channel_name = format!("computer-use:user_1:org_1:{host_id}:1");
-
-    // 1. Mock Ably REST + WebSocket server to verify MODE_PRESENCE + PRESENCE ENTER
-    //    and deliver a `commands_changed` notification.
-    let ably_rest = MockServer::start_async().await;
-    ably_rest
-        .mock_async(|when, then| {
-            when.method(POST).path("/keys/test.key/requestToken");
-            then.status(200).json_body(json!({
-                "token": "ably-access-token",
-                "expires": (Utc::now().timestamp_millis() + 3_600_000),
-                "issued": Utc::now().timestamp_millis(),
-                "capability": "{}",
-                "clientId": "user_1"
-            }));
-        })
-        .await;
-
-    let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let ws_port = ws_listener.local_addr().unwrap().port();
-    let seen_attach_flags = Arc::new(Mutex::new(None::<i32>));
-    let seen_presence_enter = Arc::new(Mutex::new(false));
-    let attach_flags_clone = seen_attach_flags.clone();
-    let presence_clone = seen_presence_enter.clone();
-    let channel_for_ws = channel_name.clone();
-
-    let ws_task = tokio::spawn(async move {
-        let (tcp, _) = ws_listener.accept().await.unwrap();
-        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
-
-        let connected = ProtocolMessage {
-            action: action::CONNECTED,
-            connection_id: Some("conn-1".to_string()),
-            connection_key: Some("conn-1!key".to_string()),
-            connection_details: Some(ConnectionDetails {
-                client_id: Some("user_1".to_string()),
-                max_idle_interval: Some(15_000),
-                connection_state_ttl: Some(120_000),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        ws.send(WsMessage::Binary(encode_msg(&connected).unwrap().into()))
-            .await
-            .unwrap();
-
-        while let Some(Ok(frame)) = ws.next().await {
-            if let WsMessage::Binary(bytes) = frame {
-                let msg = decode_msg(&bytes).unwrap();
-                if msg.action == action::ATTACH {
-                    *attach_flags_clone.lock().unwrap() = msg.flags;
-                    let attached = ProtocolMessage {
-                        action: action::ATTACHED,
-                        channel: Some(channel_for_ws.clone()),
-                        channel_serial: Some("ser-1".to_string()),
-                        flags: Some(flags::HAS_PRESENCE),
-                        ..Default::default()
-                    };
-                    ws.send(WsMessage::Binary(encode_msg(&attached).unwrap().into()))
-                        .await
-                        .unwrap();
-                } else if msg.action == action::PRESENCE {
-                    *presence_clone.lock().unwrap() = true;
-                    let ack = ProtocolMessage {
-                        action: action::ACK,
-                        msg_serial: msg.msg_serial,
-                        ..Default::default()
-                    };
-                    ws.send(WsMessage::Binary(encode_msg(&ack).unwrap().into()))
-                        .await
-                        .unwrap();
-
-                    // Push a commands_changed notification.
-                    let notify = ProtocolMessage {
-                        action: action::MESSAGE,
-                        channel: Some(channel_for_ws.clone()),
-                        messages: Some(vec![AblyMessage {
-                            name: Some("commands_changed".to_string()),
-                            data: Some(json!({ "commandId": "notify-1" })),
-                            ..Default::default()
-                        }]),
-                        ..Default::default()
-                    };
-                    ws.send(WsMessage::Binary(encode_msg(&notify).unwrap().into()))
-                        .await
-                        .unwrap();
-                } else if msg.action == action::CLOSE {
-                    break;
-                }
-            }
-        }
-    });
-
-    // 2. Mock Okou API server.
-    let api_server = MockServer::start_async().await;
-    let captured_shell_perm = Arc::new(Mutex::new(None::<String>));
-    let completed_payloads = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
-    let next_call_count = Arc::new(Mutex::new(0usize));
-    let stop_called = Arc::new(Mutex::new(false));
-
-    let shell_perm_for_reg = captured_shell_perm.clone();
-    let host_id_reg = host_id.clone();
-    let channel_reg = channel_name.clone();
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST)
-                .path("/api/computer-use/hosts/register")
-                .header("authorization", "Bearer clerk_oauth_test_token");
-            then.status(200).json_body(json!({
-                "hostId": host_id_reg,
-                "connectionGeneration": 1,
-                "livenessMode": "presence",
-                "presenceOnly": true,
-                "commandNotifications": {
-                    "channelName": channel_reg,
-                    "eventName": "commands_changed"
-                }
-            }));
-        })
-        .await;
-
-    let rt_path = format!("/api/computer-use/hosts/{host_id}/realtime-token");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(rt_path.as_str());
-            then.status(200).json_body(json!({
-                "keyName": "test.key",
-                "timestamp": Utc::now().timestamp_millis(),
-                "nonce": "nonce-1",
-                "mac": "mac-1",
-                "capability": "{}",
-                "ttl": 3600000,
-                "clientId": "user_1"
-            }));
-        })
-        .await;
-
-    let conn_evt_path = format!("/api/computer-use/hosts/{host_id}/connection-events");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(conn_evt_path.as_str());
-            then.status(204);
-        })
-        .await;
-
-    let next_path = format!("/api/computer-use/hosts/{host_id}/commands/next");
-    let dir_cmd_id_next = dir_cmd_id.clone();
-    let shell_cmd_id_next = shell_cmd_id.clone();
-    let next_counter = next_call_count.clone();
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(next_path.as_str());
-            then.respond_with(move |req: &HttpMockRequest| {
-                let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
-                if let Some(caps) = req_json
-                    .get("supportedCapabilities")
-                    .and_then(Value::as_array)
-                {
-                    for cap in caps {
-                        if let Some(s) = cap.as_str()
-                            && let Some(perm) = s.strip_prefix("shell.permission:")
-                        {
-                            *shell_perm_for_reg.lock().unwrap() = Some(perm.to_string());
-                        }
-                    }
-                }
-                let mut count = next_counter.lock().unwrap();
-                *count += 1;
-                let now_iso = Utc::now().to_rfc3339();
-                let body = match *count {
-                    1 => json!({
-                        "status": "command",
-                        "command": {
-                            "id": dir_cmd_id_next,
-                            "kind": "directories.list",
-                            "payload": { "path": "~" },
-                            "timeoutMs": 15000,
-                            "createdAt": now_iso,
-                            "claimedAt": now_iso
-                        }
-                    }),
-                    2 => {
-                        let perm = shell_perm_for_reg.lock().unwrap().clone().unwrap();
-                        json!({
-                            "status": "command",
-                            "command": {
-                                "id": shell_cmd_id_next,
-                                "kind": "shell.cmd",
-                                "payload": {
-                                    "command": "echo okou-gateway-e2e-ok",
-                                    "waitMs": 5000,
-                                    "shellPermissionId": perm
-                                },
-                                "timeoutMs": 30000,
-                                "createdAt": now_iso,
-                                "claimedAt": now_iso
-                            }
-                        })
-                    }
-                    _ => json!({ "status": "idle" }),
-                };
-                HttpMockResponse::builder()
-                    .status(200)
-                    .header("content-type", "application/json")
-                    .body(body.to_string())
-                    .build()
-            });
-        })
-        .await;
-
-    let shutdown = CancellationToken::new();
-    let shutdown_on_complete = shutdown.clone();
-    let completed_store = completed_payloads.clone();
-    let complete_prefix = format!("/api/computer-use/hosts/{host_id}/commands/");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path_prefix(complete_prefix.as_str());
-            then.respond_with(move |req: &HttpMockRequest| {
-                let body: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
-                let path = req.uri().path().to_string();
-                let mut store = completed_store.lock().unwrap();
-                store.push((path, body));
-                if store.len() >= 2 {
-                    shutdown_on_complete.cancel();
-                }
-                HttpMockResponse::builder()
-                    .status(200)
-                    .header("content-type", "application/json")
-                    .body(r#"{"ok":true}"#)
-                    .build()
-            });
-        })
-        .await;
-
-    let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
-    let stop_flag = stop_called.clone();
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(stop_path.as_str());
-            then.respond_with(move |_req: &HttpMockRequest| {
-                *stop_flag.lock().unwrap() = true;
-                HttpMockResponse::builder()
-                    .status(200)
-                    .header("content-type", "application/json")
-                    .body(r#"{"ok":true,"hostId":"stopped"}"#)
-                    .build()
-            });
-        })
-        .await;
-
-    let audit_path = temp_home.path().join("audit.jsonl");
-    let pipes_dir = temp_home.path().join("pipes");
-
-    let run_result = tokio::time::timeout(
-        Duration::from_secs(20),
-        run_gateway(
-            GatewayRuntimeOptions {
-                api_url: api_server.base_url(),
-                token_manager: Arc::new(
-                    TokenManager::static_token("clerk_oauth_test_token".to_string()).unwrap(),
-                ),
-                installation_id: Uuid::new_v4().to_string(),
-                host_name: "Linux CI Box".to_string(),
-                home_dir: temp_home.path().to_path_buf(),
-                allowed_dir: None,
-                audit_log_path: Some(audit_path.clone()),
-                pipe_pids_dir: Some(pipes_dir),
-                gateway_bin: None,
-                enable_shell: true,
-                ably_host: Some(format!("127.0.0.1:{ws_port}")),
-                ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
-            },
-            shutdown,
-        ),
-    )
-    .await
-    .expect("gateway runtime should shut down after completing commands");
-
-    assert!(run_result.is_ok(), "unexpected error: {run_result:?}");
-    let _ = ws_task.await;
-
-    // Verify local append-only audit log captured both commands without raw stdout.
-    let audit_raw = fs::read_to_string(&audit_path).expect("audit log should exist");
-    let audit_lines: Vec<Value> = audit_raw
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(audit_lines.len(), 2);
-    assert_eq!(
-        audit_lines[0].get("kind").and_then(Value::as_str),
-        Some("directories.list")
-    );
-    assert_eq!(
-        audit_lines[1].get("kind").and_then(Value::as_str),
-        Some("shell.cmd")
-    );
-    assert_eq!(
-        audit_lines[1].get("exitCode").and_then(Value::as_i64),
-        Some(0)
-    );
-    assert!(!audit_raw.contains("okou-gateway-e2e-ok"));
-
-    // Verify Ably presence was requested and entered.
-    let attach_flags = seen_attach_flags.lock().unwrap().unwrap();
-    assert_ne!(attach_flags & flags::MODE_SUBSCRIBE, 0);
-    assert_ne!(attach_flags & flags::MODE_PRESENCE, 0);
-    assert!(*seen_presence_enter.lock().unwrap());
-
-    // Verify both commands completed with expected results.
-    let completions = completed_payloads.lock().unwrap();
-    assert_eq!(completions.len(), 2);
-
-    let (dir_path, dir_body) = &completions[0];
-    assert!(dir_path.contains(&dir_cmd_id));
-    assert_eq!(
-        dir_body.get("status").and_then(Value::as_str),
-        Some("succeeded")
-    );
-    let dirs = dir_body
-        .get("result")
-        .and_then(|r| r.get("directories"))
-        .and_then(Value::as_array)
-        .unwrap();
-    assert_eq!(dirs.len(), 1);
-    assert_eq!(
-        dirs[0].get("name").and_then(Value::as_str),
-        Some("project-alpha")
-    );
-
-    let (shell_path, shell_body) = &completions[1];
-    assert!(shell_path.contains(&shell_cmd_id));
-    assert_eq!(
-        shell_body.get("status").and_then(Value::as_str),
-        Some("succeeded")
-    );
-    let output_b64 = shell_body
-        .get("result")
-        .and_then(|r| r.get("outputBase64"))
-        .and_then(Value::as_str)
-        .unwrap();
-    let output = String::from_utf8(
-        base64::engine::general_purpose::STANDARD
-            .decode(output_b64)
-            .unwrap(),
-    )
-    .unwrap();
-    assert!(output.contains("okou-gateway-e2e-ok"), "output: {output:?}");
-
-    // Verify graceful stop was reported to API.
-    assert!(*stop_called.lock().unwrap());
-}
 
 #[tokio::test]
 async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
@@ -546,9 +185,9 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
         liveness_mode: "presence",
         presence_only: true,
         host_name: "enroll-test".to_string(),
-        app_version: "0.63.1".to_string(),
+        app_version: "1.5.0".to_string(),
         os_version: "Linux".to_string(),
-        supported_capabilities: vec!["directories.list".to_string()],
+        supported_capabilities: vec!["directories.pipe".to_string()],
         permissions: HostPermissions {
             accessibility: false,
             screen_recording: false,
@@ -655,256 +294,6 @@ async fn discover_oauth_rejects_cross_origin_token_endpoint() {
 }
 
 #[tokio::test]
-async fn access_revoked_event_rotates_shell_permission_and_syncs_state() {
-    let temp_home = tempfile::tempdir().unwrap();
-    let host_id = Uuid::new_v4().to_string();
-    let channel_name = format!("computer-use:user_1:org_1:{host_id}:1");
-
-    let ably_rest = MockServer::start_async().await;
-    ably_rest
-        .mock_async(|when, then| {
-            when.method(POST).path("/keys/test.key/requestToken");
-            then.status(200).json_body(json!({
-                "token": "ably-access-token",
-                "expires": (Utc::now().timestamp_millis() + 3_600_000),
-                "issued": Utc::now().timestamp_millis(),
-                "capability": "{}",
-                "clientId": "user_1"
-            }));
-        })
-        .await;
-
-    let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let ws_port = ws_listener.local_addr().unwrap().port();
-    let channel_for_ws = channel_name.clone();
-
-    let ws_task = tokio::spawn(async move {
-        let (tcp, _) = ws_listener.accept().await.unwrap();
-        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
-        let connected = ProtocolMessage {
-            action: action::CONNECTED,
-            connection_id: Some("conn-2".to_string()),
-            connection_key: Some("conn-2!key".to_string()),
-            connection_details: Some(ConnectionDetails {
-                client_id: Some("user_1".to_string()),
-                max_idle_interval: Some(15_000),
-                connection_state_ttl: Some(120_000),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        ws.send(WsMessage::Binary(encode_msg(&connected).unwrap().into()))
-            .await
-            .unwrap();
-
-        while let Some(Ok(frame)) = ws.next().await {
-            if let WsMessage::Binary(bytes) = frame {
-                let msg = decode_msg(&bytes).unwrap();
-                if msg.action == action::ATTACH {
-                    let attached = ProtocolMessage {
-                        action: action::ATTACHED,
-                        channel: Some(channel_for_ws.clone()),
-                        channel_serial: Some("ser-2".to_string()),
-                        flags: Some(flags::HAS_PRESENCE),
-                        ..Default::default()
-                    };
-                    ws.send(WsMessage::Binary(encode_msg(&attached).unwrap().into()))
-                        .await
-                        .unwrap();
-                } else if msg.action == action::PRESENCE {
-                    let ack = ProtocolMessage {
-                        action: action::ACK,
-                        msg_serial: msg.msg_serial,
-                        ..Default::default()
-                    };
-                    ws.send(WsMessage::Binary(encode_msg(&ack).unwrap().into()))
-                        .await
-                        .unwrap();
-
-                    // Push accessRevoked immediately after presence enter.
-                    let revoked = ProtocolMessage {
-                        action: action::MESSAGE,
-                        channel: Some(channel_for_ws.clone()),
-                        messages: Some(vec![AblyMessage {
-                            name: Some(ACCESS_REVOKED_EVENT.to_string()),
-                            data: None,
-                            ..Default::default()
-                        }]),
-                        ..Default::default()
-                    };
-                    ws.send(WsMessage::Binary(encode_msg(&revoked).unwrap().into()))
-                        .await
-                        .unwrap();
-                } else if msg.action == action::CLOSE {
-                    break;
-                }
-            }
-        }
-    });
-
-    let api_server = MockServer::start_async().await;
-    let initial_perm = Arc::new(Mutex::new(None::<String>));
-    let rotated_perm = Arc::new(Mutex::new(None::<String>));
-    let shutdown = CancellationToken::new();
-
-    let init_perm_clone = initial_perm.clone();
-    let host_id_reg = host_id.clone();
-    let channel_reg = channel_name.clone();
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path("/api/computer-use/hosts/register");
-            then.respond_with(move |req: &HttpMockRequest| {
-                let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
-                if let Some(caps) = req_json
-                    .get("supportedCapabilities")
-                    .and_then(Value::as_array)
-                {
-                    for cap in caps {
-                        if let Some(perm) = cap
-                            .as_str()
-                            .and_then(|s| s.strip_prefix("shell.permission:"))
-                        {
-                            *init_perm_clone.lock().unwrap() = Some(perm.to_string());
-                        }
-                    }
-                }
-                HttpMockResponse::builder()
-                    .status(200)
-                    .header("content-type", "application/json")
-                    .body(
-                        json!({
-                            "hostId": host_id_reg,
-                            "connectionGeneration": 1,
-                            "livenessMode": "presence",
-                            "presenceOnly": true,
-                            "commandNotifications": {
-                                "channelName": channel_reg,
-                                "eventName": "commandsChanged"
-                            }
-                        })
-                        .to_string(),
-                    )
-                    .build()
-            });
-        })
-        .await;
-
-    let rt_path = format!("/api/computer-use/hosts/{host_id}/realtime-token");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(rt_path.as_str());
-            then.status(200).json_body(json!({
-                "keyName": "test.key",
-                "timestamp": Utc::now().timestamp_millis(),
-                "nonce": "nonce-2",
-                "mac": "mac-2",
-                "capability": "{}",
-                "ttl": 3600000,
-                "clientId": "user_1"
-            }));
-        })
-        .await;
-
-    let conn_evt_path = format!("/api/computer-use/hosts/{host_id}/connection-events");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(conn_evt_path.as_str());
-            then.status(204);
-        })
-        .await;
-
-    let next_path = format!("/api/computer-use/hosts/{host_id}/commands/next");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(next_path.as_str());
-            then.status(200).json_body(json!({ "status": "idle" }));
-        })
-        .await;
-
-    let state_path = format!("/api/computer-use/hosts/{host_id}/state");
-    let rotated_perm_clone = rotated_perm.clone();
-    let shutdown_on_state = shutdown.clone();
-    let host_id_state = host_id.clone();
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(state_path.as_str());
-            then.respond_with(move |req: &HttpMockRequest| {
-                let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
-                if let Some(caps) = req_json
-                    .get("supportedCapabilities")
-                    .and_then(Value::as_array)
-                {
-                    for cap in caps {
-                        if let Some(perm) = cap
-                            .as_str()
-                            .and_then(|s| s.strip_prefix("shell.permission:"))
-                        {
-                            *rotated_perm_clone.lock().unwrap() = Some(perm.to_string());
-                        }
-                    }
-                }
-                shutdown_on_state.cancel();
-                HttpMockResponse::builder()
-                    .status(200)
-                    .header("content-type", "application/json")
-                    .body(
-                        json!({
-                            "ok": true,
-                            "hostId": host_id_state,
-                            "hasPendingCommands": false
-                        })
-                        .to_string(),
-                    )
-                    .build()
-            });
-        })
-        .await;
-
-    let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(stop_path.as_str());
-            then.status(200)
-                .json_body(json!({ "ok": true, "hostId": "stopped" }));
-        })
-        .await;
-
-    let res = tokio::time::timeout(
-        Duration::from_secs(15),
-        run_gateway(
-            GatewayRuntimeOptions {
-                api_url: api_server.base_url(),
-                token_manager: Arc::new(
-                    TokenManager::static_token("okou_gw_test".to_string()).unwrap(),
-                ),
-                installation_id: Uuid::new_v4().to_string(),
-                host_name: "Revoke Test Box".to_string(),
-                home_dir: temp_home.path().to_path_buf(),
-                allowed_dir: None,
-                audit_log_path: None,
-                pipe_pids_dir: Some(temp_home.path().join("pipes")),
-                gateway_bin: None,
-                enable_shell: true,
-                ably_host: Some(format!("127.0.0.1:{ws_port}")),
-                ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
-            },
-            shutdown,
-        ),
-    )
-    .await
-    .expect("should shut down after state sync");
-    assert!(res.is_ok(), "unexpected error: {res:?}");
-    let _ = ws_task.await;
-
-    let before = initial_perm.lock().unwrap().clone().expect("initial perm");
-    let after = rotated_perm.lock().unwrap().clone().expect("rotated perm");
-    assert_ne!(
-        before, after,
-        "accessRevoked must rotate shell_permission_id"
-    );
-}
-
-#[tokio::test]
 async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes() {
     let temp_home = tempfile::tempdir().unwrap();
     fs::create_dir(temp_home.path().join("workspace-one")).unwrap();
@@ -915,8 +304,11 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     let host_sig = "s".repeat(43);
     let future_exp = (Utc::now().timestamp() + 600) as u64;
 
+    let shutdown = CancellationToken::new();
+    let shutdown_after_revoke = shutdown.clone();
+
     // Mock pipe relay expecting ONE host connection (duplicate wake must not reconnect),
-    // verifying directories.list over pipe, and verifying accessRevoked closes it immediately.
+    // verifying directory browsing over pipe, and verifying accessRevoked closes it immediately.
     let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let relay_port = relay_listener.local_addr().unwrap().port();
     let relay_connections = Arc::new(Mutex::new(0usize));
@@ -997,6 +389,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
             }
         }
         let _ = closed_tx.send(close_reason);
+        shutdown_after_revoke.cancel();
     });
 
     let ably_rest = MockServer::start_async().await;
@@ -1015,6 +408,10 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
 
     let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let ws_port = ws_listener.local_addr().unwrap().port();
+    let seen_attach_flags = Arc::new(Mutex::new(None::<i32>));
+    let seen_presence_enter = Arc::new(Mutex::new(false));
+    let attach_flags_clone = seen_attach_flags.clone();
+    let presence_clone = seen_presence_enter.clone();
     let channel_for_ws = channel_name.clone();
     let wake_payload = json!({
         "pipeId": pipe_id,
@@ -1059,6 +456,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
             if let WsMessage::Binary(bytes) = frame {
                 let msg = decode_msg(&bytes).unwrap();
                 if msg.action == action::ATTACH {
+                    *attach_flags_clone.lock().unwrap() = msg.flags;
                     let attached = ProtocolMessage {
                         action: action::ATTACHED,
                         channel: Some(channel_for_ws.clone()),
@@ -1070,6 +468,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                         .await
                         .unwrap();
                 } else if msg.action == action::PRESENCE {
+                    *presence_clone.lock().unwrap() = true;
                     let ack = ProtocolMessage {
                         action: action::ACK,
                         msg_serial: msg.msg_serial,
@@ -1132,6 +531,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     let api_server = MockServer::start_async().await;
     let advertised_caps = Arc::new(Mutex::new(Vec::<String>::new()));
     let advertised_caps_clone = advertised_caps.clone();
+    let stop_called = Arc::new(Mutex::new(false));
     let host_id_reg = host_id.clone();
     let channel_reg = channel_name.clone();
     api_server
@@ -1194,37 +594,19 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
         })
         .await;
 
-    let next_path = format!("/api/computer-use/hosts/{host_id}/commands/next");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(next_path.as_str());
-            then.status(200).json_body(json!({ "status": "idle" }));
-        })
-        .await;
-
-    let shutdown = CancellationToken::new();
-    let shutdown_on_state = shutdown.clone();
-    let state_path = format!("/api/computer-use/hosts/{host_id}/state");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(state_path.as_str());
-            then.respond_with(move |_req: &HttpMockRequest| {
-                shutdown_on_state.cancel();
-                HttpMockResponse::builder()
-                    .status(200)
-                    .header("content-type", "application/json")
-                    .body(r#"{"ok":true,"hostId":"h","hasPendingCommands":false}"#)
-                    .build()
-            });
-        })
-        .await;
-
     let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
+    let stop_flag = stop_called.clone();
     api_server
         .mock_async(move |when, then| {
             when.method(POST).path(stop_path.as_str());
-            then.status(200)
-                .json_body(json!({ "ok": true, "hostId": "stopped" }));
+            then.respond_with(move |_req: &HttpMockRequest| {
+                *stop_flag.lock().unwrap() = true;
+                HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ok":true,"hostId":"stopped"}"#)
+                    .build()
+            });
         })
         .await;
 
@@ -1240,9 +622,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                 host_name: "Direct Pipe Box".to_string(),
                 home_dir: temp_home.path().to_path_buf(),
                 allowed_dir: None,
-                audit_log_path: None,
                 pipe_pids_dir: Some(temp_home.path().join("pipes")),
-                gateway_bin: None,
                 enable_shell: false,
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
@@ -1263,7 +643,12 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     let _ = relay_task.await;
     let _ = ws_task.await;
 
+    let attach_flags = seen_attach_flags.lock().unwrap().unwrap();
+    assert_ne!(attach_flags & flags::MODE_SUBSCRIBE, 0);
+    assert_ne!(attach_flags & flags::MODE_PRESENCE, 0);
+    assert!(*seen_presence_enter.lock().unwrap());
+    assert!(*stop_called.lock().unwrap());
+
     let caps = advertised_caps.lock().unwrap();
-    assert!(caps.iter().any(|c| c == "directories.pipe"));
-    assert!(!caps.iter().any(|c| c == "pipe.direct"));
+    assert_eq!(caps.as_slice(), ["directories.pipe"]);
 }

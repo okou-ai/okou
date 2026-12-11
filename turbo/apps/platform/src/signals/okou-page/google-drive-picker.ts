@@ -1,7 +1,6 @@
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/client/google-drive-picker";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state, type Command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
@@ -23,15 +22,10 @@ import {
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { locale$ } from "../locale.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { detach, isAbortError, Reason, resetSignal } from "../utils.ts";
 import type { DraftSignals } from "./chat-draft.ts";
-
-export const googleDrivePickerEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.GoogleDrivePicker];
-});
 
 interface PickerOptions {
   readonly uploadAttachment$: DraftSignals["uploadAttachment$"];
@@ -490,15 +484,13 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const uploadFiles$ = createUploadPickedDriveFiles(options);
   const preparation = createPickerPreparation();
   const resetPicker$ = resetSignal();
-  const preload$ = command(async ({ get, set }, signal: AbortSignal) => {
-    if (await get(googleDrivePickerEnabled$)) {
-      signal.throwIfAborted();
-      const ready = set(preparation.prepare$, signal);
-      if (!hasGoogleDriveIdentity()) {
-        detach(set(preparation.prepareIdentity$, signal), Reason.DomCallback);
-      }
-      await ready;
+  const preload$ = command(async ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const ready = set(preparation.prepare$, signal);
+    if (!hasGoogleDriveIdentity()) {
+      detach(set(preparation.prepareIdentity$, signal), Reason.DomCallback);
     }
+    await ready;
   });
   const close$ = command(({ set }) => {
     set(resetPicker$);

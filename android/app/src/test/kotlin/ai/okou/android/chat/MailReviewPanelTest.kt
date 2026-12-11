@@ -641,7 +641,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     }
 
     @Test
-    fun unconfirmedSendAnnouncesTheStatusAndChecksTheOriginalDraft() {
+    fun unconfirmedSendAnnouncesTheStatusThenShowsQueuedAndRestoresWritesAfterRevert() {
         val draft = mailDraft()
         val fixture =
             Fixture(
@@ -667,12 +667,18 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 )
             compose.onNodeWithText("Send").assertDoesNotExist()
             compose.onNodeWithText("Delete").assertDoesNotExist()
-            compose.runOnIdle { fixture.setFirstDraft(draft.copy(status = MailDraftStatus.SENT)) }
+            compose.runOnIdle { fixture.setFirstDraft(draft.copy(status = MailDraftStatus.QUEUED)) }
             compose.onNodeWithText("Check status").performClick()
-            compose.waitUntilAtLeastOneExists(
-                hasText("Sent") and hasAnyAncestor(hasTestTag("mail-review-panel")),
-                10_000,
-            )
+            val queued = "Queued to send shortly. Status updates automatically once sent."
+            compose.waitUntilAtLeastOneExists(hasText(queued), 10_000)
+            compose.onNodeWithText(queued).assertIsDisplayed()
+            compose.onNodeWithText(message).assertDoesNotExist()
+            compose.onNodeWithText("Send").assertDoesNotExist()
+
+            compose.runOnIdle { fixture.replaceFirstDraft(draft) }
+            compose.onNodeWithText("Send").assertIsEnabled()
+            compose.onNodeWithText("Delete").assertIsEnabled()
+            compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.runOnIdle { assertEquals(listOf(firstMailId), fixture.sends) }
         } finally {
             compose.runOnIdle { fixture.close() }
@@ -1160,12 +1166,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             compose.waitUntilAtLeastOneExists(hasText("Release review"), 10_000)
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Loading image…"), 10_000)
-            original.complete(
-                Base64.getDecoder()
-                    .decode(
-                        "iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAAAAAD3vSCjAAAAOUlEQVR4nO3OIQEAAAACIP972hkWWEB6FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYF3YIvEYQCZrA6yAAAAAElFTkSuQmCC",
-                    ),
-            )
+            original.complete(mailDiagramPng())
             val image = compose.onNodeWithContentDescription("Mail diagram")
             compose.waitUntilAtLeastOneExists(hasContentDescription("Mail diagram"), 10_000)
             val bounds = image.getUnclippedBoundsInRoot()
@@ -1243,13 +1244,23 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             }
             compose.waitUntilAtLeastOneExists(detail and hasText("Bounced"), 10_000)
             compose.onNode(detail and hasText("Sent")).assertDoesNotExist()
-            compose.onNode(detail and hasText("Bounced")).assertIsDisplayed()
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            compose
+                .onNode(detail and hasText("Bounced"))
+                .assertIsDisplayed()
+                .assertTextColor(colors.error)
             compose.onNodeWithText("Open in Gmail").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Send").assertDoesNotExist()
             compose.onNodeWithText("Delete").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNode(card and hasText("Bounced")).assertIsDisplayed()
             compose.onNode(card and hasText("Sent")).assertDoesNotExist()
+            compose
+                .onNode(
+                    hasText("Bounced") and hasAnyAncestor(hasTestTag("mail-review-card")),
+                    useUnmergedTree = true,
+                )
+                .assertTextColor(colors.error)
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -1338,9 +1349,10 @@ abstract class MailReviewPanelFixture {
         fixture: Fixture,
         keyboard: Boolean = false,
         inlineBatch: Boolean = false,
+        dark: Boolean = false,
     ) {
         compose.setContent {
-            OkouTheme(dark = false) {
+            OkouTheme(dark = dark) {
                 val capability by fixture.model.batchSwitch.collectAsStateWithLifecycle()
                 var open by remember {
                     mutableStateOf<Triple<MailReviewLink, String, String>?>(null)
@@ -1422,7 +1434,7 @@ abstract class MailReviewPanelFixture {
         authorization: ConnectorModel? = null,
         var readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
-        private val sendFailure: ApiFailure? = null,
+        var sendFailure: ApiFailure? = null,
         private val precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
         private val singleMemberBatch: Boolean = false,
@@ -1539,3 +1551,9 @@ abstract class MailReviewPanelFixture {
         override fun close() = owners.clear()
     }
 }
+
+internal fun mailDiagramPng(): ByteArray =
+    Base64.getDecoder()
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAAAAAD3vSCjAAAAOUlEQVR4nO3OIQEAAAACIP972hkWWEB6FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYF3YIvEYQCZrA6yAAAAAElFTkSuQmCC",
+        )

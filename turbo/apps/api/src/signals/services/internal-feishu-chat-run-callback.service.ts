@@ -1,7 +1,6 @@
 import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { feishuChatThreadRoutes } from "@okouai/db/schema/feishu-chat-thread-route";
@@ -9,14 +8,7 @@ import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { command } from "ccstate";
-import {
-  and,
-  countDistinct,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-} from "drizzle-orm";
+import { and, countDistinct, eq, isNotNull, isNull } from "drizzle-orm";
 import { buildFeishuAgentResponseMessage } from "../../lib/feishu-message-card";
 import { logger } from "../../lib/log";
 import {
@@ -90,23 +82,23 @@ const loadFeishuChatDeliveryContext$ = command(
     );
     const [run] = await db
       .select({
-        orgId: agentRuns.orgId,
-        userId: agentRuns.userId,
-        chatThreadId: agentRuns.chatThreadId,
+        orgId: chatEvents.orgId,
+        userId: chatEvents.userId,
+        chatThreadId: chatEvents.chatThreadId,
       })
-      .from(agentRuns)
+      .from(chatEvents)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.userId, agentRuns.userId),
-          eq(chatThreads.orgId, agentRuns.orgId),
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.userId, chatEvents.userId),
+          eq(chatThreads.orgId, chatEvents.orgId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.callback.runId),
-          inArray(agentRuns.triggerSource, ["feishu", "lark"]),
+          eq(chatEvents.id, args.callback.runId),
+          eq(chatEvents.contextType, "feishu"),
         ),
       )
       .limit(1);

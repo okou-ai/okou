@@ -180,20 +180,14 @@ import { codexDeviceAuthContract } from "./codex-device-auth";
 import { composerDraftContract as OriginalComposerDraftContract } from "../contracts/composer-draft";
 import { composerDraftContract } from "./composer-draft";
 import {
-  computerUseAuditEventsContract as OriginalComputerUseAuditEventsContract,
   computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
-  computerUseCommandContract as OriginalComputerUseCommandContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
-  computerUseWriteCommandContract as OriginalComputerUseWriteCommandContract,
 } from "../contracts/computer-use";
 import {
-  computerUseAuditEventsContract,
   computerUseAuthorizationRequestsContract,
-  computerUseCommandContract,
   computerUseHostsContract,
   computerUseSessionHostsContract,
-  computerUseWriteCommandContract,
 } from "./computer-use";
 import { connectedConnectorsContract as OriginalConnectedConnectorsContract } from "../contracts/connected-connectors";
 import { connectedConnectorsContract } from "./connected-connectors";
@@ -239,11 +233,11 @@ import {
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract as OriginalCronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract as OriginalCronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
@@ -274,11 +268,11 @@ import {
   cronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract,
@@ -635,8 +629,6 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerRemoteAuditContract as OriginalRunnerRemoteAuditContract } from "../contracts/runner-remote-audit";
-import { runnerRemoteAuditContract } from "./runner-remote-audit";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
 import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
@@ -925,15 +917,12 @@ export const clientDescriptorContracts: readonly (readonly [
   [cloudflareAccessContract, OriginalCloudflareAccessContract],
   [codexDeviceAuthContract, OriginalCodexDeviceAuthContract],
   [composerDraftContract, OriginalComposerDraftContract],
-  [computerUseAuditEventsContract, OriginalComputerUseAuditEventsContract],
   [
     computerUseAuthorizationRequestsContract,
     OriginalComputerUseAuthorizationRequestsContract,
   ],
-  [computerUseCommandContract, OriginalComputerUseCommandContract],
   [computerUseHostsContract, OriginalComputerUseHostsContract],
   [computerUseSessionHostsContract, OriginalComputerUseSessionHostsContract],
-  [computerUseWriteCommandContract, OriginalComputerUseWriteCommandContract],
   [connectedConnectorsContract, OriginalConnectedConnectorsContract],
   [connectorAccountsContract, OriginalConnectorAccountsContract],
   [connectorCatalogContract, OriginalConnectorCatalogContract],
@@ -990,10 +979,6 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronCompactChatThreadSnapshotsContract,
   ],
   [cronCompactUsageEventsContract, OriginalCronCompactUsageEventsContract],
-  [
-    cronComputerUseScreenshotCleanupContract,
-    OriginalCronComputerUseScreenshotCleanupContract,
-  ],
   [cronConnectorCatalogContract, OriginalCronConnectorCatalogContract],
   [
     cronConnectorOauthStateCleanupContract,
@@ -1007,6 +992,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronMonitorChatEventQueueContract,
     OriginalCronMonitorChatEventQueueContract,
   ],
+  [cronPhoneUseCleanupContract, OriginalCronPhoneUseCleanupContract],
   [cronProactiveContract, OriginalCronProactiveContract],
   [
     cronProcessBackgroundJobsContract,
@@ -1314,7 +1300,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerRemoteAuditContract, OriginalRunnerRemoteAuditContract],
   [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],

@@ -163,6 +163,7 @@ readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
+readonly REMOTE_DIRECT_PIPE_RELEASE_1_PATH=.github/rollback-floors/remote-direct-pipe-release-1
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
 readonly NATIVE_BRIEF_MEMBER_RUNTIME_PATH=turbo/packages/db/src/runtime/org-members-metadata.ts
 readonly SESSION_STORAGE_MOUNT_RUNTIME_PATH=turbo/packages/db/src/runtime/agent-session.ts
@@ -174,6 +175,8 @@ readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-i
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
+readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
+readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -1686,6 +1689,58 @@ if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$TARGET_COMMIT"; 
   fail "Rollback API target predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
 
+# Remote direct pipe Release 2 removed the legacy shell.cmd pipe launch and the
+# command-queue directory listing. Current App and CLI builds require the
+# Release 1 (#55631) pipe wake and directory pipe routes from the API, and
+# earlier Runner CLIs launch pipe hosts only through the removed Shell route.
+if ! remote_direct_pipe_release_1_floor=$(git show "origin/main:${REMOTE_DIRECT_PIPE_RELEASE_1_PATH}"); then
+  fail "Cannot read the remote direct pipe Release 1 rollback floor from main."
+fi
+if [[ ! "$remote_direct_pipe_release_1_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid remote direct pipe Release 1 rollback floor."
+fi
+if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" origin/main; then
+  fail "Remote direct pipe Release 1 rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
+fi
+
+# Remote Shell Release 3a (#55698) removed the last API readers and writers of
+# computer_use_commands and computer_use_command_audit_events, and migration
+# 1744 drops both tables. Earlier APIs still delete from them when a device is
+# deleted and in the retention cron, so they would fail against the contracted
+# schema.
+if ! remote_shell_command_tables_floor=$(git show "origin/main:${REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the remote shell command tables rollback floor from main."
+fi
+if [[ ! "$remote_shell_command_tables_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid remote shell command tables rollback floor."
+fi
+if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" origin/main; then
+  fail "Remote shell command tables rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the remote shell command table retirement: ${remote_shell_command_tables_floor}."
+fi
+
+# #55691 moved every Run reader and terminal decision to active_agent_runs.
+# Later APIs stop writing agent_runs, so their Runs have no agent_runs row.
+# Earlier APIs decide completion, cancellation and timeout from agent_runs and
+# could not settle those Runs.
+if ! active_agent_runs_only_floor=$(git show "origin/main:${ACTIVE_AGENT_RUNS_ONLY_API_PATH}"); then
+  fail "Cannot read the active-agent-runs-only rollback floor from main."
+fi
+if [[ ! "$active_agent_runs_only_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid active-agent-runs-only rollback floor."
+fi
+if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" origin/main; then
+  fail "Active-agent-runs-only rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the active_agent_runs read cutover: ${active_agent_runs_only_floor}."
+fi
+
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath
 # required on runStorageOutputSchema. #54628 retired mountPath from both
 # /api/webhooks/run/complete request validation and Guest completion payloads,
@@ -1772,6 +1827,9 @@ if ! git merge-base --is-ancestor "$runner_direct_debug_axiom_commit" "$runner_t
 fi
 if ! git merge-base --is-ancestor "$run_events_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Run events Release 1: ${run_events_floor}."
+fi
+if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then

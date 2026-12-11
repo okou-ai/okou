@@ -1031,12 +1031,14 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     },
   );
 
-  it(
-    "run-lifecycle-chain.bdd-002 guides ordinary runs to choose document formats by content",
+  it.each([false, true])(
+    "run-lifecycle-chain.bdd-002 guides ordinary runs to choose document formats with HTML reports enabled=%s",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (htmlEnabled) => {
       const setup = await setupNativeRunMember();
-
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.MarkdownHtmlPreview]: htmlEnabled,
+      });
       const launched = await setup.launchChatRun({
         prompt: "write a project update",
         model: CLAUDE_MODEL,
@@ -1055,6 +1057,15 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(prompt).toContain(
         "Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
       );
+      if (htmlEnabled) {
+        expect(prompt).toContain(
+          "Markdown reports support closed `html-preview` fenced blocks",
+        );
+      } else {
+        expect(prompt).not.toContain(
+          "Markdown reports support closed `html-preview` fenced blocks",
+        );
+      }
     },
   );
 
@@ -1704,13 +1715,13 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
               headers: SESSION_HEADERS,
               params: { id: launched.runId },
             }),
-            [400],
+            [404],
           ),
         ]);
 
       expect(completedDetail.status).toBe("completed");
       expect(drainedQueue.body.concurrency.active).toBe(0);
-      expect(cancelAfterComplete.status).toBe(400);
+      expect(cancelAfterComplete.status).toBe(404);
     },
   );
 

@@ -16,6 +16,7 @@ import {
   editOnboardingPrompt$,
   hasUnresolvedOnboardingPastedFiles$,
   onboardingDraft$,
+  onboardingFileKey,
   onboardingPasteRejection$,
   onboardingPastedFileUploads$,
   onboardingPromptCharacterCount$,
@@ -238,7 +239,7 @@ function OnboardingPromptAttachments({ busy }: { readonly busy: boolean }) {
   const fileLabels = [
     ...new Map(
       files.map((file) => {
-        return [`${file.hash}:${file.filename}`, file] as const;
+        return [onboardingFileKey(file), file] as const;
       }),
     ).values(),
   ];
@@ -254,10 +255,7 @@ function OnboardingPromptAttachments({ busy }: { readonly busy: boolean }) {
     >
       {fileLabels.map((file) => {
         return (
-          <li
-            key={`${file.hash}:${file.filename}`}
-            className="flex items-center gap-2"
-          >
+          <li key={onboardingFileKey(file)} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 break-words">{file.filename}</span>
             <IconButton
               type="button"

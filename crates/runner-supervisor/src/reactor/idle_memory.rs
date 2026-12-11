@@ -5,9 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use runner_host::host_memory::{HostMemoryObservation, HostMemoryUnknown};
-use runner_lifecycle::host_memory_operations::{
-    MemoryObservationSource, ProcMemoryObservationSource,
-};
+use runner_lifecycle::host_memory_operations::MemoryObservationSource;
 use runner_lifecycle::idle_pool::{DestroyOutcome, RetainedIdleDestroyResult};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -46,10 +44,10 @@ struct MemorySnapshot {
 impl IdleMemoryReclaimer {
     /// Keep one configured profile available; optional preparation needs a second.
     /// This is a reactive watermark, not a physical reservation or eviction yield.
-    pub(super) fn new(headroom_memory_mb: u32) -> Self {
+    pub(super) fn new(headroom_memory_mb: u32, source: Arc<dyn MemoryObservationSource>) -> Self {
         Self {
             headroom_bytes: u64::from(headroom_memory_mb) * 1024 * 1024,
-            source: Arc::new(ProcMemoryObservationSource),
+            source,
             latest: watch::channel(MemorySnapshot {
                 observation: HostMemoryObservation::unknown(HostMemoryUnknown::NotObserved),
                 cleanup_pending: false,
@@ -59,11 +57,6 @@ impl IdleMemoryReclaimer {
             fenced: false,
             retained: None,
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn set_source(&mut self, source: Arc<dyn MemoryObservationSource>) {
-        self.source = source;
     }
 
     pub(super) fn can_prepare_blank(&self) -> bool {

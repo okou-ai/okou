@@ -196,8 +196,8 @@ export function createPublicAutomationRunApi(context: TestContext) {
     );
     run.acknowledged = true;
     await flushWaitUntilForTest();
-    // Completed/failed runs can no longer be cancelled.
-    await runs.requestCancelRun(actor, runId, [400]);
+    // Completed/failed runs are missing to cancellation.
+    await runs.requestCancelRun(actor, runId, [404]);
   }
 
   return {

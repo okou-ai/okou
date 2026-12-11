@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Mejorar el plan del espacio de trabajo</string>
     <string name="handoff_plan_compare">Comparar planes</string>
+    <string name="handoff_plan_check_failed">No se pudo consultar el plan del espacio de trabajo.</string>
     <string name="handoff_plan_current">Plan actual: %1$s</string>
     <string name="handoff_wallet_callback">La autorización de la cartera de Link ha finalizado. Continúa la tarea anterior.</string>
     <string name="handoff_wallet_connect_title">Autorizar cartera de Link</string>

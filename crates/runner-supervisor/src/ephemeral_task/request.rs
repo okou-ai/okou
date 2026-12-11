@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::net::IpAddr;
 
 use api_contracts::generated::types::runners::ephemeral_tasks::{Request, RequestEgressRule};
 use guest_contracts::ephemeral_exec::{
@@ -101,19 +100,7 @@ impl PreparedRequest {
 }
 
 fn prepare_rule(rule: RequestEgressRule) -> Result<EphemeralEgressRule, PreflightError> {
-    let host = &rule.host;
-    if host.len() > 253
-        || !host.contains('.')
-        || host.parse::<IpAddr>().is_ok()
-        || host.split('.').any(|label| {
-            label.is_empty()
-                || label.starts_with('-')
-                || label.ends_with('-')
-                || !label
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        })
-        || firewall_hostname_policy::validate_raw_url_host(host, "ephemeral rule").is_err()
+    if !firewall_hostname_policy::is_canonical_dns_hostname(&rule.host)
         || rule.port == Some(0)
         || rule.methods.is_empty()
         || rule.methods.iter().any(|method| {

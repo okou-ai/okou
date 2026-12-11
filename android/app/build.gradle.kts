@@ -585,6 +585,7 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
+    implementation(libs.ratex.android)
     implementation(libs.ably.device) {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")

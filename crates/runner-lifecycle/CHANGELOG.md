@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.20.4](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.3...runner-lifecycle-v0.20.4) (2026-12-11)
+
+## [0.20.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.2...runner-lifecycle-v0.20.3) (2026-12-11)
+
+## [0.20.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.1...runner-lifecycle-v0.20.2) (2026-12-11)
+
+## [0.20.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.0...runner-lifecycle-v0.20.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** gate ephemeral tasks on host memory ([#55651](https://github.com/okou-ai/okou/issues/55651)) ([9e24ea6](https://github.com/okou-ai/okou/commit/9e24ea6a6b7b5b4bfdceea3288974476571098e2))
+
 ## [0.20.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.39...runner-lifecycle-v0.20.0) (2026-12-11)
 
 

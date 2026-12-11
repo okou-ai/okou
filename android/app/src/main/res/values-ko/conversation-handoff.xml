@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">워크스페이스 요금제 업그레이드</string>
     <string name="handoff_plan_compare">요금제 비교</string>
+    <string name="handoff_plan_check_failed">워크스페이스 요금제를 확인할 수 없습니다.</string>
     <string name="handoff_plan_current">현재 요금제: %1$s</string>
     <string name="handoff_wallet_callback">Link 지갑 승인이 완료되었습니다. 이전 작업을 계속하세요.</string>
     <string name="handoff_wallet_connect_title">Link 지갑 승인</string>

@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 use super::super::super::*;
 use super::super::support::{
-    MockRunEnv, mock_run_config_with_overrides, test_profiles, wait_status_mode,
+    MockRunEnv, mock_run_config_with_overrides, seed_idle_pool, test_profiles,
+    wait_heartbeat_matching_after, wait_status_mode,
 };
 use super::startup::configure_public_ingress;
 use crate::ingress::test_support::{HOST, PublicIngress, TOKEN};
@@ -64,8 +65,11 @@ struct Harness {
 
 impl Harness {
     async fn start(overrides: Arc<MockSandboxOverrides>) -> Self {
-        let (mut config, env) =
-            mock_run_config_with_overrides(test_profiles(), 8, 32768, 2, overrides);
+        let (config, env) = mock_run_config_with_overrides(test_profiles(), 8, 32768, 2, overrides);
+        Self::start_configured(config, env).await
+    }
+
+    async fn start_configured(mut config: RunConfig, env: MockRunEnv) -> Self {
         config.capacity.max_concurrent_ephemeral = 1;
         config.orphan_reap.process_discovery = Some(OrphanReapProcessDiscovery {
             firecrackers: Arc::new(Vec::new()),
@@ -188,13 +192,97 @@ fn workload_result(overrides: &MockSandboxOverrides, timed_out: bool) {
 }
 
 #[tokio::test]
-async fn soft_drain_waits_for_ephemeral_stop_unregister_and_destroy() {
+async fn a_full_parked_run_budget_does_not_block_ephemeral_admission_or_inflate_heartbeat() {
     let overrides = Arc::new(MockSandboxOverrides::new());
     let exec = MockLifecycleGate::new();
-    let stop = MockLifecycleGate::new();
+    overrides.set_exec_lifecycle_gate(exec.clone());
+    workload_result(&overrides, false);
+    let (mut config, env) = mock_run_config_with_overrides(test_profiles(), 8, 8192, 2, overrides);
+    for reuse_key in ["first-parked", "second-parked"] {
+        seed_idle_pool(
+            &env.idle_pool,
+            &config.capacity.budget,
+            reuse_key,
+            "vm0/default",
+            2,
+            4096,
+        )
+        .await;
+    }
+    assert!(!config.capacity.budget.can_afford(2, 4096));
+    let (heartbeat, receiver) = mpsc::unbounded_channel();
+    config.test_hooks.manual_routine_heartbeat_rx = Some(receiver);
+
+    let harness = Harness::start_configured(config, env).await;
+    let task_id = Uuid::new_v4();
+    let mut response = harness.request(task_id);
+    harness.register(task_id, &mut response).await;
+    exec.wait_entered(1, WAIT).await.unwrap();
+    assert_eq!(harness.budget.allocated(), (4, 8192, 2));
+
+    let before = harness.env.handle.heartbeat_count();
+    heartbeat.send(()).unwrap();
+    assert!(
+        wait_heartbeat_matching_after(&harness.env.handle, before, WAIT, |state| {
+            state.running_count == 0
+                && state.allocated_vcpu == 4
+                && state.allocated_memory_mb == 8192
+        })
+        .await
+    );
+
+    exec.release_one();
+    let unregister = harness.unregister(task_id).await;
+    assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
+    unregister
+        .respond(json!({"removed": false, "egress": null}))
+        .await;
+    assert_eq!(response.await.unwrap().status(), 200);
+    harness.env.trigger_stopping().await;
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn ephemeral_admission_reads_host_memory_before_creating_a_sandbox() {
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    workload_result(&overrides, false);
+    let harness = Harness::start(overrides.clone()).await;
+    let meminfo = harness.env._temp_dir.path().join("meminfo");
+    let next_meminfo = meminfo.with_extension("next");
+    let below_watermark = format!("MemAvailable: {} kB\n", 8191 * 1024);
+    for contents in [below_watermark.as_str(), "MemAvailable: malformed kB\n"] {
+        tokio::fs::write(&next_meminfo, contents).await.unwrap();
+        tokio::fs::rename(&next_meminfo, &meminfo).await.unwrap();
+        assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
+        assert!(overrides.create_configs().is_empty());
+    }
+
+    // At the watermark, one default sandbox and one foreground profile fit.
+    tokio::fs::write(&next_meminfo, format!("MemAvailable: {} kB\n", 8192 * 1024))
+        .await
+        .unwrap();
+    tokio::fs::rename(&next_meminfo, &meminfo).await.unwrap();
+    let task_id = Uuid::new_v4();
+    let mut response = harness.request(task_id);
+    harness.register(task_id, &mut response).await;
+    harness
+        .unregister(task_id)
+        .await
+        .respond(json!({"removed": false, "egress": null}))
+        .await;
+    assert_eq!(response.await.unwrap().status(), 200);
+    harness.env.trigger_stopping().await;
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn soft_drain_waits_for_ephemeral_kill_unregister_and_destroy() {
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    let exec = MockLifecycleGate::new();
+    let kill = MockLifecycleGate::new();
     let destroy = MockLifecycleGate::new();
     overrides.set_exec_lifecycle_gate(exec.clone());
-    overrides.set_stop_lifecycle_gate(stop.clone());
+    overrides.set_kill_lifecycle_gate(kill.clone());
     overrides.set_destroy_lifecycle_gate(destroy.clone());
     workload_result(&overrides, false);
 
@@ -203,7 +291,7 @@ async fn soft_drain_waits_for_ephemeral_stop_unregister_and_destroy() {
     let mut response = harness.request(task_id);
     harness.register(task_id, &mut response).await;
     exec.wait_entered(1, WAIT).await.unwrap();
-    assert_eq!(harness.budget.allocated(), (2, 4096, 1));
+    assert_eq!(harness.budget.allocated(), (0, 0, 0));
     assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
     let created = overrides.create_configs();
     assert_eq!(created.len(), 1);
@@ -219,10 +307,10 @@ async fn soft_drain_waits_for_ephemeral_stop_unregister_and_destroy() {
     harness.wait_mode("draining").await;
     assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 503);
     exec.release_one();
-    stop.wait_entered(1, WAIT).await.unwrap();
+    kill.wait_entered(1, WAIT).await.unwrap();
+    assert_eq!(overrides.stop_call_count(), 0);
     assert_eq!(destroy.entered_count(), 0);
-    assert_eq!(harness.budget.allocated().2, 1);
-    stop.release_one();
+    kill.release_one();
     let unregister = harness.unregister(task_id).await;
     assert_eq!(destroy.entered_count(), 0);
     unregister
@@ -234,7 +322,6 @@ async fn soft_drain_waits_for_ephemeral_stop_unregister_and_destroy() {
         .await;
     destroy.wait_entered(1, WAIT).await.unwrap();
     harness.wait_mode("draining").await;
-    assert_eq!(harness.budget.allocated().2, 1);
     destroy.release_one();
     let response = response.await.unwrap();
     assert_eq!(response.status(), 200);
@@ -254,34 +341,52 @@ async fn soft_drain_waits_for_ephemeral_stop_unregister_and_destroy() {
 }
 
 #[tokio::test]
-async fn a_panicking_stop_retains_capacity_and_skips_unregister_until_absence() {
-    let overrides = Arc::new(MockSandboxOverrides::new());
-    workload_result(&overrides, false);
-    overrides.push_stop_panic("synthetic stop panic");
-    let harness = Harness::start(overrides).await;
-    let task_id = Uuid::new_v4();
-    let mut response = harness.request(task_id);
-    harness.register(task_id, &mut response).await;
-    assert_eq!(response.await.unwrap().status(), 500);
-    assert_eq!(harness.budget.allocated().2, 1);
-    assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
+async fn uncertain_kill_retains_the_slot_and_skips_unregister_until_absence() {
+    for kill_panics in [true, false] {
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        let kill = MockLifecycleGate::new();
+        workload_result(&overrides, false);
+        if kill_panics {
+            overrides.push_kill_panic("synthetic kill panic");
+        } else {
+            overrides.set_kill_lifecycle_gate(kill.clone());
+        }
+        let harness = Harness::start(overrides).await;
+        let task_id = Uuid::new_v4();
+        let mut response = harness.request(task_id);
+        harness.register(task_id, &mut response).await;
+        if !kill_panics {
+            kill.wait_entered(1, WAIT).await.unwrap();
+            raw_http_test_support::clock::advance_timer_phase(Duration::from_secs(5)).await;
+        }
+        assert_eq!(
+            tokio::time::timeout(WAIT, response)
+                .await
+                .unwrap()
+                .unwrap()
+                .status(),
+            500
+        );
+        assert_eq!(harness.budget.allocated(), (0, 0, 0));
+        assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
 
-    harness.env.trigger_stopping().await;
-    harness
-        .unregister(task_id)
-        .await
-        .respond(json!({"removed": false, "egress": null}))
-        .await;
-    harness.finish().await;
+        harness.env.trigger_stopping().await;
+        harness
+            .unregister(task_id)
+            .await
+            .respond(json!({"removed": false, "egress": null}))
+            .await;
+        harness.finish().await;
+    }
 }
 
 #[tokio::test]
 async fn proxy_crash_cancels_work_and_shutdown_joins_teardown() {
     let overrides = Arc::new(MockSandboxOverrides::new());
     let exec = MockLifecycleGate::new();
-    let stop = MockLifecycleGate::new();
+    let kill = MockLifecycleGate::new();
     overrides.set_exec_lifecycle_gate(exec.clone());
-    overrides.set_stop_lifecycle_gate(stop.clone());
+    overrides.set_kill_lifecycle_gate(kill.clone());
     let harness = Harness::start(overrides).await;
     let task_id = Uuid::new_v4();
     let mut response = harness.request(task_id);
@@ -289,18 +394,130 @@ async fn proxy_crash_cancels_work_and_shutdown_joins_teardown() {
     exec.wait_entered(1, WAIT).await.unwrap();
 
     harness.crash.send(()).await.unwrap();
-    stop.wait_entered(1, WAIT).await.unwrap();
+    kill.wait_entered(1, WAIT).await.unwrap();
     assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 503);
     harness.env.trigger_stopping().await;
     harness.wait_mode("stopping").await;
-    assert_eq!(harness.budget.allocated().2, 1);
-    stop.release_one();
+    kill.release_one();
     harness
         .unregister(task_id)
         .await
         .respond(json!({"removed": false, "egress": null}))
         .await;
     assert_eq!(response.await.unwrap().status(), 500);
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn proxy_crash_cancels_create_without_starting_a_vm() {
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    let create = MockLifecycleGate::new();
+    let start = MockLifecycleGate::new();
+    overrides.set_create_lifecycle_gate(create.clone());
+    overrides.set_start_lifecycle_gate(start.clone());
+    let harness = Harness::start(overrides.clone()).await;
+    let response = harness.request(Uuid::new_v4());
+    create.wait_entered(1, WAIT).await.unwrap();
+    assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
+
+    harness.crash.send(()).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(WAIT, response)
+            .await
+            .unwrap()
+            .unwrap()
+            .status(),
+        500
+    );
+    assert_eq!(start.entered_count(), 0);
+    assert_eq!(overrides.kill_call_count(), 0);
+    harness.env.trigger_stopping().await;
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn proxy_crash_cancels_start_and_restore_with_kill_before_destroy() {
+    for during_restore in [false, true] {
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        let preparation = MockLifecycleGate::new();
+        let kill = MockLifecycleGate::new();
+        if during_restore {
+            overrides.set_guest_state_restore_lifecycle_gate(preparation.clone());
+        } else {
+            overrides.set_start_lifecycle_gate(preparation.clone());
+        }
+        overrides.set_kill_lifecycle_gate(kill.clone());
+        let harness = Harness::start(overrides.clone()).await;
+        let response = harness.request(Uuid::new_v4());
+        preparation.wait_entered(1, WAIT).await.unwrap();
+        harness.crash.send(()).await.unwrap();
+
+        kill.wait_entered(1, WAIT).await.unwrap();
+        assert_eq!(overrides.stop_call_count(), 0);
+        assert_eq!(overrides.destroy_call_count(), 0);
+        kill.release_one();
+        assert_eq!(
+            tokio::time::timeout(WAIT, response)
+                .await
+                .unwrap()
+                .unwrap()
+                .status(),
+            500
+        );
+        assert!(overrides.exec_calls().is_empty());
+        assert_eq!(overrides.destroy_call_count(), 1);
+        harness.env.trigger_stopping().await;
+        harness.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn proxy_crash_cancels_register_but_holds_the_address_after_an_absent_receipt() {
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    let kill = MockLifecycleGate::new();
+    let destroy = MockLifecycleGate::new();
+    overrides.set_kill_lifecycle_gate(kill.clone());
+    overrides.set_destroy_lifecycle_gate(destroy.clone());
+    let harness = Harness::start(overrides.clone()).await;
+    let task_id = Uuid::new_v4();
+    // Measure from before the request so the ordinary five-second register
+    // timeout cannot satisfy the cancellation assertion.
+    let cancel_deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    let response = harness.request(task_id);
+    let mut register = ControlCall::receive(&harness.control, "ephemeral.register").await;
+    assert_eq!(register.request["params"]["taskId"], task_id.to_string());
+    harness.crash.send(()).await.unwrap();
+
+    tokio::time::timeout_at(cancel_deadline, kill.wait_entered(1, WAIT))
+        .await
+        .expect("cancellation must interrupt the register wait")
+        .unwrap();
+    let receipt_close = tokio::time::timeout(WAIT, register.stream.read_u8())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(receipt_close.kind(), std::io::ErrorKind::UnexpectedEof);
+    assert_eq!(destroy.entered_count(), 0);
+    kill.release_one();
+    harness
+        .unregister(task_id)
+        .await
+        .respond(json!({"removed": false, "egress": null}))
+        .await;
+    assert_eq!(
+        tokio::time::timeout(WAIT, response)
+            .await
+            .unwrap()
+            .unwrap()
+            .status(),
+        500
+    );
+    assert!(overrides.exec_calls().is_empty());
+    assert_eq!(destroy.entered_count(), 0);
+
+    harness.env.trigger_stopping().await;
+    destroy.wait_entered(1, WAIT).await.unwrap();
+    destroy.release_one();
     harness.finish().await;
 }
 
@@ -321,7 +538,6 @@ async fn lost_unregister_keeps_the_address_and_capacity_owned_until_shutdown() {
     assert_eq!(body["status"], "timed_out");
     assert!(body["egress"].is_null());
     assert_eq!(destroy.entered_count(), 0);
-    assert_eq!(harness.budget.allocated().2, 1);
     assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
 
     harness.env.trigger_stopping().await;
@@ -354,7 +570,6 @@ async fn an_absent_entry_cannot_release_the_address_after_a_lost_register_receip
     assert_eq!(response.await.unwrap().status(), 500);
     assert!(overrides.exec_calls().is_empty());
     assert_eq!(destroy.entered_count(), 0);
-    assert_eq!(harness.budget.allocated().2, 1);
     assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
 
     harness.env.trigger_stopping().await;

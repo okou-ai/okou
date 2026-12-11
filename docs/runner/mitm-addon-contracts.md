@@ -847,6 +847,16 @@ through buffered request forwarding and response/error processing; request
 failure or cancellation also releases it. An asterisk-form policy allow never
 uses its API entry's auth.base/SigV4 owner, so it uses this destination budget.
 
+Ephemeral egress retains request-phase registration, trailer, and destination
+checks before upstream forwarding. Open uploads need a valid Content-Length
+of at most 1 MiB. They reserve one of 16 slots and up to 8 MiB of declared body
+bytes in a process-wide budget dedicated to ephemeral requests. Requests that
+end at headers need no reservation. Native buffering for admitted uploads
+coalesces DATA into contiguous storage, so empty frames and fragmentation add
+no retained entries. Unsupported framing, oversize, and saturation receive an
+early local denial before body buffering or credential injection. Response and
+error hooks release the reservation.
+
 No registry, API or network-log schema changes are required. Old Runners retain
 their embedded-addon behavior until replaced. Native dependency coverage in
 `test_mitmproxy_allowed_upload_streaming.py` and

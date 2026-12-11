@@ -3871,6 +3871,7 @@ function PresentationSuggestionChips({
           { eventId, followups },
           thread.threadId,
           "presentation-actions",
+          actions,
         );
       }}
     >
@@ -3890,6 +3891,7 @@ function PresentationSuggestionChips({
                 followupIndex: index,
                 followupCount: actions.length,
                 followup: { kind: "talk" },
+                presentationAction: action,
               });
               onSelect(labels[action]);
             }}

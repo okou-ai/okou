@@ -419,6 +419,145 @@ async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_dec
 }
 
 #[tokio::test]
+async fn large_ordered_pair_pipelines_the_decoded_tail_after_ready_archives() {
+    const MIB: usize = 1024 * 1024;
+    let build_decoded_archive = |decoded_files: usize| {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+        let mut tar = tar::Builder::new(encoder);
+        let content = vec![0x5a; 128 * 1024];
+        for index in 0..decoded_files {
+            let mut header = tar::Header::new_ustar();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            header.set_mtime(1234);
+            header.set_cksum();
+            tar.append_data(&mut header, format!("file-{index}"), content.as_slice())
+                .unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    };
+    let archive_16 = build_decoded_archive(16);
+    let archive_1 = build_decoded_archive(1);
+
+    for (archive_bytes, decoded_mounts, decoded_files, cleanup, with_cancel, exit_code, pipeline) in [
+        (3 * MIB, 1, 16, false, false, 0, true),
+        (3 * MIB, 1, 16, false, false, 1, true),
+        (512 * 1024, 2, 16, false, false, 0, true),
+        (MIB, 1, 16, false, false, 0, false),
+        (4 * MIB, 1, 1, false, false, 0, false),
+        (3 * MIB, 1, 16, true, false, 0, false),
+        (3 * MIB, 1, 16, false, true, 0, false),
+    ] {
+        let archive = if decoded_files == 16 {
+            archive_16.clone()
+        } else {
+            archive_1.clone()
+        };
+        let mut fixture =
+            DeliveryFixture::with_archive(decoded_mounts + 1, decoded_mounts, 604, archive).await;
+        for (index, entry) in fixture
+            .manifest
+            .storages
+            .iter_mut()
+            .take(decoded_mounts)
+            .enumerate()
+        {
+            entry.mount_path = format!("/home/user/decoded-pair-{index}");
+        }
+        let archive_entry = &mut fixture.manifest.storages[decoded_mounts];
+        archive_entry.mount_path = "/home/user/archive-pair".into();
+        let archive_dir = fixture.config.home.storage_cache_dir(
+            &archive_entry.vas_storage_name,
+            &archive_entry.vas_version_id,
+        );
+        std::fs::write(
+            archive_dir.join("archive.tar.gz"),
+            vec![0x33; archive_bytes],
+        )
+        .unwrap();
+
+        let previous = cleanup.then(StorageFingerprints::default);
+        let mut plan = build_storage_plan(&fixture.manifest, previous.as_ref()).unwrap();
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(exit_code, vec![], vec![])));
+        let sandbox =
+            PipelineRecordingSandbox::new(MockSandbox::with_overrides("large-ordered", overrides));
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), decoded_mounts);
+        assert_eq!(pending.source_count(), 1);
+        let mut manifest = plan.into_guest_manifest();
+        // Force partitioning while both individual manifests still fit.
+        manifest.storages[0].vas_version_id = Some("v".repeat(60_000));
+        manifest.storages[decoded_mounts].vas_version_id = Some("v".repeat(6_000));
+        let result = if with_cancel {
+            download_storages_with_files_until_cancelled(
+                &sandbox,
+                &context,
+                manifest,
+                &files,
+                &mut telemetry,
+                &tokio_util::sync::CancellationToken::new(),
+                pending,
+            )
+            .await
+        } else {
+            download_storages_sequential(
+                &sandbox,
+                &context,
+                manifest,
+                &files,
+                &mut telemetry,
+                pending,
+            )
+            .await
+        };
+        assert_eq!(result.is_ok(), exit_code == 0);
+        let calls = sandbox.inner.storage_manifest_calls();
+        let (_, first) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        if pipeline {
+            assert!(sandbox.single_calls().is_empty());
+            assert_eq!(sandbox.pipeline_calls(), vec![2]);
+            assert!(inline_archives::is_archive_payload(first));
+            if exit_code == 0 {
+                assert_eq!(calls.len(), 2);
+                let (_, second) = storage_files::split_input(&calls[1].manifest_json).unwrap();
+                let decoded = storage_files::decode(second).unwrap();
+                assert_eq!(decoded.len(), decoded_mounts);
+                for (index, group) in decoded.iter().enumerate() {
+                    assert_eq!(group.mount_path, format!("/home/user/decoded-pair-{index}"));
+                    assert_eq!(group.files.len(), decoded_files);
+                }
+            } else {
+                assert_eq!(calls.len(), 1);
+            }
+        } else {
+            assert_eq!(sandbox.single_calls(), vec![1]);
+            assert!(sandbox.pipeline_calls().is_empty());
+            assert_eq!(calls.len(), 1);
+            assert!(
+                inline_archives::split_ordered_payload(first)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn multi_batch_warm_archives_pipelines_full_blank_and_tail_after_cleanup_head() {
     for has_cleanup in [false, true] {
         // 3 warm archives x 8 MiB = 24 MiB (<= 30 MiB retention cap; 8 + 8 > 15 MiB so

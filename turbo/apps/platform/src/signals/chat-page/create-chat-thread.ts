@@ -1657,6 +1657,7 @@ interface EventTree {
   /** The same text and ID can switch from a streaming URL tail to final. */
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
+  readonly footnotesEnabled: boolean;
   readonly tree: Root | undefined;
   /** Diagram sources this event shows, prepared when it becomes visible. */
   readonly diagramCodes?: readonly string[];
@@ -1669,6 +1670,7 @@ interface RichEventTreePlan {
   readonly descriptors: readonly CardDescriptorBlock[];
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
+  readonly footnotesEnabled: boolean;
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
@@ -1696,6 +1698,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       const tree = parseMarkdownTree(plan.treeSource, {
         math: true,
         mermaid: true,
+        footnotes: plan.footnotesEnabled,
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
@@ -1734,6 +1737,7 @@ function planEventTreeUpdates(
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
   mailDraftBatchEnabled: boolean,
+  footnotesEnabled: boolean,
 ): {
   readonly next: Map<string, EventTree> | undefined;
   readonly richPlans: RichEventTreePlan[];
@@ -1748,11 +1752,13 @@ function planEventTreeUpdates(
     const requireUrlTerminator = isTransientOutputMessage(event);
     const eventBatchEnabled =
       mailDraftBatchEnabled && content.includes("/mail/drafts/batch");
+    const eventFootnotesEnabled = footnotesEnabled && content.includes("[^");
     const cached = current.get(event.id);
     if (
       cached?.content === content &&
       cached.requireUrlTerminator === requireUrlTerminator &&
-      cached.mailDraftBatchEnabled === eventBatchEnabled
+      cached.mailDraftBatchEnabled === eventBatchEnabled &&
+      cached.footnotesEnabled === eventFootnotesEnabled
     ) {
       continue;
     }
@@ -1769,6 +1775,7 @@ function planEventTreeUpdates(
         content: plan.content,
         requireUrlTerminator: plan.requireUrlTerminator,
         mailDraftBatchEnabled: eventBatchEnabled,
+        footnotesEnabled: eventFootnotesEnabled,
         tree: plainTree,
       });
       continue;
@@ -1779,12 +1786,14 @@ function planEventTreeUpdates(
       content: plan.content,
       requireUrlTerminator: plan.requireUrlTerminator,
       mailDraftBatchEnabled: eventBatchEnabled,
+      footnotesEnabled: eventFootnotesEnabled,
       tree: undefined,
     });
     richPlans.push({
       eventId: event.id,
       ...plan,
       mailDraftBatchEnabled: eventBatchEnabled,
+      footnotesEnabled: eventFootnotesEnabled,
     });
   }
   return { next, richPlans };
@@ -1840,6 +1849,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
           pendingEntry?.content !== plan.content ||
           pendingEntry.requireUrlTerminator !== plan.requireUrlTerminator ||
           pendingEntry.mailDraftBatchEnabled !== plan.mailDraftBatchEnabled ||
+          pendingEntry.footnotesEnabled !== plan.footnotesEnabled ||
           pendingEntry.tree !== undefined
         ) {
           continue;
@@ -1850,6 +1860,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
           content: plan.content,
           requireUrlTerminator: plan.requireUrlTerminator,
           mailDraftBatchEnabled: plan.mailDraftBatchEnabled,
+          footnotesEnabled: plan.footnotesEnabled,
           tree,
           diagramCodes,
         });
@@ -1878,9 +1889,15 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       const hasBatchLinks = events.some((event) => {
         return chatEventTreeContent(event)?.includes("/mail/drafts/batch");
       });
+      const hasFootnotes = events.some((event) => {
+        return chatEventTreeContent(event)?.includes("[^");
+      });
+      const features =
+        hasBatchLinks || hasFootnotes ? await get(featureSwitches$) : undefined;
       const mailDraftBatchEnabled =
-        hasBatchLinks &&
-        (await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend];
+        features?.[FeatureSwitchKey.MailBatchSend] === true;
+      const footnotesEnabled =
+        features?.[FeatureSwitchKey.MarkdownFootnotes] === true;
       signal.throwIfAborted();
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
@@ -1888,6 +1905,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
         current,
         chatActionContext,
         mailDraftBatchEnabled,
+        footnotesEnabled,
       );
       if (next) {
         set(internalEventTrees$, next);

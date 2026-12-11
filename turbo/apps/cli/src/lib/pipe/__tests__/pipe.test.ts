@@ -1,6 +1,5 @@
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import {
   createConnection,
   createServer,
@@ -8,13 +7,11 @@ import {
   type Socket,
 } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { promisify } from "node:util";
+import { join } from "node:path";
 import { ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
 import { server } from "../../../mocks/server";
-import { buildHostLaunchCommand } from "../../../commands/pipe/wake";
 import {
   buildSignedPipeUrl,
   connectDirectPipe,
@@ -24,8 +21,6 @@ import {
 import { ApiRequestError } from "../../api/core/client-factory";
 import type { PipeConnection, PipeConnectionOptions } from "../connection";
 import { runPipeHost } from "../host";
-
-const execFileAsync = promisify(execFile);
 
 type Role = "client" | "host";
 
@@ -557,82 +552,9 @@ describe("okou pipe", () => {
   });
 });
 
-describe("pipe host launch command", () => {
-  it("writes the host script and passes the pipe URL over stdin instead of argv", async () => {
-    // Stand-in host script: records stdin and argv[2] where the test can read them.
-    const marker = join(directory, "started.json");
-    const script = `import { readFileSync, writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, JSON.stringify({ stdin: readFileSync(0, "utf8").trim(), argv2: process.argv[2] ?? null }));\n`;
-    const pipeUrl = buildSignedPipeUrl(
-      testPipeGrant(3000),
-      "host",
-      "wss://pipe.okou.site",
-    );
-    const command = buildHostLaunchCommand(script, pipeUrl);
-
-    const { stdout } = await execFileAsync("sh", ["-c", command], {
-      env: {
-        HOME: directory,
-        PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
-      },
-    });
-
-    expect(stdout).toContain("okou-pipe-host-ready-42");
-    await expect
-      .poll(async () => {
-        return readFile(marker, "utf8").catch(() => {
-          return "";
-        });
-      })
-      .toBe(JSON.stringify({ stdin: pipeUrl, argv2: null }));
-  });
-
-  it("prefers OKOU_GATEWAY_BIN without requiring Node.js and passes pipe URL over stdin", async () => {
-    const argsMarker = join(directory, "gateway-args.txt");
-    const stdinMarker = join(directory, "gateway-stdin.txt");
-    const fakeGateway = join(directory, "okou-gateway");
-    await writeFile(
-      fakeGateway,
-      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argsMarker)}\ncat > ${JSON.stringify(stdinMarker)}\n`,
-    );
-    await chmod(fakeGateway, 0o755);
-
-    const pipeUrl = buildSignedPipeUrl(
-      testPipeGrant(3000),
-      "host",
-      "wss://pipe.okou.site",
-    );
-    const command = buildHostLaunchCommand("ignored-node-script", pipeUrl);
-
-    const { stdout } = await execFileAsync("sh", ["-c", command], {
-      env: {
-        HOME: directory,
-        OKOU_GATEWAY_BIN: fakeGateway,
-        PATH: "/usr/bin:/bin",
-      },
-    });
-
-    expect(stdout).toContain("okou-pipe-host-ready-42");
-    const recordedArgs = (await readFile(argsMarker, "utf8"))
-      .trim()
-      .split("\n");
-    expect(recordedArgs).toEqual([
-      "pipe-host",
-      "--daemonize",
-      "--log",
-      join(directory, ".okou/pipe/host.log"),
-    ]);
-    const recordedStdin = (await readFile(stdinMarker, "utf8")).trim();
-    expect(recordedStdin).toBe(pipeUrl);
-  });
-
-  it("rejects URLs that would need shell quoting or use plaintext WebSocket to non-loopback hosts", () => {
+describe("pipe relay URL validation", () => {
+  it("rejects plaintext WebSocket URLs to non-loopback hosts", () => {
     const insecureOrigin = `${"ws"}://pipe.okou.site`;
-    expect(() => {
-      return buildHostLaunchCommand("", "wss://pipe.okou.site/v1/pipes/'x'");
-    }).toThrow("Unexpected pipe URL");
-    expect(() => {
-      return buildHostLaunchCommand("", `${insecureOrigin}/v1/pipes/abc`);
-    }).toThrow("Unexpected pipe URL");
     expect(() => {
       return buildSignedPipeUrl(testPipeGrant(3000), "client", insecureOrigin);
     }).toThrow("must use wss://");

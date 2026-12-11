@@ -4642,6 +4642,34 @@
       "when": 1796961576478,
       "tag": "1741_custom_connector_icons",
       "breakpoints": true
+    },
+    {
+      "idx": 1742,
+      "version": "7",
+      "when": 1796971707839,
+      "tag": "1742_require_connector_deletion_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 1743,
+      "version": "7",
+      "when": 1796981540199,
+      "tag": "1743_read_active_runs_in_audit_and_thread_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 1744,
+      "version": "7",
+      "when": 1796984137084,
+      "tag": "1744_drop_computer_use_command_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 1745,
+      "version": "7",
+      "when": 1796985728238,
+      "tag": "1745_stop_agent_runs_writes",
+      "breakpoints": true
     }
   ]
 }

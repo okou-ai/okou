@@ -45,12 +45,19 @@
         <item quantity="other">%d e-mails</item>
     </plurals>
     <string name="mail_review_sent_email">E-mail enviado</string>
-    <string name="mail_review_deleting">A eliminar…</string>
+    <string name="mail_review_deleting">Excluindo…</string>
     <string name="mail_review_sent_detail_unavailable">Os detalhes do e-mail não estão disponíveis.</string>
     <string name="mail_review_open_provider">Abrir no %1$s</string>
     <string name="mail_review_previous_page">Anterior</string>
-    <string name="mail_review_next_page">Seguinte</string>
+    <string name="mail_review_next_page">Próxima</string>
     <string name="mail_review_batch_page">Página %1$d de %2$d</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">Seu provedor de e-mail não conseguiu enviar esta mensagem agora. Tente novamente mais tarde.</string>
+    <string name="mail_review_dialer_unavailable">Não foi possível abrir um aplicativo de telefone.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="one">%d na fila</item>
+        <item quantity="many">%d na fila</item>
+        <item quantity="other">%d na fila</item>
+    </plurals>
 </resources>

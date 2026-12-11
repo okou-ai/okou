@@ -6,10 +6,12 @@ root="${RUNNER_TEMP:?}/okou-ios-ci"
 transfer="$RUNNER_TEMP/ios-native-products"
 lock=ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 identity() {
-  # GitHub can roll out a new image revision with the same macOS build and toolchain.
+  # Simulator test products depend on the Xcode/SDK toolchain compared below, not the host
+  # macOS build. GitHub rolls out image revisions and macOS updates gradually, so both runners
+  # can differ in them while sharing a toolchain; they are logged for diagnosis only.
   printf 'Runner image version: %s\n' "${ImageVersion:-unknown}" >&2
+  printf 'Runner macOS build: %s\n' "$(sw_vers -buildVersion)" >&2
   printf '%s\n' "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_SHA:?}" "${ImageOS:-unknown}"
-  sw_vers -buildVersion
   uname -m
 }
 

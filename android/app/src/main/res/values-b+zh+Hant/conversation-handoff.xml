@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">升級工作區方案</string>
     <string name="handoff_plan_compare">比較方案</string>
+    <string name="handoff_plan_check_failed">無法查看工作區方案。</string>
     <string name="handoff_plan_current">目前方案：%1$s</string>
     <string name="handoff_wallet_callback">Link 錢包授權已完成，請繼續先前的任務。</string>
     <string name="handoff_wallet_connect_title">授權 Link 錢包</string>

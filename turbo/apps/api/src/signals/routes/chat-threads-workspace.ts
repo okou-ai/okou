@@ -5,39 +5,29 @@ import {
   type ChatThreadWorkspace,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
-import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { computerUseCommands } from "@okouai/db/schema/computer-use-host";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { db$ } from "../external/db";
 import {
   publishChatThreadDetailChangedSafely,
   publishComputerUsePipeWake,
   publishThreadListChanged,
 } from "../external/realtime";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
-import {
-  createComputerUseCommand$,
-  getComputerUseCommand$,
-  notifyQueuedComputerUseCommand$,
-  resolveDirectoryPipeAccess$,
-} from "../services/computer-use.service";
+import { resolveDirectoryPipeAccess$ } from "../services/computer-use.service";
 import {
   createPipeGrant,
   pipeRelayUrl,
   signPipeHostGrant,
   verifyPipeClientSignature,
 } from "../services/pipe-grant";
-import { remoteDeviceAllowed } from "../services/remote-device-access";
 import {
   listActiveWorkspaces$,
   upsertWorkspace$,
@@ -46,7 +36,6 @@ import type { RouteEntry } from "../route-entry";
 
 const RECENT_WORKSPACES_LIMIT = 20;
 const RECENT_WORKSPACES_SCAN_LIMIT = 80;
-const WORKSPACE_DIRECTORY_LIST_TIMEOUT_MS = 15_000;
 const DIRECTORY_PIPE_PORT = 1;
 const DIRECTORY_PIPE_MAX_TTL_SECONDS = 15 * 60;
 
@@ -243,206 +232,6 @@ const listRecentWorkspacesInner$ = command(
   },
 );
 
-const browseDirectoriesBody$ = bodyResultOf(
-  chatThreadWorkspaceContract.browseDirectories,
-);
-
-const browseDirectoriesInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const body = await get(browseDirectoriesBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-
-    const [host] = await get(db$)
-      .select({
-        id: computerUseHosts.id,
-        deviceAllowed: sql`${remoteDeviceAllowed(computerUseHosts)}`.mapWith(
-          pgBooleanDecoder,
-        ),
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, body.data.connectionId),
-          eq(computerUseHosts.orgId, auth.orgId),
-          eq(computerUseHosts.userId, auth.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-
-    if (!host) {
-      return notFound("Desktop connection not found");
-    }
-    if (!host.deviceAllowed) {
-      return deviceAccessRequired;
-    }
-
-    const result = await set(
-      createComputerUseCommand$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        targetHostId: body.data.connectionId,
-        kind: "directories.list",
-        payload: body.data.path ? { path: body.data.path } : {},
-        timeoutMs: WORKSPACE_DIRECTORY_LIST_TIMEOUT_MS,
-        requireDeviceAccess: true,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    if (
-      result.status === "device_access_required" ||
-      result.status === "shell_authorization_required"
-    ) {
-      return deviceAccessRequired;
-    }
-    if (result.status === "no_host") {
-      return notFound("Desktop connection not found");
-    }
-    if (result.status === "host_offline") {
-      return {
-        status: 409 as const,
-        body: {
-          error: {
-            code: "HOST_OFFLINE",
-            message: "Desktop computer is offline",
-          },
-        },
-      };
-    }
-    if (result.status === "host_unsupported") {
-      return {
-        status: 409 as const,
-        body: {
-          error: {
-            code: "HOST_UNSUPPORTED",
-            message: "Update Okou Desktop on this computer to browse folders",
-          },
-        },
-      };
-    }
-    if (result.status === "host_ambiguous") {
-      return {
-        status: 409 as const,
-        body: {
-          error: {
-            code: "CONFLICT",
-            message: "Multiple active computer-use hosts are online",
-          },
-        },
-      };
-    }
-
-    waitUntil(
-      set(
-        notifyQueuedComputerUseCommand$,
-        result.commandId,
-        result.notifyHosts,
-        signal,
-      ),
-    );
-    return {
-      status: 200 as const,
-      body: {
-        commandId: result.commandId,
-        status: result.commandStatus,
-      },
-    };
-  },
-);
-
-const getDirectoryListingParams$ = pathParamsOf(
-  chatThreadWorkspaceContract.getDirectoryListing,
-);
-
-const getDirectoryListingInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const auth = get(organizationAuthContext$);
-    const params = get(getDirectoryListingParams$);
-
-    const result = await set(
-      getComputerUseCommand$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        commandId: params.commandId,
-        kind: "directories.list",
-        requireDeviceAccess: true,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    if (!result) {
-      const [existing] = await get(db$)
-        .select({ id: computerUseCommands.id })
-        .from(computerUseCommands)
-        .where(
-          and(
-            eq(computerUseCommands.id, params.commandId),
-            eq(computerUseCommands.orgId, auth.orgId),
-            eq(computerUseCommands.userId, auth.userId),
-            eq(computerUseCommands.kind, "directories.list"),
-            isNull(computerUseCommands.runId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      return existing
-        ? deviceAccessRequired
-        : notFound("Directory listing not found");
-    }
-
-    if (result.status === "queued" || result.status === "running") {
-      return {
-        status: 200 as const,
-        body: { status: result.status },
-      };
-    }
-    if (result.status === "failed") {
-      return {
-        status: 200 as const,
-        body: {
-          status: "failed" as const,
-          error: result.error ?? {
-            code: "command_failed",
-            message: "Unable to list folders",
-          },
-        },
-      };
-    }
-
-    const parsed = workspaceDirectoryListingSchema.safeParse(result.result);
-    if (!parsed.success) {
-      return {
-        status: 200 as const,
-        body: {
-          status: "failed" as const,
-          error: {
-            code: "invalid_response",
-            message: "Desktop returned an invalid directory listing",
-          },
-        },
-      };
-    }
-    return {
-      status: 200 as const,
-      body: {
-        status: "succeeded" as const,
-        listing: parsed.data,
-      },
-    };
-  },
-);
-
 const createDirectoryPipeBody$ = bodyResultOf(
   chatThreadWorkspaceContract.createDirectoryPipe,
 );
@@ -494,12 +283,6 @@ const createDirectoryPipeInner$ = command(
             message: "Update Okou Desktop on this computer to browse folders",
           },
         },
-      };
-    }
-    if (!access.supportsDirectoryPipe) {
-      return {
-        status: 200 as const,
-        body: { mode: "legacy" as const },
       };
     }
 
@@ -590,7 +373,7 @@ const wakeDirectoryPipeInner$ = command(
         },
       };
     }
-    if (access.status === "host_unsupported" || !access.supportsDirectoryPipe) {
+    if (access.status === "host_unsupported") {
       return {
         status: 409 as const,
         body: {
@@ -667,14 +450,6 @@ export const chatThreadWorkspaceRoutes: readonly RouteEntry[] = [
   {
     route: chatThreadWorkspaceContract.recent,
     handler: authRoute(readAuth, listRecentWorkspacesInner$),
-  },
-  {
-    route: chatThreadWorkspaceContract.browseDirectories,
-    handler: authRoute(browseSessionAuth, browseDirectoriesInner$),
-  },
-  {
-    route: chatThreadWorkspaceContract.getDirectoryListing,
-    handler: authRoute(browseSessionAuth, getDirectoryListingInner$),
   },
   {
     route: chatThreadWorkspaceContract.createDirectoryPipe,

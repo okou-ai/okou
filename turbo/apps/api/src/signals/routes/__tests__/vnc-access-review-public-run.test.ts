@@ -294,20 +294,12 @@ test(
     expect(scene.created.body).toMatchObject({
       status: "pending",
       enabled: false,
-      approvalBlockedReason: "run_active",
+      approvalBlockedReason: null,
       requiredSshHosts: [],
     });
     await expect(scene.request()).resolves.toMatchObject({
       body: { id: review.id },
     });
-    await accept(
-      authorization.approve({
-        headers: session(actor),
-        params: review,
-        body: {},
-      }),
-      [409],
-    );
     await accept(
       authorization.approve({
         headers: agent(scene.token),

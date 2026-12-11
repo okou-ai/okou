@@ -4,6 +4,8 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -14,7 +16,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -63,13 +67,13 @@ class ElicitationActionCardTest {
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
         compose.onNodeWithText("Submit").performClick()
-        await("This field is required")
+        await("This field is required.")
         compose.onNode(hasSetTextAction()).performTextInput("Discard")
         compose.onNodeWithText("Cancel").performClick()
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithText("Submit").performClick()
-        await("This field is required")
+        await("This field is required.")
         compose.onNode(hasSetTextAction()).performTextInput("Ada")
         compose.onNodeWithText("Submit").performClick()
         await("Response submitted")
@@ -187,17 +191,35 @@ class ElicitationActionCardTest {
     fun unconfirmedSheetWriteUsesCheckStatusBeforeAllowingRetry() {
         val form =
             elicitationFixtureRequest(
-                """"name":{"type":"string","title":"Display name"}""",
+                listOf(""""name":{"type":"string","title":"Display name"}""")
+                    .plus(List(7) { """"note$it":{"type":"string","title":"Note $it"}""" })
+                    .joinToString(","),
                 """"name"""",
             )
         render { ElicitationActionCard(form, "card") }
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Ada")
+        compose.onNodeWithText("Note 6").performScrollTo()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
         compose.onNodeWithText("Submit").performClick()
         await("Check status")
-        compose.onNodeWithText("Check status").performClick()
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        compose
+            .onNode(
+                hasText("Couldn’t confirm your response. Check status before trying again.") and
+                    hasAnyAncestor(hasTestTag("elicitation-action-card")),
+                useUnmergedTree = true,
+            )
+            .assertTextColor(colors.onSurfaceVariant)
+        val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+        compose
+            .onNode(
+                hasText("Couldn’t confirm your response. Check status before trying again.") and
+                    inSheet,
+            )
+            .assertIsDisplayed()
+        compose.onNode(hasText("Check status") and inSheet).performClick()
         await("Submit")
         api.send = {}
         compose.onNodeWithText("Submit").performClick()
@@ -228,7 +250,7 @@ class ElicitationActionCardTest {
             )
         store.put("elicitation", model)
         compose.setContent {
-            OkouTheme {
+            OkouTheme(dark = false) {
                 CompositionLocalProvider(LocalElicitationActions provides model, content = content)
             }
         }

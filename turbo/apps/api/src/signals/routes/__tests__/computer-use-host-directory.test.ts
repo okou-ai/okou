@@ -107,7 +107,7 @@ describe("standalone Computer Use host directory", () => {
     const currentCreatedAt = nowDate().toISOString();
     const currentOptions = {
       hostName: "Current Desktop",
-      appVersion: "0.52.1",
+      appVersion: "1.6.0",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "element.click"],
       permissions: { accessibility: true, screenRecording: false },
@@ -139,7 +139,7 @@ describe("standalone Computer Use host directory", () => {
       id: current.hostId,
       hostName: "Current Desktop",
       displayName: "Current Desktop",
-      appVersion: "0.52.1",
+      appVersion: "1.6.0",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "element.click"],
       permissions: {
@@ -219,7 +219,7 @@ describe("standalone Computer Use host directory", () => {
       const runId = dispatch.executionContext.runId;
       const sandboxToken = dispatch.executionContext.sandboxToken;
       onTestFinished(async () => {
-        await runs.requestCancelRun(member, runId, [200, 400]);
+        await runs.requestCancelRun(member, runId, [200, 404]);
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId, exitCode: 1, error: "Run cancelled" },
           { authorization: `Bearer ${sandboxToken}` },

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use serde_json::{Value, json};
@@ -115,7 +115,7 @@ async fn enforces_framing_authority_generation_and_prefight_before_intake() {
     oversized_rules["egress"] = json!({"rules": [{
         "scheme": "https", "host": "api.example.com", "methods": ["GET"], "pathPrefixes": ["/"],
         "injectHeaders": (0..8).map(|i| (format!("X-Fixture-{i}"), "x".repeat(8192)))
-            .collect::<std::collections::BTreeMap<_, _>>(),
+            .collect::<BTreeMap<_, _>>(),
     }]});
     assert_eq!(
         request(&ingress.socket, &ingress.post(&oversized_rules))
@@ -123,6 +123,46 @@ async fn enforces_framing_authority_generation_and_prefight_before_intake() {
             .0,
         413
     );
+    assert!(matches!(
+        ingress.rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    ingress.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn validates_egress_hostnames_against_the_addon_contract() {
+    #[derive(serde::Deserialize)]
+    struct HostnameCases {
+        accepted: BTreeMap<String, String>,
+        rejected: BTreeMap<String, String>,
+    }
+
+    let cases: HostnameCases = serde_json::from_str(include_str!(
+        "../../../../../runner/mitm-addon/tests/fixtures/ephemeral_egress_hostnames.json"
+    ))
+    .unwrap();
+    let mut ingress = Ingress::start().await;
+    for (expected_valid, hosts) in [(true, cases.accepted), (false, cases.rejected)] {
+        for (name, host) in hosts {
+            let mut task = payload();
+            task["egress"] = json!({"rules": [{
+                "scheme": "https", "host": host, "methods": ["GET"], "pathPrefixes": ["/"],
+            }]});
+            let raw = ingress.post(&task);
+            let response = request(&ingress.socket, &raw);
+            tokio::pin!(response);
+            let status = tokio::select! {
+                (status, _, _) = &mut response => status,
+                submission = ingress.rx.recv() => {
+                    assert!(expected_valid, "invalid hostname reached intake: {name}");
+                    assert!(submission.unwrap().reply.send(TaskOutcome::Busy).is_ok());
+                    response.await.0
+                }
+            };
+            assert_eq!(status, if expected_valid { 429 } else { 400 }, "{name}");
+        }
+    }
     assert!(matches!(
         ingress.rx.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)

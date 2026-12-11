@@ -18,7 +18,6 @@ import {
 } from "../../lib/browser-constants";
 import type { BrowserDisplaySize } from "@okouai/core/browser-display";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { browserOwnerProfiles as profiles } from "@okouai/db/schema/browser-owner";
 import { browserChatSessions as windows } from "@okouai/db/schema/browser-chat-session";
@@ -503,7 +502,100 @@ const publishBrowserMetadata$ = command(
   },
 );
 
+function browserRunEnded() {
+  return {
+    kind: "error",
+    status: 409,
+    code: "BROWSER_RUN_ENDED",
+    message: "The chat run already ended",
+  } as const;
+}
+
+function isActiveBrowserRunStatus(status: string | null): boolean {
+  return status === "pending" || status === "running";
+}
+
 function browserContext(input$: BrowserInputNode) {
+  const runnerOwner$ = computed(async (get) => {
+    const input = await get(input$);
+    if (!input?.runnerIdentity) {
+      return null;
+    }
+    const [thread] = await get(db$)
+      .select({
+        orgId: chatThreads.orgId,
+        userId: chatThreads.userId,
+        chatThreadId: chatThreads.id,
+      })
+      .from(activeAgentRuns)
+      .innerJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.orgId, activeAgentRuns.orgId),
+          eq(chatThreads.userId, activeAgentRuns.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(activeAgentRuns.runId, input.runId),
+          isNotNull(activeAgentRuns.triggerSource),
+          browserRunnerAssignment(input.runnerIdentity),
+        ),
+      )
+      .limit(1);
+    return thread
+      ? { ...thread, runId: input.runId, runnerIdentity: input.runnerIdentity }
+      : null;
+  });
+
+  const activeRun$ = computed(async (get) => {
+    const input = await get(input$);
+    if (!input || input.runnerIdentity || !input.runId) {
+      return undefined;
+    }
+    const [run] = await get(db$)
+      .select({
+        chatThreadId: activeAgentRuns.chatThreadId,
+        status: activeAgentRuns.status,
+      })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.runId, input.runId),
+          eq(activeAgentRuns.orgId, input.orgId),
+          eq(activeAgentRuns.userId, input.userId),
+          isNotNull(activeAgentRuns.triggerSource),
+        ),
+      )
+      .limit(1);
+    return run;
+  });
+
+  const ownedThread$ = computed(async (get) => {
+    const input = await get(input$);
+    if (!input || input.runnerIdentity) {
+      return null;
+    }
+    const run = await get(activeRun$);
+    const threadId = input.chatThreadId ?? run?.chatThreadId;
+    if (!threadId) {
+      return null;
+    }
+    const [owned] = await get(db$)
+      .select({ chatThreadId: chatThreads.id })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          eq(chatThreads.userId, input.userId),
+          eq(chatThreads.orgId, input.orgId),
+        ),
+      )
+      .limit(1);
+    return owned ?? null;
+  });
+
   return computed(async (get) => {
     const input = await get(input$);
     if (!input) {
@@ -517,92 +609,27 @@ function browserContext(input$: BrowserInputNode) {
         message: "Managed Browser requires a chat Run",
       } as const;
     }
-    const db = get(db$);
     if (input.runnerIdentity) {
-      const [thread] = await db
-        .select({
-          orgId: chatThreads.orgId,
-          userId: chatThreads.userId,
-          chatThreadId: chatThreads.id,
-        })
-        .from(activeAgentRuns)
-        .innerJoin(
-          chatThreads,
-          and(
-            eq(chatThreads.id, activeAgentRuns.chatThreadId),
-            eq(chatThreads.orgId, activeAgentRuns.orgId),
-            eq(chatThreads.userId, activeAgentRuns.userId),
-          ),
-        )
-        .where(
-          and(
-            eq(activeAgentRuns.runId, input.runId),
-            isNotNull(activeAgentRuns.triggerSource),
-            browserRunnerAssignment(input.runnerIdentity),
-          ),
-        )
-        .limit(1);
-      if (!thread) {
-        return missing();
-      }
-      return {
-        kind: "ok",
-        owner: {
-          ...thread,
-          runId: input.runId,
-          runnerIdentity: input.runnerIdentity,
-        },
-        input,
-      } as const;
+      const owner = await get(runnerOwner$);
+      return owner ? ({ kind: "ok", owner, input } as const) : missing();
     }
-    const [run] = input.runId
-      ? await db
-          .select({
-            chatThreadId: agentRuns.chatThreadId,
-            status: agentRuns.status,
-          })
-          .from(agentRuns)
-          .where(
-            and(
-              eq(agentRuns.id, input.runId),
-              eq(agentRuns.orgId, input.orgId),
-              eq(agentRuns.userId, input.userId),
-              isNotNull(agentRuns.triggerSource),
-            ),
-          )
-          .limit(1)
-      : [];
+    const run = await get(activeRun$);
+    if (input.runId && !run) {
+      const threadValid = input.chatThreadId
+        ? (await get(ownedThread$)) !== null
+        : true;
+      return threadValid ? browserRunEnded() : missing();
+    }
     const chatThreadId = input.chatThreadId ?? run?.chatThreadId;
-    if (
-      !chatThreadId ||
-      (input.runId && !run) ||
-      (run && run.chatThreadId !== chatThreadId)
-    ) {
+    if (!chatThreadId || (run && run.chatThreadId !== chatThreadId)) {
       return missing();
     }
-    const [row] = await get(db$)
-      .select({
-        chatThreadId: chatThreads.id,
-      })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, chatThreadId),
-          eq(chatThreads.userId, input.userId),
-          eq(chatThreads.orgId, input.orgId),
-        ),
-      )
-      .limit(1);
+    const row = await get(ownedThread$);
     if (!row) {
       return missing();
     }
-    if (run && !["pending", "running"].includes(run.status)) {
-      return {
-        kind: "error",
-        status: 409,
-        code: "BROWSER_RUN_ENDED",
-        message: "The chat run already ended",
-      } as const;
+    if (run && !isActiveBrowserRunStatus(run.status)) {
+      return browserRunEnded();
     }
     const owner: BrowserPublicAuthority = {
       orgId: input.orgId,

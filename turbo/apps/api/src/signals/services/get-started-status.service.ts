@@ -42,7 +42,7 @@ export const readGetStartedStatus$ = command(
       admin: boolean;
       showInvites: boolean;
     },
-    catalog: RewardCatalog | null,
+    catalog: RewardCatalog,
     signal: AbortSignal,
   ): Promise<GetStartedStatus> => {
     const { userId, orgId, admin, showInvites } = identity;
@@ -130,7 +130,7 @@ export const readGetStartedStatus$ = command(
               : Math.min(group?.completed ?? 0, rule.limit ?? Infinity);
           return {
             key,
-            rewardAmount: catalog?.rewards[key] ?? rule.amount,
+            rewardAmount: catalog.rewards[key],
             rewardTarget: rule.target,
             limit: rule.limit,
             claimedCount: group?.paid ?? 0,

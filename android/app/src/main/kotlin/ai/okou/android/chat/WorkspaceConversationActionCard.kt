@@ -87,11 +87,7 @@ private fun BrowserAuthorizationCard(
         status?.let {
             RecoveryNote(
                 stringResource(it),
-                error =
-                    entry.phase == Phase.BrowserApprovalUnconfirmed ||
-                        entry.phase == Phase.ReadFailed ||
-                        entry.phase == Phase.RetryApply ||
-                        entry.phase == Phase.FollowupUnconfirmed,
+                error = entry.phase == Phase.RetryApply,
                 announced = true,
             )
         }
@@ -114,7 +110,7 @@ private fun BrowserAuthorizationCard(
                         ),
                     )
                 }
-                if (ready) {
+                if (ready && !entry.browserCompleted) {
                     OutlinedButton(onClick = { model.cancel(request) }) {
                         Text(stringResource(R.string.settings_cancel))
                     }
@@ -195,8 +191,7 @@ private fun CodexResetCard(
             RecoveryNote(
                 stringResource(it),
                 error =
-                    entry.phase == Phase.ReadFailed ||
-                        entry.phase == Phase.RetryApply ||
+                    status == R.string.conversation_reset_reconnect ||
                         status == R.string.recovery_no_credit,
                 announced = true,
             )

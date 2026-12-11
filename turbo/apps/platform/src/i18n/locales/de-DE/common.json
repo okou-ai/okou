@@ -464,21 +464,6 @@
       "emptyDescription": "Artefakte werden hier angezeigt, sobald sie verfügbar sind.",
       "emptyTitle": "Keine Artefakte gefunden",
       "error": "Artefakte konnten nicht geladen werden.",
-      "filters": {
-        "avatar": "Avatare",
-        "avatarAria": "Avatar-Artefakte anzeigen",
-        "file": "Dateien",
-        "fileAria": "Dateiartefakte anzeigen",
-        "image": "Bilder",
-        "imageAria": "Bildartefakte anzeigen",
-        "label": "Filter für Artefakttypen",
-        "presentation": "Präsentationen",
-        "presentationAria": "Präsentationsartefakte anzeigen",
-        "sharedConversation": "Geteilte Unterhaltungen",
-        "sharedConversationAria": "Artefakte mit geteilten Unterhaltungen anzeigen",
-        "website": "Websites",
-        "websiteAria": "Website-Artefakte anzeigen"
-      },
       "kindIcon": "{{kind}} Artefakt",
       "loading": "Artefakte werden geladen"
     },
@@ -2314,6 +2299,8 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} unzustellbar",
+        "bouncedCount_other": "{{count}} unzustellbar",
         "collapseAll": "Alle einklappen",
         "collapseEmail": "{{subject}} einklappen",
         "discard": "Verwerfen",
@@ -2349,6 +2336,20 @@
         "unknownDescription": "Prüfe vor einem erneuten Versuch den Status beim E-Mail-Anbieter. Diese E-Mail wird nicht automatisch erneut gesendet."
       },
       "bcc": "BCC",
+      "bounceAll_one": "{{count}} Empfänger unzustellbar",
+      "bounceAll_other": "Alle {{count}} Empfänger unzustellbar",
+      "bounceMore_one": "{{count}} weitere unzustellbare Adresse",
+      "bounceMore_other": "{{count}} weitere unzustellbare Adressen",
+      "bounceReason": {
+        "address_not_found": "Adresse nicht gefunden",
+        "domain_not_found": "Domain nicht gefunden",
+        "mailbox_full": "Postfach voll",
+        "rejected": "Vom Server des Empfängers abgelehnt",
+        "sending_limit": "Sendelimit erreicht",
+        "undeliverable": "Nicht zustellbar"
+      },
+      "bounceShowAddresses": "Adressen anzeigen",
+      "bounceShowLess": "Weniger anzeigen",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",
       "deleted": "Dieser Entwurf wurde gelöscht.",
@@ -4519,16 +4520,20 @@
       "columns_other": "{{formattedCount}} Spalten",
       "drive": "In Google Drive speichern",
       "excel": "Als Excel exportieren",
+      "expand": "Tabelle erweitern",
       "export": "Exportieren",
       "filename": "Tabelle",
       "googleUnavailable": "Öffne diese Tabelle in deinem Chat oder überprüfe deine Google-Drive-Verbindung.",
+      "listView": "Aufzählungsliste",
       "rows_one": "{{formattedCount}} Zeile",
       "rows_other": "{{formattedCount}} Zeilen",
       "savedDrive": "In Google Drive gespeichert",
       "savedSheets": "In Google Sheets gespeichert",
       "saving": "Wird gespeichert…",
       "sheets": "In Google Sheets speichern",
-      "uploadFailed": "Die Tabelle konnte nicht hochgeladen werden. Versuche es erneut."
+      "tableView": "Tabelle",
+      "uploadFailed": "Die Tabelle konnte nicht hochgeladen werden. Versuche es erneut.",
+      "viewMode": "Tabellenansicht"
     }
   },
   "myOkou": {
@@ -5332,7 +5337,6 @@
     "create": "Create Project",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteError": "Could not delete Project",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
     "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
     "deleteProjectOnly": "Delete project only",
@@ -6115,19 +6119,6 @@
       "imageModel": {
         "description": "Die integrierte Bildgenerierung verwendet dieses Modell für deine Aufgaben.",
         "label": "Modell",
-        "modelDescriptions": {
-          "flux31Image": "Realistische 4K-Produktbilder",
-          "gptImage2": "Layouts mit Text und Bild",
-          "gptImage25Flare": "Schnelle Bilder für den Alltag",
-          "gptImage25Sunburst": "Einzelne Bildbereiche präzise bearbeiten",
-          "gptImage26Sunburst": "Detailreiche, komplexe Bildkompositionen",
-          "nanoBanana21": "Gleiche Motive in verschiedenen Szenen",
-          "nanoBanana2Lite": "Entwürfe für weniger Guthaben",
-          "nanoBanana3": "Transparente Motive und präzise Maskenbearbeitung",
-          "qwenImage3": "Chinesischer und mehrsprachiger Text",
-          "recraft41Vector": "Bearbeitbare Vektorgrafiken",
-          "seedream55": "Bilder mit transparentem Hintergrund"
-        },
         "saveError": "Dein Bildmodell wurde nicht gespeichert."
       },
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",
@@ -6522,6 +6513,10 @@
       "description": "Versuchen Sie es noch einmal oder kontaktieren Sie uns",
       "help": "Wir sind hier, um zu helfen",
       "title": "Hoppla! Etwas ging schief"
+    },
+    "htmlPreview": {
+      "label": "HTML-Inhalt",
+      "loadError": "Dieser Abschnitt konnte nicht angezeigt werden. Der Quelltext steht unten."
     },
     "mermaid": {
       "diagramLabel": "Diagramm",

@@ -204,7 +204,6 @@ import type {
   AgentRunFullLaunchSnapshot,
   AgentRunLaunchSnapshot,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 
@@ -600,7 +599,6 @@ interface ThreadRunContext {
   };
   readonly identity: ThreadLaunchCommitInput["identity"];
   readonly launch: ThreadLaunchCommitInput["launch"];
-  readonly codexImageModelChanged: boolean;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
   readonly persistence: ReturnType<typeof prepareAtomicLaunchPersistence>;
   readonly head: ChatQueueHeadContext;
@@ -1690,8 +1688,14 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
+    const strictModelProviderFirewall = isFeatureEnabled(
+      FeatureSwitchKey.StrictModelProviderFirewall,
+      featureSwitchContext,
+    );
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars);
+      return modelProviderPermissionManifest(route.modelProvider, vars, {
+        strictAllowlist: strictModelProviderFirewall,
+      });
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {
@@ -2426,8 +2430,6 @@ export function createThreadClaimRunObjects(
         return null;
       }
       const { input, runnerLaunch, assembly } = resources;
-      const { predecessorImageModel } = input.args.threadContinuation;
-      const { launchSnapshot, selectedImageModel } = input.persisted;
       const { runId } = get(runIds$);
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
@@ -2452,12 +2454,6 @@ export function createThreadClaimRunObjects(
                 input: claimCommitInput(input),
                 identity: { runId },
                 launch: runnerLaunch,
-                codexImageModelChanged:
-                  launchSnapshot.framework === "codex" &&
-                  selectedImageModel !== null &&
-                  predecessorImageModel !== null &&
-                  predecessorImageModel.selectedImageModel !==
-                    selectedImageModel,
                 networkPolicyInputs: input.networkPolicyInputs,
                 head,
                 launchRecord: claimLaunchRecord(
@@ -2679,6 +2675,21 @@ export function createThreadClaimRunObjects(
                 userId: terminal.userId,
                 chatThreadId: pending.head.chatThreadId,
                 status: "failed",
+                runSnapshot: {
+                  chatThreadId: pending.head.chatThreadId,
+                  triggerSource: pending.admittedLaunch.run.triggerSource,
+                  orgId: terminal.orgId,
+                  userId: terminal.userId,
+                  prompt: pending.admittedLaunch.run.prompt,
+                  status: "failed",
+                  failureReason: terminal.failureReason ?? null,
+                  modelProvider: pending.admittedLaunch.run.modelProvider,
+                  modelRuntimeProvider: null,
+                  selectedModel: pending.admittedLaunch.run.selectedModel,
+                  lastEventSequence: null,
+                  autonomyBudget: null,
+                  completedAt: nowDate(),
+                },
               }
             : {
                 kind: "cancellation-recovery",
@@ -3041,26 +3052,6 @@ interface LaunchRunRowsArgs {
   readonly launchSnapshot: AgentRunLaunchSnapshot;
 }
 
-function launchRunValues(
-  args: LaunchRunRowsArgs,
-  createdAt: Date,
-  metadata: RunMetadataValues,
-): typeof agentRuns.$inferInsert {
-  return {
-    id: args.identity.runId,
-    createdAt,
-    userId: args.userId,
-    orgId: args.orgId,
-    status: "pending",
-    prompt: args.content.prompt,
-    storageMounts: [args.memoryMount],
-    runnerGroup: args.runnerGroup,
-    launchSnapshot: args.launchSnapshot,
-    completedAt: null,
-    ...metadata,
-  };
-}
-
 type ModelLaunchMetadataValues = Pick<
   RunMetadataValues,
   "modelRuntimeProvider" | "modelRuntimeModel" | "builtInModelKeyId"
@@ -3228,7 +3219,7 @@ function launchThreadBindingCte({
 }
 
 function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
-  const { rowsArgs, metadata } = args.commit.persistence.rows;
+  const { rowsArgs } = args.commit.persistence.rows;
   // Capture creation metadata with the API clock immediately before atomic
   // publication. Returned dependencies fence writes, never these timestamps.
   const createdAt = nowDate();
@@ -3236,23 +3227,19 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
 
   const updatedThread = launchThreadBindingCte(args.commit);
   ctes.push(updatedThread);
-  const insertedRun = new QueryBuilder()
-    .$with("inserted_launch_run", {
-      id: agentRuns.id,
-      createdAt: agentRuns.createdAt,
+  // The Run is stored only as its active row, which launch inserts last. This
+  // materialized identity evaluates the claim guards once and gives dependent
+  // writes and the outcome the application-generated Run ID.
+  const launchRun = new QueryBuilder()
+    .$with("launch_run_identity", {
+      id: sql`id`.mapWith(activeAgentRuns.runId).as("id"),
     })
     .as(
-      pendingLaunchInsertSql(
-        agentRuns,
-        {
-          ...launchRunValues(rowsArgs, createdAt, metadata),
-          id: pendingLaunchGuardedRunId(args, updatedThread),
-        },
-        ["id", "createdAt"],
-        sql`EXISTS (SELECT 1 FROM inserted)`,
-      ),
+      sql`SELECT ${pendingLaunchGuardedRunId(args, updatedThread)} AS id,
+        ${createdAt.toISOString()}::timestamp AS created_at
+      WHERE EXISTS (SELECT 1 FROM inserted)`,
     );
-  ctes.push(insertedRun);
+  ctes.push(launchRun);
 
   const insertedDiagnosticRegistration = new QueryBuilder()
     .$with("inserted_launch_connector_diagnostic_registration", {})
@@ -3260,15 +3247,15 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
       pendingLaunchInsertSql(
         agentRunConnectorDiagnosticRegistrations,
         {
-          runId: returnedCteId(insertedRun),
+          runId: returnedCteId(launchRun),
           payload: args.commit.persistence.diagnosticRegistrationPayload,
           createdAt,
         },
         ["runId"],
-        sql`EXISTS (SELECT 1 FROM ${insertedRun})`,
+        sql`EXISTS (SELECT 1 FROM ${launchRun})`,
       ),
     );
-  // The insert executes with the statement and depends on insertedRun's ID.
+  // The insert executes with the statement and depends on launchRun's ID.
   // Its returned row need not participate in the final result join.
   ctes.push(insertedDiagnosticRegistration);
 
@@ -3276,7 +3263,7 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
     rowsArgs,
     createdAt,
     ctes,
-    insertedRun,
+    launchRun,
     updatedThread,
   };
 }
@@ -3662,7 +3649,6 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       modelProvider: rows.modelSelection.modelProviderType,
       selectedModel: rows.modelSelection.selectedModel,
       selectedImageModel: rows.selectedImageModel,
-      codexImageModelChanged: args.codexImageModelChanged,
       modelUsageProvider: metadata.modelUsageProvider,
       modelLongContextMinTotalInputTokens:
         rows.modelProvider.builtInModelRuntimeRoute &&
@@ -3724,7 +3710,7 @@ function pendingAtomicLaunchPlan(
           occurredAt: context.createdAt,
           environment: env("ENV"),
         },
-        sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
+        sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
       ),
     );
   const taskFact = new QueryBuilder()
@@ -3736,14 +3722,16 @@ function pendingAtomicLaunchPlan(
   });
   names.push("launch_claim_relations");
   const planned = ctes.map((cte) => {
-    return sql`${sql.identifier(cte._.alias)} AS ${cte === context.updatedThread ? sql`MATERIALIZED` : sql.empty()} (${cte._.sql})`;
+    const materialized =
+      cte === context.updatedThread || cte === context.launchRun;
+    return sql`${sql.identifier(cte._.alias)} AS ${materialized ? sql`MATERIALIZED` : sql.empty()} (${cte._.sql})`;
   });
   if (args.claim.automationQueueEventId !== null) {
     const beforeBinding = pendingLaunchBarrier(names);
     const binding = pendingLaunchMorningBriefBindingSql(
       args.claim.automationQueueEventId,
       context.rowsArgs.identity.runId,
-      sql`EXISTS (SELECT 1 FROM ${context.insertedRun}) AND ${beforeBinding} >= 0`,
+      sql`EXISTS (SELECT 1 FROM ${context.launchRun}) AND ${beforeBinding} >= 0`,
     );
     const name = "launch_morning_brief_binding";
     names.push(name);
@@ -3769,12 +3757,12 @@ function pendingAtomicLaunchPlan(
     ${sql.join(planned, sql`, `)},
     launch_active AS (${active})
     SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM ${context.insertedRun}) THEN 'pending'
+      WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
       ELSE 'claim-lost' END AS kind,
       (SELECT id FROM launch_workflow_source) AS "marketingRewardEventId",
-      (SELECT ${returnedCteColumn(context.insertedRun, "created_at")} FROM ${context.insertedRun})::text AS "createdAt",
-      CASE WHEN EXISTS (SELECT 1 FROM ${context.insertedRun}) THEN
+      (SELECT ${returnedCteColumn(context.launchRun, "created_at")} FROM ${context.launchRun})::text AS "createdAt",
+      CASE WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN
         ${notExists(earlierRunEvents)}
       END AS "isFirstRun",
       (SELECT ${returnedCteColumn(context.updatedThread, "hidden")} FROM ${context.updatedThread}) AS "threadHidden"
@@ -3891,7 +3879,7 @@ function pendingLaunchActivePublication(
   barrier: SQL,
 ) {
   const id = sql`CASE WHEN ${barrier} >= 0
-    THEN ${returnedCteId(context.insertedRun)} ELSE NULL END`;
+    THEN ${returnedCteId(context.launchRun)} ELSE NULL END`;
   const { metadata } = args.commit.persistence.rows;
   return pendingLaunchInsertSql(
     activeAgentRuns,
@@ -3925,7 +3913,7 @@ function pendingLaunchActivePublication(
       selectedImageModel: metadata.selectedImageModel,
     },
     ["runId"],
-    sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
+    sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
   );
 }
 

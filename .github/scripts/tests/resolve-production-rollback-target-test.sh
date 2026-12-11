@@ -31,6 +31,8 @@ retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-
 pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-writer-retired")
 pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-route-class-reader-retired")
 antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
+remote_shell_command_tables_floor=$(<"${repo_root}/.github/rollback-floors/remote-shell-command-tables-independent-api")
+active_agent_runs_only_floor=$(<"${repo_root}/.github/rollback-floors/active-agent-runs-only-api")
 invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
 run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 chat_event_v9_release_2_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-2-api")
@@ -43,6 +45,7 @@ run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
+remote_direct_pipe_release_1_floor=$(<"${repo_root}/.github/rollback-floors/remote-direct-pipe-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
 desktop_manifest_r2_reader_floor=$(<"${repo_root}/.github/rollback-floors/desktop-manifest-r2-reader")
@@ -224,6 +227,13 @@ case "${1:-}" in
           *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
+      "$MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
       "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN:-1}" = "1" ]
@@ -285,6 +295,20 @@ case "${1:-}" in
           [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR")
@@ -1001,6 +1025,9 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/remote-direct-pipe-release-1")
+        printf '%s\n' "$MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/data-router-response-id")
         [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT-$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR}"
@@ -1036,6 +1063,14 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/antigravity-member-profiles-independent-api")
         [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT-$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/remote-shell-command-tables-independent-api")
+        [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_REMOTE_SHELL_COMMAND_TABLES_COMMIT-$MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/active-agent-runs-only-api")
+        [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT-$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR}"
         ;;
       "origin/main:.github/rollback-floors/invitation-attempt-storage-independent-api")
         [ "${MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
@@ -1166,6 +1201,8 @@ run_resolver() {
     MOCK_PI_CODEX_WRITER_RETIRED_FLOOR="$pi_codex_writer_retired_floor" \
     MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR="$pi_route_class_reader_retired_floor" \
     MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
+    MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR="$remote_shell_command_tables_floor" \
+    MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR="$active_agent_runs_only_floor" \
     MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
     MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_CHAT_EVENT_V9_RELEASE_2_FLOOR="$chat_event_v9_release_2_floor" \
@@ -1178,6 +1215,7 @@ run_resolver() {
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
+    MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR="$remote_direct_pipe_release_1_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
     MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR="$desktop_manifest_r2_reader_floor" \
@@ -1427,6 +1465,22 @@ queue_rejection "Cannot read the Antigravity member profiles rollback floor from
   MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE=0
 queue_rejection "Missing or invalid Antigravity member profiles rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the remote shell command table retirement" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_TARGET_VALID=0
+queue_rejection "Remote shell command tables rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_ON_MAIN=0
+queue_rejection "Cannot read the remote shell command tables rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_AVAILABLE=0
+queue_rejection "Missing or invalid remote shell command tables rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the active_agent_runs read cutover" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID=0
+queue_rejection "Active-agent-runs-only rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN=0
+queue_rejection "Cannot read the active-agent-runs-only rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE=0
+queue_rejection "Missing or invalid active-agent-runs-only rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the invitation-attempt storage retirement" '^(curl|ssh) ' '' '' \
   MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID=0
 queue_rejection "Invitation-attempt storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
@@ -1624,6 +1678,8 @@ grep -Fxq "target_commit=${browser_rpc_boundary}" "${tmp_dir}/browser-rpc-exact.
 for component in API RUNNER; do
   queue_rejection "predates Run events Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
     "MOCK_RUN_EVENTS_${component}_VALID=0"
+  queue_rejection "predates remote direct pipe Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
+    "MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_${component}_VALID=0"
 done
 
 queue_rejection "predates gzip direct dispatch" '^curl .*releases/tags/|^ssh ' '' '' \

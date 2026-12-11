@@ -29,16 +29,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var lockDescriptor: Int32 = -1
   private lazy var checkForUpdatesItem = item(
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
-  private lazy var developerToolsItem = item(
-    "Developer Tools", action: #selector(toggleDeveloper))
+  private lazy var settingsItem = item("Settings...", action: #selector(showSettings), key: ",")
   private lazy var statusViewItem = item("Status", action: #selector(showStatus), key: "1")
   private lazy var logsViewItem = item("Logs", action: #selector(showLogs), key: "2")
+  private lazy var settingsViewItem = item("Settings", action: #selector(showSettings), key: "3")
   private lazy var mainMenu = makeMainMenu()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // GUI apps inherit a 256-FD soft limit on macOS; raise it early so multiple
-    // PTY sessions and network connections do not hit EMFILE.
-    _ = ShellSessions.raiseOpenFileLimit()
+    // pipe sessions and network connections do not hit EMFILE.
+    _ = CommandExecutor.raiseOpenFileLimit()
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
       || CommandLine.arguments.contains("--auth-smoke-test")
@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         self?.showWindow()
         self?.checkRequiredUpdate()
       }
+      model.checkForUpdates = { [weak self] in self?.checkForUpdates() }
       scheduleMenus()
       model.start()
       NSWorkspace.shared.notificationCenter.addObserver(
@@ -164,13 +165,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   ) -> NSToolbarItem? {
     if itemIdentifier == Self.modeSwitchItem {
       let control = NSSegmentedControl(
-        labels: ["Status", "Logs"],
+        labels: ["Status", "Logs", "Settings"],
         trackingMode: .selectOne,
         target: self,
         action: #selector(modeSwitchChanged(_:)))
       control.segmentStyle = .automatic
-      control.setWidth(72, forSegment: 0)
-      control.setWidth(72, forSegment: 1)
+      for segment in 0..<control.segmentCount { control.setWidth(72, forSegment: segment) }
       control.selectedSegment = model?.windowMode.rawValue ?? WindowMode.status.rawValue
       modeSwitchControl = control
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
@@ -448,37 +448,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
     if model.ready {
       menu.addItem(item("Logs", action: #selector(showLogs)))
+      menu.addItem(item("Settings...", action: #selector(showSettings)))
     }
     if !model.signedIn {
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: !model.busy))
-    } else {
-      menu.addItem(
-        item("Switch workspace", action: #selector(switchWorkspace), enabled: !model.busy))
-      menu.addItem(item("Sign out", action: #selector(signOut), enabled: !model.busy))
     }
+    menu.addItem(.separator())
     menu.addItem(
       item(
-        model.online ? "Stop Computer Use" : "Go online", action: #selector(toggleOnline),
+        model.online ? "Go offline" : "Go online", action: #selector(toggleOnline),
         enabled: !model.busy && model.ready))
-    menu.addItem(
-      item(
-        "Refresh status", action: #selector(refreshStatus),
-        enabled: !model.runtime.busy && !model.busy))
-    menu.addItem(.separator())
-    let awake = item("Keep this Mac awake", action: #selector(toggleAwake))
-    awake.state = model.keepAwake ? .on : .off
-    menu.addItem(awake)
-    let preview = item("Show live preview window", action: #selector(toggleFloatingPreview))
-    preview.state = model.floatingPreviewEnabled ? .on : .off
-    menu.addItem(preview)
-    let permissionMenu = NSMenu()
-    permissionMenu.autoenablesItems = false
-    permissionMenu.addItem(item("Accessibility settings", action: #selector(accessibilitySettings)))
-    permissionMenu.addItem(item("Screen Recording settings", action: #selector(screenSettings)))
-    let permissions = item("Permissions")
-    permissions.submenu = permissionMenu
-    menu.addItem(permissions)
-    menu.addItem(.separator())
     menu.addItem(item("Quit Okou", action: #selector(quit)))
     statusItem?.menu = menu
 
@@ -491,25 +470,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     if checkForUpdatesItem.isEnabled != canCheckForUpdates {
       checkForUpdatesItem.isEnabled = canCheckForUpdates
     }
-    let developerToolsHidden = !model.developerToolsAvailable
-    if developerToolsItem.isHidden != developerToolsHidden {
-      developerToolsItem.isHidden = developerToolsHidden
-    }
-    let developerToolsState: NSControl.StateValue = model.developerToolsEnabled ? .on : .off
-    if developerToolsItem.state != developerToolsState {
-      developerToolsItem.state = developerToolsState
+    if model.canCheckForUpdates != canCheckForUpdates {
+      model.canCheckForUpdates = canCheckForUpdates
     }
     let modeSwitchEnabled = model.ready && !model.preparing && !model.compatibility.required
-    if statusViewItem.isEnabled != modeSwitchEnabled {
-      statusViewItem.isEnabled = modeSwitchEnabled
+    let viewItems: [(NSMenuItem, WindowMode)] = [
+      (statusViewItem, .status), (logsViewItem, .logs), (settingsViewItem, .settings),
+    ]
+    for (menuItem, mode) in viewItems {
+      if menuItem.isEnabled != modeSwitchEnabled { menuItem.isEnabled = modeSwitchEnabled }
+      let state: NSControl.StateValue = model.windowMode == mode ? .on : .off
+      if menuItem.state != state { menuItem.state = state }
     }
-    if logsViewItem.isEnabled != modeSwitchEnabled {
-      logsViewItem.isEnabled = modeSwitchEnabled
-    }
-    let statusState: NSControl.StateValue = model.windowMode == .status ? .on : .off
-    if statusViewItem.state != statusState { statusViewItem.state = statusState }
-    let logsState: NSControl.StateValue = model.windowMode == .logs ? .on : .off
-    if logsViewItem.state != logsState { logsViewItem.state = logsState }
+    if settingsItem.isEnabled != modeSwitchEnabled { settingsItem.isEnabled = modeSwitchEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
     // Permission polls and heartbeats only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
@@ -522,8 +495,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     app.autoenablesItems = false
     app.addItem(item("About Okou", action: #selector(about)))
     app.addItem(checkForUpdatesItem)
-    developerToolsItem.isHidden = true
-    app.addItem(developerToolsItem)
+    app.addItem(.separator())
+    app.addItem(settingsItem)
     app.addItem(.separator())
     app.addItem(item("Quit Okou", action: #selector(quit), key: "q"))
     let application = NSMenuItem(title: "Okou", action: nil, keyEquivalent: "")
@@ -544,6 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     viewMenu.autoenablesItems = false
     viewMenu.addItem(statusViewItem)
     viewMenu.addItem(logsViewItem)
+    viewMenu.addItem(settingsViewItem)
     let view = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
     view.submenu = viewMenu
     main.addItem(view)
@@ -562,27 +536,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     showWindow()
     model.signIn()
   }
-  @objc private func signOut() { model.signOut() }
-  @objc private func switchWorkspace() {
-    showWindow()
-    model.switchWorkspace()
-  }
   @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
-  @objc private func refreshStatus() {
-    model.refreshAccess()
-    Task { await model.refreshPermissions() }
-  }
   @objc private func extendAccess1h() { model.setAccess(.hours1) }
   @objc private func extendAccess2h() { model.setAccess(.hours2) }
   @objc private func extendAccess24h() { model.setAccess(.hours24) }
   @objc private func allowAccessAlways() { model.setAccess(.always) }
   @objc private func turnOffAccess() { model.setAccess(.off) }
-  @objc private func toggleAwake() { model.setKeepAwake(!model.keepAwake) }
-  @objc private func toggleFloatingPreview() {
-    model.setFloatingPreviewEnabled(!model.floatingPreviewEnabled)
-  }
-  @objc private func accessibilitySettings() { model.openPermissionSettings("Accessibility") }
-  @objc private func screenSettings() { model.openPermissionSettings("ScreenCapture") }
   @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
     guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
     model.setWindowMode(mode)
@@ -595,9 +554,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     model.setWindowMode(.logs)
     showWindow()
   }
-  @objc private func toggleDeveloper() {
-    model.developerToolsEnabled.toggle()
-    scheduleMenus()
+  @objc private func showSettings() {
+    model.setWindowMode(.settings)
+    showWindow()
   }
   @objc private func about() { NSApplication.shared.orderFrontStandardAboutPanel(nil) }
   @objc private func quit() { NSApplication.shared.terminate(nil) }

@@ -24,11 +24,13 @@ import ai.okou.android.chat.LocalBrowserSessions
 import ai.okou.android.chat.LocalBrowserUserActions
 import ai.okou.android.chat.LocalConnectorConversation
 import ai.okou.android.chat.LocalConversationCardModelsPending
+import ai.okou.android.chat.LocalConversationMathRenderer
 import ai.okou.android.chat.LocalElicitationActions
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.MailReconnectAuthorizationHost
+import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
@@ -99,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -335,7 +338,11 @@ internal fun SessionRoot(
                     )
                 }
                 if (!state.signingOut) {
+                    val applicationContext = LocalContext.current.applicationContext
+                    val mathRenderer =
+                        remember(applicationContext) { RaTeXMathRenderer(applicationContext) }
                     CompositionLocalProvider(
+                        LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
                         LocalRemoteDeviceActions provides

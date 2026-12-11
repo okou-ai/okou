@@ -1875,6 +1875,7 @@ internal fun OkouApp(
 
     var moveTarget by remember(chats) { mutableStateOf<ChatMoveTarget?>(null) }
     var shareEpoch by remember { mutableIntStateOf(0) }
+    var restoreShareFocus by rememberConversationShareFocus((target as? WorkspaceTarget.Chat)?.id)
     fun dismissOverlaysForDeepLink() {
         deepLinkEpoch++
         dismissHostOverlays()
@@ -1914,6 +1915,8 @@ internal fun OkouApp(
         restoreModelAccountsFailureId = null
         restoreForYouEntry = false
         restoreConversationActionsFocus = false
+        restoreShareFocus = false
+        chats?.let { owner -> owner.shareVisit.value?.let(owner::closeConversationShare) }
         restoreSearchFocus = false
         restoreSettingsFocus = false
         focus.clearFocus()
@@ -2462,7 +2465,6 @@ internal fun OkouApp(
         workspaceReady && actionableThread?.id == it
     }
     val shareCloseFocus = remember { FocusRequester() }
-    var restoreShareFocus by rememberConversationShareFocus(visibleConversationId)
     fun finishShare() {
         val visit = activeShare ?: return
         if (visit.replyId == null) {
@@ -4416,10 +4418,15 @@ internal fun OkouApp(
                                                         listOwner.conversationSharingAvailable
                                                 ) {
                                                     { replyId ->
-                                                        listOwner.shareConversation(
-                                                            target.id,
-                                                            replyId,
-                                                        )
+                                                        listOwner
+                                                            .shareConversation(
+                                                                target.id,
+                                                                replyId,
+                                                            )
+                                                            .also { opened ->
+                                                                if (opened)
+                                                                    cancelNotificationRouting()
+                                                            }
                                                     }
                                                 } else null,
                                             shareReplyId = replyShare?.replyId,

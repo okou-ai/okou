@@ -49,7 +49,7 @@ import {
 } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import { projects } from "@okouai/db/schema/project";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   hostedDeployments,
@@ -287,14 +287,19 @@ const resolveAuthorAndThread$ = command(
     const db = get(db$);
     let chatThreadId = args.chatThreadId ?? null;
     if (!chatThreadId && args.runId) {
+      // Bounded rollout fallback for existing runner/sandbox tokens minted
+      // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
+      // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
+      // finalization). Remove after pre-cutover API instances and sandboxes
+      // finish draining (follow-up: PR 4 `agent_runs` retirement cleanup).
       const [run] = await db
-        .select({ chatThreadId: agentRuns.chatThreadId })
-        .from(agentRuns)
+        .select({ chatThreadId: activeAgentRuns.chatThreadId })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, args.runId),
-            eq(agentRuns.orgId, args.orgId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, args.runId),
+            eq(activeAgentRuns.orgId, args.orgId),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
         .limit(1);

@@ -64,8 +64,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ComposerPlaceholder]: {
     maintainer: "bingjie@okou.ai",
     description: "Show a default prompt in the empty web chat composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ComposerImageModelPicker]: {
     maintainer: "bingjie@okou.ai",
@@ -87,6 +86,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use recordings as chat attachments instead of dictation for everyone in this workspace.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.MarkdownTableReader]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Expand wide Markdown tables into a dialog that can also show them as nested bullet lists.",
+    enabled: true,
   },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
@@ -189,11 +194,19 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ArtifactLibrary]: {
+  [FeatureSwitchKey.MarkdownHtmlPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse artifacts in a searchable list with type filters, creation-time sorting, sidebar previews, and personal favorites for your own or shared artifacts.",
-    enabled: true,
+      "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.MarkdownFootnotes]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ArtifactLinkHoverCard]: {
     maintainer: "ethan@okou.ai",
@@ -208,11 +221,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Download unsupported chat files and ZIP archives directly on click instead of opening the sidebar.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ProjectArtifactMentions]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Mention artifacts from the current Project in chat.",
-    enabled: true,
   },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
@@ -358,18 +366,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show the Feishu direct-message integration and Works page entry point.",
     enabled: false,
   },
-  [FeatureSwitchKey.GoogleDrivePicker]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Try the official Google Drive file picker without importing files.",
-    enabled: true,
-  },
   [FeatureSwitchKey.UsageSubscriptionTokens]: {
     maintainer: "ethan@okou.ai",
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.StrictModelProviderFirewall]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Restrict Codex and Antigravity sandbox proxy rules to minimal runtime endpoint allowlists.",
+    enabled: true,
   },
 };
 

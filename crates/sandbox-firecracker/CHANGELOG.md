@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.56.6](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.5...sandbox-firecracker-v0.56.6) (2026-12-11)
+
+## [0.56.5](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.4...sandbox-firecracker-v0.56.5) (2026-12-11)
+
+## [0.56.4](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.3...sandbox-firecracker-v0.56.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** recover from orphaned ephemeral sandboxes ([#55659](https://github.com/okou-ai/okou/issues/55659)) ([cc717a8](https://github.com/okou-ai/okou/commit/cc717a896e8cb638360dc9234e43c4bf708d33f7))
+
 ## [0.56.3](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.2...sandbox-firecracker-v0.56.3) (2026-12-11)
 
 ## [0.56.2](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.1...sandbox-firecracker-v0.56.2) (2026-12-10)

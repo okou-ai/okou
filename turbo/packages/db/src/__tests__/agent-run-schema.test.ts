@@ -221,5 +221,7 @@ describe("activeAgentRuns runtime expansion", () => {
       "active_agent_runs_chat_thread_unique",
     ]);
     expect(activeConfig.checks).toEqual([]);
+    // The active row is the only stored Run state; no Run table backs it.
+    expect(activeConfig.foreignKeys).toEqual([]);
   });
 });

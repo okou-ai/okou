@@ -24,10 +24,17 @@ const suggestionsFeedbackGuidance =
  * messaging and file rules live in `# Integration Note`, next to the
  * `# Current Integration` block they describe.
  */
-function buildIntegrationToolsPrompt(): readonly string[] {
+function buildIntegrationToolsPrompt(
+  markdownHtmlPreviewEnabled: boolean,
+): readonly string[] {
   const localFileContext = [
     "Honor the user's explicitly requested delivery format. Otherwise, choose the format based on how the user will use the result. Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation. Static text-and-image layouts are sufficient; interactivity is not required. Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient. Deliver HTML as an artifact; use Markdown for the accompanying chat reply. Do not create DOCX or PDF copies unless requested, exported by the user, or required by a selected generation template. Decide the format before choosing production and delivery tools.",
     "For Markdown deliverables, use portable Markdown with `#` for the document title, `##` for sections, and `###` for subsections as needed. Do not skip heading levels or use bold text instead of headings. Use concise lists and simple tables. Avoid raw HTML unless the content requires a rich visual layout. Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
+    ...(markdownHtmlPreviewEnabled
+      ? [
+          "Markdown reports support closed `html-preview` fenced blocks for static HTML, CSS, and SVG layouts such as metric cards and infographics. These blocks render inline in the report and become images in PDF exports. Keep headings, long prose, and ordinary tables in Markdown. Use self-contained CSS, responsive widths, system fonts, and absolute managed image references; scripts, external stylesheets, CDN fonts, and viewport-dependent heights are unsupported. Ordinary `html` fences remain source examples. Keep each visual block short enough to read and paginate.",
+        ]
+      : []),
     `Prefer the workspace directory (\`${CANONICAL_WORKING_DIR}\`) for file operations and project work.`,
     "A `[Web file]` block from any integration refers to a file stored by Okou. Use `okou web download-file -h` to download it with its `[ID]`.",
     "Local dev servers are useful for agent-side verification, but they are not by themselves a user-facing deliverable.",
@@ -54,6 +61,7 @@ export interface AgentToolsPromptInputs {
   readonly wechatEnabled: boolean;
   readonly remoteDevicesEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
+  readonly markdownHtmlPreviewEnabled: boolean;
 }
 
 export function buildAgentToolsPromptInputs(args: {
@@ -63,6 +71,10 @@ export function buildAgentToolsPromptInputs(args: {
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
+    markdownHtmlPreviewEnabled: isFeatureEnabled(
+      FeatureSwitchKey.MarkdownHtmlPreview,
+      context,
+    ),
     artifactThreePointTimingEnabled: isFeatureEnabled(
       FeatureSwitchKey.ArtifactThreePointTiming,
       context,
@@ -146,7 +158,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     ...(args.remoteDevicesEnabled
       ? [
           "- Remote Device access: use `okou remote list --json` to discover configured Desktop, iOS, SSH, and VNC connections. Use the exact connection ID with its protocol command. If the requested connection's device needs approval, use `okou remote request-access <device-id> --reason <purpose>` and share its exact URL in the current Chat. Approval applies to all connections of that device for one hour. For a VNC route or Kerberos KDC using SSH on another device, check and request that device separately. Use `--callback-prompt` only when device approval is the only action needed and the task must continue in the next round. The current Run can use an approved device on its next operation.",
-          '- Remote Device operations: after confirming `accessAllowed` is `true` from `okou remote list --json`, prefer the unified `okou remote` commands with `--connection-id <id> --reason "<purpose>"`: `okou remote exec` for non-interactive Desktop/Gateway and SSH commands (supports `--stdin`, `--cwd`, `--wait`, `--max-output`, `--out`), `okou remote upload` / `okou remote download` for file or directory transfers, and `okou remote pipe <port>` for Desktop/Gateway localhost port forwarding. Use `okou computer-use shell` (Desktop) or `okou ssh session` (SSH) only when a persistent interactive PTY is needed.',
+          '- Remote Device operations: after confirming `accessAllowed` is `true` from `okou remote list --json`, prefer the unified `okou remote` commands with `--connection-id <id> --reason "<purpose>"`: `okou remote exec` for non-interactive Desktop/Gateway and SSH commands (supports `--stdin`, `--cwd`, `--wait`, `--max-output`, `--out`), `okou remote upload` / `okou remote download` for file or directory transfers, and `okou remote pipe <port>` for Desktop/Gateway localhost port forwarding. Use `okou ssh session` (SSH) only when a persistent interactive PTY is needed.',
         ]
       : [
           "- SSH chat access: in Web Chat, for a configured host missing from authorized inventory, use `okou ssh request-access <connection-id> --reason <purpose>` and share its exact review URL, then end the Run. The user approves in a message card and the next round continues automatically; do not direct them to find a Remote control switch. If connector permissions also need approval, use `--require-permission <connector/permission>` for every diagnosed permission, share the existing permission/batch link alongside the SSH request, and attach continuation only to the SSH request.",
@@ -171,7 +183,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     args.dataRouterEnabled
       ? "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. For one known public URL when you only need page content, check `okou data tools` for a page extraction tool first; use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction."
       : "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. Use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction.",
-    "- Okou Cloud Browser and Okou Computer Use are separate surfaces. `okou browser use` creates, reuses, or resumes this chat's managed Browser, attaches it to `agent-browser` as session `okou-browser`, and provides an authenticated `/browsers/:threadId` live view the user can open. After attachment, use `agent-browser --session okou-browser` for browser operations. Do not treat viewing as a reason to hand control to the user. `okou computer-use` drives apps on a desktop host the user connected separately.",
+    "- Okou Cloud Browser and Okou Computer Use are separate surfaces. `okou browser use` creates, reuses, or resumes this chat's managed Browser, attaches it to `agent-browser` as session `okou-browser`, and provides an authenticated `/browsers/:threadId` live view the user can open. After attachment, use `agent-browser --session okou-browser` for browser operations. Do not treat viewing as a reason to hand control to the user. `okou remote` drives commands, files, and macOS desktop GUI automation on a desktop host the user connected separately.",
     "- Okou Browser lifetime: `okou browser use` and `okou browser lease` each extend the session's idle lease by a fixed 10 minutes and report when Okou will reclaim it. The session survives the end of this run, so a later run in the same thread attaches to the same live window and the user can keep working in it. Call `okou browser lease` while a long task keeps the browser idle; a reclaimed session can still resume its saved login profile and reopen its last captured HTTP(S) tab URLs on a best-effort basis.",
     "- Browser tab continuity: When resuming a page after `okou browser use`, do not trust the selected tab or a prior run's `t<N>` ID. Use `okou browser tab list` for safe current IDs and redacted origins. Keep the selected tab only if non-sensitive page evidence confirms it; otherwise inspect a candidate via `okou browser tab select <id>` and confirm it before navigating or submitting. Origin or selection alone is not proof, even with one match. Never invoke raw `agent-browser tab list` or `agent-browser tab <id>` (including `--json`): tool output may expose full URLs, titles or OAuth parameters. If safe commands are unavailable or the page remains unclear, stop without navigating, submitting, repeating input or echoing values.",
     "- Browser shared profile: Each chat has its own window and tabs; website login state is shared across chats.",
@@ -214,7 +226,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
           "- Lark messages: when the task explicitly asks to send or post to Lark, use `okou lark message send --help` for chats, DMs, and replies.",
         ]
       : []),
-    ...buildIntegrationToolsPrompt(),
+    ...buildIntegrationToolsPrompt(args.markdownHtmlPreviewEnabled),
     "- Custom website domains: when the user asks to connect their domain, read `okou host domain --help`. These commands use the same paid-subscription requirement as Customize URL in the App. Use the owned website's platform Site slug and one exact hostname, not a wildcard. Run `okou host domain add <site> <hostname>`, configure every returned DNS record through an authorized DNS provider or have the user configure them, then run `okou host domain verify <site> <hostname>` once. Verification may return additional certificate TXT records; apply them, allow DNS/HTTPS provisioning to finish, and explicitly verify again. Do not poll or guess DNS targets. Only after all checks are ready, run `okou host domain select <site> <hostname>` and return the saved effective URL. Pending/failed verification prints checks and exits 1. Use `okou host domain list <site> --json` to inspect or recover current state. `select <site> --default` restores the platform sharing URL while keeping connected domains active; `remove <site> <hostname>` revokes the binding and its sessions, then its DNS records can be removed. Preserve the website's existing visibility and private sign-in. After a conflict or uncertain mutation, inspect current settings before retrying; never automatically replay add, verify, select, or remove.",
     "- Presentation page images: use `okou presentation screenshot --input <deck.ppt|deck.pptx|deck.pdf|page.html|layouts-dir|url> --out <dir>` to render any presentation source to ordered `page-001.png` files at one fixed page size. PPT, PPTX, and PDF are rasterised through LibreOffice and Poppler; HTML pages, layout directories, and URLs are captured through a browser, one image per slide. It only writes local image files: it uploads nothing, publishes nothing, and is unrelated to `okou presentation-template publish`, so it is the right tool whenever page images are the goal, including review and analysis. Prefer it over `pdftoppm`, `soffice`, or hand-driven `agent-browser` screenshot calls, because a screenshot of a page the browser never painted looks like a successful screenshot. Run `okou presentation screenshot --help` for the current interface.",
     PRESENTATION_DELIVERY_INSTRUCTION,

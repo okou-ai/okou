@@ -1,5 +1,4 @@
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -20,8 +19,12 @@ import {
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
+import {
+  canonicalChatEventContent,
+  canonicalChatEventUserMessage,
+} from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
+import { projectUserMessage } from "./chat-user-message.service";
 
 const log = logger("callback:chat");
 
@@ -67,6 +70,14 @@ export interface ChatRunInfo {
   readonly selectedModel: string | null;
   readonly lastEventSequence: number | null;
   readonly autonomyBudget: number | null;
+  readonly completedAt?: Date | null;
+}
+
+export interface TerminalRunCallbackSnapshot extends ChatRunInfo {
+  readonly chatThreadId: string | null;
+  readonly triggerSource: string | null;
+  readonly orgId: string;
+  readonly userId: string;
 }
 
 export type TerminalChatRunInputContextType =
@@ -84,7 +95,215 @@ export type TerminalChatCallbackContext =
       readonly inputContextId: string | null;
     };
 
-export const loadTerminalChatCallbackContext$ = command(
+interface JoinedThreadCallbackFields {
+  readonly joinedThreadId: string | null;
+  readonly joinedUserId: string | null;
+  readonly joinedTitle: string | null;
+  readonly joinedArchived: boolean | null;
+  readonly joinedProjectId: string | null;
+  readonly joinedMuted: boolean | null;
+  readonly joinedHidden: boolean | null;
+  readonly inputContextType: TerminalChatRunInputContextType;
+  readonly inputContextId: string | null;
+}
+
+const joinedThreadCallbackColumns = Object.freeze({
+  joinedThreadId: chatThreads.id,
+  joinedUserId: chatThreads.userId,
+  joinedTitle: chatThreads.title,
+  joinedArchived: chatThreads.archived,
+  joinedProjectId: chatThreads.projectId,
+  joinedMuted: chatThreads.muted,
+  joinedHidden: chatThreads.hidden,
+});
+
+function buildReadyCallbackContext(args: {
+  readonly runId: string;
+  readonly callbackStatus: "completed" | "failed";
+  readonly persistedThreadId: string;
+  readonly orgId: string;
+  readonly run: ChatRunInfo;
+  readonly thread: JoinedThreadCallbackFields | undefined;
+}): TerminalChatCallbackContext {
+  const thread = args.thread;
+  if (
+    !thread?.joinedThreadId ||
+    !thread.joinedUserId ||
+    thread.joinedArchived === null ||
+    thread.joinedMuted === null ||
+    thread.joinedHidden === null
+  ) {
+    log.debug("Skipping terminal chat callback for missing chat thread", {
+      runId: args.runId,
+      status: args.callbackStatus,
+      chatThreadId: args.persistedThreadId,
+    });
+    return {
+      kind: "missing-thread",
+      persistedThreadId: args.persistedThreadId,
+    };
+  }
+
+  return {
+    kind: "ready",
+    persistedThreadId: args.persistedThreadId,
+    run: args.run,
+    chatThread: {
+      chatThreadId: args.persistedThreadId,
+      userId: thread.joinedUserId,
+      orgId: args.orgId,
+      title: thread.joinedTitle,
+      archived: thread.joinedArchived,
+      projectId: thread.joinedProjectId,
+      muted: thread.joinedMuted,
+      hidden: thread.joinedHidden,
+    },
+    inputContextType: thread.inputContextType,
+    inputContextId: thread.inputContextId,
+  };
+}
+
+const loadSnapshotCallbackContext$ = command(
+  async (
+    { get },
+    args: {
+      readonly runId: string;
+      readonly callbackStatus: "completed" | "failed";
+      readonly snapshot: TerminalRunCallbackSnapshot;
+    },
+    signal: AbortSignal,
+  ): Promise<TerminalChatCallbackContext> => {
+    const { snapshot } = args;
+    if (!snapshot.chatThreadId || snapshot.triggerSource === null) {
+      return { kind: "not-chat-run" };
+    }
+    const [row] = await get(db$)
+      .select({
+        ...joinedThreadCallbackColumns,
+        inputContextType: chatEvents.contextType,
+        inputContextId: chatEvents.contextId,
+      })
+      .from(chatThreads)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.id, args.runId),
+          eq(chatEvents.chatThreadId, chatThreads.id),
+        ),
+      )
+      .where(
+        and(
+          eq(chatThreads.id, snapshot.chatThreadId),
+          eq(chatThreads.orgId, snapshot.orgId),
+          eq(chatThreads.userId, snapshot.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return buildReadyCallbackContext({
+      runId: args.runId,
+      callbackStatus: args.callbackStatus,
+      persistedThreadId: snapshot.chatThreadId,
+      orgId: snapshot.orgId,
+      run: {
+        prompt: snapshot.prompt,
+        status: snapshot.status,
+        failureReason: snapshot.failureReason,
+        modelProvider: snapshot.modelProvider,
+        modelRuntimeProvider: snapshot.modelRuntimeProvider,
+        selectedModel: snapshot.selectedModel,
+        lastEventSequence: snapshot.lastEventSequence,
+        autonomyBudget: snapshot.autonomyBudget,
+        ...(snapshot.completedAt !== undefined
+          ? { completedAt: snapshot.completedAt }
+          : {}),
+      },
+      thread: row,
+    });
+  },
+);
+
+const loadActiveRunCallbackContext$ = command(
+  async (
+    { get },
+    args: {
+      readonly runId: string;
+      readonly callbackStatus: "completed" | "failed";
+    },
+    signal: AbortSignal,
+  ): Promise<TerminalChatCallbackContext | null> => {
+    const [activeRow] = await get(db$)
+      .select({
+        chatThreadId: activeAgentRuns.chatThreadId,
+        triggerSource: activeAgentRuns.triggerSource,
+        prompt: activeAgentRuns.prompt,
+        status: activeAgentRuns.status,
+        modelProvider: activeAgentRuns.modelProvider,
+        modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
+        selectedModel: activeAgentRuns.selectedModel,
+        lastEventSequence: activeAgentRuns.lastEventSequence,
+        autonomyBudget: activeAgentRuns.autonomyBudget,
+        orgId: activeAgentRuns.orgId,
+        ...joinedThreadCallbackColumns,
+        inputContextType: chatEvents.contextType,
+        inputContextId: chatEvents.contextId,
+        terminalFailureReason: terminalEvent.failureReason,
+        terminalCreatedAt: terminalEvent.createdAt,
+      })
+      .from(activeAgentRuns)
+      .leftJoin(
+        chatThreads,
+        and(
+          eq(activeAgentRuns.chatThreadId, chatThreads.id),
+          eq(activeAgentRuns.orgId, chatThreads.orgId),
+          eq(activeAgentRuns.userId, chatThreads.userId),
+        ),
+      )
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.id, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
+        ),
+      )
+      .leftJoin(
+        terminalEvent,
+        and(
+          eq(terminalEvent.runId, activeAgentRuns.runId),
+          chatEventTerminalPredicate(terminalEvent.eventType),
+        ),
+      )
+      .where(eq(activeAgentRuns.runId, args.runId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!activeRow) {
+      return null;
+    }
+    if (!activeRow.chatThreadId || activeRow.triggerSource === null) {
+      return { kind: "not-chat-run" };
+    }
+    return buildReadyCallbackContext({
+      runId: args.runId,
+      callbackStatus: args.callbackStatus,
+      persistedThreadId: activeRow.chatThreadId,
+      orgId: activeRow.orgId,
+      run: {
+        prompt: activeRow.prompt ?? "",
+        status: activeRow.status ?? args.callbackStatus,
+        failureReason: activeRow.terminalFailureReason ?? null,
+        modelProvider: activeRow.modelProvider,
+        modelRuntimeProvider: activeRow.modelRuntimeProvider,
+        selectedModel: activeRow.selectedModel,
+        lastEventSequence: activeRow.lastEventSequence,
+        autonomyBudget: activeRow.autonomyBudget,
+        completedAt: activeRow.terminalCreatedAt ?? null,
+      },
+      thread: activeRow,
+    });
+  },
+);
+
+const loadEventCallbackContext$ = command(
   async (
     { get },
     args: {
@@ -93,96 +312,107 @@ export const loadTerminalChatCallbackContext$ = command(
     },
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackContext> => {
-    const db = get(db$);
-    const [row] = await db
+    const [eventRow] = await get(db$)
       .select({
-        chatThreadId: agentRuns.chatThreadId,
-        triggerSource: agentRuns.triggerSource,
-        prompt: agentRuns.prompt,
-        status: agentRuns.status,
-        failureReason: agentRuns.failureReason,
-        modelProvider: agentRuns.modelProvider,
-        modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-        selectedModel: agentRuns.selectedModel,
-        lastEventSequence: agentRuns.lastEventSequence,
-        autonomyBudget: agentRuns.autonomyBudget,
-        orgId: agentRuns.orgId,
-        joinedThreadId: chatThreads.id,
-        joinedUserId: chatThreads.userId,
-        joinedTitle: chatThreads.title,
-        joinedArchived: chatThreads.archived,
-        joinedProjectId: chatThreads.projectId,
-        joinedMuted: chatThreads.muted,
-        joinedHidden: chatThreads.hidden,
+        chatThreadId: chatEvents.chatThreadId,
+        orgId: chatEvents.orgId,
         inputContextType: chatEvents.contextType,
         inputContextId: chatEvents.contextId,
+        autonomyBudget: chatEvents.autonomyBudget,
+        modelSelection: chatEvents.modelSelection,
+        userMessage: canonicalChatEventUserMessage(),
+        ...joinedThreadCallbackColumns,
+        terminalEventType: terminalEvent.eventType,
+        terminalFailureReason: terminalEvent.failureReason,
+        terminalCreatedAt: terminalEvent.createdAt,
       })
-      .from(agentRuns)
+      .from(chatEvents)
       .leftJoin(
         chatThreads,
         and(
-          eq(agentRuns.chatThreadId, chatThreads.id),
-          eq(agentRuns.orgId, chatThreads.orgId),
-          eq(agentRuns.userId, chatThreads.userId),
+          eq(chatEvents.chatThreadId, chatThreads.id),
+          eq(chatEvents.orgId, chatThreads.orgId),
+          eq(chatEvents.userId, chatThreads.userId),
         ),
       )
       .leftJoin(
-        chatEvents,
+        terminalEvent,
         and(
-          eq(chatEvents.id, agentRuns.id),
-          eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
+          eq(terminalEvent.runId, chatEvents.id),
+          chatEventTerminalPredicate(terminalEvent.eventType),
         ),
       )
-      .where(eq(agentRuns.id, args.runId))
+      .where(eq(chatEvents.id, args.runId))
       .limit(1);
     signal.throwIfAborted();
-
-    if (!row?.chatThreadId || row.triggerSource === null) {
+    if (!eventRow) {
       return { kind: "not-chat-run" };
     }
-
-    const persistedThreadId = row.chatThreadId;
-    if (
-      !row.joinedThreadId ||
-      !row.joinedUserId ||
-      row.joinedArchived === null ||
-      row.joinedMuted === null ||
-      row.joinedHidden === null
-    ) {
-      log.debug("Skipping terminal chat callback for missing chat thread", {
-        runId: args.runId,
-        status: args.callbackStatus,
-        chatThreadId: persistedThreadId,
-      });
-      return { kind: "missing-thread", persistedThreadId };
-    }
-
-    return {
-      kind: "ready",
-      persistedThreadId,
+    const status =
+      eventRow.terminalEventType === "run.completed"
+        ? "completed"
+        : eventRow.terminalEventType === "run.cancelled"
+          ? "cancelled"
+          : eventRow.terminalEventType === "run.failed"
+            ? "failed"
+            : args.callbackStatus;
+    return buildReadyCallbackContext({
+      runId: args.runId,
+      callbackStatus: args.callbackStatus,
+      persistedThreadId: eventRow.chatThreadId,
+      orgId: eventRow.orgId,
       run: {
-        prompt: row.prompt,
-        status: row.status,
-        failureReason: row.failureReason,
-        modelProvider: row.modelProvider,
-        modelRuntimeProvider: row.modelRuntimeProvider,
-        selectedModel: row.selectedModel,
-        lastEventSequence: row.lastEventSequence,
-        autonomyBudget: row.autonomyBudget,
+        prompt: eventRow.userMessage
+          ? projectUserMessage(eventRow.userMessage).agentPrompt
+          : "",
+        status,
+        failureReason: eventRow.terminalFailureReason ?? null,
+        modelProvider: null,
+        modelRuntimeProvider: null,
+        selectedModel: eventRow.modelSelection?.selectedModel ?? null,
+        lastEventSequence: null,
+        autonomyBudget: eventRow.autonomyBudget,
+        completedAt: eventRow.terminalCreatedAt ?? null,
       },
-      chatThread: {
-        chatThreadId: persistedThreadId,
-        userId: row.joinedUserId,
-        orgId: row.orgId,
-        title: row.joinedTitle,
-        archived: row.joinedArchived,
-        projectId: row.joinedProjectId,
-        muted: row.joinedMuted,
-        hidden: row.joinedHidden,
-      },
-      inputContextType: row.inputContextType,
-      inputContextId: row.inputContextId,
-    };
+      thread: eventRow,
+    });
+  },
+);
+
+export const loadTerminalChatCallbackContext$ = command(
+  async (
+    { set },
+    args: {
+      readonly runId: string;
+      readonly callbackStatus: "completed" | "failed";
+      readonly runSnapshot?: TerminalRunCallbackSnapshot;
+    },
+    signal: AbortSignal,
+  ): Promise<TerminalChatCallbackContext> => {
+    if (args.runSnapshot) {
+      return set(
+        loadSnapshotCallbackContext$,
+        {
+          runId: args.runId,
+          callbackStatus: args.callbackStatus,
+          snapshot: args.runSnapshot,
+        },
+        signal,
+      );
+    }
+    const active = await set(
+      loadActiveRunCallbackContext$,
+      { runId: args.runId, callbackStatus: args.callbackStatus },
+      signal,
+    );
+    if (active !== null) {
+      return active;
+    }
+    return set(
+      loadEventCallbackContext$,
+      { runId: args.runId, callbackStatus: args.callbackStatus },
+      signal,
+    );
   },
 );
 

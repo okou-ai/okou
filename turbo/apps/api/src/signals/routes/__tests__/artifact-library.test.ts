@@ -17,7 +17,6 @@ import { mockNow, now, nowDate } from "../../../lib/time";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -96,17 +95,6 @@ async function list(actor: ApiTestUser, query: ArtifactCatalogListQuery) {
   );
 }
 
-async function setOptIn(actor: ApiTestUser, enabled: boolean): Promise<void> {
-  if (!actor.orgId) {
-    throw new Error("Expected an org member");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-    { artifactLibrary: enabled },
-  );
-}
-
 function titles(body: {
   readonly artifacts: readonly { readonly title: string }[];
 }) {
@@ -146,7 +134,7 @@ async function allPages(actor: ApiTestUser, query: ArtifactCatalogListQuery) {
 
 async function seedFilteredCatalogMember() {
   const member = bdd.user({ orgRole: "org:member" });
-  await setOptIn(member, true);
+
   await upload(member, "Echo.txt");
   await upload(member, "Echo.txt");
   await upload(member, "alpha.txt");
@@ -160,7 +148,7 @@ async function seedFilteredCatalogMember() {
 }
 
 describe("artifact library list queries", () => {
-  it("artifact-library-001 honors per-user opt-in and opt-out while legacy requests and cursors stay available", async () => {
+  it("artifact-library-001 preserves default query cursors alongside sorted Library queries", async () => {
     const member = bdd.user({ orgRole: "org:member" });
     await upload(member, "first.txt");
     await upload(member, "second.txt");
@@ -170,17 +158,10 @@ describe("artifact library list queries", () => {
     expect(legacy.nextCursor).toBeTruthy();
     const cursor = legacy.nextCursor ?? "";
 
-    await setOptIn(member, false);
-    expect((await list(member, { direction: "asc" })).status).toBe(403);
-
-    await setOptIn(member, true);
     expect(titles(ok(await list(member, { direction: "asc" })))).toStrictEqual([
       "first.txt",
       "second.txt",
     ]);
-
-    await setOptIn(member, false);
-    expect((await list(member, { direction: "asc" })).status).toBe(403);
 
     const resumed = ok(await list(member, { limit: 1, cursor }));
     expect(titles(resumed)).toStrictEqual(["first.txt"]);
@@ -224,7 +205,7 @@ describe("artifact library list queries", () => {
 
   it("pf-058 filters semantic categories before paging without changing file-backed kinds", async () => {
     const member = bdd.user({ orgRole: "org:member" });
-    await setOptIn(member, true);
+
     await upload(member, "notes.txt", "text/plain");
     await upload(member, "metrics.csv", "text/csv");
     await upload(
@@ -280,21 +261,10 @@ describe("artifact library batch covers", () => {
     return match.id;
   }
 
-  it("pf-152 serves completed private covers without another storage HEAD and honors the library switch", async () => {
+  it("pf-152 serves completed private covers without another storage HEAD", async () => {
     const member = bdd.user({ orgRole: "org:member" });
     const artifactId = await uploadImageArtifact(member, "cover-ready.png");
-    await setOptIn(member, false);
 
-    const disabled = await accept(
-      previews().resolve({
-        headers: signIn(member),
-        body: { artifactIds: [artifactId] },
-      }),
-      [403],
-    );
-    expect(disabled.status).toBe(403);
-
-    await setOptIn(member, true);
     context.mocks.s3.send.mockImplementation((command: unknown) => {
       if (command instanceof HeadObjectCommand) {
         return Promise.reject(
@@ -329,7 +299,6 @@ describe("artifact library batch covers", () => {
     const owner = bdd.user({ orgRole: "org:member" });
     const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
     const outsider = bdd.user({ orgRole: "org:member" });
-    await setOptIn(owner, true);
 
     const [liveId, deletedId, peerId, outsiderId] = [
       await uploadImageArtifact(owner, "owner-live.png"),

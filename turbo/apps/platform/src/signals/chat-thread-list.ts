@@ -3,7 +3,7 @@ import { activeRoute$ } from "./active-route.ts";
 import { chatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { activeChatThreadFilter$ } from "./okou-page/chat-thread-filter.ts";
 import { eventDrivenChatThreads$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { projects$ } from "./projects/projects.ts";
+import { deletedProjectIds$, projects$ } from "./projects/projects.ts";
 import { expandedProjectIds$ } from "./projects/project-expansion.ts";
 import { computed, type Computed } from "ccstate";
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
@@ -58,11 +58,21 @@ function threadIdsOf(threads: readonly EventDrivenChatThread[]) {
   });
 }
 
+function effectiveProjectId(
+  thread: EventDrivenChatThread,
+  deletedProjectIds: ReadonlySet<string>,
+): string | null {
+  return thread.projectId !== null && !deletedProjectIds.has(thread.projectId)
+    ? thread.projectId
+    : null;
+}
+
 const allProjectThreads$ = computed((get): Promise<EventDrivenChatThread[]> => {
+  const deletedProjectIds = get(deletedProjectIds$);
   return Promise.resolve(
     sortChatThreads(
       get(eventDrivenChatThreads$).filter((thread) => {
-        return thread.projectId !== null;
+        return effectiveProjectId(thread, deletedProjectIds) !== null;
       }),
     ),
   );
@@ -158,10 +168,11 @@ function createChatThreadListSignals(
   filter: "unarchived" | "all" | "archived" | "muted",
 ): ChatThreadListSignals {
   const allThreads$ = computed((get): Promise<EventDrivenChatThread[]> => {
+    const deletedProjectIds = get(deletedProjectIds$);
     return Promise.resolve(
       sortChatThreads(
         get(eventDrivenChatThreads$).filter((thread) => {
-          return thread.projectId === null;
+          return effectiveProjectId(thread, deletedProjectIds) === null;
         }),
       ),
     );
@@ -257,11 +268,12 @@ export const unreadChatThreadListSignals$ = computed(
         return [project.id, project];
       }),
     );
+    const deletedProjectIds = get(deletedProjectIds$);
     const indicators = await get(chatThreadIndicators$);
 
     const unread = get(eventDrivenChatThreads$).filter((thread) => {
-      const project =
-        thread.projectId === null ? undefined : projects.get(thread.projectId);
+      const projectId = effectiveProjectId(thread, deletedProjectIds);
+      const project = projectId === null ? undefined : projects.get(projectId);
       const unreadAt = indicators.unreadAt[thread.id];
       return (
         indicators.threads[thread.id] === "unread" &&
@@ -273,12 +285,12 @@ export const unreadChatThreadListSignals$ = computed(
     });
     const threads = sortChatThreads(
       unread.filter((thread) => {
-        return thread.projectId === null;
+        return effectiveProjectId(thread, deletedProjectIds) === null;
       }),
     );
     const projectThreads = sortChatThreads(
       unread.filter((thread) => {
-        return thread.projectId !== null;
+        return effectiveProjectId(thread, deletedProjectIds) !== null;
       }),
     );
     const threadIds = threadIdsOf(threads);

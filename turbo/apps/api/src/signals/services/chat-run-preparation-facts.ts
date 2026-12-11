@@ -22,7 +22,6 @@ export type PickedChatThread = Readonly<
     keyof typeof pickedThreadColumns | "id" | "userId"
   > & {
     titled: boolean;
-    predecessorImageModel: { selectedImageModel: string | null } | null;
   }
 >;
 

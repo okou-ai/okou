@@ -14,6 +14,175 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1264.1](https://github.com/okou-ai/okou/compare/app-v0.1264.0...app-v0.1264.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **app:** keep a narrow composer's send in place and its task on one row where it fits ([#55712](https://github.com/okou-ai/okou/issues/55712)) ([4b36961](https://github.com/okou-ai/okou/commit/4b36961c8b0712e5f9a8017f958b386a2703e179))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.4
+    * @okouai/core bumped to 8.944.1
+    * @okouai/ui bumped to 1.28.18
+
+## [0.1264.0](https://github.com/okou-ai/okou/compare/app-v0.1263.0...app-v0.1264.0) (2026-12-11)
+
+
+### Features
+
+* track interest in presentation actions ([#55709](https://github.com/okou-ai/okou/issues/55709)) ([997a9bc](https://github.com/okou-ai/okou/commit/997a9bc5d0d54fd778a2531dc3e91e506fc58330))
+
+
+### Bug Fixes
+
+* **app:** lock html preview root height instead of rejecting percentages ([#55701](https://github.com/okou-ai/okou/issues/55701)) ([8c25364](https://github.com/okou-ai/okou/commit/8c253649d646e22c16dd076e604c884fb8478ebe))
+* **app:** render markdown footnotes behind a staff rollout ([#55700](https://github.com/okou-ai/okou/issues/55700)) ([aaa14c5](https://github.com/okou-ai/okou/commit/aaa14c5f70b887f0d0d3714bb44b008f1326bbfa))
+
+
+### Refactoring
+
+* **app:** remove image model descriptions and feature switch ([#55702](https://github.com/okou-ai/okou/issues/55702)) ([224363c](https://github.com/okou-ai/okou/commit/224363c9b0a795715d5c822e300566522807941c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.3
+    * @okouai/core bumped to 8.944.0
+    * @okouai/ui bumped to 1.28.17
+
+## [0.1263.0](https://github.com/okou-ai/okou/compare/app-v0.1262.0...app-v0.1263.0) (2026-12-11)
+
+
+### Features
+
+* **app:** add model logos to the image model picker ([#55704](https://github.com/okou-ai/okou/issues/55704)) ([a195b4f](https://github.com/okou-ai/okou/commit/a195b4f6ba33e4de6a39d172ec4b9a903cc0ef14))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.2
+    * @okouai/core bumped to 8.943.1
+    * @okouai/ui bumped to 1.28.16
+
+## [0.1262.0](https://github.com/okou-ai/okou/compare/app-v0.1261.0...app-v0.1262.0) (2026-12-11)
+
+
+### Features
+
+* **platform:** add beta wide markdown table dialog and bullet list view ([#55671](https://github.com/okou-ai/okou/issues/55671)) ([d12fce1](https://github.com/okou-ai/okou/commit/d12fce1424b6265a771cf1bf323396d690204f31))
+
+
+### Bug Fixes
+
+* **app:** refine the bounced-mail display ([#55612](https://github.com/okou-ai/okou/issues/55612)) ([8494c8d](https://github.com/okou-ai/okou/commit/8494c8d7ce8cdb855a9112c84be33dd50667fdaa))
+* **app:** title a directly opened tray and scroll covers from its edge ([#55635](https://github.com/okou-ai/okou/issues/55635)) ([a804cac](https://github.com/okou-ai/okou/commit/a804cac3aebf385e29ac3841a80a17d68319e2bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+    * @okouai/core bumped to 8.943.0
+    * @okouai/ui bumped to 1.28.15
+
+## [0.1261.0](https://github.com/okou-ai/okou/compare/app-v0.1260.1...app-v0.1261.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+* **platform:** update Pro and Team plan sandwich illustrations to Okou style ([#55611](https://github.com/okou-ai/okou/issues/55611)) ([24088eb](https://github.com/okou-ai/okou/commit/24088ebb0ba0f754b1f4de0abfeb81fed4a939f0))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+    * @okouai/core bumped to 8.942.0
+    * @okouai/ui bumped to 1.28.14
+
+## [0.1260.1](https://github.com/okou-ai/okou/compare/app-v0.1260.0...app-v0.1260.1) (2026-12-11)
+
+
+### Performance Improvements
+
+* **projects:** make project deletion optimistic and index thread detach ([#55662](https://github.com/okou-ai/okou/issues/55662)) ([a5767b1](https://github.com/okou-ai/okou/commit/a5767b109cc405b6d1d8afc1aac25180bd8d83cd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.941.0
+    * @okouai/ui bumped to 1.28.13
+
+## [0.1260.0](https://github.com/okou-ai/okou/compare/app-v0.1259.0...app-v0.1260.0) (2026-12-11)
+
+
+### Features
+
+* **app:** render html preview blocks in markdown reports ([#55646](https://github.com/okou-ai/okou/issues/55646)) ([7128934](https://github.com/okou-ai/okou/commit/7128934dc927aeb8abddac5429cf94efc30b62cf))
+
+
+### Bug Fixes
+
+* **platform:** align remote devices icon in connector menu ([#55672](https://github.com/okou-ai/okou/issues/55672)) ([07a7c1d](https://github.com/okou-ai/okou/commit/07a7c1dfbe6ae98f90957af9548d2829d32f1524))
+* **platform:** use 0-indexed pipe frame sequence numbers in directory browser ([#55655](https://github.com/okou-ai/okou/issues/55655)) ([6cbbd8f](https://github.com/okou-ai/okou/commit/6cbbd8f3ac191ef122d252a56d66ceeb3c29220c))
+* **platform:** use Gemini icon instead of Google One for Google AI models ([#55294](https://github.com/okou-ai/okou/issues/55294)) ([e05dfc2](https://github.com/okou-ai/okou/commit/e05dfc20e0f7b7aa60114ec17fb76f00da176805))
+
+
+### Refactoring
+
+* remove project artifact mentions feature switch ([#55660](https://github.com/okou-ai/okou/issues/55660)) ([7800fe0](https://github.com/okou-ai/okou/commit/7800fe02e50779a2190f571a69fb075a662fc547))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.940.0
+    * @okouai/ui bumped to 1.28.12
+
+## [0.1259.0](https://github.com/okou-ai/okou/compare/app-v0.1258.6...app-v0.1259.0) (2026-12-11)
+
+
+### Features
+
+* add remote direct pipe wake and directories over pipe (release 1) ([#55631](https://github.com/okou-ai/okou/issues/55631)) ([c15804d](https://github.com/okou-ai/okou/commit/c15804d4daf619da7422f163c9642ee9a22844ef))
+* roll out drive picker and artifact browsing to everyone ([#55607](https://github.com/okou-ai/okou/issues/55607)) ([6cabad3](https://github.com/okou-ai/okou/commit/6cabad36668eacb5bce8090d80614cfcbecdec47))
+* support custom connector icon uploads ([#55519](https://github.com/okou-ai/okou/issues/55519)) ([e5eb0cb](https://github.com/okou-ai/okou/commit/e5eb0cbd99fdd7acf2ba9e6f501a29e1a839971d))
+
+
+### Refactoring
+
+* remove expanded image models feature switch ([#55620](https://github.com/okou-ai/okou/issues/55620)) ([118206a](https://github.com/okou-ai/okou/commit/118206a6858c58d5e837b2b80b6377340a81faba))
+* remove workflow sharing roles feature switch ([#55622](https://github.com/okou-ai/okou/issues/55622)) ([813ba09](https://github.com/okou-ai/okou/commit/813ba09deb4bf4425e1a763157654b67d1b85424))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.19.0
+    * @okouai/core bumped to 8.939.0
+    * @okouai/ui bumped to 1.28.11
+
 ## [0.1258.6](https://github.com/okou-ai/okou/compare/app-v0.1258.5...app-v0.1258.6) (2026-12-11)
 
 

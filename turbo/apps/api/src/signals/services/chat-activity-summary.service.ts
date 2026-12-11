@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { array, enum as zEnum, number, object, string } from "zod";
@@ -337,47 +337,57 @@ const generateSummary$ = command(
 export const requestActivitySummary$ = command(
   async ({ set }, identity: ActivityRunIdentity, signal: AbortSignal) => {
     const db = set(writeDb$);
-    const [run] = await db
+    const [row] = await db
       .select({
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        chatThreadId: agentRuns.chatThreadId,
-        status: agentRuns.status,
-        prompt: agentRuns.prompt,
-        runnerId: agentRuns.runnerId,
-        runnerHostname: agentRuns.runnerHostname,
-        runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-        runnerGroup: agentRuns.runnerGroup,
+        threadId: chatThreads.id,
+        runId: activeAgentRuns.runId,
+        status: activeAgentRuns.status,
+        prompt: activeAgentRuns.prompt,
+        runnerId: activeAgentRuns.runnerId,
+        runnerHostname: activeAgentRuns.runnerHostname,
+        runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
+        runnerGroup: activeAgentRuns.runnerGroup,
       })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, identity.runId));
+      .from(chatThreads)
+      .leftJoin(
+        activeAgentRuns,
+        and(
+          eq(activeAgentRuns.runId, identity.runId),
+          eq(activeAgentRuns.chatThreadId, chatThreads.id),
+          eq(activeAgentRuns.orgId, identity.orgId),
+          eq(activeAgentRuns.userId, identity.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatThreads.id, identity.threadId),
+          eq(chatThreads.orgId, identity.orgId),
+          eq(chatThreads.userId, identity.userId),
+        ),
+      )
+      .limit(1);
     signal.throwIfAborted();
-    if (
-      !run ||
-      run.userId !== identity.userId ||
-      run.orgId !== identity.orgId ||
-      run.chatThreadId !== identity.threadId
-    ) {
+    if (!row) {
       return { kind: "not-found" as const };
     }
-    if (!isProgressStatus(run.status)) {
+    if (!row.runId || !row.status || !isProgressStatus(row.status)) {
       return {
         kind: "summary" as const,
         response: emptyResponse(identity.runId, "ineligible"),
       };
     }
     const runnerTarget =
-      run.status === "running" && run.runnerGroup?.startsWith("vm0/")
+      row.status === "running" && row.runnerGroup?.startsWith("vm0/")
         ? resolveRunnerControlTarget({
-            runnerId: run.runnerId,
-            hostname: run.runnerHostname,
-            heartbeatGeneration: run.runnerHeartbeatGeneration,
+            runnerId: row.runnerId,
+            hostname: row.runnerHostname,
+            heartbeatGeneration: row.runnerHeartbeatGeneration,
           })
         : null;
     const response = await set(
       generateSummary$,
       identity,
-      run.prompt,
+      row.prompt ?? "",
       runnerTarget,
       signal,
     );
@@ -385,20 +395,21 @@ export const requestActivitySummary$ = command(
       return { kind: "summary" as const, response };
     }
     // A run that turned terminal while this request ran keeps its active row
-    // until its runner stops, so recheck the run itself before answering.
+    // until its runner stops, so recheck the active row before answering.
     const [current] = await db
       .select({
-        status: agentRuns.status,
-        chatThreadId: agentRuns.chatThreadId,
+        status: activeAgentRuns.status,
+        chatThreadId: activeAgentRuns.chatThreadId,
       })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, identity.runId));
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.runId, identity.runId));
     signal.throwIfAborted();
     return {
       kind: "summary" as const,
       response:
         current &&
         current.chatThreadId === identity.threadId &&
+        current.status !== null &&
         isProgressStatus(current.status)
           ? response
           : emptyResponse(identity.runId, "ineligible"),

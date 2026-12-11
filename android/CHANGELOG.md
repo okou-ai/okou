@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.130.1](https://github.com/okou-ai/okou/compare/android-v0.130.0...android-v0.130.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** keep the pinned separator stable during archive swipes ([#55725](https://github.com/okou-ai/okou/issues/55725)) ([a2b98a8](https://github.com/okou-ai/okou/commit/a2b98a842ab2380588acf57cc04679903027fd4e))
+
+## [0.130.0](https://github.com/okou-ai/okou/compare/android-v0.129.7...android-v0.130.0) (2026-12-11)
+
+
+### Features
+
+* **android:** render native latex math in conversations (closes [#55424](https://github.com/okou-ai/okou/issues/55424)) ([#55685](https://github.com/okou-ai/okou/issues/55685)) ([f57fee2](https://github.com/okou-ai/okou/commit/f57fee26ffcdf9872889280c399c4376c52b1bf4))
+
+## [0.129.7](https://github.com/okou-ai/okou/compare/android-v0.129.6...android-v0.129.7) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** scope banking grants and recover browser input failures (closes [#55667](https://github.com/okou-ai/okou/issues/55667)) ([#55681](https://github.com/okou-ai/okou/issues/55681)) ([1923142](https://github.com/okou-ai/okou/commit/192314240bb77c1f5209809b592a8cf30a5bdd21))
+
+## [0.129.6](https://github.com/okou-ai/okou/compare/android-v0.129.5...android-v0.129.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** reconcile conversation approval and handoff cards ([#55679](https://github.com/okou-ai/okou/issues/55679)) ([e89310a](https://github.com/okou-ai/okou/commit/e89310a610cfc17ac79a598f10938858be20b51f))
+* **android:** reconcile queued mail review and improve draft rendering ([#55683](https://github.com/okou-ai/okou/issues/55683)) ([e795209](https://github.com/okou-ai/okou/commit/e7952092131a2c5b48488d9481a40e7f5ab69262))
+* **android:** repair conversation url cards and follow-up retry (closes [#55668](https://github.com/okou-ai/okou/issues/55668)) ([#55676](https://github.com/okou-ai/okou/issues/55676)) ([1dc5f76](https://github.com/okou-ai/okou/commit/1dc5f7631d36f0d11ff32cca106b98d289fe3ce5))
+
+## [0.129.5](https://github.com/okou-ai/okou/compare/android-v0.129.4...android-v0.129.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** dismiss conversation sharing on notification taps ([#55675](https://github.com/okou-ai/okou/issues/55675)) ([883f8f9](https://github.com/okou-ai/okou/commit/883f8f996b897e7847fce87238109661aed1cc02))
+
+## [0.129.4](https://github.com/okou-ai/okou/compare/android-v0.129.3...android-v0.129.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** standardize conversation form sheets (closes [#55614](https://github.com/okou-ai/okou/issues/55614)) ([#55628](https://github.com/okou-ai/okou/issues/55628)) ([5b34f57](https://github.com/okou-ai/okou/commit/5b34f5783b9312a8ada35079144d9cfac119efab))
+
+## [0.129.3](https://github.com/okou-ai/okou/compare/android-v0.129.2...android-v0.129.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** align conversation action card status colors ([#55626](https://github.com/okou-ai/okou/issues/55626)) ([d4b07f9](https://github.com/okou-ai/okou/commit/d4b07f9708abc459048603db6f00f54e69bfeb74))
+
+## [0.129.2](https://github.com/okou-ai/okou/compare/android-v0.129.1...android-v0.129.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** backfill composer mention suggestions ([#55633](https://github.com/okou-ai/okou/issues/55633)) ([2c0df66](https://github.com/okou-ai/okou/commit/2c0df665f80a6ee1d03023c5251e0a19f4763cdf))
+* **android:** reconcile design specs and disabled new chat styling ([#55634](https://github.com/okou-ai/okou/issues/55634)) ([c3a64ad](https://github.com/okou-ai/okou/commit/c3a64ad0c4b5bedd4941c91136b912f2a5fdce14))
+* **android:** resolve conversation card and overlay edge cases (closes [#55577](https://github.com/okou-ai/okou/issues/55577)) ([#55593](https://github.com/okou-ai/okou/issues/55593)) ([9e49a82](https://github.com/okou-ai/okou/commit/9e49a824c97911e3c33b970792d37a526710d9e8))
+
 ## [0.129.1](https://github.com/okou-ai/okou/compare/android-v0.129.0...android-v0.129.1) (2026-12-11)
 
 

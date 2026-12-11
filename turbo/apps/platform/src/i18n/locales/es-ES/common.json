@@ -479,21 +479,6 @@
       "emptyDescription": "Los artefactos aparecerán aquí cuando estén disponibles.",
       "emptyTitle": "No se han encontrado artefactos",
       "error": "No se pudo cargar artefactos.",
-      "filters": {
-        "avatar": "Avatares",
-        "avatarAria": "Mostrar artefactos de avatar",
-        "file": "Archivos",
-        "fileAria": "Mostrar artefactos de archivo",
-        "image": "Imágenes",
-        "imageAria": "Mostrar artefactos de imagen",
-        "label": "Filtros de tipo de artefacto",
-        "presentation": "Presentaciones",
-        "presentationAria": "Mostrar artefactos de presentación",
-        "sharedConversation": "Conversaciones compartidas",
-        "sharedConversationAria": "Mostrar artefactos de conversaciones compartidas",
-        "website": "Sitios web",
-        "websiteAria": "Mostrar artefactos de sitios web"
-      },
       "kindIcon": "{{kind}} artefacto",
       "loading": "Cargando artefactos"
     },
@@ -2351,6 +2336,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} devuelto",
+        "bouncedCount_many": "{{count}} devueltos",
+        "bouncedCount_other": "{{count}} devueltos",
         "collapseAll": "Contraer todo",
         "collapseEmail": "Contraer {{subject}}",
         "discard": "Descartar",
@@ -2394,6 +2382,22 @@
         "unknownDescription": "Comprueba el estado en el proveedor antes de volver a intentarlo. Este correo no se reenviará automáticamente."
       },
       "bcc": "BCC",
+      "bounceAll_one": "Devuelto para {{count}} destinatario",
+      "bounceAll_many": "Devuelto para los {{count}} destinatarios",
+      "bounceAll_other": "Devuelto para los {{count}} destinatarios",
+      "bounceMore_one": "{{count}} dirección devuelta más",
+      "bounceMore_many": "{{count}} direcciones devueltas más",
+      "bounceMore_other": "{{count}} direcciones devueltas más",
+      "bounceReason": {
+        "address_not_found": "Dirección no encontrada",
+        "domain_not_found": "Dominio no encontrado",
+        "mailbox_full": "Buzón lleno",
+        "rejected": "Rechazado por el servidor del destinatario",
+        "sending_limit": "Límite de envío alcanzado",
+        "undeliverable": "No se pudo entregar"
+      },
+      "bounceShowAddresses": "Ver direcciones",
+      "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Cerrar detalles del correo",
       "deleted": "Este borrador fue eliminado.",
@@ -4586,9 +4590,11 @@
       "columns_other": "{{formattedCount}} columnas",
       "drive": "Guardar en Google Drive",
       "excel": "Exportar a Excel",
+      "expand": "Expandir tabla",
       "export": "Exportar",
       "filename": "Tabla",
       "googleUnavailable": "Abre esta tabla en tu chat o revisa tu conexión con Google Drive.",
+      "listView": "Lista con viñetas",
       "rows_one": "{{formattedCount}} fila",
       "rows_many": "{{formattedCount}} filas",
       "rows_other": "{{formattedCount}} filas",
@@ -4596,7 +4602,9 @@
       "savedSheets": "Guardado en Google Sheets",
       "saving": "Guardando…",
       "sheets": "Guardar en Google Sheets",
-      "uploadFailed": "No se pudo subir la tabla. Inténtalo de nuevo."
+      "tableView": "Tabla",
+      "uploadFailed": "No se pudo subir la tabla. Inténtalo de nuevo.",
+      "viewMode": "Vista de tabla"
     }
   },
   "myOkou": {
@@ -5401,7 +5409,6 @@
     "create": "Create Project",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteError": "Could not delete Project",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
     "deleteProjectAndThreads_many": "Delete project and {{count}} threads",
     "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
@@ -6194,19 +6201,6 @@
       "imageModel": {
         "description": "La generación de imágenes integrada usa este modelo para tus tareas.",
         "label": "Modelo",
-        "modelDescriptions": {
-          "flux31Image": "Fotos de producto realistas en 4K",
-          "gptImage2": "Diseños con texto e imágenes",
-          "gptImage25Flare": "Imágenes rápidas para el día a día",
-          "gptImage25Sunburst": "Edición precisa por zonas",
-          "gptImage26Sunburst": "Composiciones complejas y detalladas",
-          "nanoBanana21": "Conserva el mismo sujeto entre escenas",
-          "nanoBanana2Lite": "Borradores con menos créditos",
-          "nanoBanana3": "Recursos transparentes y edición precisa con máscaras",
-          "qwenImage3": "Texto en chino y otros idiomas",
-          "recraft41Vector": "Gráficos vectoriales editables",
-          "seedream55": "Imágenes con fondo transparente"
-        },
         "saveError": "No se ha guardado tu modelo de imagen."
       },
       "loadError": "No se pudieron cargar tus ajustes.",
@@ -6602,6 +6596,10 @@
       "description": "Inténtalo de nuevo o contacta",
       "help": "Estamos aquí para ayudarte",
       "title": "¡Ups! Algo salió mal"
+    },
+    "htmlPreview": {
+      "label": "Contenido HTML",
+      "loadError": "No se pudo mostrar esta sección. Su código fuente aparece abajo."
     },
     "mermaid": {
       "diagramLabel": "Diagrama",

@@ -1,37 +1,23 @@
-import {
-  desktopShellContract,
-  type DesktopShellRequest,
-} from "@okouai/api-contracts/contracts/desktop-shell";
 import { randomUUID } from "node:crypto";
 
 import {
   computerUseAuthorizationRequestsContract,
-  computerUseAuditEventsContract,
-  computerUseCommandContract,
-  computerUseSessionHostsContract,
   computerUseHostsContract,
-  computerUseWriteCommandContract,
+  computerUseSessionHostsContract,
   type ComputerUseAuthorizationRequestApplyResponse,
   type ComputerUseAuthorizationRequestCreateResponse,
   type ComputerUseAuthorizationRequestResponse,
-  type ComputerUseAuditEventListResponse,
-  type ComputerUseCommandCreateResponse,
-  type ComputerUseCommandError,
-  type ComputerUseCommandResponse,
-  type ComputerUseCommandResult,
   type ComputerUseHostListResponse,
-  type ComputerUseReadCommandKind,
-  type ComputerUseWriteCommandKind,
 } from "@okouai/api-contracts/contracts/computer-use";
+import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
+import { desktopShellAuthorizationContract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
-import { createDeferredPromise } from "../../../utils";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 import { computerUseRoutes } from "../../computer-use";
 import { computerUseAuthorizationRoutes } from "../../computer-use-authorization";
-import { desktopShellAuthorizationContract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
 import { desktopShellAuthorizationRoutes } from "../../desktop-shell-authorization";
 
 interface AuthHeaders {
@@ -40,8 +26,8 @@ interface AuthHeaders {
 
 /**
  * Computer-use routes accept either a Clerk session actor or a bearer token
- * (agent run tokens for command routes). `null` issues an unauthenticated
- * request.
+ * (agent run tokens for host discovery / authorization routes). `null` issues
+ * an unauthenticated request.
  */
 type ComputerUseAuth = ApiTestUser | { readonly bearer: string } | null;
 
@@ -63,83 +49,10 @@ interface ComputerUseHostStartOptions {
   readonly supportedCapabilities?: readonly string[];
 }
 
-interface ComputerUseReadCommandBody {
-  readonly hostId?: string;
-  readonly kind: ComputerUseReadCommandKind;
-  readonly app?: string;
-  readonly timeoutMs?: number;
-  readonly realtime?: true;
-}
-
-interface ComputerUseWriteCommandBody {
-  readonly hostId?: string;
-  readonly kind: ComputerUseWriteCommandKind;
-  readonly app: string;
-  readonly timeoutMs?: number;
-  readonly realtime?: true;
-  readonly snapshotId?: string;
-  readonly elementIndex?: number;
-  readonly button?: "left" | "right" | "middle";
-  readonly clickCount?: number;
-}
-
-type ComputerUseCompleteBody =
-  | {
-      readonly status: "succeeded";
-      readonly result: ComputerUseCommandResult;
-    }
-  | {
-      readonly status: "failed";
-      readonly error: ComputerUseCommandError;
-    };
-
-interface RecordedComputerUseS3Put {
-  readonly bucket: string;
-  readonly key: string;
-  readonly body: Buffer;
-  readonly contentType: string;
-}
-
-export interface ComputerUseS3Barrier {
-  readonly entered: Promise<{
-    readonly signal: AbortSignal | undefined;
-  }>;
-  readonly release: () => void;
-}
-
-export interface ComputerUseS3Fake {
-  readonly puts: readonly RecordedComputerUseS3Put[];
-  readonly holdNextPutObject: () => ComputerUseS3Barrier;
-  readonly failNextPutObject: (error: unknown) => void;
-}
-
-interface PendingComputerUseS3Barrier {
-  readonly entered: ReturnType<
-    typeof createDeferredPromise<{
-      readonly signal: AbortSignal | undefined;
-    }>
-  >;
-  gate: ReturnType<typeof createDeferredPromise<void>> | undefined;
-  releaseRequested: boolean;
-}
-
 const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = [
-  "apps.list",
-  "app.state",
-  "app.open",
-  "element.click",
-  "element.scroll",
-  "element.set_value",
-  "element.perform_action",
-  "keyboard.type_text",
-  "keyboard.press_key",
+  "pipe.direct",
+  "directories.pipe",
 ] as const;
-
-const DEFAULT_WRITE_COMMAND_BODY = {
-  kind: "app.open",
-  app: "Safari",
-  timeoutMs: 60_000,
-} as const satisfies ComputerUseWriteCommandBody;
 
 function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
@@ -147,7 +60,7 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     // unless the test is exercising reactivation of the same installation.
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
-    appVersion: options.appVersion ?? "0.52.1",
+    appVersion: options.appVersion ?? "1.6.0",
     osVersion: options.osVersion ?? "macOS 15",
     supportedCapabilities: [
       ...(options.supportedCapabilities ??
@@ -158,84 +71,6 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
       screenRecording: true,
     },
   };
-}
-
-function commandName(command: unknown): string {
-  return typeof command === "object" && command !== null
-    ? command.constructor.name
-    : "";
-}
-
-function commandInput(command: unknown): Record<string, unknown> {
-  if (
-    typeof command === "object" &&
-    command !== null &&
-    "input" in command &&
-    typeof command.input === "object" &&
-    command.input !== null
-  ) {
-    return command.input as Record<string, unknown>;
-  }
-  return {};
-}
-
-function objectBytes(body: unknown): Buffer {
-  if (Buffer.isBuffer(body)) {
-    return body;
-  }
-  return Buffer.from(typeof body === "string" ? body : "");
-}
-
-function s3RequestSignal(options: unknown): AbortSignal | undefined {
-  if (
-    typeof options !== "object" ||
-    options === null ||
-    !("abortSignal" in options)
-  ) {
-    return undefined;
-  }
-  const signal = options.abortSignal;
-  return signal instanceof AbortSignal ? signal : undefined;
-}
-
-function pendingS3Barrier(signal: AbortSignal): {
-  readonly pending: PendingComputerUseS3Barrier;
-  readonly barrier: ComputerUseS3Barrier;
-} {
-  const pending: PendingComputerUseS3Barrier = {
-    entered: createDeferredPromise(signal),
-    gate: undefined,
-    releaseRequested: false,
-  };
-  return {
-    pending,
-    barrier: {
-      entered: pending.entered.promise,
-      release: () => {
-        if (pending.gate && !pending.gate.settled()) {
-          pending.gate.resolve(undefined);
-          return;
-        }
-        pending.releaseRequested = true;
-      },
-    },
-  };
-}
-
-async function waitAtS3Barrier(
-  pending: PendingComputerUseS3Barrier,
-  requestSignal: AbortSignal | undefined,
-  contextSignal: AbortSignal,
-): Promise<void> {
-  const operationSignal = requestSignal
-    ? AbortSignal.any([contextSignal, requestSignal])
-    : contextSignal;
-  pending.gate = createDeferredPromise(operationSignal);
-  pending.entered.resolve({ signal: requestSignal });
-  if (pending.releaseRequested && !pending.gate.settled()) {
-    pending.gate.resolve(undefined);
-  }
-  await pending.gate.promise;
 }
 
 export function createComputerUseBddApi(
@@ -305,27 +140,9 @@ export function createComputerUseBddApi(
     );
   }
 
-  function commandClient(signal?: AbortSignal) {
-    return setupApp({ context, routes: computerUseRoutes, signal })(
-      computerUseCommandContract,
-    );
-  }
-
-  function writeCommandClient(signal?: AbortSignal) {
-    return setupApp({ context, routes: computerUseRoutes, signal })(
-      computerUseWriteCommandContract,
-    );
-  }
-
   function sessionHostsClient(signal?: AbortSignal) {
     return setupApp({ context, routes: computerUseRoutes, signal })(
       computerUseSessionHostsContract,
-    );
-  }
-
-  function auditEventsClient(signal?: AbortSignal) {
-    return setupApp({ context, routes: computerUseRoutes, signal })(
-      computerUseAuditEventsContract,
     );
   }
 
@@ -336,6 +153,20 @@ export function createComputerUseBddApi(
   }
 
   return {
+    async requestCreatePipe(
+      auth: ComputerUseAuth,
+      body: { readonly hostId?: string; readonly port: number },
+      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[] = [200],
+    ) {
+      return await run(() => {
+        return accept(
+          setupApp({ context, routes: computerUseRoutes })(
+            desktopShellContract,
+          ).createPipe({ headers: authenticate(auth), body }),
+          statuses,
+        );
+      });
+    },
     async requestDesktopShellAccess(
       auth: ComputerUseAuth,
       reason: string,
@@ -378,69 +209,6 @@ export function createComputerUseBddApi(
           statuses,
         );
       });
-    },
-    /**
-     * S3 fake for screenshot offload. Records uploaded bytes
-     * and supports upload barriers and upload failures.
-     * Installed on the vi mock, so the global afterEach mockReset uninstalls
-     * it; install inside the test that needs it.
-     */
-    installComputerUseS3Fake(): ComputerUseS3Fake {
-      const puts: RecordedComputerUseS3Put[] = [];
-      let heldPutObject: PendingComputerUseS3Barrier | undefined;
-      let putObjectFailure: unknown | undefined;
-
-      context.mocks.s3.send.mockImplementation(
-        async (command: unknown, options?: unknown) => {
-          const name = commandName(command);
-          const input = commandInput(command);
-          const bucket = typeof input.Bucket === "string" ? input.Bucket : "";
-          const key = typeof input.Key === "string" ? input.Key : "";
-
-          if (name === "PutObjectCommand") {
-            const selectedPutObjectBarrier = heldPutObject;
-            heldPutObject = undefined;
-            if (selectedPutObjectBarrier) {
-              await waitAtS3Barrier(
-                selectedPutObjectBarrier,
-                s3RequestSignal(options),
-                context.signal,
-              );
-            }
-            if (putObjectFailure !== undefined) {
-              const error = putObjectFailure;
-              putObjectFailure = undefined;
-              throw error;
-            }
-            const body = objectBytes(input.Body);
-            const contentType =
-              typeof input.ContentType === "string" ? input.ContentType : "";
-            puts.push({ bucket, key, body, contentType });
-            return {};
-          }
-          return {};
-        },
-      );
-
-      return {
-        puts,
-        holdNextPutObject: () => {
-          if (heldPutObject) {
-            throw new Error(
-              "Computer-use S3 PutObject barrier is already held",
-            );
-          }
-          const created = pendingS3Barrier(context.signal);
-          heldPutObject = created.pending;
-          return created.barrier;
-        },
-        failNextPutObject: (error) => {
-          if (putObjectFailure !== undefined) {
-            throw new Error("Computer-use S3 PutObject failure is already set");
-          }
-          putObjectFailure = error;
-        },
-      };
     },
 
     async startComputerUseHost(
@@ -581,172 +349,12 @@ export function createComputerUseBddApi(
       });
     },
 
-    async createComputerUseReadCommand(
-      auth: ComputerUseAuth,
-      body: ComputerUseReadCommandBody,
-      signal?: AbortSignal,
-    ): Promise<ComputerUseCommandCreateResponse> {
-      return await run(async () => {
-        const response = await accept(
-          commandClient(signal).create({
-            headers: authenticate(auth),
-            body: { timeoutMs: 60_000, ...body },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestCreateDesktopShellCommand(
-      auth: ComputerUseAuth,
-      body: DesktopShellRequest,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[],
-    ) {
-      return await run(() => {
-        return accept(
-          setupApp({ context, routes: computerUseRoutes })(
-            desktopShellContract,
-          ).create({ headers: authenticate(auth), body }),
-          statuses,
-        );
-      });
-    },
-
-    async requestCreateComputerUseReadCommand(
-      auth: ComputerUseAuth,
-      body: ComputerUseReadCommandBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          commandClient(signal).create({
-            headers: authenticate(auth),
-            body: { timeoutMs: 60_000, ...body },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async createComputerUseWriteCommand(
-      auth: ComputerUseAuth,
-      body: ComputerUseWriteCommandBody = DEFAULT_WRITE_COMMAND_BODY,
-      signal?: AbortSignal,
-    ): Promise<ComputerUseCommandCreateResponse> {
-      return await run(async () => {
-        const response = await accept(
-          writeCommandClient(signal).create({
-            headers: authenticate(auth),
-            body: { timeoutMs: 60_000, ...body },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestCreateComputerUseWriteCommand(
-      auth: ComputerUseAuth,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[],
-      body: ComputerUseWriteCommandBody = DEFAULT_WRITE_COMMAND_BODY,
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          writeCommandClient(signal).create({
-            headers: authenticate(auth),
-            body: { timeoutMs: 60_000, ...body },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async readComputerUseCommand(
-      auth: ComputerUseAuth,
-      commandId: string,
-      signal?: AbortSignal,
-    ): Promise<ComputerUseCommandResponse> {
-      return await run(async () => {
-        const response = await accept(
-          commandClient(signal).get({
-            headers: authenticate(auth),
-            params: { commandId },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestReadComputerUseCommand(
-      auth: ComputerUseAuth,
-      commandId: string,
-      statuses: readonly (200 | 401 | 403 | 404)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          commandClient(signal).get({
-            headers: authenticate(auth),
-            params: { commandId },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async requestComputerUseScreenshot(
-      auth: ComputerUseAuth,
-      commandId: string,
-      statuses: readonly (200 | 401 | 403 | 404)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          commandClient(signal).screenshotUrl({
-            headers: authenticate(auth),
-            params: { commandId },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async resolveComputerUseScreenshot(
-      auth: ComputerUseAuth,
-      commandId: string,
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        const response = await accept(
-          commandClient(signal).screenshotUrl({
-            headers: authenticate(auth),
-            params: { commandId },
-          }),
-          [200],
-        );
-        return {
-          ...response.body,
-          cacheControl: response.headers.get("cache-control"),
-        };
-      });
-    },
-
     async claimNextComputerUseCommand(
       connection: ComputerUseTestConnection,
       supportedCapabilities: readonly string[] = [
         ...DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES,
       ],
-    ): Promise<
-      | { readonly status: "idle" }
-      | {
-          readonly status: "command";
-          readonly command: ComputerUseCommandResponse;
-        }
-    > {
+    ): Promise<{ readonly status: "idle" }> {
       return await run(async () => {
         const response = await accept(
           sessionHostsClient().next({
@@ -779,112 +387,6 @@ export function createComputerUseBddApi(
           }),
           statuses,
         );
-      });
-    },
-
-    async completeComputerUseCommand(
-      connection: ComputerUseTestConnection,
-      commandId: string,
-    ): Promise<void> {
-      return await run(async () => {
-        await accept(
-          sessionHostsClient().complete({
-            ...hostRequest(connection),
-            params: { hostId: connection.hostId, commandId },
-            body: {
-              connectionGeneration: connection.connectionGeneration,
-              status: "succeeded",
-              result: { app: "Safari", opened: true },
-            },
-          }),
-          [200],
-        );
-      });
-    },
-
-    async completeComputerUseCommandWith(
-      connection: ComputerUseTestConnection,
-      commandId: string,
-      body: ComputerUseCompleteBody,
-      signal?: AbortSignal,
-    ): Promise<void> {
-      return await run(async () => {
-        await accept(
-          sessionHostsClient(signal).complete({
-            ...hostRequest(connection),
-            params: { hostId: connection.hostId, commandId },
-            body: {
-              ...body,
-              connectionGeneration: connection.connectionGeneration,
-            },
-          }),
-          [200],
-        );
-      });
-    },
-
-    async requestCompleteComputerUseCommand(
-      connection: ComputerUseTestConnection | null,
-      commandId: string,
-      body: ComputerUseCompleteBody,
-      statuses: readonly (200 | 400 | 401 | 404 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          sessionHostsClient().complete({
-            ...hostRequest(connection),
-            params: { hostId: connection?.hostId ?? randomUUID(), commandId },
-            body: {
-              ...body,
-              connectionGeneration: connection?.connectionGeneration ?? 1,
-            },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async requestListComputerUseAuditEvents(
-      actor: ComputerUseAuth,
-      query: {
-        readonly commandId?: string;
-        readonly hostId?: string;
-        readonly runId?: string;
-        readonly limit?: number;
-      },
-      statuses: readonly (200 | 401 | 403)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          auditEventsClient(signal).list({
-            headers: authenticate(actor),
-            query,
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async listComputerUseAuditEvents(
-      actor: Exclude<ComputerUseAuth, null>,
-      query: {
-        readonly commandId?: string;
-        readonly hostId?: string;
-        readonly runId?: string;
-        readonly limit?: number;
-      } = {},
-      signal?: AbortSignal,
-    ): Promise<ComputerUseAuditEventListResponse> {
-      return await run(async () => {
-        const response = await accept(
-          auditEventsClient(signal).list({
-            headers: authenticate(actor),
-            query,
-          }),
-          [200],
-        );
-        return response.body;
       });
     },
 

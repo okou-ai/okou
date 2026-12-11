@@ -5,7 +5,6 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import type { ChatThreadSnapshotProjection } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -194,7 +193,6 @@ async function openProjectArtifactPage(caseId: number) {
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   const editor = await findComposerEditor();
   expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
@@ -278,7 +276,6 @@ test("a catalog notice refreshes an inactive Project on return without loading i
     context,
     path: "/chats/" + other.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   await fill(await findComposerEditor(), "@");
   await findArtifactMenu(beaconArtifact.title);
@@ -346,7 +343,6 @@ test("typing searches beyond the first lightweight page when the Project directo
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   const editor = await findComposerEditor();
   await fill(editor, "@");
@@ -424,7 +420,6 @@ test("an unchanged keyword query searches beyond page one when a catalog notice 
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   const editor = await findComposerEditor();
   await fill(editor, "@plan");
@@ -475,7 +470,6 @@ test("reopening a mention retries a failed directory once and reuses the recover
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   const editor = await findComposerEditor();
   await fill(editor, "@");
@@ -491,6 +485,9 @@ test("reopening a mention retries a failed directory once and reuses the recover
       },
     ]);
   });
+  await expect(
+    screen.findByText("Artifact catalog unavailable"),
+  ).resolves.toBeInTheDocument();
   await dismissMentions("Recovery draft");
   expect(requests).toHaveLength(1);
 

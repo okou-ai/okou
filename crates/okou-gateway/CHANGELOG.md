@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.6.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.6.0...okou-gateway-v1.6.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **gateway:** reset inherited mach exception ports in pipe-host ([#55728](https://github.com/okou-ai/okou/issues/55728)) ([f0e7516](https://github.com/okou-ai/okou/commit/f0e751644f92bcf8e667e25f835a7468f91c2308))
+
+## [1.6.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.5.0...okou-gateway-v1.6.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+## [1.5.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.4.0...okou-gateway-v1.5.0) (2026-12-11)
+
+
+### Features
+
+* add remote direct pipe wake and directories over pipe (release 1) ([#55631](https://github.com/okou-ai/okou/issues/55631)) ([c15804d](https://github.com/okou-ai/okou/commit/c15804d4daf619da7422f163c9642ee9a22844ef))
+
 ## [1.4.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.3.0...okou-gateway-v1.4.0) (2026-12-10)
 
 

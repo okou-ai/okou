@@ -110,6 +110,7 @@ internal fun OkouOutlinedSelectionField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: Int = R.drawable.ic_expand_more,
+    isError: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -121,6 +122,7 @@ internal fun OkouOutlinedSelectionField(
             color =
                 when {
                     !enabled -> colors.onSurface.copy(alpha = 0.38f)
+                    isError -> colors.error
                     focused -> colors.primary
                     else -> colors.onSurfaceVariant
                 },
@@ -138,6 +140,7 @@ internal fun OkouOutlinedSelectionField(
             border =
                 when {
                     !enabled -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.12f))
+                    isError -> BorderStroke(if (focused) 2.dp else 1.dp, colors.error)
                     focused -> BorderStroke(2.dp, colors.primary)
                     else -> BorderStroke(1.dp, colors.outline)
                 },

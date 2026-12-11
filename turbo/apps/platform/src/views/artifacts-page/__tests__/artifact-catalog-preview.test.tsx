@@ -2,7 +2,7 @@ import {
   artifactCatalogContract,
   type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
@@ -18,6 +18,7 @@ import {
   artifact,
   findArtifactAction,
   getButtonByName,
+  mockArtifactCatalogViewport,
   setupArtifactCatalogPage,
 } from "./artifact-catalog-test-helpers.ts";
 
@@ -60,6 +61,7 @@ async function openPreview(filename: string): Promise<HTMLElement> {
 }
 
 test("HTML artifact cards resolve their stored private cover image", async () => {
+  mockArtifactCatalogViewport();
   const coverId = "a0000000-0000-4000-a000-000000000d01";
   const authorizedCover =
     "https://private-files.example.test/covers/quarterly.png?grant=signed";
@@ -71,20 +73,22 @@ test("HTML artifact cards resolve their stored private cover image", async () =>
       thumbnail: { url: artifactReferencePath(coverId, "cover.png") },
     }),
   );
-  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+  context.mocks.api(artifactLibraryPreviewsContract.resolve, ({ respond }) => {
     return respond(200, {
-      url: authorizedCover,
-      downloadUrl: `${authorizedCover}&download=1`,
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      filename: "cover.png",
-      contentType: "image/png",
-      target: { kind: "file", id: coverId },
+      previews: [
+        {
+          artifactId: "a0000000-0000-4000-a000-000000000d02",
+          url: authorizedCover,
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          contentType: "image/png",
+        },
+      ],
     });
   });
 
   await setupArtifactCatalogPage(context);
 
-  const card = getButtonByName("Preview Quarterly site", document.body);
+  const card = await screen.findByRole("article", { name: "Quarterly site" });
   await waitFor(() => {
     expect(
       within(card).getByTestId("artifact-catalog-thumbnail"),

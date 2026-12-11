@@ -5,19 +5,17 @@ use runner_lifecycle::idle_pool::{
 use runner_lifecycle::resource_budget::ResourceBudget;
 
 #[tokio::test]
-async fn ephemeral_orphans_hold_budget_and_slot_until_conclusive_absence() {
+async fn ephemeral_orphans_hold_the_slot_until_conclusive_absence() {
     let fixture = OrphanReapFixture::new();
     let slots = Arc::new(tokio::sync::Semaphore::new(1));
-    let budget = Arc::new(ResourceBudget::new(8, 8192, 1.0, 2));
-    let mut ephemeral = OrphanedEphemeralSandboxes::default();
+    let mut ephemeral = OrphanedEphemeralSandboxes::new(fixture._dir.path().into());
     for mode in [OrphanReapMode::ConfirmAbsent, OrphanReapMode::ShutdownFinal] {
         ephemeral.insert(
-            EphemeralLease {
+            Arc::new(EphemeralLease {
                 sandbox_id: SandboxId::new_v4(),
                 task_id: Uuid::new_v4(),
-                _budget: ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap(),
                 _slot: slots.clone().try_acquire_owned().unwrap(),
-            },
+            }),
             None,
         );
         if mode == OrphanReapMode::ConfirmAbsent {
@@ -25,7 +23,6 @@ async fn ephemeral_orphans_hold_budget_and_slot_until_conclusive_absence() {
             ephemeral.observe_processes(&[], false, 2);
             assert!(ephemeral.may_have_live_vms());
             assert_eq!(slots.available_permits(), 0);
-            assert_eq!(budget.allocated(), (2, 4096, 1));
         }
         let discovery = OrphanReapProcessDiscovery {
             firecrackers: Arc::new(Vec::new()),
@@ -43,8 +40,95 @@ async fn ephemeral_orphans_hold_budget_and_slot_until_conclusive_absence() {
         .await;
         assert!(ephemeral.is_empty());
         assert_eq!(slots.available_permits(), 1);
-        assert_eq!(budget.allocated(), (0, 0, 0));
     }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn ephemeral_orphan_scan_terminates_the_verified_child_before_releasing_its_slot() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::time::Duration;
+
+    let fixture = OrphanReapFixture::new();
+    let base_dir = fixture._dir.path().canonicalize().unwrap();
+    let sandbox_id = SandboxId::new_v4();
+    let workspace = base_dir.join("workspaces").join(sandbox_id.to_string());
+    std::fs::create_dir_all(&workspace).unwrap();
+    let mut child = tokio::process::Command::new("sleep")
+        .arg0("firecracker")
+        .arg("60")
+        .current_dir(&workspace)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let pid = child.id().unwrap();
+    let stat = process::read_process_stat(pid).await.unwrap();
+    let orphan = process::FirecrackerProcessInfo {
+        pid,
+        ppid: Some(stat.ppid),
+        sandbox_id: sandbox_id.to_string(),
+        base_dir: Some(base_dir.clone()),
+        generation: Some(stat.procfs_generation()),
+    };
+    let mut stale = orphan.clone();
+    stale.generation.as_mut().unwrap().starttime += 1;
+    assert_eq!(
+        process::request_firecracker_termination(&stale)
+            .await
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidData,
+    );
+    assert!(child.try_wait().unwrap().is_none());
+
+    let slots = Arc::new(tokio::sync::Semaphore::new(1));
+    let mut ephemeral = OrphanedEphemeralSandboxes::new(base_dir);
+    ephemeral.insert(
+        Arc::new(EphemeralLease {
+            sandbox_id,
+            task_id: Uuid::new_v4(),
+            _slot: slots.clone().try_acquire_owned().unwrap(),
+        }),
+        None,
+    );
+    let mut discovery = OrphanReapProcessDiscovery {
+        firecrackers: Arc::new(vec![orphan]),
+        proc_scan_complete: true,
+        incomplete_for_current_runner: false,
+    };
+    reap_orphaned_active_runs_inner(
+        &fixture.orphans,
+        &fixture.idle_pool,
+        &fixture.status,
+        OrphanReapMode::ConfirmAbsent,
+        Some(&discovery),
+        Some(&mut ephemeral),
+    )
+    .await;
+    let exit = tokio::time::timeout(Duration::from_secs(5), child.wait())
+        .await
+        .expect("the orphan scan should terminate the VM")
+        .unwrap();
+    assert_eq!(exit.signal(), Some(libc::SIGKILL));
+    assert!(
+        ephemeral.may_have_live_vms(),
+        "delivery alone cannot clear the proxy gate"
+    );
+    assert_eq!(slots.available_permits(), 0);
+    discovery.firecrackers = Arc::new(Vec::new());
+    for expected_live in [true, false] {
+        reap_orphaned_active_runs_inner(
+            &fixture.orphans,
+            &fixture.idle_pool,
+            &fixture.status,
+            OrphanReapMode::ConfirmAbsent,
+            Some(&discovery),
+            Some(&mut ephemeral),
+        )
+        .await;
+        assert_eq!(ephemeral.may_have_live_vms(), expected_live);
+    }
+    assert_eq!(slots.available_permits(), 1);
 }
 
 struct OrphanReapFixture {

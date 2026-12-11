@@ -2,7 +2,6 @@ import { formatIntegrationChatMessage$ } from "./integration-run-errors.service"
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { db$ } from "../external/db";
 import { storeTelegramBotMessage$ } from "./telegram-callback-persistence.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
@@ -124,23 +123,23 @@ const loadTelegramChatDeliveryContext$ = command(
     );
     const [run] = await db
       .select({
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        chatThreadId: agentRuns.chatThreadId,
+        userId: chatEvents.userId,
+        orgId: chatEvents.orgId,
+        chatThreadId: chatEvents.chatThreadId,
       })
-      .from(agentRuns)
+      .from(chatEvents)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.orgId, agentRuns.orgId),
-          eq(chatThreads.userId, agentRuns.userId),
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, chatEvents.orgId),
+          eq(chatThreads.userId, chatEvents.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.callback.runId),
-          eq(agentRuns.triggerSource, "telegram"),
+          eq(chatEvents.id, args.callback.runId),
+          eq(chatEvents.contextType, "telegram"),
         ),
       )
       .limit(1);

@@ -31,6 +31,7 @@ import { useTranslation } from "react-i18next";
 import { iso } from "zod";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import {
   escapeHtmlTags,
@@ -45,6 +46,7 @@ import {
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
@@ -81,6 +83,7 @@ import { MarkdownFrame } from "./markdown-frame.tsx";
 import { MathFormulaView } from "./math-formula.tsx";
 import { urlLabel } from "./url-label.tsx";
 import { MermaidDiagramView } from "./mermaid-diagram.tsx";
+import { MarkdownHtmlPreview } from "./markdown-html-preview.tsx";
 
 type MarkdownNodeProp = { node?: Element };
 type MarkdownAnchorProps = ComponentPropsWithRef<"a"> & MarkdownNodeProp;
@@ -118,7 +121,12 @@ function PlainLink({
     (absolute === href ||
       (URL.canParse(absolute) && new URL(absolute).href === href));
   return (
-    <a {...linkProps} href={href} target="_blank" rel="noopener noreferrer">
+    <a
+      {...linkProps}
+      href={href}
+      target={href?.startsWith("#") ? "_self" : "_blank"}
+      rel="noopener noreferrer"
+    >
       {icon}
       {address && displaysDestination ? urlLabel(address) : children}
     </a>
@@ -903,6 +911,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   if (data?.mermaidSignals) {
     return <MermaidDiagramView signals={data.mermaidSignals} />;
   }
+  if (data?.htmlPreviewSignals) {
+    return <MarkdownHtmlPreview signals={data.htmlPreviewSignals} />;
+  }
   if (data?.math) {
     return <MathFormulaView formula={data.math} />;
   }
@@ -1032,10 +1043,10 @@ export function Markdown({
   readonly mediaPreview?: boolean;
   readonly escapeHtml?: boolean;
 }) {
-  const tree = parseMarkdownTree(
-    escapeHtml ? escapeHtmlTags(source) : source,
-    {},
-  );
+  const features = useLastResolved(featureSwitches$);
+  const tree = parseMarkdownTree(escapeHtml ? escapeHtmlTags(source) : source, {
+    footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes] === true,
+  });
   return (
     <MarkdownTreeFrame
       className={className}

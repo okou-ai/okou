@@ -538,23 +538,15 @@ export const clientContractImportManifest = [
   {
     module: "computer-use",
     contracts: [
-      "computerUseAuditEventsContract",
       "computerUseAuthorizationRequestsContract",
-      "computerUseCommandContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
-      "computerUseWriteCommandContract",
     ],
     bindings: [
       {
         name: "computerUseHostStatusSchema",
         source: "validators/computer-use",
         imported: "computerUseHostStatusSchema",
-      },
-      {
-        name: "desktopDirectoryKindSchema",
-        source: "contracts/desktop-directories-schemas",
-        imported: "desktopDirectoryKindSchema",
       },
     ],
   },
@@ -666,11 +658,11 @@ export const clientContractImportManifest = [
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
       "cronCompactUsageEventsContract",
-      "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
+      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
       "cronProcessGmailSendQueueContract",
@@ -860,18 +852,7 @@ export const clientContractImportManifest = [
   {
     module: "desktop-shell",
     contracts: ["desktopShellContract"],
-    bindings: [
-      {
-        name: "desktopShellResultSchema",
-        source: "contracts/desktop-shell-schemas",
-        imported: "desktopShellResultSchema",
-      },
-      {
-        name: "desktopShellSessionSchema",
-        source: "contracts/desktop-shell-schemas",
-        imported: "desktopShellSessionSchema",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "desktop-shell-authorization",
@@ -1672,11 +1653,6 @@ export const clientContractImportManifest = [
   {
     module: "runner-browser",
     contracts: ["runnerBrowserContract"],
-    bindings: [],
-  },
-  {
-    module: "runner-remote-audit",
-    contracts: ["runnerRemoteAuditContract"],
     bindings: [],
   },
   {

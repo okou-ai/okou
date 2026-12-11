@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.77](https://github.com/okou-ai/okou/compare/runner-host-v0.12.76...runner-host-v0.12.77) (2026-12-11)
+
+## [0.12.76](https://github.com/okou-ai/okou/compare/runner-host-v0.12.75...runner-host-v0.12.76) (2026-12-11)
+
+## [0.12.75](https://github.com/okou-ai/okou/compare/runner-host-v0.12.74...runner-host-v0.12.75) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** recover from orphaned ephemeral sandboxes ([#55659](https://github.com/okou-ai/okou/issues/55659)) ([cc717a8](https://github.com/okou-ai/okou/commit/cc717a896e8cb638360dc9234e43c4bf708d33f7))
+
 ## [0.12.74](https://github.com/okou-ai/okou/compare/runner-host-v0.12.73...runner-host-v0.12.74) (2026-12-11)
 
 ## [0.12.73](https://github.com/okou-ai/okou/compare/runner-host-v0.12.72...runner-host-v0.12.73) (2026-12-10)

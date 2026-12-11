@@ -56,6 +56,27 @@ impl ProcfsProcessHandle {
         Some(PathBuf::from(OsString::from_vec(cwd.into_bytes())))
     }
 
+    /// Signal the same process object used to revalidate the procfs facts.
+    pub(in crate::process) fn request_kill(&self) -> io::Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            use rustix::io::Errno;
+            use rustix::process::{Signal, pidfd_send_signal};
+
+            match pidfd_send_signal(&self.directory, Signal::KILL) {
+                Ok(()) | Err(Errno::SRCH) => Ok(()),
+                Err(error) => Err(error.into()),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "process descriptor signaling requires Linux",
+            ))
+        }
+    }
+
     /// Kill the group of a verified process-group leader without a PID lookup.
     pub fn kill_process_group(&self) -> nix::Result<()> {
         #[cfg(target_os = "linux")]

@@ -20,7 +20,10 @@ import {
   projectDialogSession$,
   type ProjectDialog,
 } from "./project-ui.ts";
-import { deleteProjectWithEventId$, syncProjects$ } from "./projects.ts";
+import {
+  deleteProjectWithEventId$,
+  markProjectDeletedOptimistically$,
+} from "./projects.ts";
 
 const EMPTY_DELETION_THREADS: readonly EventDrivenChatThread[] = Object.freeze(
   [],
@@ -161,7 +164,8 @@ export const deleteProjectAndThreads$ = command(
     if (!session.projectId || !confirmed) {
       return;
     }
-    if (get(session.projectDeleteEventId$)) {
+    const existingDeleteEventId = get(session.projectDeleteEventId$);
+    if (existingDeleteEventId) {
       // A lost final response or failed synchronization must not replay the
       // batch. Read the Project before reusing its original operation receipt.
       const project = await accept(
@@ -173,10 +177,13 @@ export const deleteProjectAndThreads$ = command(
         signal,
       );
       if (project.status === 404) {
-        await set(syncProjects$, signal);
         signal.throwIfAborted();
+        set(
+          markProjectDeletedOptimistically$,
+          session.projectId,
+          existingDeleteEventId,
+        );
         set(closeProjectDialog$, dialog);
-        await set(catchUpChatThreadEventSource$, signal);
         await set(
           navigateAfterProjectDeletion$,
           session.projectId,
@@ -253,10 +260,13 @@ export const deleteProjectAndThreads$ = command(
       return;
     }
     const eventId =
-      get(session.projectDeleteEventId$) ??
+      existingDeleteEventId ??
       createProjectOperationId(now(), crypto.randomUUID());
     set(session.projectDeleteEventId$, eventId);
-    await set(deleteProjectWithEventId$, dialog, eventId, signal);
+    await set(deleteProjectWithEventId$, session.projectId, eventId, signal);
+    signal.throwIfAborted();
+    set(markProjectDeletedOptimistically$, session.projectId, eventId);
+    set(closeProjectDialog$, dialog);
     await set(
       navigateAfterProjectDeletion$,
       session.projectId,

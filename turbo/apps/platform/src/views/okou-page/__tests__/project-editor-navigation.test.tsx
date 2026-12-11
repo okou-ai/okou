@@ -89,43 +89,59 @@ test("projects-025 Creating, renaming and deleting a Project keeps the current c
   });
   expect(location.pathname).toBe("/chats/" + ws.ordinary);
 });
-test("projects-027 A denied deletion keeps the Project and offers a working retry in the same dialog", async () => {
+test("projects-027 Optimistic project deletion closes immediately and reports a server rejection", async () => {
   const gate = context.mocks.deferred<void>();
-  let reject = true;
   const launch = project("Launch");
   const ws = await projectEditor(context, [launch], {
     path: "chat",
     onDelete: async () => {
       await gate.promise;
-      return reject ? "fail" : "ok";
+      return "fail";
     },
   });
-  const launchRow = await folder("Launch");
+  await folder("Launch");
   const deletion = await options("Launch", "Delete");
-  const remove = await findFastControl(
-    "button",
-    "Delete project only",
-    deletion,
-  );
-  click(remove);
-  await waitFor(() => {
-    return expect(remove).toBeDisabled();
-  });
-  expect(launchRow).toBeInTheDocument();
-  gate.resolve();
-  await expect(
-    within(deletion).findByText("Could not delete Project"),
-  ).resolves.toBeVisible();
-  expect(remove).toBeEnabled();
-  reject = false;
-  click(remove);
+  click(await findFastControl("button", "Delete project only", deletion));
   await waitFor(() => {
     expect(deletion).not.toBeInTheDocument();
     expect(
       queryFastControl("button", "Show or hide chats in Launch"),
     ).toBeNull();
   });
+  expect(gate.settled()).toBeFalsy();
   expect(location.pathname).toBe("/chats/" + ws.ordinary);
+  gate.resolve();
+  await expect(
+    screen.findByText("Please retry removing this project"),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/chats/" + ws.ordinary);
+});
+
+test("Deleting the currently open Project navigates Home while its request completes", async () => {
+  const gate = context.mocks.deferred<void>();
+  const finished = context.mocks.deferred<void>();
+  const launch = project("Launch");
+  await projectEditor(context, [launch], {
+    path: `/projects/${launch.id}`,
+    onDelete: async () => {
+      await gate.promise;
+      finished.resolve();
+      return "ok";
+    },
+  });
+  await folder("Launch");
+  const deletion = await options("Launch", "Delete");
+  click(await findFastControl("button", "Delete project only", deletion));
+  await waitFor(() => {
+    expect(deletion).not.toBeInTheDocument();
+    expect(location.pathname).toBe("/");
+    expect(
+      queryFastControl("button", "Show or hide chats in Launch"),
+    ).toBeNull();
+  });
+  expect(gate.settled()).toBeFalsy();
+  gate.resolve();
+  await finished.promise;
 });
 test("projects-049 The optimistic renamed folder appears before its persisted name replaces it", async () => {
   const gate = context.mocks.deferred<void>();
@@ -717,7 +733,10 @@ test.each([
   async ({ mobile, rejected }) => {
     const launchId = "30000000-0000-4000-8000-000000000081";
     const at = "2026-11-02T00:00:00.000Z";
-    mockNow(new Date("2026-11-03T00:00:00.000Z"), context.signal);
+    let currentTime = Date.parse("2026-11-03T00:00:00.000Z");
+    mockNow(() => {
+      return currentTime;
+    }, context.signal);
     context.mocks.browser.matchMedia((query) => {
       return query === "(min-width: 48rem)" && !mobile;
     });
@@ -788,6 +807,8 @@ test.each([
         lastArchivedAt: at,
         createdAt: at,
       });
+      currentTime += 1000;
+      context.mocks.ably.trigger("threadListChanged");
       return respond(200, { ...project, name, archived, lastArchivedAt: at });
     });
     await setupPage({
@@ -865,6 +886,7 @@ test.each([
       lastArchivedAt: at,
       createdAt: at,
     });
+    currentTime += 1000;
     context.mocks.ably.trigger("threadListChanged");
     await waitFor(() => {
       expect(projectRows(launchId)).toHaveLength(0);

@@ -352,14 +352,9 @@ describe("desktop bindings", () => {
     expect(constants).toContain(
       "public static let clientForceUpgradeStatus = 426",
     );
-    expect(constants).toContain(
-      'public static let apiErrorCodeConflict = "CONFLICT"',
-    );
 
     const routes = renderSwiftRoutes(swiftRouteBindings);
-    expect(routes).toContain(
-      "public static func computerUseHostCommandComplete(",
-    );
+    expect(routes).toContain("public static func computerUseHostHeartbeat(");
     expect(routes).toContain('path: "/api/desktop/compatibility"');
     expect(routes).toContain("public static func desktopProductDmgDownload(");
 
@@ -367,7 +362,6 @@ describe("desktop bindings", () => {
     for (const name of [
       "ComputerUseHostRegistration",
       "ComputerUseHostHeartbeat",
-      "ComputerUseCommandClaim",
       "DesktopUpgradeRequired",
       "DesktopCompatibilityPolicy",
       "AuthenticatedUser",
@@ -382,7 +376,6 @@ describe("desktop bindings", () => {
     expect(types).toContain(
       "public let commandNotifications: CommandNotifications\n",
     );
-    expect(types).toContain("public let payload: Payload");
     expect(types).toContain("public let minimumSupportedVersion: String?");
     expect(generatedSwiftDirectory).toMatch(
       /desktop\/Okou\/Core\/Generated\/$/u,

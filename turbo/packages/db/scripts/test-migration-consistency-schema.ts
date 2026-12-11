@@ -74,6 +74,7 @@ import { validatePermanentArtifactThreadCatalog } from "./test-artifact-thread-c
 import { validatePermanentFilesAndArtifactAccess } from "./test-files-and-artifact-access-permanent";
 import { validatePermanentBuiltInModelKeyState } from "./test-built-in-model-keys-permanent";
 import { validateCanonicalModelSelections } from "./test-canonical-model-selections-permanent";
+import { validatePermanentConnectorDeletionAudit } from "./test-connector-deletion-audit-permanent";
 import { validateChatRelations } from "./test-chat-relations-permanent";
 import { validatePermanentChatThreadStorage } from "./test-chat-thread-storage-permanent";
 import { validatePermanentComputerUseHostStorage } from "./test-computer-use-host-storage-permanent";
@@ -1502,7 +1503,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "ac1fd71dd18634f5c27b719d2036fd3c",
+    bodyHash: "24d506c47dc07a19c965e706b804d550",
   },
   {
     schemaName: "public",
@@ -1512,7 +1513,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "85e7356461f1af56b57009e94ea82acd",
+    bodyHash: "a6c2a7dbdf9f2ea313eb3e6e2e6ab8d5",
   },
   {
     schemaName: "public",
@@ -1543,7 +1544,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "e17233dda7e4309cff8f15e34bbe7fbb",
+    bodyHash: "8931fefd29670033eda4af0e185fc8de",
   },
   {
     schemaName: "public",
@@ -3099,6 +3100,7 @@ async function main(): Promise<void> {
     await validatePermanentBrowserOwnerStorage(dbUrl1);
     await validatePermanentModelCatalogConstraints(dbUrl1);
     await validateCanonicalModelSelections(dbUrl1);
+    await validatePermanentConnectorDeletionAudit(dbUrl1);
     await validateModelCatalogSeed(dbUrl1);
     await validateXResourceUsageSchema(dbUrl1);
     await validateAgentRunLaunchSnapshotSchema(dbUrl1);
@@ -3158,6 +3160,7 @@ async function main(): Promise<void> {
     await validateCanonicalChatEventTypes(dbUrl2);
     await validatePermanentModelCatalogConstraints(dbUrl2);
     await validateCanonicalModelSelections(dbUrl2);
+    await validatePermanentConnectorDeletionAudit(dbUrl2);
     await validateXResourceUsageSchema(dbUrl2);
     await validateAgentRunLaunchSnapshotSchema(dbUrl2);
     await validateConnectorSkillBundleSchema(dbUrl2);

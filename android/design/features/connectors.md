@@ -131,9 +131,11 @@ that connecting an account enables editing. Read only the catalog in this mode.
   catalog display order, omit empty groups and add a trailing `Other` group
   for unmapped items. Order names by base name followed by their suffix,
   with `read` first. Expand a sole category by default and collapse multiple
-  categories. Show the effective group policy and a separate 48dp batch menu
-  beside its expand control. For an uncategorized catalog, offer `All
-  permissions` above the list when there is more than one rule to edit.
+  categories. Leave 12dp before each subsequent category heading. Show the
+  effective group policy and a separate 48dp batch menu beside its expand
+  control, using the shared [More symbol](../shared/components.md#icons)
+  (`more_horiz`). For an uncategorized catalog, offer `All permissions`
+  above the list when there is more than one rule to edit.
 - Show `Other endpoints` in its own section, including when it matches a
   search. Keep this rule outside named-permission batch actions. It has the
   same policy choices as a named rule.
@@ -144,14 +146,22 @@ that connecting an account enables editing. Read only the catalog in this mode.
   and descriptions, including long unbroken names. Read-only rows show the
   effective label without a menu or expand icon.
 
-Stage individual and batch changes in one local draft. The app bar's
-`Reset to defaults` stages a reset in the same draft. Show the defaults
+Stage individual and batch changes in one local draft. Place
+`Reset to defaults` in the permissions page's top app bar overflow
+(`more_horiz`). It stages a reset in the same draft. Show the defaults
 immediately and allow additional edits before applying. The bottom
 `Cancel` and `Apply` actions use shared form geometry with a 1dp
-`OutlineVariant` divider and error text 8dp above the actions. Keep them
-pinned when there is room and scroll them with the content in short windows
-(under 480dp). Back and Cancel confirm discard when the pending action would
-change persisted rules.
+`OutlineVariant` divider. Keep them pinned when there is room and scroll
+them with the content in short windows (under 480dp) or when the list and
+actions have less than 240dp of height below search. Back and Cancel confirm
+discard when the pending action would change persisted rules.
+
+Show wrapping save-error text 8dp above the actions. Use the shared
+[size transition](../shared/components.md#motion) for changes in status
+height and update immediately at zero animation scale. Keep pinned controls
+anchored at the bottom during the transition. Show refresh failures as a
+[Snackbar overlay](../shared/state-and-feedback.md#snackbar-and-undo) 8dp above the list
+viewport bottom, including when the actions scroll with the content.
 
 Enable Apply only for a persisted difference against the latest confirmed
 grants. Save once, locking editing and page exit during the request. Use
@@ -341,6 +351,15 @@ directly to the input, restoring draft, caret and keyboard.
 - Verify light and dark themes, 320dp at 200% font scale, and short and wide
   layouts. Check that long names wrap, the search and menus remain accessible,
   and Apply stays reachable with save feedback.
+- Expand multiple categories and verify 12dp before each subsequent heading
+  and the segmented gap between rules in a category. Open the category batch
+  menu and the top app bar overflow, and verify that only the latter contains
+  Reset to defaults.
+- Fail a refresh with content loaded in regular and short windows. Verify the
+  Snackbar overlays the bottom of the list without changing its bounds.
+  Fail Apply and verify that the error wraps above the actions, the draft is
+  retained and the pinned action position stays stable. Check the status
+  height transition with motion enabled and its immediate update at zero.
 - From a workflow, open `View connections` and return. Verify the connector
   slides in and reverses on Back, the workflow keeps its position, and focus
   returns to the opening control.

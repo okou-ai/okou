@@ -2,7 +2,7 @@ import type {
   ChatResponseFeedback,
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   chatResponseFeedback,
@@ -10,6 +10,7 @@ import {
 } from "@okouai/db/schema/chat-response-feedback";
 import { command, computed, type Computed } from "ccstate";
 import { and, asc, eq, exists, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { nowDateSql } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -35,9 +36,19 @@ const feedbackSelection = Object.freeze({
 function ownedFeedbackRun(owner: FeedbackTarget) {
   return and(
     ownedThread(owner.threadId, owner.userId, owner.orgId),
-    eq(agentRuns.id, owner.runId),
-    eq(agentRuns.userId, owner.userId),
-    eq(agentRuns.orgId, owner.orgId),
+    exists(
+      new QueryBuilder()
+        .select({ id: chatEvents.id })
+        .from(chatEvents)
+        .where(
+          and(
+            eq(chatEvents.chatThreadId, chatThreads.id),
+            eq(chatEvents.runId, owner.runId),
+            eq(chatEvents.userId, owner.userId),
+            eq(chatEvents.orgId, owner.orgId),
+          ),
+        ),
+    ),
   );
 }
 
@@ -86,7 +97,9 @@ export const upsertChatResponseFeedback$ = command(
               .mapWith(chatResponseFeedback.userId)
               .as("user_id"),
             threadId: chatThreads.id,
-            runId: agentRuns.id,
+            runId: sql`${args.runId}::uuid`
+              .mapWith(chatResponseFeedback.runId)
+              .as("run_id"),
             rating:
               sql`${args.feedback.rating}::${sql.identifier(chatResponseFeedbackRating.enumName)}`
                 .mapWith(chatResponseFeedback.rating)
@@ -105,8 +118,7 @@ export const upsertChatResponseFeedback$ = command(
               .mapWith(chatResponseFeedback.updatedAt)
               .as("updated_at"),
           })
-          .from(agentRuns)
-          .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+          .from(chatThreads)
           .where(ownedFeedbackRun(args)),
       )
       .onConflictDoUpdate({
@@ -131,15 +143,16 @@ export const removeChatResponseFeedback$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const run = db
-      .$with("owned_feedback_run")
-      .as(
-        db
-          .select({ id: agentRuns.id })
-          .from(agentRuns)
-          .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
-          .where(ownedFeedbackRun(owner)),
-      );
+    const run = db.$with("owned_feedback_run").as(
+      db
+        .select({
+          id: sql`${owner.runId}::uuid`
+            .mapWith(chatResponseFeedback.runId)
+            .as("id"),
+        })
+        .from(chatThreads)
+        .where(ownedFeedbackRun(owner)),
+    );
     const removed = db.$with("removed_response_feedback").as(
       db
         .delete(chatResponseFeedback)

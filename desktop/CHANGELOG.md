@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.8.1](https://github.com/okou-ai/okou/compare/desktop-v1.8.0...desktop-v1.8.1) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.8.0](https://github.com/okou-ai/okou/compare/desktop-v1.7.0...desktop-v1.8.0) (2026-12-11)
+
+
+### Features
+
+* **desktop:** reorganize menu bar and move preferences into a settings tab ([#55692](https://github.com/okou-ai/okou/issues/55692)) ([b9da095](https://github.com/okou-ai/okou/commit/b9da095adf1b177e6a65326a6cb7a8b86b4c3261))
+
+## [1.7.0](https://github.com/okou-ai/okou/compare/desktop-v1.6.0...desktop-v1.7.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+## [1.6.0](https://github.com/okou-ai/okou/compare/desktop-v1.5.0...desktop-v1.6.0) (2026-12-11)
+
+
+### Features
+
+* add remote direct pipe wake and directories over pipe (release 1) ([#55631](https://github.com/okou-ai/okou/issues/55631)) ([c15804d](https://github.com/okou-ai/okou/commit/c15804d4daf619da7422f163c9642ee9a22844ef))
+
 ## [1.5.0](https://github.com/okou-ai/okou/compare/desktop-v1.4.0...desktop-v1.5.0) (2026-12-11)
 
 

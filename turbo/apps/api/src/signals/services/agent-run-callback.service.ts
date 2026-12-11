@@ -1,9 +1,14 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
 import { settle } from "../utils";
+import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
 import { handleChatTerminalRun$ } from "./internal-chat-run-callback.service";
 import { settleWorkflowAutomationRun$ } from "./workflow-automation-run-callback.service";
 
@@ -14,6 +19,7 @@ interface DispatchRunCallbacksInput {
   readonly status?: "completed" | "failed";
   readonly skipChatCallback?: boolean;
   readonly settleWorkflowAutomation?: boolean;
+  readonly runSnapshot?: TerminalRunCallbackSnapshot;
 }
 
 const loadRunTerminalStatus$ = command(
@@ -22,16 +28,31 @@ const loadRunTerminalStatus$ = command(
     runId: string,
     signal: AbortSignal,
   ): Promise<"completed" | "failed" | null> => {
-    const [run] = await get(db$)
-      .select({ status: agentRuns.status })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, runId))
+    const db = get(db$);
+    const [active] = await db
+      .select({ status: activeAgentRuns.status })
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.runId, runId))
       .limit(1);
     signal.throwIfAborted();
-    if (!run) {
+    if (active) {
+      return active.status === "completed" ? "completed" : "failed";
+    }
+    const [terminal] = await db
+      .select({ eventType: chatEvents.eventType })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.runId, runId),
+          chatEventTerminalPredicate(chatEvents.eventType),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!terminal) {
       return null;
     }
-    return run.status === "completed" ? "completed" : "failed";
+    return terminal.eventType === "run.completed" ? "completed" : "failed";
   },
 );
 
@@ -43,11 +64,17 @@ export const dispatchRunCallbacks$ = command(
       status,
       skipChatCallback,
       settleWorkflowAutomation = true,
+      runSnapshot,
     }: DispatchRunCallbacksInput,
     signal: AbortSignal,
   ): Promise<void> => {
     const resolvedStatus =
-      status ?? (await set(loadRunTerminalStatus$, runId, signal));
+      status ??
+      (runSnapshot
+        ? runSnapshot.status === "completed"
+          ? "completed"
+          : "failed"
+        : await set(loadRunTerminalStatus$, runId, signal));
     signal.throwIfAborted();
     if (!resolvedStatus) {
       return;
@@ -55,7 +82,15 @@ export const dispatchRunCallbacks$ = command(
 
     if (!skipChatCallback) {
       const chatResult = await settle(
-        set(handleChatTerminalRun$, { runId, status: resolvedStatus }, signal),
+        set(
+          handleChatTerminalRun$,
+          {
+            runId,
+            status: resolvedStatus,
+            ...(runSnapshot ? { runSnapshot } : {}),
+          },
+          signal,
+        ),
       );
       signal.throwIfAborted();
       if (!chatResult.ok) {
@@ -70,7 +105,13 @@ export const dispatchRunCallbacks$ = command(
       const automationResult = await settle(
         set(
           settleWorkflowAutomationRun$,
-          { runId, status: resolvedStatus },
+          {
+            runId,
+            status: resolvedStatus,
+            ...(runSnapshot
+              ? { failureReason: runSnapshot.failureReason }
+              : {}),
+          },
           signal,
         ),
       );

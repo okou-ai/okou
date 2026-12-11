@@ -337,8 +337,14 @@ class ProductTests(unittest.TestCase):
             check=check,
         )
 
-    def test_transfers_executable_products_across_runner_image_versions(self):
-        self.command("unpack", self.dst, check=True, ImageVersion="20261123.0387.2")
+    def test_transfers_executable_products_across_runner_images_and_macos_builds(self):
+        self.command(
+            "unpack",
+            self.dst,
+            check=True,
+            ImageVersion="20261207.0423.1",
+            TEST_MACOS_BUILD="26B131",
+        )
         products = self.dst / "okou-ios-ci/DerivedData/Build/Products"
         self.assertEqual(
             (products / "Okou.xctestrun").read_text(), "test specification"
@@ -353,7 +359,6 @@ class ProductTests(unittest.TestCase):
             {"GITHUB_RUN_ATTEMPT": "2"},
             {"GITHUB_SHA": "other"},
             {"ImageOS": "other"},
-            {"TEST_MACOS_BUILD": "other"},
         ]:
             with self.subTest(env=env):
                 self.assertNotEqual(

@@ -62,12 +62,19 @@ inflation policy or available-memory threshold that a workload must cross
 before regaining its configured capacity.
 
 This can increase active Firecracker RSS, particularly for file-cache-heavy
-workloads. Admission still accounts for profile memory and applies
+workloads. Foreground Run admission accounts for profile memory and applies
 `concurrency_factor`; it does not measure RSS or reserve host memory overhead.
 Overcommit therefore has no worst-case resident-memory safety guarantee.
 Size concurrency against the full active profile working set plus host/Runner
 overhead, and measure host headroom and parked residency as well as latency.
 Free-page reporting and parked reclamation are not substitutes for that budget.
+
+Ephemeral tasks have their own `max_concurrent_ephemeral` slots. Before creating
+a Guest, each task reads host `MemAvailable` and requires enough for the default
+profile plus the largest configured foreground profile. Insufficient or unknown
+availability returns HTTP 429. The reading reflects host memory at the time of
+admission. Running and orphaned tasks retain their slots through teardown or
+confirmed absence. Foreground Run capacity and its heartbeat use the Run budget.
 
 Tenant-free sandboxes prepared for the blank pool retain their full profile
 resource budget. Firecracker pauses vCPUs without requesting aggressive idle

@@ -18,6 +18,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
@@ -201,12 +202,14 @@ internal fun ArtifactCatalogBody(
                     rememberArtifactCatalogSkeleton(current, preparing = model == null)
                 }
         BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
-            val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
+            val empty = page?.items?.isEmpty() == true && page.nextCursor == null
+            val bottomPadding = if (empty) workspaceSearchEmptyBottomPadding else 20.dp
+            val viewport = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =
                     Modifier.fillMaxSize().align(Alignment.TopCenter).testTag("artifact_list"),
                 state = position,
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = bottomPadding),
             ) {
                 if (showSkeleton) {
                     val count = 4
@@ -217,7 +220,7 @@ internal fun ArtifactCatalogBody(
                         )
                     }
                 }
-                if (page?.items?.isEmpty() == true && page.nextCursor == null) {
+                if (empty) {
                     item {
                         ArtifactEmpty(
                             viewport,

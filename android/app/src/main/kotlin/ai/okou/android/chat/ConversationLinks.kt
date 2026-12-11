@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.R
 import ai.okou.android.artifacts.messageArtifactLink
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
+import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -73,7 +75,7 @@ internal class ConversationLinkPosition(
 )
 
 private val chatLinkPath =
-    Regex("/chats/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?")
+    Regex("/chats/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?")
 private val appWebOrigin = BuildConfig.WEB_ORIGIN.toHttpUrl()
 
 internal fun conversationLink(value: String): ConversationLink? =
@@ -105,7 +107,7 @@ internal fun conversationLink(
                 ?.substringAfter('-')
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { MessageLinkAnchor(it, isRun) }
-        return ConversationLink.Chat(threadId, anchor)
+        return ConversationLink.Chat(threadId.lowercase(Locale.ROOT), anchor)
     }
     return ConversationLink.Web(url, parsed.hasParentTraversal)
 }
@@ -194,6 +196,45 @@ internal fun ConversationLinkText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
 ) {
+    val formulas =
+        remember(text) { text.getStringAnnotations(ConversationMathAnnotation, 0, text.length) }
+    if (formulas.isEmpty()) {
+        ConversationFormattedText(text, style, key, actions, modifier, alignment)
+        return
+    }
+    val ink = mathInk(style)
+    val requests =
+        remember(formulas, ink) {
+            formulas.associateWith { MathRenderRequest(it.item, false, ink) }
+        }
+    val drawings = rememberMathRenderings(remember(requests) { requests.values.toSet() })
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier, propagateMinConstraints = true) {
+        val fontSizePx = mathTextSizePx(style)
+        val maxWidthPx = constraints.maxWidth.coerceAtLeast(1).toFloat()
+        val inline =
+            remember(requests, drawings, fontSizePx, maxWidthPx, density) {
+                buildMap {
+                    for ((range, request) in requests) {
+                        val drawing = drawings[request] ?: continue
+                        put(range, inlineMathContent(drawing, fontSizePx, maxWidthPx, density))
+                    }
+                }
+            }
+        ConversationFormattedText(text, style, key, actions, alignment = alignment, math = inline)
+    }
+}
+
+@Composable
+private fun ConversationFormattedText(
+    text: AnnotatedString,
+    style: TextStyle,
+    key: String,
+    actions: ConversationLinkActions?,
+    modifier: Modifier = Modifier,
+    alignment: TextAlign? = null,
+    math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
+) {
     val parsedLinks =
         remember(text, actions != null) {
             if (actions == null) emptyList()
@@ -208,7 +249,7 @@ internal fun ConversationLinkText(
         else parsedLinks
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
-    if (links.isEmpty() && colors.isEmpty()) {
+    if (links.isEmpty() && colors.isEmpty() && math.isEmpty()) {
         Text(text, modifier, style = style, textAlign = alignment)
         return
     }
@@ -216,22 +257,45 @@ internal fun ConversationLinkText(
     val focusFill = onSurface.copy(alpha = 0.16f)
     val focus = if (links.isNotEmpty()) remember { FocusRequester() } else null
     val latestActions = rememberUpdatedState(actions)
+    val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(text, links, colors, onSurface, key, focus) {
+        remember(text, links, colors, mathRanges, onSurface, key, focus) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
-                fun appendProse(end: Int) {
-                    while (swatch < colors.size && colors[swatch].end <= end) {
-                        val range = colors[swatch++]
-                        append(text.subSequence(start, range.end))
-                        appendInlineContent(range.item, "\u2060")
-                        start = range.end
+                var formula = 0
+                fun appendSegments(end: Int, insideLink: Boolean = false) {
+                    fun appendSlice(from: Int, to: Int) {
+                        if (from == to) return
+                        append(
+                            if (insideLink) linkLabelWithCombinedDecorations(text, from, to)
+                            else text.subSequence(from, to),
+                        )
                     }
-                    append(text.subSequence(start, end))
+                    while (start < end) {
+                        val color =
+                            colors.getOrNull(swatch)?.takeIf { !insideLink && it.end <= end }
+                        val mathRange = mathRanges.getOrNull(formula)?.takeIf { it.end <= end }
+                        if (mathRange != null && (color == null || mathRange.start < color.start)) {
+                            appendSlice(start, mathRange.start)
+                            appendInlineContent(
+                                mathInlineId(mathRange),
+                                text.text.substring(mathRange.start, mathRange.end),
+                            )
+                            start = mathRange.end
+                            formula++
+                        } else if (color != null) {
+                            appendSlice(start, color.end)
+                            appendInlineContent(color.item, "\u2060")
+                            start = color.end
+                            swatch++
+                        } else break
+                    }
+                    appendSlice(start, end)
+                    start = end
                 }
                 for ((range, link) in links) {
-                    appendProse(range.start)
+                    appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
                     val opensInApp = chat || messageArtifactLink(range.item) != null
                     val struckThrough =
@@ -268,11 +332,10 @@ internal fun ConversationLinkText(
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
-                        append(linkLabelWithCombinedDecorations(text, range.start, range.end))
+                        appendSegments(range.end, insideLink = true)
                     }
-                    start = range.end
                 }
-                appendProse(text.length)
+                appendSegments(text.length)
             }
         }
     val density = LocalDensity.current
@@ -308,8 +371,18 @@ internal fun ConversationLinkText(
                 }
             }
         }
+    val inlineContent =
+        remember(icons, math) {
+            if (math.isEmpty()) icons else icons + math.mapKeys { mathInlineId(it.key) }
+        }
     if (focus == null || actions == null) {
-        Text(rendered, modifier, style = style, textAlign = alignment, inlineContent = icons)
+        Text(
+            rendered,
+            modifier,
+            style = style,
+            textAlign = alignment,
+            inlineContent = inlineContent,
+        )
         return
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
@@ -351,10 +424,12 @@ internal fun ConversationLinkText(
         },
         style = style,
         textAlign = alignment,
-        inlineContent = icons,
+        inlineContent = inlineContent,
         onTextLayout = { layout = it },
     )
 }
+
+private fun mathInlineId(range: AnnotatedString.Range<String>): String = "math/" + range.start
 
 private val CombinedLinkStrikeDecoration =
     TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))

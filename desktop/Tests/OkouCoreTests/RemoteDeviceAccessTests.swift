@@ -48,6 +48,13 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(expired.phase(at: now), .off)
     XCTAssertNil(expired.menuBarTitle(at: now))
     XCTAssertEqual(expired.menuItemTitle(at: now), "Access off")
+
+    let hour = RemoteDeviceAccessOption.hours1
+    XCTAssertEqual(hour.menuActionTitle(currentlyOpen: false), "Allow for 1h")
+    XCTAssertEqual(hour.menuActionTitle(currentlyOpen: true), "Extend to 1h")
+    let revoke = RemoteDeviceAccessOption.off
+    XCTAssertEqual(revoke.menuActionTitle(currentlyOpen: true), "Ask next time")
+    XCTAssertEqual(revoke.shortLabel, "Ask next time")
   }
 
   func testNextRefreshDelayAdvancesToEachBoundaryAndExpiry() throws {

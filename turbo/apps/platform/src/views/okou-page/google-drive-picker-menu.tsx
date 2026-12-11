@@ -7,11 +7,10 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerAddMenuItem } from "./composer-add-menu.tsx";
@@ -19,16 +18,12 @@ import { useConnectorAccountLabel } from "./components/settings/use-connector-ac
 
 export function useGoogleDrivePickerMenuItem(
   signals: ComposerSignals,
-): ComposerAddMenuItem | null {
+): ComposerAddMenuItem {
   const { t } = useTranslation();
   const accountLabel = useConnectorAccountLabel();
-  const enabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
   const choice = useGet(signals.googleDrivePicker.accountChoice$);
   const choose = useSet(signals.googleDrivePicker.choose$);
   const signal = useGet(pageSignal$);
-  if (!enabled) {
-    return null;
-  }
   const row = {
     id: "google-drive-picker",
     Icon: BrandGoogleDrive,

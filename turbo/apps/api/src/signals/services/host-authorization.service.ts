@@ -25,7 +25,6 @@ import {
 import { sshCredentials } from "@okouai/db/schema/ssh-credential";
 import { chatThreadSshAccessOverrides } from "@okouai/db/schema/chat-thread-ssh-access-override";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
@@ -141,7 +140,6 @@ const readHostAuthorizationContext$ = command(
         dependenciesAllowed: sql`${dependenciesAllowed}`.mapWith(
           pgBooleanDecoder,
         ),
-        sourceRunStatus: agentRuns.status,
         enabled:
           sql`coalesce(${overrides.enabled}, ${hosts.defaultEnabledForChats})`.mapWith(
             pgBooleanDecoder,
@@ -156,12 +154,6 @@ const readHostAuthorizationContext$ = command(
                 eq(chatEvents.chatThreadId, requests.chatThreadId),
               ),
             ),
-        ).mapWith(pgBooleanDecoder),
-        busy: exists(
-          q
-            .select({ id: activeAgentRuns.runId })
-            .from(activeAgentRuns)
-            .where(eq(activeAgentRuns.chatThreadId, requests.chatThreadId)),
         ).mapWith(pgBooleanDecoder),
       })
       .from(requests)
@@ -179,15 +171,6 @@ const readHostAuthorizationContext$ = command(
         and(
           eq(overrides.chatThreadId, chatThreads.id),
           eq(overrides.connectionId, hosts.id),
-        ),
-      )
-      .leftJoin(
-        agentRuns,
-        and(
-          eq(agentRuns.id, requests.requestedByRunId),
-          eq(agentRuns.chatThreadId, chatThreads.id),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.orgId, owner.orgId),
         ),
       )
       .where(
@@ -231,19 +214,6 @@ function approvalBlocker(
   }
   if (status !== "pending") {
     return null;
-  }
-  if (context.sourceRunStatus === null) {
-    return "run_unavailable";
-  }
-  if (
-    !["completed", "failed", "cancelled", "timeout"].includes(
-      context.sourceRunStatus,
-    )
-  ) {
-    return "run_active";
-  }
-  if (context.busy) {
-    return "chat_busy";
   }
   if (!permissionsAllowed) {
     return "permissions_required";
@@ -363,12 +333,12 @@ export const createHostAuthorization$ = command(
     const source = db
       .select({
         id: sql`${randomUUID()}::uuid`.mapWith(sshAuthorizations.id).as("id"),
-        orgId: agentRuns.orgId,
-        userId: agentRuns.userId,
+        orgId: activeAgentRuns.orgId,
+        userId: activeAgentRuns.userId,
         chatThreadId: chatThreads.id,
         connectionId: hosts.id,
         generation: hosts.generation,
-        requestedByRunId: agentRuns.id,
+        requestedByRunId: activeAgentRuns.runId,
         reason: sql`${args.reason}`
           .mapWith(sshAuthorizations.reason)
           .as("reason"),
@@ -391,11 +361,11 @@ export const createHostAuthorization$ = command(
           .mapWith(sshAuthorizations.createdAt)
           .as("created_at"),
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
           eq(chatThreads.userId, args.userId),
           eq(chatThreads.orgId, args.orgId),
         ),
@@ -411,11 +381,11 @@ export const createHostAuthorization$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.triggerSource, "web"),
-          inArray(agentRuns.status, ["pending", "running"]),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.triggerSource, "web"),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
         ),
       );
     const [created] = await db
@@ -480,33 +450,6 @@ export const decideHostAuthorization$ = command(
           ),
         ),
     );
-    const runEnded = exists(
-      q
-        .select({ id: agentRuns.id })
-        .from(agentRuns)
-        .where(
-          and(
-            eq(agentRuns.id, row.requestedByRunId),
-            eq(agentRuns.orgId, owner.orgId),
-            eq(agentRuns.userId, owner.userId),
-            eq(agentRuns.chatThreadId, row.chatThreadId),
-            inArray(agentRuns.status, [
-              "completed",
-              "failed",
-              "cancelled",
-              "timeout",
-            ]),
-          ),
-        ),
-    );
-    const idle = not(
-      exists(
-        q
-          .select({ id: activeAgentRuns.runId })
-          .from(activeAgentRuns)
-          .where(eq(activeAgentRuns.chatThreadId, row.chatThreadId)),
-      ),
-    );
     // Validate the reviewed generation at the write boundary too. A conditional
     // identity write serializes this publication with ordinary host edits without
     // changing the host configuration or its generation.
@@ -544,8 +487,6 @@ export const decideHostAuthorization$ = command(
             ? and(
                 gt(requests.requestExpiresAt, nowDate()),
                 sql`EXISTS (SELECT 1 FROM reviewed_remote_authorization_host)`,
-                runEnded,
-                idle,
                 permissionsCondition(owner, row.requiredPermissions, nowDate()),
               )
             : undefined,

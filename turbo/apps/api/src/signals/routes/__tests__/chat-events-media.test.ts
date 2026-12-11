@@ -75,9 +75,6 @@ describe("CHAT-02: composer image model", () => {
     const picked = await waiting.launchedRun();
     const execution = await api.executionInput(picked.runId);
     expect(execution.nativeContinuation.generationRunId).toBe(first.runId);
-    expect(execution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_CHANGED).toBe(
-      "1",
-    );
     expect(execution.appendSystemPrompt).toContain(
       "printenv OKOU_RUN_IMAGE_MODEL",
     );
@@ -106,85 +103,5 @@ describe("CHAT-02: composer image model", () => {
     expect(response.status).toBe(502);
     expect(ideogramCalls).toBe(1);
     await cancelChatRun(actor, picked.runId);
-  }, 90_000);
-
-  it("only marks a resumed Codex run when the effective image model changes", async () => {
-    const { actor } = await entitledChatActor();
-    if (!actor.orgId) {
-      throw new Error("An image model selection requires a workspace");
-    }
-    await connectSubscriptionPiModel(actor);
-    await api.updateUserModelPreference(actor, "gpt-6-astra");
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId: actor.orgId },
-      { [FeatureSwitchKey.ComposerImageModelPicker]: true },
-    );
-    const sessionId = "0193abcd-ef01-7234-89ab-cdef01234567";
-    const first = await sendChatRun(actor, {
-      prompt: "Generate a lighthouse image.",
-    });
-    const firstExecution = await api.executionInput(first.runId);
-    expect(firstExecution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-      "gpt-image-2",
-    );
-    expect(
-      firstExecution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_CHANGED,
-    ).toBeUndefined();
-    await completeChatRunOk(
-      first.runId,
-      { authorization: `Bearer ${firstExecution.sandboxToken}` },
-      {
-        cliAgentType: "codex",
-        cliAgentSessionId: sessionId,
-      },
-    );
-    await flushWaitUntilForTest();
-
-    const text = "Generate a second lighthouse image.";
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: text,
-      userMessage: {
-        version: 1,
-        parts: [{ type: "text", text }, imageModelContextPart("ideogram/v4")],
-      },
-    });
-    const secondExecution = await api.executionInput(second.runId);
-    expect(secondExecution.nativeContinuation.generationRunId).toBe(
-      first.runId,
-    );
-    expect(secondExecution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-      "ideogram-4",
-    );
-    expect(
-      secondExecution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_CHANGED,
-    ).toBe("1");
-    await completeChatRunOk(
-      second.runId,
-      { authorization: `Bearer ${secondExecution.sandboxToken}` },
-      {
-        cliAgentType: "codex",
-        cliAgentSessionId: sessionId,
-      },
-    );
-    await flushWaitUntilForTest();
-
-    await chat.updateUserModelPreference(actor, "gpt-6-astra", "ideogram/v4");
-    const third = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "Generate another lighthouse image.",
-    });
-    const thirdExecution = await api.executionInput(third.runId);
-    expect(thirdExecution.nativeContinuation.generationRunId).toBe(
-      second.runId,
-    );
-    expect(thirdExecution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-      "ideogram-4",
-    );
-    expect(
-      thirdExecution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_CHANGED,
-    ).toBeUndefined();
-    await cancelChatRun(actor, third.runId);
   }, 90_000);
 });

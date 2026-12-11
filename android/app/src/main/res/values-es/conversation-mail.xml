@@ -53,4 +53,11 @@
     <string name="mail_review_batch_page">Página %1$d de %2$d</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">Tu proveedor de correo no ha podido enviar este correo en este momento. Inténtalo de nuevo más tarde.</string>
+    <string name="mail_review_dialer_unavailable">No se pudo abrir una aplicación de teléfono.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="one">%d en cola</item>
+        <item quantity="many">%d en cola</item>
+        <item quantity="other">%d en cola</item>
+    </plurals>
 </resources>

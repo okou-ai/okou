@@ -588,6 +588,17 @@
       "rationale": "The presentation preview adapter normalizes generated HTML in its isolated document.",
       "upstream": "generated presentation HTML document",
       "removal": "Remove when generated presentation HTML exposes a stable attribute-only styling contract."
+    },
+    {
+      "file": "apps/platform/src/lib/markdown/html-preview.ts",
+      "kind": "third-party-dom-adapter",
+      "syntax": "html-style-markup",
+      "fingerprint": "52d6f950b7bdcee214bf5013d21100ad601fdb3e1a77501ef3693212a911d180",
+      "preview": "`<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"${csp}\"><style>@la",
+      "owner": "frontend-platform",
+      "rationale": "Preserve sanitized report-author CSS inside isolated preview and export documents, never the application shell.",
+      "upstream": "author-owned html-preview Markdown blocks",
+      "removal": "Remove when HTML report blocks no longer require an isolated document styling adapter."
     }
   ],
   "classDependencies": [

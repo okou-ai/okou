@@ -2,7 +2,7 @@ import { resetProjectUi$ } from "../projects/project-ui.ts";
 import {
   loadMarketingHandoff$,
   createMarketingHandoffDraft$,
-  finishMarketingHandoff$,
+  finishLegacyPrompt$,
 } from "../prompt-page/marketing-handoff.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -67,7 +67,7 @@ const restoreMarketingWorkspaceDraft$ = command(
     signal.throwIfAborted();
     await set(workspaceDraft.queueDraftSync$, signal);
     signal.throwIfAborted();
-    set(finishMarketingHandoff$, handoff);
+    set(finishLegacyPrompt$, handoff);
     const next = new URLSearchParams(params);
     next.delete("handoff");
     set(updateSearchParams$, next);

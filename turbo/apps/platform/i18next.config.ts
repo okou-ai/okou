@@ -34,6 +34,8 @@ export default defineConfig({
       "hostAuthorization.blocked.*",
       // VNC settings select one allow-listed connection failure at runtime.
       "vnc.connectionStatus.reasons.*",
+      // Bounce notices select the contract-defined delivery failure at runtime.
+      "chat.mail.bounceReason.*",
       "activity.network.details.*",
       // Document purposes are selected from the shared catalog at runtime.
       "documentTemplates.categories.*",

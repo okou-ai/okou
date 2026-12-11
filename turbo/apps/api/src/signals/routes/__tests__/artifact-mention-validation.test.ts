@@ -2,19 +2,16 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { projectRoutes } from "../projects";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -48,24 +45,6 @@ async function project(actor: ApiTestUser, name: string) {
       [201],
     )
   ).body;
-}
-
-async function setEnabled(
-  actor: ApiTestUser,
-  enabled: boolean,
-  key = FeatureSwitchKey.ProjectArtifactMentions,
-) {
-  await accept(
-    setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    ).update({
-      headers: fixture.sessionHeaders(actor),
-      body: {
-        switches: { [key]: enabled },
-      },
-    }),
-    [200],
-  );
 }
 
 function mention(artifactId: string, titleSnapshot = "Captured report") {
@@ -131,7 +110,6 @@ async function resource() {
   const { actor } = await fixture.entitledNativeChatActor({
     userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
   });
-  await setEnabled(actor, true);
   const current = await project(actor, "Research");
   const sourceThread = await fixture.chat.createThread(actor, {
     projectId: current.id,
@@ -163,7 +141,6 @@ async function deleteResource(actor: ApiTestUser, artifactId: string) {
 
 test("offers a standalone Library reference and resolves it for the new chat only while authorized", async () => {
   const { actor } = await fixture.entitledNativeChatActor();
-  await setEnabled(actor, true, FeatureSwitchKey.ArtifactLibrary);
   const source = await fixture.chat.createThread(actor, {});
   const { artifactId, fileId } = await report(actor, source.id);
   const headers = fixture.sessionHeaders(actor);
@@ -321,7 +298,6 @@ describe("Project artifact reference send and materialization", () => {
             ? { orgId: actor.orgId }
             : { userId: actor.userId },
         );
-        await setEnabled(actor, true);
         const own = await project(actor, "Private elsewhere");
         destinationId = (
           await fixture.chat.createThread(actor, { projectId: own.id })
@@ -390,7 +366,6 @@ describe("Project artifact reference send and materialization", () => {
       },
       [201],
     );
-    await setEnabled(item.actor, false);
     const delivered = await fixture.api.nextSteerableInput(
       execution.sandboxToken,
       active.runId,
@@ -454,7 +429,7 @@ describe("Project artifact reference send and materialization", () => {
     },
   );
 
-  it("gates new writes but retains persisted active readers when disabled and reports later deletion without a URL", async () => {
+  it("reports later deletion of a persisted active reference without a URL", async () => {
     const item = await resource();
     const active = await fixture.sendChatRun(item.actor, {
       threadId: item.destinationId,
@@ -471,17 +446,6 @@ describe("Project artifact reference send and materialization", () => {
         userMessage: document(item.artifactId),
       },
       [201],
-    );
-    await setEnabled(item.actor, false);
-    await setEnabled(item.actor, false, FeatureSwitchKey.ArtifactLibrary);
-    await fixture.chat.requestSendEvent(
-      item.actor,
-      {
-        threadId: item.destinationId,
-        prompt: "New reference while off",
-        userMessage: document(item.artifactId),
-      },
-      [403],
     );
     await deleteResource(item.actor, item.artifactId);
     const delivered = await fixture.api.nextSteerableInput(

@@ -84,6 +84,10 @@ const completeMultipartInner$ = command(
           contentType: completed.contentType,
           size: completed.size,
           runId: "runId" in auth ? auth.runId : undefined,
+          chatThreadId:
+            "chatThreadId" in auth
+              ? (auth.chatThreadId ?? undefined)
+              : undefined,
         },
         signal,
       );

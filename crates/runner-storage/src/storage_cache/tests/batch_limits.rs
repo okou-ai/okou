@@ -411,3 +411,92 @@ async fn retaining_warm_archives_keeps_sub_mib_and_multi_batch_and_flushes_over_
         decoded.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn ordered_payload_len_matches_vectored_encoding_and_bounds() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let decoded = decoded::DecodedCache::new(home.clone());
+    let sandbox = MockSandbox::new("ordered-len");
+    let mut telemetry = new_telemetry();
+    let archive_bytes = vec![0x33; 1024 * 1024];
+    write_cached_archive(&home, "ord-archive", "v1", &archive_bytes);
+    let mut plan = plan_from_entries(
+        vec![storage_entry(
+            "/home/user/ord-archive".into(),
+            "https://r2.example.com/ord-archive.tar.gz".into(),
+            "ord-archive",
+            "v1",
+        )],
+        Vec::new(),
+        None,
+    );
+    let (deferred, pending) = populate_cache_retaining_warm_archives(
+        &mut plan,
+        &sandbox,
+        &home,
+        &mut telemetry,
+        None,
+        &decoded,
+    )
+    .await
+    .unwrap();
+    drop(deferred);
+
+    let file = guest_contracts::storage_files::StorageFile {
+        path: "hello.txt".into(),
+        content: vec![0x5a; 4096],
+        mode: 0o644,
+        mtime: 1234,
+    };
+    let prepared = guest_contracts::storage_files::PreparedInput::new(
+        b"{}".to_vec(),
+        vec![("/home/user/decoded", std::slice::from_ref(&file))],
+    )
+    .unwrap();
+    let manifest = b"{}";
+    let encoded = pending.inline_ordered_input(manifest, &prepared).unwrap();
+    assert_eq!(
+        PendingGuestArchives::default().ordered_payload_len(manifest.len(), &prepared),
+        None
+    );
+    assert_eq!(
+        pending.ordered_payload_len(manifest.len(), &prepared),
+        Some(encoded.payload_len())
+    );
+    assert_eq!(
+        pending.ordered_payload_len(
+            guest_contracts::storage_files::MAX_MANIFEST_BYTES + 1,
+            &prepared
+        ),
+        None
+    );
+
+    // 14 MiB decoded + 1 MiB archive + framing exceeds the 15 MiB ordered-pair cap.
+    let large_files: Vec<_> = (0..56)
+        .map(|index| guest_contracts::storage_files::StorageFile {
+            path: format!("chunk-{index}.bin"),
+            content: vec![0x5a; 256 * 1024],
+            mode: 0o644,
+            mtime: 1234,
+        })
+        .collect();
+    let large_groups = vec![
+        ("/home/user/large-0", &large_files[..28]),
+        ("/home/user/large-1", &large_files[28..]),
+    ];
+    let large_prepared =
+        guest_contracts::storage_files::PreparedInput::new(b"{}".to_vec(), large_groups).unwrap();
+    assert_eq!(
+        pending.ordered_payload_len(manifest.len(), &large_prepared),
+        None
+    );
+    assert!(
+        pending
+            .inline_ordered_input(manifest, &large_prepared)
+            .is_none()
+    );
+
+    pending.finish_without_staging(&mut telemetry);
+    decoded.shutdown().await;
+}

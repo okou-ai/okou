@@ -105,11 +105,9 @@ final class PipeHostManagerTests: XCTestCase {
     })
     let executor = CommandExecutor(pipeHosts: manager)
 
-    // Before shell is enabled, only directories.list and directories.pipe are advertised.
+    // Before shell is enabled, only directories.pipe is advertised.
     let beforeShell = await executor.supportedCapabilities()
-    XCTAssertTrue(beforeShell.contains("directories.list"))
-    XCTAssertTrue(beforeShell.contains(PipeHostManager.directoriesPipeCapability))
-    XCTAssertFalse(beforeShell.contains(PipeHostManager.pipeDirectCapability))
+    XCTAssertEqual(beforeShell, [PipeHostManager.directoriesPipeCapability])
 
     // Remote pipe wake fails closed while shell is disabled.
     let blockedRemote = await executor.handlePipeWake(
@@ -152,8 +150,13 @@ final class PipeHostManagerTests: XCTestCase {
     XCTAssertEqual(recorder.handles[1].terminateCalls, 1)
     XCTAssertEqual(recorder.handles[2].terminateCalls, 1)
 
-    // Retiring sessions (accessRevoked / stop) terminates all remaining pipes.
-    await executor.retireShellSessions(reason: "access_revoked")
+    // Terminating active pipes (accessRevoked / stop) terminates all remaining pipes.
+    await executor.terminateActivePipes()
     XCTAssertEqual(recorder.handles[0].terminateCalls, 1)
+  }
+
+  func testRaiseOpenFileLimitSucceeds() throws {
+    let raised = try XCTUnwrap(CommandExecutor.raiseOpenFileLimit())
+    XCTAssertGreaterThanOrEqual(raised, 256)
   }
 }

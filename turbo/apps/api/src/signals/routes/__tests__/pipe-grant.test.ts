@@ -1,4 +1,4 @@
-import { createHmac, hkdfSync, randomUUID } from "node:crypto";
+import { createHmac, hkdfSync } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
@@ -67,7 +67,7 @@ describe("Desktop Shell pipe relay grant route", () => {
               const cancelResponse = await runs.requestCancelRun(
                 member,
                 runId,
-                [200, 400],
+                [200, 404],
               );
               if (cancelResponse.status === 200) {
                 await webhooks.requestAgentComplete(
@@ -204,21 +204,24 @@ describe("Desktop Shell pipe relay grant route", () => {
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteDevices]: true,
     });
-    const shellPermissionId = randomUUID();
-    const onlineHost = await hosts.start(
+    const unsupportedHost = await hosts.start(
       member,
       (fn) => {
         return fn();
       },
       {
-        hostName: "Pipe Target Mac",
-        supportedCapabilities: [
-          "shell.cmd",
-          "shell.list",
-          "shell.status",
-          "shell.close",
-          `shell.permission:${shellPermissionId}`,
-        ],
+        hostName: "No Direct Pipe Mac",
+        supportedCapabilities: ["directories.pipe"],
+      },
+    );
+    const directHost = await hosts.start(
+      member,
+      (fn) => {
+        return fn();
+      },
+      {
+        hostName: "Direct Pipe Mac",
+        supportedCapabilities: ["pipe.direct", "directories.pipe"],
       },
     );
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
@@ -228,16 +231,19 @@ describe("Desktop Shell pipe relay grant route", () => {
       }),
       [200],
     );
-    const hostDevice = devicesList.body.devices.find((device) => {
-      return device.connections.some((channel) => {
-        return channel.id === onlineHost.hostId;
+    const findDevice = (hostId: string) => {
+      const device = devicesList.body.devices.find((candidate) => {
+        return candidate.connections.some((channel) => {
+          return channel.id === hostId;
+        });
       });
-    });
-    if (!hostDevice) {
-      throw new Error(
-        "Expected online host device in remote devices directory",
-      );
-    }
+      if (!device) {
+        throw new Error(`Expected host device ${hostId} in remote devices`);
+      }
+      return device;
+    };
+    const unsupportedDevice = findDevice(unsupportedHost.hostId);
+    const directDevice = findDevice(directHost.hostId);
 
     const authorizedLaunch = await chatFixture.sendChatRun(member, {
       prompt: "Forward a Desktop port",
@@ -250,7 +256,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${authorizedExec.sandboxToken}` },
-        body: { hostId: onlineHost.hostId, port: TEST_PORT },
+        body: { hostId: directHost.hostId, port: TEST_PORT },
       }),
       [403],
     );
@@ -263,32 +269,56 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${authorizedToken}` },
-        body: { hostId: onlineHost.hostId, port: TEST_PORT },
+        body: { hostId: directHost.hostId, port: TEST_PORT },
       }),
       [403],
     );
 
-    // Grant access to the Remote Device -> pipe grant succeeds with role- and port-bound HMACs.
+    // Grant access to both devices.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: hostDevice.id },
-        body: { mode: "always" },
-      }),
-      [200],
-    );
+    await Promise.all([
+      accept(
+        remoteDevices.setAccess({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { deviceId: unsupportedDevice.id },
+          body: { mode: "always" },
+        }),
+        [200],
+      ),
+      accept(
+        remoteDevices.setAccess({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { deviceId: directDevice.id },
+          body: { mode: "always" },
+        }),
+        [200],
+      ),
+    ]);
 
+    // A host without pipe.direct is rejected with 409 and receives no pipeWake.
+    await accept(
+      client.createPipe({
+        headers: { authorization: `Bearer ${authorizedToken}` },
+        body: { hostId: unsupportedHost.hostId, port: TEST_PORT },
+      }),
+      [409],
+    );
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
+    ).toHaveLength(0);
+
+    // A host advertising pipe.direct receives role- and port-bound HKDF-signed
+    // 1-hour grants and a stateless Ably pipeWake.
     const grantTimeMs = now();
     acceptedTime = grantTimeMs;
-    const request = {
+    const portRequest = {
       headers: { authorization: `Bearer ${authorizedToken}` },
-      body: { hostId: onlineHost.hostId, port: TEST_PORT },
+      body: { hostId: directHost.hostId, port: TEST_PORT },
     };
     const first = await withMockNowForTest(grantTimeMs, () => {
-      return accept(client.createPipe(request), [200]);
+      return accept(client.createPipe(portRequest), [200]);
     });
-    const second = await accept(client.createPipe(request), [200]);
+    const second = await accept(client.createPipe(portRequest), [200]);
 
     expect(first.headers.get("cache-control")).toBe("private, no-store");
     expect(first.body.pipeId).toMatch(/^[A-Za-z0-9_-]{43}$/u);
@@ -324,52 +354,8 @@ describe("Desktop Shell pipe relay grant route", () => {
     expect(first.body.clientSig).toBe(expectedClientSig);
     expect(first.body.hostSig).toBe(expectedHostSig);
     expect(first.body.clientSig).not.toBe(first.body.hostSig);
-    expect(first.body.wakeMode).toBe("legacy");
-    expect(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
-    ).toHaveLength(0);
-
-    // A host advertising pipe.direct receives a stateless Ably pipeWake on
-    // createPipe(mode: "remote") and supports HMAC-verified idempotent wakePipe retries.
-    const directHost = await hosts.start(
-      member,
-      (fn) => {
-        return fn();
-      },
-      {
-        hostName: "Direct Pipe Mac",
-        supportedCapabilities: [
-          "pipe.direct",
-          "directories.pipe",
-          `shell.permission:${shellPermissionId}`,
-        ],
-      },
-    );
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    const directDevices = await accept(
-      remoteDevices.list({
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [200],
-    );
-    const directDevice = directDevices.body.devices.find((device) => {
-      return device.connections.some((channel) => {
-        return channel.id === directHost.hostId;
-      });
-    });
-    if (!directDevice) {
-      throw new Error(
-        "Expected direct host device in remote devices directory",
-      );
-    }
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: directDevice.id },
-        body: { mode: "always" },
-      }),
-      [200],
-    );
+    expect(first.body.wakeMode).toBe("direct");
+    expect(first.body.relayUrl).toBe("wss://pipe.okou.site");
 
     const directGrant = await withMockNowForTest(grantTimeMs, () => {
       return accept(
@@ -445,20 +431,12 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       remoteDevices.setAccess({
         headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: hostDevice.id },
-        body: { mode: "denied" },
-      }),
-      [200],
-    );
-    await accept(client.createPipe(request), [403]);
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
         params: { deviceId: directDevice.id },
         body: { mode: "denied" },
       }),
       [200],
     );
+    await accept(client.createPipe(portRequest), [403]);
     await withMockNowForTest(grantTimeMs, () => {
       return accept(
         client.wakePipe({

@@ -49,4 +49,9 @@
     <string name="mail_review_batch_page">第 %1$d 頁，共 %2$d 頁</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">郵件服務暫時無法寄出這封郵件。請稍後再試。</string>
+    <string name="mail_review_dialer_unavailable">無法開啟電話應用程式。</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="other">%d 封排隊中</item>
+    </plurals>
 </resources>

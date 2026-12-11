@@ -1,7 +1,6 @@
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
 import { elapsedSinceApiStartMs } from "@okouai/api-contracts/contracts/api-start-time";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
@@ -46,40 +45,21 @@ const recordFirstAssistantEventAcknowledgement$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const firstAssistantClaimWhere = and(
-      eq(agentRuns.id, args.runId),
-      isNotNull(agentRuns.apiStartedAt),
-      isNull(agentRuns.firstAssistantEventAcknowledgedAt),
-    );
-    if (!firstAssistantClaimWhere) {
-      throw new Error("First assistant acknowledgement predicate is empty");
-    }
     const acknowledgedAt = new Date(args.acknowledgedAt);
-    const db = set(writeDb$);
-    const claimedRun = db.$with("first_assistant_claimed_run").as(
-      db
-        .update(agentRuns)
-        .set({
-          firstAssistantEventAcknowledgedAt: acknowledgedAt,
-        })
-        .where(firstAssistantClaimWhere)
-        .returning({ id: agentRuns.id, apiStartedAt: agentRuns.apiStartedAt }),
-    );
-    const claimedActive = db.$with("first_assistant_claimed_active").as(
-      db
-        .update(activeAgentRuns)
-        .set({
-          firstAssistantEventAcknowledgedAt: acknowledgedAt,
-        })
-        .from(claimedRun)
-        .where(eq(activeAgentRuns.runId, claimedRun.id))
-        .returning({ runId: activeAgentRuns.runId }),
-    );
-    const [claimed] = await db
-      .with(claimedRun, claimedActive)
-      .select({ id: claimedRun.id, apiStartedAt: claimedRun.apiStartedAt })
-      .from(claimedRun)
-      .leftJoin(claimedActive, eq(claimedActive.runId, claimedRun.id));
+    // The active row alone claims the first acknowledgement.
+    const [claimed] = await set(writeDb$)
+      .update(activeAgentRuns)
+      .set({
+        firstAssistantEventAcknowledgedAt: acknowledgedAt,
+      })
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          isNotNull(activeAgentRuns.apiStartedAt),
+          isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
+        ),
+      )
+      .returning({ apiStartedAt: activeAgentRuns.apiStartedAt });
     signal.throwIfAborted();
     if (!claimed?.apiStartedAt) {
       return;

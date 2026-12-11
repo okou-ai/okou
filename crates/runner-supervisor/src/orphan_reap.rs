@@ -1,6 +1,7 @@
 //! Orphan sandbox reconciliation for `runner start`.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sandbox::SandboxId;
@@ -29,28 +30,44 @@ struct OrphanedActiveRunState {
     retained_budget: Option<crate::resource_budget::BudgetLease>,
 }
 
-/// Capacity stays charged to its physical owner after the request task exits.
+/// The concurrency slot stays with its physical owner after the request task exits.
 pub(crate) struct EphemeralLease {
     pub(crate) sandbox_id: SandboxId,
     pub(crate) task_id: Uuid,
-    pub(crate) _budget: crate::resource_budget::BudgetLease,
     pub(crate) _slot: OwnedSemaphorePermit,
 }
 
 struct EphemeralOrphan {
-    lease: EphemeralLease,
+    lease: Arc<EphemeralLease>,
     sandbox: Option<RetainedSandbox>,
     absent_scans: u8,
 }
 
-#[derive(Default)]
-pub(crate) struct OrphanedEphemeralSandboxes(BTreeMap<SandboxId, EphemeralOrphan>);
+impl EphemeralOrphan {
+    fn may_have_live_vm(&self) -> bool {
+        self.sandbox
+            .as_ref()
+            .is_none_or(|sandbox| !sandbox.is_stopped())
+    }
+}
+
+pub(crate) struct OrphanedEphemeralSandboxes {
+    base_dir: PathBuf,
+    orphans: BTreeMap<SandboxId, EphemeralOrphan>,
+}
 
 impl OrphanedEphemeralSandboxes {
-    pub(crate) fn insert(&mut self, lease: EphemeralLease, sandbox: Option<RetainedSandbox>) {
+    pub(crate) fn new(base_dir: PathBuf) -> Self {
+        Self {
+            base_dir,
+            orphans: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn insert(&mut self, lease: Arc<EphemeralLease>, sandbox: Option<RetainedSandbox>) {
         warn!(task_id = %lease.task_id, sandbox_id = %lease.sandbox_id,
             "retaining ephemeral sandbox capacity after uncertain teardown");
-        self.0.insert(
+        self.orphans.insert(
             lease.sandbox_id,
             EphemeralOrphan {
                 lease,
@@ -61,20 +78,15 @@ impl OrphanedEphemeralSandboxes {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.orphans.is_empty()
     }
 
     pub(crate) fn may_have_live_vms(&self) -> bool {
-        self.0.values().any(|orphan| {
-            orphan
-                .sandbox
-                .as_ref()
-                .is_none_or(|sandbox| !sandbox.is_stopped())
-        })
+        self.orphans.values().any(EphemeralOrphan::may_have_live_vm)
     }
 
-    pub(crate) fn take_ready(&mut self) -> Vec<(EphemeralLease, RetainedSandbox)> {
-        self.0
+    pub(crate) fn take_ready(&mut self) -> Vec<(Arc<EphemeralLease>, RetainedSandbox)> {
+        self.orphans
             .extract_if(.., |_, orphan| {
                 orphan
                     .sandbox
@@ -85,10 +97,40 @@ impl OrphanedEphemeralSandboxes {
             .collect()
     }
 
-    pub(crate) fn take_all(&mut self) -> impl Iterator<Item = (EphemeralLease, RetainedSandbox)> {
-        std::mem::take(&mut self.0)
+    pub(crate) fn take_all(
+        &mut self,
+    ) -> impl Iterator<Item = (Arc<EphemeralLease>, RetainedSandbox)> {
+        std::mem::take(&mut self.orphans)
             .into_values()
             .filter_map(|orphan| orphan.sandbox.map(|sandbox| (orphan.lease, sandbox)))
+    }
+
+    async fn terminate_live_processes(&self, firecrackers: &[process::FirecrackerProcessInfo]) {
+        if firecrackers.is_empty() || !self.may_have_live_vms() {
+            return;
+        }
+        let base_dir = match tokio::fs::canonicalize(&self.base_dir).await {
+            Ok(base_dir) => base_dir,
+            Err(error) => {
+                warn!(%error, "cannot resolve the Runner workspace for ephemeral orphan termination");
+                return;
+            }
+        };
+        for (id, orphan) in &self.orphans {
+            if !orphan.may_have_live_vm() {
+                continue;
+            }
+            let sandbox_id = id.to_string();
+            for firecracker in firecrackers.iter().filter(|firecracker| {
+                firecracker.sandbox_id == sandbox_id
+                    && firecracker.base_dir.as_deref() == Some(base_dir.as_path())
+            }) {
+                if let Err(error) = process::request_firecracker_termination(firecracker).await {
+                    warn!(%error, %sandbox_id, pid = firecracker.pid,
+                        "could not terminate orphaned ephemeral Firecracker");
+                }
+            }
+        }
     }
 
     fn observe_processes(
@@ -97,12 +139,8 @@ impl OrphanedEphemeralSandboxes {
         discovery_incomplete: bool,
         required_absent_scans: u8,
     ) {
-        self.0.retain(|id, orphan| {
-            if orphan
-                .sandbox
-                .as_ref()
-                .is_some_and(RetainedSandbox::is_stopped)
-            {
+        self.orphans.retain(|id, orphan| {
+            if !orphan.may_have_live_vm() {
                 return true;
             }
             if process::firecracker_process_exists_for_sandbox_id(firecrackers, &id.to_string()) {
@@ -375,6 +413,7 @@ async fn reap_orphaned_active_run_records(
     let discovery_incomplete_for_current_runner =
         !proc_scan_complete || identity_incomplete_for_current_runner;
     if let Some(ephemeral) = ephemeral {
+        ephemeral.terminate_live_processes(firecrackers).await;
         ephemeral.observe_processes(
             firecrackers,
             discovery_incomplete_for_current_runner,

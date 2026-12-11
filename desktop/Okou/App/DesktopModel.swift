@@ -8,6 +8,7 @@ import OkouCore
 enum WindowMode: Int, CaseIterable {
   case status = 0
   case logs = 1
+  case settings = 2
 }
 
 struct DesktopConfiguration: Decodable {
@@ -37,6 +38,7 @@ final class DesktopModel: ObservableObject {
   @Published var upgradePhase: DesktopUpgradePhase = .checking
   @Published var compatibilityChecking = false
   var requestRequiredUpdate: (() -> Void)?
+  var checkForUpdates: (() -> Void)?
   private var compatibilityTask: Task<Void, Never>?
   private var drainTask: Task<Void, Never>?
   private var compatibilityRevision = 0
@@ -57,13 +59,10 @@ final class DesktopModel: ObservableObject {
   private var accessTickerTask: Task<Void, Never>?
   @Published var error: String?
   @Published var busy = false
-  @Published var developerToolsAvailable = false
-  @Published var developerToolsEnabled = false
   @Published var shellEnabled = false
-  @Published var shellSessionCount = 0
   private var shellPolicyRevision = 0
   @Published var keepAwake = false
-  @Published var floatingPreviewEnabled = true
+  @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
   @Published var windowMode: WindowMode = .status
   @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
@@ -100,9 +99,7 @@ final class DesktopModel: ObservableObject {
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
   var accessPhase: RemoteDeviceAccessPhase { accessState?.phase(at: accessNow) ?? .off }
   var logEntries: [CommandLogEntry] {
-    let entries = CommandLogEntry.buildTimeline(
-      commands: runtime.commands,
-      remoteEntries: remoteActivityEntries)
+    let entries = CommandLogEntry.buildTimeline(remoteEntries: remoteActivityEntries)
     guard let clearedBefore = logsClearedBefore else { return entries }
     return entries.filter { $0.status == .running || $0.startedAt >= clearedBefore }
   }
@@ -135,17 +132,10 @@ final class DesktopModel: ObservableObject {
     keepAwake = preferences.bool("keepAwakeEnabled")
     logsSidebarWidth = CGFloat(LogsLayout.persistedSidebarWidth(from: preferences))
     logsDetailHeight = CGFloat(LogsLayout.persistedDetailHeight(from: preferences))
-    let previewEnabled = preferences.bool("floatingPreviewEnabled", default: true)
-    floatingPreviewEnabled = previewEnabled
     let preview = FloatingPreviewController(
-      preferences: preferences, agentDesktopURL: Self.agentDesktopURL, enabled: previewEnabled)
+      preferences: preferences, agentDesktopURL: Self.agentDesktopURL)
     floatingPreview = preview
     executor = CommandExecutor(
-      shells: ShellSessions(
-        helpersDirectory: Self.helpersDirectoryURL,
-        onLifecycle: { [weak preview] event in
-          Task { @MainActor in preview?.handleShellLifecycle(event) }
-        }),
       pipeHosts: PipeHostManager(helpersDirectory: Self.helpersDirectoryURL))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
@@ -192,8 +182,7 @@ final class DesktopModel: ObservableObject {
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
-        self.developerToolsAvailable = state.developerToolsAvailable
-        // Shell follows the signed-in workspace; Okou Debug only reveals Developer Tools.
+        // Shell follows the signed-in workspace.
         self.shellEnabled = state.canAuthenticateHost
         self.shellPolicyRevision += 1
         let revision = self.shellPolicyRevision
@@ -202,7 +191,6 @@ final class DesktopModel: ObservableObject {
           await self.executor.configureShell(enabled: enabled, policyRevision: revision)
           await self.host.refreshAdvertisement()
         }
-        if !state.developerToolsAvailable { self.developerToolsEnabled = false }
         self.error = state.error
         if state.updateRequired {
           self.compatibilityRevision += 1
@@ -215,7 +203,7 @@ final class DesktopModel: ObservableObject {
           Task { await self.startHostIfSupported() }
         }
       })
-    floatingPreview.onStopComputerUse = { [weak self] in
+    floatingPreview.onStopAllTasks = { [weak self] in
       self?.stopShellSessions()
     }
   }
@@ -260,7 +248,6 @@ final class DesktopModel: ObservableObject {
           do {
             try await Task.sleep(for: .seconds(5))
             if !runtime.busy && !busy { await refreshPermissions() }
-            shellSessionCount = await executor.shells.count()
             refreshRemoteActivity()
             ticks += 1
             if ticks % 6 == 0 {
@@ -359,12 +346,6 @@ final class DesktopModel: ObservableObject {
     scheduleAccessTick()
     didChange?()
     await host.refreshAccessState()
-  }
-  func refreshAccess() {
-    accessNow = Date()
-    scheduleAccessTick()
-    didChange?()
-    Task { await self.host.refreshAccessState() }
   }
   func setAccess(_ option: RemoteDeviceAccessOption) {
     guard !accessUpdating else { return }
@@ -491,25 +472,13 @@ final class DesktopModel: ObservableObject {
     }
   }
   func stopShellSessions() {
-    perform {
-      // Rotate the permission as well: queued input must not reopen a session.
-      await self.executor.retireShellSessions()
-      self.shellSessionCount = 0
-    }
+    perform { await self.executor.terminateActivePipes() }
   }
   func setKeepAwake(_ enabled: Bool) {
     do {
       try preferences.set("keepAwakeEnabled", .bool(enabled))
       keepAwake = enabled
       applyKeepAwake()
-      didChange?()
-    } catch { self.error = error.localizedDescription }
-  }
-  func setFloatingPreviewEnabled(_ enabled: Bool) {
-    do {
-      try preferences.set("floatingPreviewEnabled", .bool(enabled))
-      floatingPreviewEnabled = enabled
-      floatingPreview.setEnabled(enabled)
       didChange?()
     } catch { self.error = error.localizedDescription }
   }

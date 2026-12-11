@@ -1,5 +1,126 @@
 # Changelog
 
+## [8.944.1](https://github.com/okou-ai/okou/compare/core-v8.944.0...core-v8.944.1) (2026-12-11)
+
+
+### Refactoring
+
+* **api,db:** stop writing agent_runs and drop the active run foreign key ([#55729](https://github.com/okou-ai/okou/issues/55729)) ([14ce147](https://github.com/okou-ai/okou/commit/14ce147305457311c1256ac9d51e6cdf42ed5f1a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.4
+
+## [8.944.0](https://github.com/okou-ai/okou/compare/core-v8.943.1...core-v8.944.0) (2026-12-11)
+
+
+### Features
+
+* **core:** roll out markdown table reader to all users ([#55716](https://github.com/okou-ai/okou/issues/55716)) ([f70c91e](https://github.com/okou-ai/okou/commit/f70c91ee61081af14bf72cb4cb0f05ab9b8e675b))
+* **core:** roll out strict model provider firewall to all users ([#55708](https://github.com/okou-ai/okou/issues/55708)) ([dd68393](https://github.com/okou-ai/okou/commit/dd6839376bf2e87981de9cf92cb122c9d8e0db7f))
+
+
+### Bug Fixes
+
+* **app:** render markdown footnotes behind a staff rollout ([#55700](https://github.com/okou-ai/okou/issues/55700)) ([aaa14c5](https://github.com/okou-ai/okou/commit/aaa14c5f70b887f0d0d3714bb44b008f1326bbfa))
+
+
+### Refactoring
+
+* **app:** remove image model descriptions and feature switch ([#55702](https://github.com/okou-ai/okou/issues/55702)) ([224363c](https://github.com/okou-ai/okou/commit/224363c9b0a795715d5c822e300566522807941c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.3
+
+## [8.943.1](https://github.com/okou-ai/okou/compare/core-v8.943.0...core-v8.943.1) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.2
+
+## [8.943.0](https://github.com/okou-ai/okou/compare/core-v8.942.0...core-v8.943.0) (2026-12-11)
+
+
+### Features
+
+* **platform:** add beta wide markdown table dialog and bullet list view ([#55671](https://github.com/okou-ai/okou/issues/55671)) ([d12fce1](https://github.com/okou-ai/okou/commit/d12fce1424b6265a771cf1bf323396d690204f31))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+
+## [8.942.0](https://github.com/okou-ai/okou/compare/core-v8.941.0...core-v8.942.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+
+## [8.941.0](https://github.com/okou-ai/okou/compare/core-v8.940.0...core-v8.941.0) (2026-12-11)
+
+
+### Features
+
+* **core:** roll out composer placeholders to all users ([#55678](https://github.com/okou-ai/okou/issues/55678)) ([da02724](https://github.com/okou-ai/okou/commit/da02724cac9cb86814e4794ee7f980c1ed421e21))
+
+## [8.940.0](https://github.com/okou-ai/okou/compare/core-v8.939.0...core-v8.940.0) (2026-12-11)
+
+
+### Features
+
+* **app:** render html preview blocks in markdown reports ([#55646](https://github.com/okou-ai/okou/issues/55646)) ([7128934](https://github.com/okou-ai/okou/commit/7128934dc927aeb8abddac5429cf94efc30b62cf))
+
+
+### Refactoring
+
+* remove project artifact mentions feature switch ([#55660](https://github.com/okou-ai/okou/issues/55660)) ([7800fe0](https://github.com/okou-ai/okou/commit/7800fe02e50779a2190f571a69fb075a662fc547))
+
+## [8.939.0](https://github.com/okou-ai/okou/compare/core-v8.938.6...core-v8.939.0) (2026-12-11)
+
+
+### Features
+
+* roll out drive picker and artifact browsing to everyone ([#55607](https://github.com/okou-ai/okou/issues/55607)) ([6cabad3](https://github.com/okou-ai/okou/commit/6cabad36668eacb5bce8090d80614cfcbecdec47))
+
+
+### Refactoring
+
+* abandon subscription model availability filtering ([#55602](https://github.com/okou-ai/okou/issues/55602)) ([ed4b034](https://github.com/okou-ai/okou/commit/ed4b03459d3ee0526d87f8a47744bac19da26997))
+* remove expanded image models feature switch ([#55620](https://github.com/okou-ai/okou/issues/55620)) ([118206a](https://github.com/okou-ai/okou/commit/118206a6858c58d5e837b2b80b6377340a81faba))
+* remove workflow sharing roles feature switch ([#55622](https://github.com/okou-ai/okou/issues/55622)) ([813ba09](https://github.com/okou-ai/okou/commit/813ba09deb4bf4425e1a763157654b67d1b85424))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.19.0
+
 ## [8.938.6](https://github.com/okou-ai/okou/compare/core-v8.938.5...core-v8.938.6) (2026-12-11)
 
 

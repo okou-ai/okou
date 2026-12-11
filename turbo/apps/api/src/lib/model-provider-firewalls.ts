@@ -38,7 +38,7 @@ interface SingleSecretFirewallProviderConfig {
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
 export const ANTIGRAVITY_FIREWALL_PLACEHOLDER =
-  "okou-antigravity-local-access-placeholder";
+  MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN;
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
@@ -48,6 +48,25 @@ const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
 } as const;
+const antigravityCloudCodeExtendedPermission = {
+  name: "antigravity:cloud-code-extended",
+  description:
+    "Use non-essential Antigravity Cloud Code metadata and telemetry endpoints.",
+} as const;
+const antigravityAiCodeShadowPermission = {
+  name: "antigravity:aicode-shadow",
+  description: "Use Antigravity AI Code shadow read endpoints.",
+} as const;
+
+const STRICT_DENIED_MODEL_PROVIDER_PERMISSIONS = {
+  antigravity: [
+    antigravityCloudCodeExtendedPermission.name,
+    antigravityAiCodeShadowPermission.name,
+  ],
+  "codex-oauth-token": ["codex:api-broad"],
+  "claude-code-oauth-token": [],
+  "openrouter-codex": [],
+} as const satisfies Record<FirewallSupportedProvider, readonly string[]>;
 
 const MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS = {
   "claude-code-oauth-token": {
@@ -140,15 +159,22 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             ...antigravityCloudCodePermission,
             rules: [
+              // Required by agy getUserStatus() startup eligibility check.
               "POST /v1internal:loadCodeAssist",
               "POST /v1internal:fetchAvailableModels",
-              "POST /v1internal:fetchAdminControls",
               "POST /v1internal:fetchUserInfo",
+              // Pure inference endpoints.
+              "POST /v1internal:generateContent",
+              "POST /v1internal:streamGenerateContent",
+            ],
+          },
+          {
+            ...antigravityCloudCodeExtendedPermission,
+            rules: [
+              "POST /v1internal:fetchAdminControls",
               "POST /v1internal:listExperiments",
               "POST /v1internal:retrieveUserQuotaSummary",
               "POST /v1internal:writeTrajectoryAcls",
-              "POST /v1internal:generateContent",
-              "POST /v1internal:streamGenerateContent",
             ],
           },
         ],
@@ -171,15 +197,14 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
       },
       {
         // Once the grant carries the AI Code scope, agy also runs server-gated
-        // AI Code shadow reads. A read that leaves with the placeholder gets a
-        // 401, agy's refresh is denied, and the turn ends with "Authentication
-        // expired". Scope the whole host so other AI Code paths fail closed
-        // here instead of reaching Google with the placeholder.
+        // AI Code shadow reads. Scope the whole host so disallowed paths fail
+        // closed with 403 here instead of reaching Google with the placeholder
+        // (which would return 401 and trigger "Authentication expired").
         base: "https://aicode.googleapis.com",
         auth: antigravityAuth,
         permissions: [
           {
-            ...antigravityCloudCodePermission,
+            ...antigravityAiCodeShadowPermission,
             rules: [
               "GET /v1alpha:fetchConfig",
               "GET /v1alpha:fetchLicenses",
@@ -196,7 +221,9 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
       [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
     },
   },
-  // Personal ChatGPT subscription: backend API GET/POST injection and auth.openai.com deny.
+  // Personal ChatGPT subscription: codex:api covers the minimal Codex runtime
+  // allowlist; codex:api-broad preserves legacy GET/POST backend-api access
+  // unless strictModelProviderFirewall denies it per run.
   "codex-oauth-token": {
     name: "model-provider:codex-oauth-token",
     apis: [
@@ -212,7 +239,22 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             name: "codex:api",
             description:
-              "Access the ChatGPT backend API with GET and POST requests.",
+              "Run Codex inference and read its routing, model, and quota metadata.",
+            rules: [
+              // Responses uses GET for WebSocket and POST for HTTP streaming.
+              "GET /codex/responses",
+              "POST /codex/responses",
+              "GET /codex/models",
+              // Codex resolves the selected workspace before opening a turn.
+              "GET /wham/accounts/check",
+              // Codex checks remaining quota before updating local memories.
+              "GET /wham/usage",
+            ],
+          },
+          {
+            name: "codex:api-broad",
+            description:
+              "Legacy broad GET/POST access to the ChatGPT backend API.",
             rules: ["GET /{path*}", "POST /{path*}"],
           },
         ],
@@ -240,6 +282,15 @@ function isFirewallSupported(
   type: ModelProviderType,
 ): type is FirewallSupportedProvider {
   return type in MODEL_PROVIDER_FIREWALL_CONFIGS;
+}
+
+export function getStrictDeniedModelProviderPermissions(
+  type: ModelProviderType,
+): readonly string[] {
+  if (!isFirewallSupported(type)) {
+    return [];
+  }
+  return STRICT_DENIED_MODEL_PROVIDER_PERMISSIONS[type];
 }
 
 /**

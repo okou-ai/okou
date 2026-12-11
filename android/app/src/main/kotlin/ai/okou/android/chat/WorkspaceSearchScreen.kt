@@ -29,6 +29,7 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.workspaceSearchControlHeight
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
@@ -1100,7 +1101,7 @@ private fun SearchResults(
             contentPadding =
                 if (showFailure && accessFailure == null && !hasDirectories)
                     PaddingValues(horizontal = 16.dp)
-                else PaddingValues(bottom = 24.dp),
+                else PaddingValues(bottom = workspaceSearchEmptyBottomPadding),
         ) {
             itemsIndexed(
                 items,
@@ -1298,7 +1299,9 @@ private fun SearchResults(
                     } else {
                         SearchEmpty(
                             type,
-                            (viewportHeight - 24.dp).coerceAtLeast(0.dp),
+                            (viewportHeight - workspaceSearchEmptyBottomPadding).coerceAtLeast(
+                                0.dp,
+                            ),
                             onSelectType,
                         )
                     }

@@ -3,18 +3,6 @@ import XCTest
 
 @testable import OkouCore
 
-/// A claimed command as the API would deliver it, with only the fields a test varies.
-private func claimedCommand(
-  kind: String = "directories.list", payload: ComputerUseCommandClaim.Command.Payload = .init(),
-  timeoutMs: Int? = 60_000,
-  createdAt: String, claimedAt: String?
-) -> ComputerUseCommandClaim.Command {
-  ComputerUseCommandClaim.Command(
-    id: "command", kind: .init(rawValue: kind), status: .running, hostId: nil, hostName: nil,
-    payload: payload, timeoutMs: timeoutMs, createdAt: createdAt,
-    claimedAt: claimedAt, completedAt: nil)
-}
-
 final class CompatibilityTests: XCTestCase {
   func testAPIUsesTheCanonicalServiceOriginForProductionAndPreview() {
     for (source, expected) in [
@@ -53,14 +41,5 @@ final class CompatibilityTests: XCTestCase {
     try Data("[1]".utf8).write(to: url)
     XCTAssertThrowsError(try Preferences(directory: directory))
     XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "[1]")
-  }
-  func testExpiredClaimNeverReceivesAnExecutionBudget() throws {
-    let claim = claimedCommand(
-      timeoutMs: 1000, createdAt: "2026-10-07T00:00:00.000Z",
-      claimedAt: "2026-10-07T00:00:02.000Z")
-    XCTAssertEqual(try CommandBudget(command: claim, claimStarted: .now).remaining, 0)
-    let invalid = claimedCommand(
-      timeoutMs: 1000, createdAt: "2026-10-07T00:00:00.000Z", claimedAt: nil)
-    XCTAssertThrowsError(try CommandBudget(command: invalid, claimStarted: .now))
   }
 }
