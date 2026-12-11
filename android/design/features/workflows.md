@@ -50,7 +50,10 @@ label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/compone
 8dp corners, 12/16sp text, 4dp vertical and 8dp horizontal padding.
 Use equal primary tabs for
 `Instructions` and `Automations`, pinned when they reach the top of
-content. Keep each tab's scroll position. Render Instructions as text.
+content. Keep each tab's scroll position. Give the newly selected
+tab body a [150ms fade-in](../shared/components.md#in-place-motion) from
+partial opacity, leaving the tabs, detail header and Use in chat bar at
+full opacity. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
 Send. Returning restores the original tab. The editor uses its own
@@ -153,6 +156,11 @@ and an existing rule keeps its activation state. After enabling,
 display the next run supplied by the server.
 
 ## Acceptance scenarios
+
+- Switch between Instructions and Automations while scrolled. Check that the
+  tab strip and Use in chat stay in place during the fade, each tab returns to
+  its saved scroll position, and zero animation scale shows the new body
+  immediately.
 
 - Open a direct workflow, choose `Use in chat` and return. Open its editor and
   discard an edit. Verify motion direction, restored tab and focus, and fixed

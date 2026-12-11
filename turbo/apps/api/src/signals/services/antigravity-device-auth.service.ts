@@ -39,6 +39,7 @@ import {
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
 import {
+  antigravityQuotaRetryAfterMs,
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
@@ -472,7 +473,13 @@ async function readInitialSubscriptionMetadata(
       orgId: args.orgId,
       userId: args.userId,
     });
-    return {};
+    return error instanceof AntigravityCloudCodeForbiddenError
+      ? {
+          subscriptionUsageCache: {
+            antigravityQuotaRetryAfterMs: antigravityQuotaRetryAfterMs(),
+          },
+        }
+      : {};
   }
   const metadata = result.value;
   if (!metadata) {

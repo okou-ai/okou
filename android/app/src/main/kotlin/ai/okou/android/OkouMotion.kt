@@ -4,17 +4,24 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 
 internal object OkouMotion {
@@ -61,3 +68,33 @@ internal fun rememberSystemAnimationScale(): Float =
 internal fun rememberReducedMotion(): Boolean =
     rememberSystemAnimationScale() == 0f ||
         rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
+private class ContentFade(var target: Any) {
+    var opacity: Animatable<Float, AnimationVector1D>? = null
+}
+
+/** Fade replacement content in place, keeping only the current body live. */
+@Composable
+internal fun Modifier.contentFade(
+    target: Any,
+    resetKey: Any? = null,
+    enabled: Boolean = true,
+): Modifier {
+    val viewport = LocalWindowInfo.current.containerSize
+    val animate = enabled && !rememberReducedMotion()
+    val fade = remember(viewport, resetKey, animate) { ContentFade(target) }
+    val opacity =
+        remember(fade, target) {
+            if (!animate || fade.target == target) null
+            else Animatable(fade.opacity?.value?.takeIf { it < 1f } ?: 0.7f)
+        }
+    SideEffect {
+        fade.target = target
+        fade.opacity = opacity
+    }
+    if (opacity == null) return this
+    LaunchedEffect(opacity) {
+        opacity.animateTo(1f, tween(OkouMotion.Short3, easing = OkouMotion.Standard))
+    }
+    return graphicsLayer { alpha = opacity.value }
+}

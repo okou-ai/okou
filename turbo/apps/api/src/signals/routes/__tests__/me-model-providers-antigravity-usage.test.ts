@@ -4,6 +4,7 @@ import {
   personalModelProvidersMainContract,
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -17,7 +18,10 @@ import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org"
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
-import { meModelProvidersListRoutes } from "../me-model-providers-list";
+import {
+  meModelProvidersListRoutes,
+  meThirdPartySubscriptionsListRoutes,
+} from "../me-model-providers-list";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
@@ -32,6 +36,10 @@ const providersListClient = setupApp({
   context,
   routes: meModelProvidersListRoutes,
 })(personalModelProvidersMainContract);
+const thirdPartySubscriptionsClient = setupApp({
+  context,
+  routes: meThirdPartySubscriptionsListRoutes,
+})(thirdPartySubscriptionsMainContract);
 const subscriptionsClient = setupApp({
   context,
   routes: meModelProviderAccountRoutes,
@@ -319,8 +327,8 @@ describe("Google AI subscription usage", () => {
     });
   });
 
-  it("keeps the account connected across Cloud Code 403s and loads usage when Cloud Code recovers", async () => {
-    mockGoogle({
+  it("backs off after the optional sign-in read is denied and permits explicit refresh", async () => {
+    const { quotaRequests } = mockGoogle({
       tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
         {
@@ -335,6 +343,7 @@ describe("Google AI subscription usage", () => {
         },
       ],
     });
+    let deniedQuotaRequests = 0;
     server.use(
       http.post(
         LOAD_CODE_ASSIST,
@@ -358,6 +367,7 @@ describe("Google AI subscription usage", () => {
       http.post(
         RETRIEVE_USER_QUOTA_SUMMARY,
         () => {
+          deniedQuotaRequests += 1;
           return HttpResponse.text("Forbidden", { status: 403 });
         },
         { once: true },
@@ -365,17 +375,107 @@ describe("Google AI subscription usage", () => {
     );
     await connectGoogleAccount();
 
-    await expect(listGoogleAccount()).resolves.toMatchObject({
+    const account = await listGoogleAccount();
+    if (!account) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(account).toMatchObject({
       isActive: true,
       needsReconnect: false,
       planType: null,
       subscriptionUsageCachedAt: null,
     });
-    await expect(listGoogleAccount()).resolves.toMatchObject({
+    expect(deniedQuotaRequests).toBe(0);
+    expect(quotaRequests).toHaveLength(0);
+    const manual = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(manual.body.modelProviders).toContainEqual(
+      expect.objectContaining({ id: account.id, needsReconnect: false }),
+    );
+    expect(deniedQuotaRequests).toBe(1);
+    const recovered = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: account.id },
+      }),
+      [200],
+    );
+    expect(recovered.body).toMatchObject({
       needsReconnect: false,
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
     });
+    await expect(listGoogleAccount()).resolves.toMatchObject(recovered.body);
+    expect(quotaRequests).toHaveLength(1);
+  });
+
+  it("shares a quota denial after token renewal across both automatic list routes", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
+    const { quotaRequests, refreshRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+    const firstRefreshMs = baseTimeMs + 61 * 60_000;
+    mockNow(firstRefreshMs);
+    let deniedQuotaRequests = 0;
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          deniedQuotaRequests += 1;
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    const fallback = {
+      isActive: true,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsageCachedAt: null,
+    };
+    await expect(listGoogleAccount()).resolves.toMatchObject(fallback);
+    expect(deniedQuotaRequests).toBe(1);
+    expect(refreshRequests).toHaveLength(1);
+
+    mockNow(firstRefreshMs + 59_999);
+    const [listed, provider] = await Promise.all([
+      accept(
+        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+        [200],
+      ),
+      listGoogleAccount(),
+    ]);
+    expect(listed.body.subscriptions).toContainEqual(
+      expect.objectContaining(fallback),
+    );
+    expect(provider).toMatchObject(fallback);
+    expect(quotaRequests).toHaveLength(1);
+
+    mockNow(firstRefreshMs + 60_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(2);
   });
 
   it("reuses cached access tokens across usage refreshes and forces refresh when a cached token returns 401", async () => {

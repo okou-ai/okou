@@ -1,6 +1,7 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 export interface ModelProviderSubscriptionUsageCache {
+  readonly antigravityQuotaRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;

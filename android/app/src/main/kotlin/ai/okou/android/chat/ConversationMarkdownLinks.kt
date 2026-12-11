@@ -17,9 +17,16 @@ import org.commonmark.parser.beta.Scanner
 
 internal class BareConversationLink(
     val destination: String,
-    val terminated: Boolean,
+    terminated: Boolean,
     val raw: String,
-) : CustomNode()
+) : CustomNode() {
+    var terminated: Boolean = terminated
+        private set
+
+    fun terminate() {
+        terminated = true
+    }
+}
 
 private val inlineStart = Scanner.of(SourceLines.of(SourceLine.of("", null))).position()
 
@@ -227,7 +234,11 @@ private fun wwwDestination(label: String): String? {
     val host = authority.substringBefore(':')
     if ('@' in authority) return null
     val labels = host.split('.')
-    if (labels.takeLast(2).any { '_' in it } || labels.any { !wwwDomainLabel.matches(it) }) {
+    if (
+        labels.size < 3 ||
+            labels.takeLast(2).any { '_' in it } ||
+            labels.any { !wwwDomainLabel.matches(it) }
+    ) {
         return null
     }
     val destination = "https://$label"

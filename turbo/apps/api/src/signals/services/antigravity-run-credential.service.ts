@@ -247,6 +247,13 @@ function antigravityAccountScope(
   };
 }
 
+interface AntigravityAccessGrant {
+  readonly accessToken: string;
+  readonly expiry: Date;
+  readonly refreshed: boolean;
+  readonly accountUpdatedAt: Date;
+}
+
 async function resolveCachedAntigravityAccessToken(
   args: {
     readonly ciphertexts: PersonalSubscriptionAccountCiphertexts;
@@ -254,11 +261,7 @@ async function resolveCachedAntigravityAccessToken(
     readonly featureSwitchContext: FeatureSwitchContext;
   },
   signal: AbortSignal,
-): Promise<{
-  readonly accessToken: string;
-  readonly expiry: Date;
-  readonly refreshed: false;
-} | null> {
+): Promise<AntigravityAccessGrant | null> {
   const tokenExpiresAt = args.ciphertexts.account.tokenExpiresAt;
   const accessSecret = args.ciphertexts.secrets.find((row) => {
     return row.name === ACCESS_TOKEN_SECRET;
@@ -283,6 +286,7 @@ async function resolveCachedAntigravityAccessToken(
     accessToken: cachedAccessToken,
     expiry: tokenExpiresAt,
     refreshed: false,
+    accountUpdatedAt: args.ciphertexts.account.updatedAt,
   };
 }
 
@@ -350,11 +354,7 @@ const executeAntigravityRefreshAndPublish$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly accessToken: string;
-    readonly expiry: Date;
-    readonly refreshed: boolean;
-  }> => {
+  ): Promise<AntigravityAccessGrant> => {
     const startedAt = nowDate().getTime();
     const refreshed = await refreshAccessToken(args.refreshToken, signal);
     signal.throwIfAborted();
@@ -426,6 +426,7 @@ const executeAntigravityRefreshAndPublish$ = command(
       accessToken: refreshed.data.access_token,
       expiry,
       refreshed: true,
+      accountUpdatedAt: persisted.updatedAt,
     };
   },
 );
@@ -444,11 +445,7 @@ export const refreshAntigravityAccessToken$ = command(
       readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly accessToken: string;
-    readonly expiry: Date;
-    readonly refreshed: boolean;
-  }> => {
+  ): Promise<AntigravityAccessGrant> => {
     const scope = antigravityAccountScope(args);
     const ciphertexts =
       args.prefetchedCiphertexts !== undefined && args.runId === undefined
@@ -508,10 +505,6 @@ export const refreshAntigravityAccessToken$ = command(
       get(rootSignal$),
     );
     signal.throwIfAborted();
-    return {
-      accessToken: published.accessToken,
-      expiry: published.expiry,
-      refreshed: published.refreshed,
-    };
+    return published;
   },
 );

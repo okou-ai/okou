@@ -13,6 +13,7 @@ import {
 } from "zod";
 
 import { logger } from "../../lib/log";
+import { now } from "../../lib/time";
 import {
   onRejection,
   readBoundedResponseText,
@@ -36,6 +37,11 @@ const FIVE_HOUR_SECONDS = 5 * 60 * 60;
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
+const QUOTA_FORBIDDEN_COOLDOWN_MS = 60_000;
+
+export function antigravityQuotaRetryAfterMs(): number {
+  return now() + QUOTA_FORBIDDEN_COOLDOWN_MS;
+}
 
 type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
 

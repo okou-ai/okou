@@ -8,8 +8,11 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import {
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+} from "@okouai/db/schema/model-provider-account";
+import { and, eq, exists, isNull, lt, or, sql } from "drizzle-orm";
 import { number, object, string } from "zod";
 
 import {
@@ -28,6 +31,7 @@ import {
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
 import {
+  antigravityQuotaRetryAfterMs,
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
@@ -173,7 +177,10 @@ function applyCachedSubscriptionUsage(
   cached: StoredSubscriptionUsageCache,
   nowMs: number,
 ): ModelProviderResponse | null {
-  if (nowMs - cached.cachedAt.getTime() >= SUBSCRIPTION_USAGE_CACHE_TTL_MS) {
+  if (
+    cached.cachedAt === null ||
+    nowMs - cached.cachedAt.getTime() >= SUBSCRIPTION_USAGE_CACHE_TTL_MS
+  ) {
     return null;
   }
   const parsed = storedSubscriptionUsageCacheSchema.safeParse(cached.snapshot);
@@ -486,6 +493,54 @@ function antigravityRefreshedProviderResult(
   };
 }
 
+const readAntigravityQuota$ = command(
+  async (
+    { set },
+    args: RefreshProviderArgs & {
+      readonly grant: {
+        readonly accessToken: string;
+        readonly accountUpdatedAt: Date;
+      };
+      readonly refreshStartedAtMs: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const result = await settle(
+      fetchAntigravitySubscriptionMetadata(
+        {
+          accessToken: args.grant.accessToken,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (
+      !result.ok &&
+      result.error instanceof AntigravityCloudCodeForbiddenError
+    ) {
+      await tapError(
+        set(
+          recordAntigravityQuotaDenial$,
+          {
+            credentials: args.prefetchedCiphertexts,
+            accountUpdatedAt: args.grant.accountUpdatedAt,
+            refreshStartedAtMs: args.refreshStartedAtMs,
+          },
+          signal,
+        ),
+        () => {
+          signal.throwIfAborted();
+          L.warn("failed to cache Antigravity quota denial", {
+            modelProviderAccountId: args.provider.id,
+          });
+        },
+      );
+    }
+    return result;
+  },
+);
+
 const refreshAntigravityProvider$ = command(
   async (
     { set },
@@ -496,6 +551,7 @@ const refreshAntigravityProvider$ = command(
     if (!args.provider.modelProviderId) {
       return { provider: args.provider, cacheSnapshot: null };
     }
+    const refreshStartedAtMs = now();
     const grant = await settle(
       set(
         refreshAntigravityAccessToken$,
@@ -521,13 +577,9 @@ const refreshAntigravityProvider$ = command(
       }
       throw grant.error;
     }
-    const firstMetadata = await settle(
-      fetchAntigravitySubscriptionMetadata(
-        {
-          accessToken: grant.value.accessToken,
-        },
-        signal,
-      ),
+    const firstMetadata = await set(
+      readAntigravityQuota$,
+      { ...args, grant: grant.value, refreshStartedAtMs },
       signal,
     );
     signal.throwIfAborted();
@@ -572,14 +624,19 @@ const refreshAntigravityProvider$ = command(
       }
       throw retriedGrant.error;
     }
-    const retriedMetadata = await fetchAntigravitySubscriptionMetadata(
-      {
-        accessToken: retriedGrant.value.accessToken,
-      },
+    const retriedMetadata = await set(
+      readAntigravityQuota$,
+      { ...args, grant: retriedGrant.value, refreshStartedAtMs },
       signal,
     );
     signal.throwIfAborted();
-    return antigravityRefreshedProviderResult(args.provider, retriedMetadata);
+    if (!retriedMetadata.ok) {
+      throw retriedMetadata.error;
+    }
+    return antigravityRefreshedProviderResult(
+      args.provider,
+      retriedMetadata.value,
+    );
   },
 );
 
@@ -629,6 +686,15 @@ function partitionCachedSubscriptionUsage(args: {
       : null;
     if (hydrated) {
       cachedProvidersById.set(provider.id, hydrated);
+    } else if (
+      provider.type === "antigravity" &&
+      typeof cached?.snapshot.antigravityQuotaRetryAfterMs === "number" &&
+      cached.snapshot.antigravityQuotaRetryAfterMs > args.nowMs
+    ) {
+      cachedProvidersById.set(provider.id, {
+        ...provider,
+        subscriptionUsageCachedAt: null,
+      });
     } else {
       providersToRefresh.push(provider);
     }
@@ -646,7 +712,9 @@ function priorUsageCachedAtByAccountId(
 ): ReadonlyMap<string, Date> {
   const byAccountId = new Map<string, Date>();
   for (const [accountId, cached] of usageCacheByAccountId ?? []) {
-    byAccountId.set(accountId, cached.cachedAt);
+    if (cached.cachedAt !== null) {
+      byAccountId.set(accountId, cached.cachedAt);
+    }
   }
   for (const [accountId, bundle] of prefetchedCiphertextsById ?? []) {
     if (
@@ -740,6 +808,70 @@ const persistRefreshedSubscriptionUsage$ = command(
   },
 );
 
+const recordAntigravityQuotaDenial$ = command(
+  async (
+    { set },
+    args: {
+      readonly credentials:
+        PersonalSubscriptionAccountCiphertexts | null | undefined;
+      readonly accountUpdatedAt: Date;
+      readonly refreshStartedAtMs: number;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const refreshGrant = args.credentials?.secrets.find((secret) => {
+      return secret.name === "ANTIGRAVITY_REFRESH_TOKEN";
+    });
+    if (!args.credentials || !refreshGrant) {
+      return;
+    }
+    const { account } = args.credentials;
+    const db = set(writeDb$);
+    const currentGrant = db
+      .select({ id: modelProviderAccountSecrets.id })
+      .from(modelProviderAccountSecrets)
+      .where(
+        and(
+          eq(modelProviderAccountSecrets.modelProviderAccountId, account.id),
+          eq(modelProviderAccountSecrets.name, refreshGrant.name),
+          eq(
+            modelProviderAccountSecrets.encryptedValue,
+            refreshGrant.encryptedValue,
+          ),
+        ),
+      );
+    const outcome: ModelProviderSubscriptionUsageCache = {
+      antigravityQuotaRetryAfterMs: antigravityQuotaRetryAfterMs(),
+    };
+    // A delayed 403 must not suppress reads on a replacement grant or after
+    // a successful read already superseded this attempt.
+    await db
+      .update(modelProviderAccounts)
+      .set({
+        subscriptionUsageCache: sql`COALESCE(${modelProviderAccounts.subscriptionUsageCache}, '{}'::jsonb) || ${sql.param(outcome, modelProviderAccounts.subscriptionUsageCache)}::jsonb`,
+      })
+      .where(
+        and(
+          eq(modelProviderAccounts.id, account.id),
+          eq(modelProviderAccounts.orgId, account.orgId),
+          eq(modelProviderAccounts.userId, account.userId),
+          eq(modelProviderAccounts.updatedAt, args.accountUpdatedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
+          isNull(modelProviderAccounts.disconnectedAt),
+          or(
+            isNull(modelProviderAccounts.subscriptionUsageCachedAt),
+            lt(
+              modelProviderAccounts.subscriptionUsageCachedAt,
+              new Date(args.refreshStartedAtMs),
+            ),
+          ),
+          exists(currentGrant),
+        ),
+      );
+    signal.throwIfAborted();
+  },
+);
+
 function logRefreshProviderError(args: {
   readonly error: unknown;
   readonly orgId: string;
@@ -754,26 +886,23 @@ function logRefreshProviderError(args: {
     providerType: args.provider.type,
     userId: args.userId,
   };
-  // A 503 from the ChatGPT usage GET is an upstream outage this service already
-  // handles: the list response still carries the stored provider row, only
-  // without live usage. Record it so the degradation stays traceable, but not
-  // at a severity that reads as a fault here. Every other failure — including
-  // an authentication rejection, an unrecognized response, and any other
-  // provider's failure — keeps its existing severity.
+  // The list still carries the stored account during a Codex usage outage.
   if (isCodexUsageRequestError(args.error) && args.error.status === 503) {
     L.info("codex usage unavailable upstream", {
       status: args.error.status,
       ...providerFields,
     });
-  } else {
-    L.warn("failed to refresh personal model provider subscription usage", {
-      error: args.error,
-      ...(args.error instanceof AntigravityCloudCodeForbiddenError
-        ? args.error.logFields
-        : {}),
-      ...providerFields,
-    });
+    return;
   }
+  const denied =
+    args.error instanceof AntigravityCloudCodeForbiddenError
+      ? args.error
+      : null;
+  L.warn("failed to refresh personal model provider subscription usage", {
+    error: args.error,
+    ...denied?.logFields,
+    ...providerFields,
+  });
 }
 
 function refreshedSubscriptionList(

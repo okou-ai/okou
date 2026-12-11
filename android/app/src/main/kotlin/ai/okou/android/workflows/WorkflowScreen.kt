@@ -26,6 +26,7 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
@@ -1028,6 +1029,7 @@ private fun WorkflowDetailPane(
     onUseFocusRestored: () -> Unit,
 ) {
     val listPadding = workflowDetailPadding(wide)
+    val bodyFade = Modifier.contentFade(tab)
     val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
     var listHeight by remember { mutableIntStateOf(0) }
     var tabsHeight by remember { mutableIntStateOf(0) }
@@ -1122,68 +1124,82 @@ private fun WorkflowDetailPane(
                 when (tab) {
                     WorkflowTab.Instructions ->
                         item(key = "workflow_instructions_section") {
-                            WorkflowSectionHeader(R.string.workflow_instructions_heading) {
-                                if (detail.canManage) {
-                                    WorkflowEditorAction(
-                                        R.string.workflow_edit_instructions,
-                                        enabled = editEnabled,
-                                        restoreFocus = sectionRevealed && restoreSectionAction,
-                                        onFocusRestored = onEditorFocusRestored,
-                                    ) { focused ->
-                                        onEdit(detail.editableInstructions(), focused)
+                            Column(bodyFade) {
+                                WorkflowSectionHeader(R.string.workflow_instructions_heading) {
+                                    if (detail.canManage) {
+                                        WorkflowEditorAction(
+                                            R.string.workflow_edit_instructions,
+                                            enabled = editEnabled,
+                                            restoreFocus = sectionRevealed && restoreSectionAction,
+                                            onFocusRestored = onEditorFocusRestored,
+                                        ) { focused ->
+                                            onEdit(detail.editableInstructions(), focused)
+                                        }
                                     }
                                 }
+                                Text(
+                                    detail.instruction?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(R.string.workflow_no_instructions),
+                                    style = workflowBodyStyle(),
+                                )
                             }
-                            Text(
-                                detail.instruction?.takeIf { it.isNotBlank() }
-                                    ?: stringResource(R.string.workflow_no_instructions),
-                                style = workflowBodyStyle(),
-                            )
                         }
                     WorkflowTab.Automations -> {
                         item(key = "workflow_trigger_rules_heading") {
-                            WorkflowSectionHeader(R.string.workflow_trigger_rules) {
-                                if (detail.canAddAutomation) {
-                                    WorkflowEditorAction(
-                                        R.string.workflow_add_automation,
-                                        enabled = editEnabled,
-                                        restoreFocus = sectionRevealed && restoreSectionAction,
-                                        onFocusRestored = onEditorFocusRestored,
-                                    ) { focused ->
-                                        onEdit(
-                                            WorkflowEdit.Rule(
-                                                null,
-                                                RuleFields(timezone = timezone),
-                                            ),
-                                            focused,
-                                        )
+                            Column(bodyFade) {
+                                WorkflowSectionHeader(R.string.workflow_trigger_rules) {
+                                    if (detail.canAddAutomation) {
+                                        WorkflowEditorAction(
+                                            R.string.workflow_add_automation,
+                                            enabled = editEnabled,
+                                            restoreFocus = sectionRevealed && restoreSectionAction,
+                                            onFocusRestored = onEditorFocusRestored,
+                                        ) { focused ->
+                                            onEdit(
+                                                WorkflowEdit.Rule(
+                                                    null,
+                                                    RuleFields(timezone = timezone),
+                                                ),
+                                                focused,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                         if (connectionFeedback != null)
                             item(key = "workflow_connections_read_feedback") {
-                                WorkflowNotice(connectionFeedback, PaddingValues(bottom = 12.dp))
+                                Box(bodyFade) {
+                                    WorkflowNotice(
+                                        connectionFeedback,
+                                        PaddingValues(bottom = 12.dp),
+                                    )
+                                }
                             }
                         if (detail.automations.isEmpty())
                             item(key = "workflow_no_rules") {
-                                WorkflowSecondary(stringResource(R.string.workflow_no_rules))
+                                Box(bodyFade) {
+                                    WorkflowSecondary(stringResource(R.string.workflow_no_rules))
+                                }
                             }
                         items(detail.automations, key = { it.id }) { rule ->
-                            WorkflowRuleRow(
-                                rule = rule,
-                                state = state,
-                                actionsEnabled = actionsEnabled && !handoffPending,
-                                timezone = timezone,
-                                onEdit = onEdit,
-                                restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
-                                onEditorFocusRestored = onEditorFocusRestored,
-                                onToggle = onToggle,
-                                onViewConnection = onViewConnection,
-                                restoreConnectionFocus = connectionReturn?.ruleId == rule.id,
-                                onConnectionFocusRestored = onConnectionFocusRestored,
-                            )
-                            if (detail.automations.lastOrNull()?.id != rule.id) HorizontalDivider()
+                            Column(bodyFade) {
+                                WorkflowRuleRow(
+                                    rule = rule,
+                                    state = state,
+                                    actionsEnabled = actionsEnabled && !handoffPending,
+                                    timezone = timezone,
+                                    onEdit = onEdit,
+                                    restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
+                                    onEditorFocusRestored = onEditorFocusRestored,
+                                    onToggle = onToggle,
+                                    onViewConnection = onViewConnection,
+                                    restoreConnectionFocus = connectionReturn?.ruleId == rule.id,
+                                    onConnectionFocusRestored = onConnectionFocusRestored,
+                                )
+                                if (detail.automations.lastOrNull()?.id != rule.id)
+                                    HorizontalDivider()
+                            }
                         }
                     }
                 }
