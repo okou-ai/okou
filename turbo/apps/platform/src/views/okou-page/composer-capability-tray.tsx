@@ -383,12 +383,17 @@ function CapabilityTabsTray({
  * The tray without capability tabs: whichever entry opened it already named
  * the capability. Create or Workflow opened as a whole offers its kinds as the
  * tray's top-edge tabs, drawn as the capability tabs were, and the tray is the
- * open tab's panel; a kind opened directly, from a card's choice or a type the
- * slash search found, has the tray to itself. Either way the panel holds only
- * that kind's choices, without a name over them, and the close control ends
- * the top row whether or not tabs share it. With no header row, the panel
- * gives that row's height to its window. Document and Website narrow their
- * choices from a line of their own categories.
+ * open tab's panel; the close control ends that row of tabs. A kind opened
+ * directly, from a card's choice or a type the slash search found, has the
+ * tray to itself: the panel runs up to the top, and its first line names the
+ * kind and ends with the close control, both on the panel's tint.
+ *
+ * Either way the tray keeps one height, and its covers scroll out from the
+ * panel's top edge or from the foot of that line, never from a strip of empty
+ * tint below it (see `CapabilityTrayBody`). The panel clips to its own
+ * corners, so a cover scrolled into a rounded corner follows the curve.
+ * Document and Website narrow their choices from a line of their own
+ * categories.
  */
 function KindTabsTray({
   signals,
@@ -398,9 +403,14 @@ function KindTabsTray({
 }: CapabilityTrayProps) {
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
+  const titled = !offered || kinds.tabs === null;
   const trayClassName = cn(
     CAPABILITY_TRAY,
-    "[--capability-tray-body:18.25rem]",
+    // A titled panel holds its 48px name line inside, where a tabbed one
+    // stands under a 40px row of tabs, so its window gives up the 8px.
+    titled
+      ? "[--capability-tray-body:17.75rem]"
+      : "[--capability-tray-body:18.25rem]",
     className,
   );
   const choices =
@@ -413,16 +423,32 @@ function KindTabsTray({
     ) : (
       <CapabilityChoices signals={signals} selected={selected} />
     );
-  const close = (
-    <div className="ml-auto flex h-10 shrink-0 items-center pl-2 pr-4 sm:pr-5">
-      {closeButton}
-    </div>
-  );
-  if (!offered || kinds.tabs === null) {
+  if (titled) {
+    const { Icon, label } = kinds.title;
     return (
       <section aria-label={kinds.label} className={trayClassName}>
-        <div className="flex min-w-0">{close}</div>
-        <div data-slot="capability-tray" className={CAPABILITY_TRAY_SURFACE}>
+        <div
+          data-slot="capability-tray"
+          className={cn(CAPABILITY_TRAY_SURFACE, "overflow-hidden pt-2")}
+        >
+          {/* The name sits where the first tab would, its icon on the
+              covers' edge; the close control ends the line on the same
+              edge as the covers' right side. */}
+          <div className="flex h-10 min-w-0 shrink-0 items-center gap-3">
+            <h2
+              key={label}
+              className={cn(
+                "flex min-w-0 items-center gap-2 text-sm font-medium text-foreground",
+                RAIL_ITEM_ENTER,
+              )}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">{label}</span>
+            </h2>
+            <div className="ml-auto flex shrink-0 items-center">
+              {closeButton}
+            </div>
+          </div>
           {choices}
         </div>
       </section>
@@ -456,7 +482,9 @@ function KindTabsTray({
             );
           })}
         </TabsPrimitive.List>
-        {close}
+        <div className="ml-auto flex h-10 shrink-0 items-center pl-2 pr-4 sm:pr-5">
+          {closeButton}
+        </div>
       </div>
       <TabsContent
         value={tabs.value}
@@ -464,6 +492,7 @@ function KindTabsTray({
         className={cn(
           CAPABILITY_TRAY_SURFACE,
           CAPABILITY_TRAY_CORNER,
+          "overflow-hidden",
           tabs.value === tabs.items[0]?.value && "rounded-tl-none",
         )}
       >
@@ -480,10 +509,11 @@ const WORKFLOW_KIND_ICONS = {
 } as const satisfies Record<HomeWorkflowKind, LucideIcon>;
 
 /**
- * The tray's capability, which names the tray and its kinds' tabs, and the
- * kinds a tray opened as a whole offers as those tabs: Create's types or
- * Workflow's kinds. Explore has none, and its cards already name their own
- * region after the capability.
+ * The tray's capability, which names the tray and its kinds' tabs; the kinds
+ * a tray opened as a whole offers as those tabs, Create's types or Workflow's
+ * kinds; and the title a tray opened on one kind shows instead, with the icon
+ * its tab would carry. Explore has no kinds, and its cards already name their
+ * own region after the capability.
  */
 function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const { t } = useTranslation();
@@ -503,12 +533,27 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
   const pageSignal = useGet(pageSignal$);
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
+  const capabilities = useComposerCapabilities(signals);
   if (selected === "search" || selected === "research") {
-    return { label: undefined, tabs: null };
+    const capability = capabilities.find(({ id }) => {
+      return id === selected;
+    });
+    return {
+      label: undefined,
+      title: {
+        Icon: capability?.Icon ?? Search,
+        label: copy[selected].title,
+      },
+      tabs: null,
+    };
   }
   if (selected === "workflow") {
     return {
       label: tasks.workflow,
+      title: {
+        Icon: WORKFLOW_KIND_ICONS[workflowKind],
+        label: copy.workflow[workflowKind].title,
+      },
       tabs: {
         value: workflowKind,
         items: WORKFLOW_KINDS.map(({ kind }) => {
@@ -526,6 +571,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   }
   return {
     label: copy.create.title,
+    title: { Icon: COMPOSER_CREATE_ICONS[selected], label: tasks[selected] },
     tabs: {
       value: selected,
       items: CREATE_TASKS.map(({ task }) => {

@@ -13,10 +13,12 @@ const CATEGORY_PILL =
 
 /**
  * The window under a category line: the tray's window less the line and the
- * gap under it, so a catalog with categories keeps the tray's height.
+ * gap under it, so a catalog with categories keeps the tray's height. The
+ * window takes that gap back inside (see `CapabilityTrayBody`), so covers
+ * scroll out from the foot of the line.
  */
 export const CATEGORY_FILTER_BODY =
-  "h-[calc(var(--capability-tray-body,15.25rem)_-_3rem)]";
+  "h-[calc(var(--capability-tray-body,15.25rem)_-_2.25rem)]";
 
 /**
  * A catalog's own categories, as one line at the top of its panel. A `search`

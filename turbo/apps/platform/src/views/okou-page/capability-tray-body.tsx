@@ -21,8 +21,12 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  *
  * The window also bleeds through the tray's side padding and puts it back
  * inside, so the overlay scrollbar sits in the tray's gutter rather than over
- * the covers. The 4px at the top is the room a card's focus ring needs, kept
- * inside the clip, and the window keeps its scroll to itself at either end.
+ * the covers. It does the same with the 16px above it, the tray's top padding
+ * or the gap under a header line: a cover scrolled up runs to the tray's top
+ * edge, or to the foot of the line over it, instead of vanishing in a strip of
+ * empty tint short of that edge. At rest the covers keep their place, and the
+ * same 16px holds the focus ring of a card in the first row. The window keeps
+ * its scroll to itself at either end.
  */
 export function CapabilityTrayBody({
   children,
@@ -34,13 +38,13 @@ export function CapabilityTrayBody({
   return (
     <ScrollArea.Root
       className={cn(
-        "relative -mx-4 -mt-1 h-[var(--capability-tray-body,15.25rem)] sm:-mx-5",
+        "relative -mx-4 -mt-4 h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)] sm:-mx-5",
         className,
       )}
     >
       <ScrollArea.Viewport
         focusable={false}
-        className="h-[calc(100%+2.5rem)] overscroll-contain px-4 pt-1 pb-10 sm:px-5"
+        className="h-[calc(100%+2.5rem)] overscroll-contain px-4 pt-4 pb-10 sm:px-5"
       >
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
