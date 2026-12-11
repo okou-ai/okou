@@ -16,6 +16,8 @@ sandbox.workspace = true
 idna = { workspace = true, features = ["compiled_data", "std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
+unicode-bidi = { workspace = true, features = ["hardcoded-data"] }
+unicode-general-category.workspace = true
 unicode-normalization = { workspace = true, features = ["std"] }
 url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["serde", "std", "v4"] }
