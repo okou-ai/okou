@@ -32,7 +32,6 @@ import * as featureGuideSchema from "./schema/feature-guide";
 import * as deviceCodesSchema from "./schema/device-codes";
 import * as cliTokensSchema from "./schema/cli-tokens";
 import * as instructionsSchema from "./schema/instructions";
-import * as agentRunSchema from "./runtime/agent-run";
 import * as agentRunConnectorDiagnosticRegistrationSchema from "./schema/agent-run-connector-diagnostic-registration";
 import * as memberMemorySchema from "./schema/member-memory";
 import * as registryResourceArchiveSchema from "./schema/registry-resource-archive";
@@ -212,7 +211,6 @@ export const schema = {
   ...deviceCodesSchema,
   ...cliTokensSchema,
   ...instructionsSchema,
-  ...agentRunSchema,
   ...agentRunConnectorDiagnosticRegistrationSchema,
   ...memberMemorySchema,
   ...registryResourceArchiveSchema,

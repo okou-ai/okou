@@ -34,10 +34,6 @@ import { drainStaleCanonicalSlackIngress$ } from "./canonical-slack-ingress-proc
 import { pickAllQueuedOrgs$ } from "./chat-thread-queue-drain.service";
 import { retryPendingFeishuConnectWelcomes$ } from "./feishu-welcome.service";
 import { releaseStaleTerminalActiveAgentRuns$ } from "./run-activity.service";
-import {
-  deleteThreadlessRunIfStillEligible$,
-  type ThreadlessRunCandidate,
-} from "./threadless-run-cleanup.service";
 
 import { dispatchCancelSideEffects$ } from "./run-cancel.service";
 import { cleanupExpiredOnboardingDrafts$ } from "./onboarding-draft.service";
@@ -74,6 +70,15 @@ const THREADLESS_RUN_SWEEP_LIMIT = 20;
 // chat callback can be matched to a post-cutoff thread-deletion tombstone.
 const THREADLESS_RUN_FORWARD_CUTOFF_ISO = "2026-08-03T05:40:26.000Z";
 
+interface ThreadlessRunCandidate {
+  readonly runId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly status: string;
+  readonly completedAt: Date | null;
+  readonly cancellationRecoveryCompleted: boolean | null;
+}
+
 interface ThreadlessRunCleanupError {
   readonly runId: string;
   readonly error: string;
@@ -83,7 +88,6 @@ interface ThreadlessRunCleanupResult {
   readonly discovered: number;
   readonly cancelled: number;
   readonly waiting: number;
-  readonly deleted: number;
   readonly failed: number;
   readonly errors: readonly ThreadlessRunCleanupError[];
 }
@@ -431,7 +435,6 @@ const cleanupThreadlessRuns$ = command(
 
     let cancelled = 0;
     let waiting = 0;
-    let deleted = 0;
     const errors: ThreadlessRunCleanupError[] = [];
     const quietBefore = new Date(
       currentTime.getTime() - CANCELLATION_RECOVERY_STALE_AFTER_MS,
@@ -468,19 +471,10 @@ const cleanupThreadlessRuns$ = command(
             return;
           }
 
+          // The active row is released by releaseStaleTerminalActiveAgentRuns$.
           await set(redriveTerminalLifecycle$, candidate, signal);
           signal.throwIfAborted();
-          if (
-            await set(
-              deleteThreadlessRunIfStillEligible$,
-              candidate,
-              quietBefore,
-            )
-          ) {
-            deleted++;
-          } else {
-            waiting++;
-          }
+          waiting++;
         })(),
         signal,
       );
@@ -496,7 +490,6 @@ const cleanupThreadlessRuns$ = command(
       discovered: candidates.length,
       cancelled,
       waiting,
-      deleted,
       failed: errors.length,
       errors,
     };
@@ -595,8 +588,7 @@ export const cleanupSandboxes$ = command(
     });
 
     // Run before expired-run timeouts so an active threadless run always
-    // takes the hard-cancel path and can never become terminal and be deleted
-    // within the same maintenance pass.
+    // takes the hard-cancel path within the same maintenance pass.
     const threadlessRuns = await set(cleanupThreadlessRuns$, signal);
     signal.throwIfAborted();
 

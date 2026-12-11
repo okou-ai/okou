@@ -47,7 +47,6 @@ const cleanupResponseSchema = object({
     discovered: number().int().nonnegative(),
     cancelled: number().int().nonnegative(),
     waiting: number().int().nonnegative(),
-    deleted: number().int().nonnegative(),
     failed: number().int().nonnegative(),
     errors: array(
       object({

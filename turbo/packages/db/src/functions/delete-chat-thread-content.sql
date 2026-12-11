@@ -89,8 +89,7 @@ BEGIN
   DELETE FROM public.chat_event_search_messages
   WHERE chat_thread_id = owned_thread.id;
 
-  -- Detach in-flight Runs so they never report a removed Thread. Retained
-  -- agent_runs history is detached by its ON DELETE SET NULL foreign key.
+  -- Detach in-flight Runs so they never report a removed Thread.
   UPDATE public.active_agent_runs SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
   UPDATE public.workflow_user_automation_threads SET chat_thread_id = NULL
