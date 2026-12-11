@@ -21,8 +21,9 @@ const CREATE_CONTROL_FOCUS =
  *
  * `leading-5` pairs a line height with the arbitrary font size: `text-[13px]`
  * emits `font-size` alone, so without it the control inherits whatever line
- * height the row it sits in happens to carry. A narrow composer shows the task
- * chip as an icon, so its sides close to the 8px of the icon buttons beside it.
+ * height the row it sits in happens to carry. Below the width rule its sides
+ * close to the 8px of the icon buttons beside it, where the task chip is an
+ * icon of its own.
  */
 const TASK_CONTROL_SHAPE =
   "h-8 min-w-0 shrink-0 gap-2 px-2 text-[13px] font-normal leading-5 composer-wide:px-2.5";
@@ -167,8 +168,8 @@ const TASK_LINE = {
  * In a narrow composer the footer's icon group dissolves into the footer, so
  * the task's line can join the actions or order itself above them
  * (`TASK_LINE`). The composer-task-inline width is measured against one
- * parameter beside the actions alone; a Project, folder or template chip in
- * the same row takes that room, so the line goes above. At the composer's
+ * parameter beside the actions alone; a Project or local folder chip in the
+ * same row takes that room, so the line goes above. At the composer's
  * width rule the line dissolves back into the icon group, after a divider.
  * DOM order, and so focus order, is the same at every width.
  */
@@ -184,15 +185,12 @@ export function ComposerTaskControls({
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
   const localProject = useGet(signals.localProject$);
-  const templatePreview = useGet(signals.template.templatePreviewMounted$);
   const task = homeTask ?? selectedTask;
   if (task === null) {
     return null;
   }
   const rowHasChip =
-    Boolean(signals.project?.projectId) ||
-    Boolean(localProject?.path) ||
-    templatePreview;
+    Boolean(signals.project?.projectId) || Boolean(localProject?.path);
   const parameters =
     task === "presentation"
       ? 2

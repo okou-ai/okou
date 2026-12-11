@@ -316,16 +316,20 @@ export function ImageModelPicker({
           }
         >
           {trigger?.leadingIcon}
-          <SelectValue
-            // Beside the actions a long name ends in an ellipsis at the
-            // character, so it fills the room the line leaves.
-            className={
-              composer
-                ? "whitespace-nowrap text-ellipsis composer-wide:whitespace-normal"
-                : undefined
-            }
-          >
-            {current && imageModelLabel(current)}
+          <SelectValue>
+            {current &&
+              (composer ? (
+                // Beside the actions a long name ends in an ellipsis at the
+                // character, so it fills the room the line leaves. Its own
+                // block carries the ellipsis, independent of how an engine
+                // treats the clamped value box. Inline at the width rule, the
+                // value clamps as before.
+                <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
+                  {imageModelLabel(current)}
+                </span>
+              ) : (
+                imageModelLabel(current)
+              ))}
           </SelectValue>
         </SelectTrigger>
         <SelectContent
