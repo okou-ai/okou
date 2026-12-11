@@ -143,6 +143,27 @@ function useBatchCardBadge(
   return { badge: null, badgeStatus: "draft" };
 }
 
+/**
+ * A multi-email batch keeps one status badge; its bounces join the progress
+ * line instead of a second badge. A one-email batch already says Bounced in
+ * its badge.
+ */
+function useBatchCardBouncedCount(
+  count: number | undefined,
+  bounced: number,
+): string | null {
+  const { t } = useTranslation();
+  if (bounced === 0 || count === undefined || count < 2) {
+    return null;
+  }
+  return t(
+    ($) => {
+      return $.chat.mail.batch.bouncedCount;
+    },
+    { count: bounced },
+  );
+}
+
 function useBatchCardLabels(
   resolved: MailDraftBatchSignals | undefined,
   preview: MailDraftBatchCardPreview | undefined,
@@ -189,18 +210,7 @@ function useBatchCardLabels(
   ]
     .filter(Boolean)
     .join(" · ");
-  // A multi-email batch keeps one status badge; its bounces join the
-  // progress line instead of a second badge. A one-email batch already says
-  // Bounced in its badge.
-  const bouncedCount =
-    bounced > 0 && count !== undefined && count > 1
-      ? t(
-          ($) => {
-            return $.chat.mail.batch.bouncedCount;
-          },
-          { count: bounced },
-        )
-      : null;
+  const bouncedCount = useBatchCardBouncedCount(count, bounced);
   const description = [progress, bouncedCount].filter(Boolean).join(" · ");
   return {
     reviewLabel,

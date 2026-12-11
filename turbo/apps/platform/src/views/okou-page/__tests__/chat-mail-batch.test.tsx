@@ -298,12 +298,12 @@ test.each([1, 6])(
     expect(
       within(card).getByText(count === 1 ? "Bounced" : "2 drafts"),
     ).toBeInTheDocument();
-    if (count > 1) {
-      expect(within(card).getByText(/^6 emails · 4 sent/)).toHaveTextContent(
-        "6 emails · 4 sent · 1 bounced",
-      );
-      expect(within(card).queryByText("Bounced")).not.toBeInTheDocument();
-    }
+    expect(within(card).getByText(/^\d+ emails?/)).toHaveTextContent(
+      count === 1 ? "1 email" : "6 emails · 4 sent · 1 bounced",
+    );
+    expect(within(card).queryAllByText("Bounced")).toHaveLength(
+      count === 1 ? 1 : 0,
+    );
     const panel = await openBatch(card);
     await findBatchStatus(panel, first, "Bounced");
     const row = batchRow(panel, first);
