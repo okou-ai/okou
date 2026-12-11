@@ -2739,7 +2739,10 @@ impl FirecrackerSandbox {
         self.close_guest_listeners();
 
         let entered_stopping = self.transition(SandboxState::Running, SandboxState::Stopping);
-        if !entered_stopping && self.current_state() != SandboxState::Crashed {
+        if matches!(mode, TerminationMode::Graceful)
+            && !entered_stopping
+            && self.current_state() != SandboxState::Crashed
+        {
             return Ok(());
         }
 
@@ -2806,7 +2809,12 @@ impl FirecrackerSandbox {
             &mut self.park_outcome,
             &mut self.park_fence,
         );
+        // Immediate termination also covers a process adopted before startup
+        // publishes Running, or a monitor whose stopping waiter was dropped.
         self.runtime.kill_process().await;
+        if matches!(mode, TerminationMode::Immediate) && !self.process_exit_confirmed().await {
+            return Err(io::Error::other("Firecracker exit unconfirmed").into());
+        }
 
         if entered_stopping {
             self.publish_state(SandboxState::Stopped);

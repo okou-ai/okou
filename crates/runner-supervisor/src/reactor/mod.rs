@@ -1161,6 +1161,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
         capacity.max_concurrent_ephemeral,
         memory_headroom_mb,
         Arc::clone(&memory_source),
+        paths.base_dir.clone(),
     );
     let mut idle_memory = IdleMemoryReclaimer::new(memory_headroom_mb, memory_source);
     #[cfg(test)]

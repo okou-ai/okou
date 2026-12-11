@@ -3,6 +3,45 @@ use guest_control_proto::{HEADER_SIZE, MIN_BODY_SIZE, MSG_WRITE_FILE};
 use sandbox::OperationCancellationContext;
 
 #[tokio::test]
+async fn kill_reaps_a_process_adopted_during_startup() {
+    let mut sandbox = test_sandbox_with_state(SandboxState::Created);
+    let child = tokio::process::Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let pid = child.id().unwrap();
+    let process = monitor_process(
+        &sandbox.id,
+        child.into(),
+        Arc::clone(&sandbox.state),
+        Arc::clone(&sandbox.state_publish_lock),
+        sandbox.state_tx.clone(),
+        Arc::clone(&sandbox.guest),
+        CancellationToken::new(),
+    );
+    sandbox.runtime.set_process(process);
+    assert!(pid_is_running(pid));
+    tokio::time::timeout(Duration::from_secs(5), sandbox.kill())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sandbox.current_state(), SandboxState::Stopped);
+    assert!(!pid_is_running(pid));
+    assert!(sandbox.process_exit_confirmed().await);
+}
+
+#[tokio::test]
+async fn kill_rejects_a_lost_process_exit_receipt() {
+    let mut sandbox = test_sandbox_with_state(SandboxState::Stopped);
+    let (producer, exit) = ProcessExitCompletion::channel();
+    sandbox.runtime.process_exit = Some(exit);
+    drop(producer);
+    assert!(sandbox.kill().await.is_err());
+}
+
+#[tokio::test]
 async fn stop_after_owned_frame_cancellation_is_quiet_and_confirms_process_exit() {
     let mut sandbox = test_sandbox_with_state(SandboxState::Running);
     let mut peer = attach_mock_shutdown_guest(&sandbox).await;

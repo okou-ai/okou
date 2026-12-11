@@ -681,8 +681,8 @@ pub trait Sandbox: Send + Sync + Any {
     /// reach for `kill` when the guest is unresponsive or the caller is
     /// already abandoning any in-flight work.
     ///
-    /// Idempotent: calling `kill` on an already-stopped (or concurrently
-    /// stopping) sandbox returns `Ok(())` without side effects.
+    /// Success confirms the backing process is gone, including after a
+    /// partially completed start. It is safe to call again after exit.
     async fn kill(&mut self) -> Result<()>;
 
     // -- idle transitions --

@@ -1,8 +1,10 @@
 use std::future::Future;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::procfs::{
-    ProcessStatRead, read_cmdline, read_cwd, read_process_stat_checked_from, scan_proc_cmdlines,
+    ProcessStatRead, ProcfsProcessHandle, read_cmdline, read_cwd, read_process_stat_checked_from,
+    scan_proc_cmdlines,
 };
 use super::types::{
     DiscoveredProcesses, DnsmasqProcessInfo, FirecrackerProcessInfo, MitmproxyProcessInfo,
@@ -396,6 +398,44 @@ pub fn firecracker_process_exists_for_sandbox_id(
     firecrackers
         .iter()
         .any(|process| process.sandbox_id == sandbox_id)
+}
+
+/// Request termination of a discovered Firecracker whose workspace the caller
+/// owns. A successful request is not proof that the VM has exited.
+pub async fn request_firecracker_termination(info: &FirecrackerProcessInfo) -> io::Result<()> {
+    let Some((base_dir, generation)) = info.base_dir.as_deref().zip(info.generation) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Firecracker workspace or process generation is unknown",
+        ));
+    };
+    let process = match ProcfsProcessHandle::open(info.pid) {
+        Ok(process) => process,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let firecracker = process
+        .read_cmdline()
+        .await
+        .is_some_and(|argv| is_firecracker_cmdline(&argv));
+    let workspace_matches = process
+        .read_cwd()
+        .and_then(|cwd| parse_workspace_cwd(&cwd))
+        .is_some_and(|(id, base)| id == info.sandbox_id && base == base_dir);
+    match process.read_stat().await {
+        ProcessStatRead::Missing => Ok(()),
+        ProcessStatRead::Found(stat) if !process_stat_is_live(&stat) => Ok(()),
+        ProcessStatRead::Found(stat)
+            if stat.procfs_generation() == generation && firecracker && workspace_matches =>
+        {
+            process.request_kill()
+        }
+        ProcessStatRead::Unreadable(error) => Err(error),
+        ProcessStatRead::Found(_) | ProcessStatRead::Invalid => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Firecracker process identity could not be revalidated",
+        )),
+    }
 }
 
 #[cfg(test)]
