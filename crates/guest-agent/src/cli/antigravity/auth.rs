@@ -9,7 +9,7 @@ use std::path::Path;
 
 use api_contracts::generated::constants::model_provider_env::placeholders::ANTIGRAVITY_ACCESS_TOKEN;
 use guest_contracts::runtime_paths::{PrivateFileReplacementTarget, replace_private_atomic};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::error::AgentError;
 use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
@@ -50,15 +50,18 @@ fn prepare_config_dir(config_dir: &Path) -> Result<(), AgentError> {
 
 /// Install the native login document before `agy` starts, replacing any stale file.
 pub(super) fn write_placeholder_credential(home_dir: &str) -> Result<(), AgentError> {
-    let token = json!({
-        "access_token": ANTIGRAVITY_ACCESS_TOKEN,
-        "refresh_token": "okou-antigravity-local-refresh-placeholder",
-        "token_type": "Bearer",
-        "expiry": "2099-01-01T00:00:00Z",
-    });
+    let token = Map::from_iter([
+        ("access_token".into(), json!(ANTIGRAVITY_ACCESS_TOKEN)),
+        (
+            "refresh_token".into(),
+            json!("okou-antigravity-local-refresh-placeholder"),
+        ),
+        ("token_type".into(), json!("Bearer")),
+        ("expiry".into(), json!("2099-01-01T00:00:00Z")),
+    ]);
     let mut credential = token.clone();
-    credential["token"] = token;
-    credential["auth_method"] = json!("consumer");
+    credential.insert("token".into(), Value::Object(token));
+    credential.insert("auth_method".into(), json!("consumer"));
 
     let token_path = antigravity_config_dir(home_dir).join(ANTIGRAVITY_CREDENTIAL_FILE);
     let bytes = serde_json::to_vec(&credential)?;
