@@ -808,41 +808,21 @@ internal fun ChatListScreen(
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
                             val archiveSwipe = archiveSwipes[id]
-                            val rowModifier =
+                            val itemModifier =
                                 Modifier.animateItem(
-                                        fadeInSpec =
-                                            projectChildFade.takeIf {
-                                                project != null && project.id in newlyExpanded
-                                            },
-                                        placementSpec = placement,
-                                        fadeOutSpec =
-                                            projectChildFade.takeIf {
-                                                project != null && archiveSwipe == null
-                                            },
-                                    )
-                                    .then(
-                                        if (archiveSwipe == null) Modifier
-                                        else
-                                            Modifier.clipToBounds()
-                                                .layout { measurable, constraints ->
-                                                    val child = measurable.measure(constraints)
-                                                    layout(
-                                                        child.width,
-                                                        archiveSwipe.slotHeight(child.height),
-                                                    ) {
-                                                        child.place(0, 0)
-                                                    }
-                                                }
-                                                .graphicsLayer { alpha = archiveSwipe.alpha() }
-                                                .then(
-                                                    if (archiveSwipe.leavesFilter)
-                                                        Modifier.clearAndSetSemantics {}
-                                                    else Modifier,
-                                                ),
-                                    )
+                                    fadeInSpec =
+                                        projectChildFade.takeIf {
+                                            project != null && project.id in newlyExpanded
+                                        },
+                                    placementSpec = placement,
+                                    fadeOutSpec =
+                                        projectChildFade.takeIf {
+                                            project != null && archiveSwipe == null
+                                        },
+                                )
                             Column(
-                                if (group.projectId == null) rowModifier
-                                else rowModifier.projectChildIndent(outline),
+                                if (group.projectId == null) itemModifier
+                                else itemModifier.projectChildIndent(outline),
                             ) {
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
@@ -880,6 +860,18 @@ internal fun ChatListScreen(
                                         archiveSwipe?.leavesFilter != true &&
                                             (chatActionsEnabled ||
                                                 cachedRowsOpen && thread != null),
+                                    modifier =
+                                        if (archiveSwipe == null) Modifier
+                                        else
+                                            Modifier.archiveSlot(
+                                                    archiveSwipe::slotHeight,
+                                                    archiveSwipe::alpha,
+                                                )
+                                                .then(
+                                                    if (archiveSwipe.leavesFilter)
+                                                        Modifier.clearAndSetSemantics {}
+                                                    else Modifier,
+                                                ),
                                     archiveSwipe = archiveSwipe,
                                     commitArchive = { action, offset, width ->
                                         if (
@@ -927,8 +919,16 @@ internal fun ChatListScreen(
                                     else open(checkNotNull(thread))
                                 }
                                 if (index == pinTail) {
+                                    val dividerModifier =
+                                        if (archiveSwipe == null) Modifier
+                                        else
+                                            Modifier.pinnedDividerSlot(
+                                                group.threads,
+                                                pinTail,
+                                                archiveSwipes,
+                                            )
                                     HorizontalDivider(
-                                        Modifier.padding(
+                                        dividerModifier.padding(
                                             horizontal = ChatListContentInset,
                                             vertical = 6.dp,
                                         ),
@@ -942,6 +942,32 @@ internal fun ChatListScreen(
             }
         }
     }
+}
+
+private fun Modifier.archiveSlot(height: (Int) -> Int, opacity: () -> Float): Modifier =
+    clipToBounds()
+        .layout { measurable, constraints ->
+            val child = measurable.measure(constraints)
+            layout(child.width, height(child.height)) { child.place(0, 0) }
+        }
+        .graphicsLayer { alpha = opacity() }
+
+private fun Modifier.pinnedDividerSlot(
+    threads: List<ConfirmedChat>,
+    pinTail: Int,
+    archiveSwipes: Map<String, ChatArchiveSwipe>,
+): Modifier {
+    val pinnedSwipes = buildList {
+        for (index in 0..pinTail) {
+            // A remaining pin keeps the boundary at full size, even when its host exits.
+            add(archiveSwipes[threads[index].id] ?: return this@pinnedDividerSlot)
+        }
+    }
+    // If all pins are exiting, retain the boundary through the last closing slot.
+    return archiveSlot(
+        height = { height -> pinnedSwipes.maxOf { it.slotHeight(height) } },
+        opacity = { pinnedSwipes.maxOf { it.alpha() } },
+    )
 }
 
 @Composable
@@ -1482,6 +1508,7 @@ private fun ChatRow(
     actions: List<ChatRowAction>,
     pendingAction: ChatRowAction?,
     enabled: Boolean,
+    modifier: Modifier,
     archiveSwipe: ChatArchiveSwipe?,
     commitArchive: (ChatRowAction, Float, Int) -> Unit,
     deleteDialogOpen: Boolean,
@@ -1539,6 +1566,7 @@ private fun ChatRow(
         readAction = readAction.takeIf { openMenu != null },
         archiveAction = archiveAction.takeIf { openMenu != null },
         performAction = performAction,
+        modifier = modifier,
         archiveSwipe = archiveSwipe,
         commitArchive = commitArchive,
     ) { swipeModifier ->
