@@ -20,8 +20,12 @@ import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
 import type { RouteEntry } from "../route-entry";
 import { commandTarget$ } from "./computer-use";
 
-/** Grant port used when the host has not reported its loopback port. */
-const DEFAULT_NODE_PORT = 43_127;
+/**
+ * Port signed into tunnel pipe grants. A tunnel pipe carries the session
+ * itself and opens no TCP port on the node; the relay only needs both ends to
+ * sign the same value.
+ */
+const TUNNEL_PIPE_PORT = 1;
 /** Browser relay pipes match the directory-pipe lifetime. */
 const BROWSER_PIPE_MAX_TTL_SECONDS = 15 * 60;
 /** Services a browser session may use; exec and TCP stay CLI-only. */
@@ -253,7 +257,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const grant = createPipeGrant({
     orgId: auth.orgId,
     userId: auth.userId,
-    port: access.localPort ?? DEFAULT_NODE_PORT,
+    port: TUNNEL_PIPE_PORT,
     maxTtlSeconds: access.browser
       ? Math.min(
           BROWSER_PIPE_MAX_TTL_SECONDS,

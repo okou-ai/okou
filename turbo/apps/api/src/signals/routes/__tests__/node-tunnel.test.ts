@@ -163,7 +163,7 @@ describe("node tunnel routes", () => {
     expect(issued.body.ticketExp - iat).toBe(300);
     expect(issued.body.ticketExp).toBeGreaterThan(Math.floor(now() / 1000));
 
-    // The relay pipe wakes the node in tunnel mode on the node's port.
+    // The relay pipe wakes the node in tunnel mode; it opens no node port.
     const pipe = await accept(
       nodeTunnelApi.createPipe({
         headers,
@@ -171,7 +171,7 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(pipe.body).toMatchObject({ mode: "tunnel", port: 43_127 });
+    expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
     expect("hostSig" in pipe.body).toBeFalsy();
     const wakes = publishedChannelMessages(
       context.mocks,
@@ -181,7 +181,7 @@ describe("node tunnel routes", () => {
     expect(wakes[0]?.payload).toMatchObject({
       pipeId: pipe.body.pipeId,
       sub: pipe.body.sub,
-      port: 43_127,
+      port: 1,
       exp: pipe.body.exp,
       mode: "tunnel",
       relayUrl: pipe.body.relayUrl,
