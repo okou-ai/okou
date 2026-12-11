@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/okou-ai/okou/compare/desktop-v1.7.0...desktop-v1.8.0) (2026-12-11)
+
+
+### Features
+
+* **desktop:** reorganize menu bar and move preferences into a settings tab ([#55692](https://github.com/okou-ai/okou/issues/55692)) ([b9da095](https://github.com/okou-ai/okou/commit/b9da095adf1b177e6a65326a6cb7a8b86b4c3261))
+
 ## [1.7.0](https://github.com/okou-ai/okou/compare/desktop-v1.6.0...desktop-v1.7.0) (2026-12-11)
 
 

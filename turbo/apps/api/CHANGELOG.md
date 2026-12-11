@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.23.2](https://github.com/okou-ai/okou/compare/api-v3.23.1...api-v3.23.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **api:** resolve forwarded source runs after they finish ([#55705](https://github.com/okou-ai/okou/issues/55705)) ([96ecdd4](https://github.com/okou-ai/okou/commit/96ecdd499da7d41f56d6582415d8a11eddcd0225))
+
+
+### Refactoring
+
+* retire remote audit receipts and require deletion audit ([#55693](https://github.com/okou-ai/okou/issues/55693)) ([37dc699](https://github.com/okou-ai/okou/commit/37dc699b9958865a63d40992a40df001757713e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.2
+    * @okouai/core bumped to 8.943.1
+    * @okouai/db bumped to 3.10.5
+    * @okouai/pi-agent-runtime bumped to 1.54.30
+
 ## [3.23.1](https://github.com/okou-ai/okou/compare/api-v3.23.0...api-v3.23.1) (2026-12-11)
 
 
