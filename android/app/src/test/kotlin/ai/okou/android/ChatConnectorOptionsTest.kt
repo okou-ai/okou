@@ -25,6 +25,7 @@ import ai.okou.android.workflows.WorkflowService
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -976,13 +977,26 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         waitPolicy(primaryPolicy)
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
 
-        // System Back steps back one level inside the same Dialog window.
-        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
-        waitTag(calendarTag)
+        val back = (dialog as ComponentDialog).onBackPressedDispatcher
+        val headerBack =
+            checkNotNull(
+                inSheet(hasContentDescription("Back"))
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.OnClick]
+                    .action,
+            )
+        // Return before Compose has rebound the dispatcher to the new page.
+        compose.runOnIdle {
+            back.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+            back.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.7f, BackEventCompat.EDGE_LEFT))
+            assertTrue(headerBack())
+            back.onBackPressed()
+        }
+        compose.onNodeWithTag(calendarTag).assertIsDisplayed()
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
 
-        // Header Back steps back from Connectors to Chat options inside the same Dialog window.
-        inSheet(hasContentDescription("Back")).performClick()
+        // A fresh system Back returns from Connectors to Chat Options in the same window.
+        compose.runOnIdle { back.onBackPressed() }
         waitTag("chat-options-connectors")
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
 

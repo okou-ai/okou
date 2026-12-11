@@ -379,18 +379,21 @@ internal fun ChatConnectorOptionsButton(
     }
 
     fun back() {
-        if (presentation.fromRecovery && presentation.page == ComposerOptionsPage.Model) {
+        val current = presentation
+        // A release can arrive after the page changes and before the modal recomposes.
+        if (current.page != page || current.connectorSlug != slug) return
+        if (current.fromRecovery && page == ComposerOptionsPage.Model) {
             close()
             return
         }
-        when (val currentPage = presentation.page) {
+        when (page) {
             ComposerOptionsPage.ConnectorAccounts -> returnToConnectorOverview()
             ComposerOptionsPage.Connectors,
             ComposerOptionsPage.Workflow,
             ComposerOptionsPage.Model -> {
-                restoreEntry = currentPage
+                restoreEntry = page
                 presentation =
-                    presentation.copy(
+                    current.copy(
                         page = ComposerOptionsPage.Options,
                         returnAccount = null,
                         connectorSlug = null,
