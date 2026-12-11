@@ -485,9 +485,9 @@ test("reopening a mention retries a failed directory once and reuses the recover
       },
     ]);
   });
-  expect(
-    await screen.findByText("Artifact catalog unavailable"),
-  ).toBeInTheDocument();
+  await expect(
+    screen.findByText("Artifact catalog unavailable"),
+  ).resolves.toBeInTheDocument();
   await dismissMentions("Recovery draft");
   expect(requests).toHaveLength(1);
 
