@@ -98,6 +98,44 @@ class LocalizedResourcesTest {
     }
 
     @Test
+    fun composerMentionCopyUsesEnglishProjectCapitalizationAndResolvesInEveryLocale() {
+        val englishLabels =
+            mapOf(
+                R.string.composer_mention_title to "Mention a chat or Project",
+                R.string.composer_mention_search to "Search chats and Projects",
+                R.string.composer_mention_empty to "No chats or Projects available",
+                R.string.composer_mention_no_match to "No matching chats or Projects",
+            )
+        val title = "Research"
+        val englishProjectLabel = "Research, Project"
+        val english = resourcesFor("en-US")
+        for ((id, label) in englishLabels) {
+            assertEquals(label, english.getString(id))
+        }
+        assertEquals(
+            englishProjectLabel,
+            english.getString(R.string.composer_mention_project_item, title),
+        )
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            for ((id, englishLabel) in englishLabels) {
+                val text = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}",
+                    text.isNotBlank() && text != englishLabel,
+                )
+            }
+            val projectLabel = localized.getString(R.string.composer_mention_project_item, title)
+            val chatLabel = localized.getString(R.string.composer_mention_chat_item, title)
+            assertTrue(tag, title in projectLabel && projectLabel != englishProjectLabel)
+            assertTrue(tag, title in chatLabel && chatLabel != projectLabel)
+        }
+    }
+
+    @Test
     fun replyDurationUsesEachLanguagePatternForBothCompoundUnits() {
         val cases =
             listOf(

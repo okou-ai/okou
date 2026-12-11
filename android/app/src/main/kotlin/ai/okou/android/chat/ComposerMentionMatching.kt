@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
+private const val RESERVED_MENTIONS_PER_TYPE = 3
+private const val MAX_MENTION_SUGGESTIONS = 2 * RESERVED_MENTIONS_PER_TYPE
+
 internal data class MentionToken(val range: TextRange, val query: String)
 
 internal fun TextFieldValue.activeMentionToken(
@@ -32,9 +35,13 @@ internal data class ComposerMentionSource(
 
     fun candidates(query: String): List<MentionCandidate> {
         val needle = query.lowercase()
-        return (projects.rankMentions(needle) + chats.rankMentions(needle))
-            .sortedBy { it.position != 0 }
-            .take(9)
+        val projectMatches = projects.rankMentions(needle, MAX_MENTION_SUGGESTIONS)
+        val chatLimit =
+            MAX_MENTION_SUGGESTIONS - minOf(projectMatches.size, RESERVED_MENTIONS_PER_TYPE)
+        val chatMatches = chats.rankMentions(needle, chatLimit)
+        val projectLimit =
+            MAX_MENTION_SUGGESTIONS - minOf(chatMatches.size, RESERVED_MENTIONS_PER_TYPE)
+        return (projectMatches.take(projectLimit) + chatMatches).sortedBy { it.position != 0 }
     }
 }
 
@@ -62,13 +69,16 @@ internal data class MentionCandidate(
     val match: IntRange?,
 )
 
-private fun List<ComposerMentionTarget>.rankMentions(needle: String): List<MentionCandidate> {
+private fun List<ComposerMentionTarget>.rankMentions(
+    needle: String,
+    limit: Int,
+): List<MentionCandidate> {
     val prefix = mutableListOf<MentionCandidate>()
     val inner = mutableListOf<MentionCandidate>()
     for (target in this) {
         val title = target.title.lowercase()
         val position = title.indexOf(needle)
-        if (position < 0 || position > 0 && inner.size == 3) continue
+        if (position < 0 || position > 0 && inner.size == limit) continue
         val match =
             if (needle.isNotEmpty() && title.length == target.title.length)
                 position until position + needle.length
@@ -76,10 +86,10 @@ private fun List<ComposerMentionTarget>.rankMentions(needle: String): List<Menti
         val candidate = MentionCandidate(target, position, match)
         if (position == 0) {
             prefix += candidate
-            if (prefix.size == 3) break
+            if (prefix.size == limit) break
         } else inner += candidate
     }
-    return prefix + inner.take(3 - prefix.size)
+    return prefix + inner.take(limit - prefix.size)
 }
 
 internal data class ComposerMentionEdit(

@@ -361,14 +361,16 @@ mentions are ordinary editor input. Slash and at-sign suggestions are
 mutually exclusive and share dismissal, keyboard, and Snackbar behavior.
 
 Use the loaded workspace's Projects and non-hidden titled Chats. Search
-case-insensitively, with prefix matches before substring matches and
-source order within each tier. Take up to three per type and combine the
-results into one list capped at nine. Use the slash popup geometry and
-surface. Each row is at least 56dp high, with a 20dp `folder` or
-`chat_bubble` icon and a single ellipsized `labelLarge` title with bold
-matched characters. Keep the full title and entity type available to
-TalkBack. Use the same selected colors, focus outline, and ripple as
-workflow candidates. Announce empty and no-match states politely.
+case-insensitively, ranking prefix matches before substring matches and
+keeping source order within each tier and type. Reserve up to three
+results per type. Fill any unused slots with the other type's next
+ranked matches, up to six results total. In the combined list, show
+prefixes first and put Projects before Chats within each tier. Use the
+slash popup geometry and surface. Each row is at least 56dp high, with a
+20dp `folder` or `chat_bubble` icon and a single ellipsized `labelLarge`
+title with bold matched characters. Keep the full title and entity type
+available to TalkBack. Use the same selected colors, focus outline, and
+ripple as workflow candidates. Announce empty and no-match states politely.
 
 When a complete row cannot fit above the composer, wait for IME commit,
 then open the full-screen search sheet with the current query. Selecting
@@ -376,8 +378,11 @@ replaces the whole at-sign token. Cancelling preserves the draft and caret.
 Show conversation Snackbar feedback in the sheet while it is open.
 
 Insert the reference inline as `@Title` with
-`SecondaryContainer`, `OnSecondaryContainer`, and Medium weight. Move
-past an existing space, preserve other whitespace, or insert a space.
+`SecondaryContainer`, `OnSecondaryContainer`, and Medium weight. The
+highlight marks the editable token's boundaries. The same reference
+appears as a Medium title on the message surface in the
+[conversation bubble](conversation.md#structured-feedback-and-inline-references).
+Move past an existing space, preserve other whitespace, or insert a space.
 Snap selection to the reference boundaries and delete the whole reference
 with a single Backspace at its end. If the IME edits inside a reference,
 keep the resulting text as plain text. Copy exposes the visible title and
@@ -546,12 +551,18 @@ position throughout.
   style in light and dark, caret snapping, and single-Backspace deletion
   at the token end. Verify the plain-text clipboard and keep composing
   text next to a mention with a composing keyboard.
+- With at least three matching Projects and Chats, verify three of each.
+  Narrow the query to one Project and at least six Chats, then to only
+  Chats. Check that the list shows five and then six Chats while keeping
+  prefix matches first. Reach the sixth result in both picker layouts,
+  scrolling as needed.
 - At 320dp and 200% text, use the popup or compact picker as space allows.
   Confirm `/` and `@` never overlap, Back and outside taps retain the
   draft, and the compact picker retains the query and insertion point.
 - Reopen a draft from this device and another client. Send a draft with
   interleaved text and references and one with only a reference. Verify
-  the same structured references through sending and history.
+  the same structured references through sending and history. Check that
+  highlighted `@Title` tokens become Medium titles on the message surface.
 
 - Compare the input frame's left and right edges in new chat, existing
   chat, and For You. Repeat on a phone, in a wide detail pane including
