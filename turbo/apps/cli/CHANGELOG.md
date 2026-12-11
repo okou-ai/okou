@@ -1,5 +1,27 @@
 # Changelog
 
+## [11.8.0](https://github.com/okou-ai/okou/compare/cli-v11.7.5...cli-v11.8.0) (2026-12-11)
+
+
+### Features
+
+* add remote direct pipe wake and directories over pipe (release 1) ([#55631](https://github.com/okou-ai/okou/issues/55631)) ([c15804d](https://github.com/okou-ai/okou/commit/c15804d4daf619da7422f163c9642ee9a22844ef))
+* support custom connector icon uploads ([#55519](https://github.com/okou-ai/okou/issues/55519)) ([e5eb0cb](https://github.com/okou-ai/okou/commit/e5eb0cbd99fdd7acf2ba9e6f501a29e1a839971d))
+
+
+### Refactoring
+
+* remove workflow sharing roles feature switch ([#55622](https://github.com/okou-ai/okou/issues/55622)) ([813ba09](https://github.com/okou-ai/okou/commit/813ba09deb4bf4425e1a763157654b67d1b85424))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.19.0
+    * @okouai/core bumped to 8.939.0
+    * @okouai/pi-agent-runtime bumped to 1.54.25
+
 ## [11.7.5](https://github.com/okou-ai/okou/compare/cli-v11.7.4...cli-v11.7.5) (2026-12-11)
 
 
