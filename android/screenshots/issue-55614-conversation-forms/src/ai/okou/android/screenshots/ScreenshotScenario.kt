@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -185,8 +186,8 @@ class ScreenshotScenario {
                         val swatch =
                             By.pkg(app.packageName)
                                 .desc(app.getString(R.string.browser_input_color_choice, selected))
-                        navigation.reveal(scroll, swatch, requireFullAction = true).click()
-                        navigation.await(swatch.checked(true))
+                        fullAction(swatch, selected, reveal = true).click()
+                        navigation.await(swatch) { clickableParent(it)?.isChecked == true }
                         if (short) {
                             tap("Apply input", reveal = true)
                             footer(
@@ -214,6 +215,11 @@ class ScreenshotScenario {
                             footer(R.string.elicitation_write_failed, R.string.elicitation_submit)
                         else if (mode == "light")
                             navigation.await(text(R.string.elicitation_required))
+                        else if (narrow)
+                            navigation.reveal(
+                                scroll,
+                                By.pkg(app.packageName).text("Share with the team"),
+                            )
                         else navigation.await(By.pkg(app.packageName).textContains("Display name"))
                         shot("elicitation-$mode.png")
                     }
@@ -302,7 +308,7 @@ class ScreenshotScenario {
                 }
             }
             device.awaitChatList(app)
-            tap("Personal chat")
+            tap("Personal chat", reveal = mode == "short")
             body()
         } catch (failure: Throwable) {
             failures += failure
@@ -367,20 +373,25 @@ class ScreenshotScenario {
         fullAction(label, reveal).click()
     }
 
-    private fun fullAction(label: String, reveal: Boolean): UiObject2 {
-        val selector = By.pkg(app.packageName).text(label)
+    private fun fullAction(label: String, reveal: Boolean) =
+        fullAction(By.pkg(app.packageName).text(label), label, reveal)
+
+    private fun fullAction(selector: BySelector, label: String, reveal: Boolean): UiObject2 {
         val text = if (reveal) navigation.reveal(scroll, selector) else navigation.await(selector)
-        val control = generateSequence(text) { it.parent }.firstOrNull { it.isClickable }
+        val control = clickableParent(text)
         val minHeight = (48 * app.resources.displayMetrics.density).toInt()
         if (control != null && control.isEnabled && control.visibleBounds.height() >= minHeight) {
             return control
         }
         check(reveal) { "Expected a full touch target for $label" }
         val action =
-            if (text.isClickable) selector.clickable(true)
-            else By.pkg(app.packageName).clickable(true).hasDescendant(selector)
+            if (text.isClickable) By.copy(selector).clickable(true)
+            else By.pkg(app.packageName).clickable(true).hasDescendant(By.copy(selector))
         return navigation.reveal(scroll, action, requireFullAction = true)
     }
+
+    private fun clickableParent(node: UiObject2): UiObject2? =
+        generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
 
     private fun text(label: Int) = By.pkg(app.packageName).text(app.getString(label))
 

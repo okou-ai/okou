@@ -212,10 +212,14 @@ class ElicitationActionCardTest {
                 useUnmergedTree = true,
             )
             .assertTextColor(colors.onSurfaceVariant)
+        val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
         compose
-            .onNodeWithText("Couldn’t confirm your response. Check status before trying again.")
+            .onNode(
+                hasText("Couldn’t confirm your response. Check status before trying again.") and
+                    inSheet,
+            )
             .assertIsDisplayed()
-        compose.onNodeWithText("Check status").performClick()
+        compose.onNode(hasText("Check status") and inSheet).performClick()
         await("Submit")
         api.send = {}
         compose.onNodeWithText("Submit").performClick()
