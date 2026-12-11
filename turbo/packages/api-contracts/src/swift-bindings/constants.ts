@@ -10,6 +10,7 @@ import { DESKTOP_UPDATE_LINE_OKOU } from "../contracts/desktop-updates";
 import { ApiError } from "../contracts/errors";
 import {
   computerUseAccessChangedEvent,
+  computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
 } from "../contracts/realtime";
 
@@ -80,6 +81,13 @@ export const swiftConstantBindings = [
     value: computerUseAccessChangedEvent,
     doc: [
       "Ably host channel event notifying Desktop that remote device access changed.",
+    ],
+  },
+  {
+    swiftName: "computerUsePipeWakeEvent",
+    value: computerUsePipeWakeEvent,
+    doc: [
+      "Ably host channel event waking Desktop to connect a direct pipe host.",
     ],
   },
 ] as const satisfies readonly SwiftConstantBinding[];

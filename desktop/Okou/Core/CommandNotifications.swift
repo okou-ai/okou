@@ -15,6 +15,7 @@ public struct CommandNotificationSubscription: Sendable {
 public enum CommandNotificationEvent: Sendable {
   case ready
   case refresh
+  case pipeWake(JSONValue)
   case accessChanged
   case accessRevoked
   case workspacesChanged

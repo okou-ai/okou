@@ -247,6 +247,16 @@ export const chatThreadHandlers = [
     return respond(200, { workspace: body.workspace });
   }),
 
+  // POST /api/chat-threads/workspaces/directories/pipe
+  mockApi(chatThreadWorkspaceContract.createDirectoryPipe, ({ respond }) => {
+    return respond(200, { mode: "legacy" });
+  }),
+
+  // POST /api/chat-threads/workspaces/directories/pipe/wake
+  mockApi(chatThreadWorkspaceContract.wakeDirectoryPipe, ({ respond }) => {
+    return respond(200, { ok: true });
+  }),
+
   // POST /api/chat-threads/workspaces/directories
   mockApi(chatThreadWorkspaceContract.browseDirectories, ({ respond }) => {
     return respond(200, {

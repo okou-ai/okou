@@ -1,6 +1,7 @@
 import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
+import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
@@ -22,6 +23,7 @@ import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const PIPE_GRANT_TTL_SECONDS = 60 * 60;
@@ -322,8 +324,123 @@ describe("Desktop Shell pipe relay grant route", () => {
     expect(first.body.clientSig).toBe(expectedClientSig);
     expect(first.body.hostSig).toBe(expectedHostSig);
     expect(first.body.clientSig).not.toBe(first.body.hostSig);
+    expect(first.body.wakeMode).toBe("legacy");
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
+    ).toHaveLength(0);
 
-    // Revoking Remote Device access immediately blocks subsequent pipe grants.
+    // A host advertising pipe.direct receives a stateless Ably pipeWake on
+    // createPipe(mode: "remote") and supports HMAC-verified idempotent wakePipe retries.
+    const directHost = await hosts.start(
+      member,
+      (fn) => {
+        return fn();
+      },
+      {
+        hostName: "Direct Pipe Mac",
+        supportedCapabilities: [
+          "pipe.direct",
+          "directories.pipe",
+          `shell.permission:${shellPermissionId}`,
+        ],
+      },
+    );
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    const directDevices = await accept(
+      remoteDevices.list({
+        headers: { authorization: "Bearer clerk-session" },
+      }),
+      [200],
+    );
+    const directDevice = directDevices.body.devices.find((device) => {
+      return device.connections.some((channel) => {
+        return channel.id === directHost.hostId;
+      });
+    });
+    if (!directDevice) {
+      throw new Error(
+        "Expected direct host device in remote devices directory",
+      );
+    }
+    await accept(
+      remoteDevices.setAccess({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { deviceId: directDevice.id },
+        body: { mode: "always" },
+      }),
+      [200],
+    );
+
+    const directGrant = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        client.createPipe({
+          headers: { authorization: `Bearer ${authorizedToken}` },
+          body: { hostId: directHost.hostId, port: 1, mode: "remote" },
+        }),
+        [200],
+      );
+    });
+    expect(directGrant.body.wakeMode).toBe("direct");
+    expect(directGrant.body.relayUrl).toBe("wss://pipe.okou.site");
+
+    const initialWakes = publishedChannelMessages(
+      context.mocks,
+      computerUsePipeWakeEvent,
+    );
+    expect(initialWakes).toHaveLength(1);
+    expect(initialWakes[0]?.payload).toStrictEqual({
+      pipeId: directGrant.body.pipeId,
+      sub: directGrant.body.sub,
+      port: 1,
+      exp: directGrant.body.exp,
+      hostSig: directGrant.body.hostSig,
+      mode: "remote",
+      relayUrl: "wss://pipe.okou.site",
+    });
+
+    // Idempotent wake retry re-publishes Ably pipeWake after verifying clientSig.
+    await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        client.wakePipe({
+          headers: { authorization: `Bearer ${authorizedToken}` },
+          body: {
+            hostId: directHost.hostId,
+            pipeId: directGrant.body.pipeId,
+            port: 1,
+            exp: directGrant.body.exp,
+            clientSig: directGrant.body.clientSig,
+            mode: "remote",
+          },
+        }),
+        [200],
+      );
+    });
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
+    ).toHaveLength(2);
+
+    // Tampered clientSig is rejected without publishing another wake.
+    await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        client.wakePipe({
+          headers: { authorization: `Bearer ${authorizedToken}` },
+          body: {
+            hostId: directHost.hostId,
+            pipeId: directGrant.body.pipeId,
+            port: 1,
+            exp: directGrant.body.exp,
+            clientSig: "A".repeat(43),
+            mode: "remote",
+          },
+        }),
+        [403],
+      );
+    });
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
+    ).toHaveLength(2);
+
+    // Revoking Remote Device access immediately blocks subsequent pipe grants and wakes.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     await accept(
       remoteDevices.setAccess({
@@ -334,5 +451,29 @@ describe("Desktop Shell pipe relay grant route", () => {
       [200],
     );
     await accept(client.createPipe(request), [403]);
+    await accept(
+      remoteDevices.setAccess({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { deviceId: directDevice.id },
+        body: { mode: "denied" },
+      }),
+      [200],
+    );
+    await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        client.wakePipe({
+          headers: { authorization: `Bearer ${authorizedToken}` },
+          body: {
+            hostId: directHost.hostId,
+            pipeId: directGrant.body.pipeId,
+            port: 1,
+            exp: directGrant.body.exp,
+            clientSig: directGrant.body.clientSig,
+            mode: "remote",
+          },
+        }),
+        [403],
+      );
+    });
   });
 });

@@ -1,5 +1,6 @@
 import { createServer, type Server, type Socket } from "node:net";
 import type { DesktopShellPipeGrant } from "@okouai/api-contracts/contracts/desktop-shell";
+import { ApiRequestError } from "../api/core/client-factory";
 import {
   PipeConnection,
   type PipeConnectionOptions,
@@ -9,9 +10,16 @@ import { PIPE_PAIR_TIMEOUT_MS, PIPE_PROTOCOL_VERSION } from "./frames";
 import { deliverTo, pumpToStream } from "./streams";
 
 export const DEFAULT_PIPE_RELAY_URL = "wss://pipe.okou.site";
+const DEFAULT_DIRECT_WAKE_RETRY_DELAYS_MS = [3_000, 8_000, 18_000, 35_000];
 
 export function pipeRelayUrl(): string {
   return process.env.OKOU_PIPE_RELAY_URL ?? DEFAULT_PIPE_RELAY_URL;
+}
+
+export function resolveGrantRelayUrl(grant: DesktopShellPipeGrant): string {
+  return (
+    process.env.OKOU_PIPE_RELAY_URL ?? grant.relayUrl ?? DEFAULT_PIPE_RELAY_URL
+  );
 }
 
 export function isAllowedPipeRelayUrl(raw: string): boolean {
@@ -60,6 +68,82 @@ export function buildSignedPipeUrl(
 
 /** Starts the host end of the pipe on the target computer. */
 export type WakeHost = () => Promise<void>;
+
+export interface DirectPipeOptions extends PipeConnectionOptions {
+  readonly pairTimeoutMs?: number;
+  readonly wakeRetryDelaysMs?: readonly number[];
+}
+
+/**
+ * Opens a client pipe whose host was already woken via stateless Ably `pipeWake`,
+ * re-pushing the idempotent wake notification on bounded intervals if the host
+ * has not paired yet.
+ */
+export async function connectDirectPipe(
+  clientUrl: string,
+  retryWake: WakeHost,
+  options: DirectPipeOptions = {},
+): Promise<PipeConnection> {
+  if (!isAllowedPipeRelayUrl(clientUrl)) {
+    throw new Error(
+      "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
+    );
+  }
+  const connection = await PipeConnection.open(clientUrl, "client", options);
+  const pairTimeoutMs = options.pairTimeoutMs ?? PIPE_PAIR_TIMEOUT_MS;
+  const retryDelaysMs =
+    options.wakeRetryDelaysMs ?? DEFAULT_DIRECT_WAKE_RETRY_DELAYS_MS;
+
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  let finished = false;
+  let rejectTerminal: ((error: Error) => void) | null = null;
+  const terminalError = new Promise<never>((_, reject) => {
+    rejectTerminal = reject;
+  });
+
+  const cleanupTimers = () => {
+    finished = true;
+    for (const timer of timers) {
+      clearTimeout(timer);
+    }
+    timers.length = 0;
+  };
+
+  for (const delayMs of retryDelaysMs) {
+    if (delayMs >= pairTimeoutMs) continue;
+    const timer = setTimeout(() => {
+      if (finished || connection.closed) return;
+      void retryWake().catch((error: unknown) => {
+        if (finished) return;
+        if (
+          error instanceof ApiRequestError &&
+          (error.status === 401 ||
+            error.status === 403 ||
+            error.status === 404 ||
+            error.status === 409)
+        ) {
+          rejectTerminal?.(error);
+          return;
+        }
+        options.log?.(
+          `direct pipe wake retry failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }, delayMs);
+    timer.unref?.();
+    timers.push(timer);
+  }
+
+  try {
+    await Promise.race([connection.waitForPeer(pairTimeoutMs), terminalError]);
+  } catch (error) {
+    cleanupTimers();
+    connection.close("Pipe setup failed");
+    throw error;
+  }
+  cleanupTimers();
+  return connection;
+}
 
 /**
  * Opens a client pipe, wakes the host, and waits until both ends are paired.

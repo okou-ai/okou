@@ -4,7 +4,9 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -12,12 +14,18 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::config::{
-    ensure_private_dir, pipe_pids_dir, validate_wss_or_loopback, write_private_file_new,
+    ensure_private_dir, home_dir, pipe_pids_dir, validate_wss_or_loopback, write_private_file_new,
 };
+use crate::directories::DirectoryBrowser;
+
+pub const PIPE_DIRECT_CAPABILITY: &str = "pipe.direct";
+pub const DEFAULT_PIPE_RELAY_URL: &str = "wss://pipe.okou.site";
+const MAX_DIRECTORIES_REQUEST_BYTES: usize = 16 * 1024;
 
 const PIPE_PROTOCOL_VERSION: u32 = 1;
 const FRAME_HEADER_BYTES: usize = 9;
@@ -60,6 +68,134 @@ pub enum PipeHostMode {
     #[default]
     Forward,
     Remote,
+    Directories,
+}
+
+#[derive(Debug, Clone)]
+pub struct PipeWakeRequest {
+    pub pipe_id: String,
+    pub mode: PipeHostMode,
+    pub host_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPipeWakePayload {
+    pipe_id: String,
+    sub: String,
+    port: u16,
+    exp: u64,
+    host_sig: String,
+    mode: String,
+    #[serde(default)]
+    relay_url: Option<String>,
+}
+
+fn is_valid_pipe_token(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn is_valid_pipe_subject(value: &str) -> bool {
+    let Some((org, user)) = value.split_once(':') else {
+        return false;
+    };
+    !org.is_empty()
+        && org.len() <= 128
+        && !user.is_empty()
+        && user.len() <= 128
+        && org
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Validates an Ably `pipeWake` event payload and builds the signed `role=host`
+/// relay URL locally without logging any signature material.
+pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeRequest, String> {
+    let raw: RawPipeWakePayload = match data {
+        serde_json::Value::String(text) => serde_json::from_str(text)
+            .map_err(|_| "Invalid pipeWake JSON string payload".to_string())?,
+        other => serde_json::from_value(other.clone())
+            .map_err(|_| "Invalid pipeWake payload".to_string())?,
+    };
+    if !is_valid_pipe_token(&raw.pipe_id) {
+        return Err("Invalid pipeWake pipeId".to_string());
+    }
+    if !is_valid_pipe_subject(&raw.sub) {
+        return Err("Invalid pipeWake subject".to_string());
+    }
+    if raw.port == 0 {
+        return Err("Invalid pipeWake port".to_string());
+    }
+    if !is_valid_pipe_token(&raw.host_sig) {
+        return Err("Invalid pipeWake hostSig".to_string());
+    }
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if raw.exp <= now_secs {
+        return Err("Pipe wake grant is already expired".to_string());
+    }
+    let mode = match raw.mode.as_str() {
+        "forward" => PipeHostMode::Forward,
+        "remote" => PipeHostMode::Remote,
+        "directories" => PipeHostMode::Directories,
+        _ => return Err("Unsupported pipeWake mode".to_string()),
+    };
+    let relay_base = raw
+        .relay_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_PIPE_RELAY_URL);
+    let mut url = validate_wss_or_loopback(relay_base)?;
+    url.set_path(&format!("/v1/pipes/{}", raw.pipe_id));
+    url.set_query(None);
+    url.set_fragment(None);
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("role", "host");
+        pairs.append_pair("sub", &raw.sub);
+        pairs.append_pair("port", &raw.port.to_string());
+        pairs.append_pair("exp", &raw.exp.to_string());
+        pairs.append_pair("sig", &raw.host_sig);
+    }
+    Ok(PipeWakeRequest {
+        pipe_id: raw.pipe_id,
+        mode,
+        host_url: url.to_string(),
+    })
+}
+
+pub struct PipeHostConfig {
+    pub mode: PipeHostMode,
+    pub directories: Option<Arc<DirectoryBrowser>>,
+    pub cancel: CancellationToken,
+    pub register_pid: bool,
+}
+
+impl Default for PipeHostConfig {
+    fn default() -> Self {
+        Self {
+            mode: PipeHostMode::Forward,
+            directories: None,
+            cancel: CancellationToken::new(),
+            register_pid: true,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectoriesListRequest {
+    #[serde(default)]
+    path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -379,6 +515,28 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
 
 /// Connect to the pipe relay as `role=host` in either port-forward or remote-service mode.
 pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Result<String, String> {
+    run_pipe_host_with_config(
+        pipe_url,
+        PipeHostConfig {
+            mode,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+/// Connect to the pipe relay as `role=host` with explicit mode, directory boundary,
+/// and cooperative cancellation support.
+pub async fn run_pipe_host_with_config(
+    pipe_url: &str,
+    config: PipeHostConfig,
+) -> Result<String, String> {
+    let mode = config.mode;
+    let cancel = config.cancel;
+    let directories = config.directories.unwrap_or_else(|| {
+        let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
+        Arc::new(DirectoryBrowser::new(home, None))
+    });
     let mut target = validate_wss_or_loopback(pipe_url)?;
     let allowed_port = parse_allowed_port(&target)?;
     let has_role = target.query_pairs().any(|(k, _)| k == "role");
@@ -387,7 +545,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
         pairs.append_pair("role", "host");
     }
     let dial_url = target.to_string();
-    let _pid_guard = PipePidGuard::register();
+    let _pid_guard = config.register_pid.then(PipePidGuard::register);
 
     let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<OutboundEvent>();
     let conn_window_notify = std::sync::Arc::new(Notify::new());
@@ -409,7 +567,10 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     let mut down_since: Option<Instant> = None;
     let mut reconnect_attempts: usize = 0;
 
-    let mut ws = dial_relay(&dial_url, CONNECT_TIMEOUT).await?;
+    let mut ws = tokio::select! {
+        _ = cancel.cancelled() => return Ok("Host stopped or access revoked".to_string()),
+        res = dial_relay(&dial_url, CONNECT_TIMEOUT) => res?,
+    };
     let mut last_relay_heard = Instant::now();
     let _ = ws.send(WsMessage::Text("ping".into())).await;
 
@@ -432,6 +593,14 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
         }
 
         tokio::select! {
+            _ = cancel.cancelled() => {
+                let reason = "Host stopped or access revoked";
+                let _ = ws.send(WsMessage::Text(
+                    serde_json::json!({ "type": "close", "reason": reason }).to_string().into()
+                )).await;
+                let _ = ws.close(None).await;
+                break reason.to_string();
+            }
             _ = heartbeat.tick() => {
                 if paired && last_peer_heard.elapsed() > PEER_SILENCE_TIMEOUT {
                     let reason = "The other end of the pipe stopped responding";
@@ -444,7 +613,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                     tracing::warn!("Pipe relay silent; reconnecting");
                     live = false;
                     let _ = ws.close(None).await;
-                    match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts).await {
+                    match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts, &cancel).await {
                         Ok(new_ws) => {
                             ws = new_ws;
                             last_relay_heard = Instant::now();
@@ -456,7 +625,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                 }
                 if ws.send(WsMessage::Text("ping".into())).await.is_err() {
                     live = false;
-                    match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts).await {
+                    match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts, &cancel).await {
                         Ok(new_ws) => {
                             ws = new_ws;
                             last_relay_heard = Instant::now();
@@ -790,6 +959,48 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                             conn_closed.clone(),
                                         ));
                                     }
+                                    (PipeHostMode::Directories, Some(req))
+                                        if req.v == PIPE_PROTOCOL_VERSION
+                                            && req.service.as_deref() == Some("directories") =>
+                                    {
+                                        let (to_local_tx, to_local_rx) =
+                                            mpsc::channel(STREAM_INBOUND_CHANNEL_CAPACITY);
+                                        let inbound_buffered =
+                                            Arc::new(AtomicUsize::new(0));
+                                        let credit =
+                                            Arc::new(AtomicUsize::new(STREAM_WINDOW_BYTES));
+                                        let credit_notify = Arc::new(Notify::new());
+                                        let closed = Arc::new(AtomicBool::new(false));
+                                        streams.insert(
+                                            frame.stream_id,
+                                            StreamSlot {
+                                                to_local_tx,
+                                                inbound_buffered: inbound_buffered.clone(),
+                                                credit: credit.clone(),
+                                                credit_notify: credit_notify.clone(),
+                                                closed: closed.clone(),
+                                            },
+                                        );
+                                        tokio::spawn(serve_directories_stream(
+                                            frame.stream_id,
+                                            directories.clone(),
+                                            to_local_rx,
+                                            inbound_buffered,
+                                            outbound_tx.clone(),
+                                            credit,
+                                            credit_notify,
+                                            closed,
+                                            conn_replay_bytes.clone(),
+                                            conn_window_notify.clone(),
+                                            conn_closed.clone(),
+                                        ));
+                                    }
+                                    (PipeHostMode::Directories, _) => {
+                                        let _ = outbound_tx.send(OutboundEvent::Reset {
+                                            stream_id: frame.stream_id,
+                                            message: "Directory pipe only supports directories service".to_string(),
+                                        });
+                                    }
                                     (PipeHostMode::Forward, Some(req))
                                         if req.v == PIPE_PROTOCOL_VERSION && req.service.is_some() =>
                                     {
@@ -879,7 +1090,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                             };
                             break reason;
                         }
-                        match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts).await {
+                        match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts, &cancel).await {
                             Ok(new_ws) => {
                                 ws = new_ws;
                                 last_relay_heard = Instant::now();
@@ -891,7 +1102,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                     Some(Ok(WsMessage::Frame(_))) => {}
                     Some(Err(_)) | None => {
                         live = false;
-                        match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts).await {
+                        match reconnect_relay(&dial_url, &mut down_since, &mut reconnect_attempts, &cancel).await {
                             Ok(new_ws) => {
                                 ws = new_ws;
                                 last_relay_heard = Instant::now();
@@ -976,26 +1187,132 @@ async fn reconnect_relay(
     url: &str,
     down_since: &mut Option<Instant>,
     attempts: &mut usize,
+    cancel: &CancellationToken,
 ) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>, String>
 {
     let started = *down_since.get_or_insert_with(Instant::now);
     let deadline = started + RECONNECT_TIMEOUT;
     loop {
+        if cancel.is_cancelled() {
+            return Err("Host stopped or access revoked".to_string());
+        }
         if Instant::now() >= deadline {
             return Err("Lost the pipe relay connection".to_string());
         }
         let delay_idx = (*attempts).min(RECONNECT_DELAYS_MS.len().saturating_sub(1));
         let delay_ms = RECONNECT_DELAYS_MS.get(delay_idx).copied().unwrap_or(2000);
         *attempts = attempts.saturating_add(1);
-        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        tokio::select! {
+            _ = cancel.cancelled() => return Err("Host stopped or access revoked".to_string()),
+            _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+        }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err("Lost the pipe relay connection".to_string());
         }
-        if let Ok(ws) = dial_relay(url, CONNECT_TIMEOUT.min(remaining)).await {
-            return Ok(ws);
+        tokio::select! {
+            _ = cancel.cancelled() => return Err("Host stopped or access revoked".to_string()),
+            res = dial_relay(url, CONNECT_TIMEOUT.min(remaining)) => {
+                if let Ok(ws) = res {
+                    return Ok(ws);
+                }
+            }
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_directories_stream(
+    stream_id: u32,
+    directories: Arc<DirectoryBrowser>,
+    mut to_local_rx: mpsc::Receiver<StreamCommand>,
+    inbound_buffered: Arc<AtomicUsize>,
+    outbound_tx: mpsc::UnboundedSender<OutboundEvent>,
+    credit: Arc<AtomicUsize>,
+    credit_notify: Arc<Notify>,
+    stream_closed: Arc<AtomicBool>,
+    conn_replay_bytes: Arc<AtomicUsize>,
+    conn_window_notify: Arc<Notify>,
+    conn_closed: Arc<AtomicBool>,
+) {
+    let _ = outbound_tx.send(OutboundEvent::Accept { stream_id });
+
+    let mut req_buf: Vec<u8> = Vec::new();
+    let mut unacked: usize = 0;
+    loop {
+        match to_local_rx.recv().await {
+            Some(StreamCommand::Data(chunk)) => {
+                let len = chunk.len();
+                inbound_buffered.fetch_sub(len, Ordering::AcqRel);
+                unacked = unacked.saturating_add(len);
+                if unacked >= WINDOW_UPDATE_THRESHOLD_BYTES {
+                    let inc = u32::try_from(unacked).unwrap_or(u32::MAX);
+                    unacked = 0;
+                    let _ = outbound_tx.send(OutboundEvent::Window {
+                        stream_id,
+                        increment: inc,
+                    });
+                }
+                req_buf.extend_from_slice(&chunk);
+                if req_buf.len() > MAX_DIRECTORIES_REQUEST_BYTES {
+                    let _ = outbound_tx.send(OutboundEvent::Reset {
+                        stream_id,
+                        message: "Directory list request too large".to_string(),
+                    });
+                    return;
+                }
+                if req_buf.contains(&b'\n') {
+                    break;
+                }
+            }
+            Some(StreamCommand::End) | None => break,
+            Some(StreamCommand::Reset) => return,
+        }
+    }
+
+    let req: DirectoriesListRequest = if req_buf.iter().all(u8::is_ascii_whitespace) {
+        DirectoriesListRequest { path: None }
+    } else {
+        match serde_json::from_slice(&req_buf) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                let _ = outbound_tx.send(OutboundEvent::Reset {
+                    stream_id,
+                    message: "Invalid directory list request".to_string(),
+                });
+                return;
+            }
+        }
+    };
+
+    let outcome = tokio::task::spawn_blocking(move || directories.list(req.path.as_deref())).await;
+    let payload = match outcome {
+        Ok(Ok(listing)) => serde_json::json!({ "ok": true, "listing": listing }),
+        Ok(Err(error)) => serde_json::json!({ "ok": false, "error": error }),
+        Err(_) => serde_json::json!({
+            "ok": false,
+            "error": {
+                "code": "invalid_arguments",
+                "message": "Directory listing task failed",
+            }
+        }),
+    };
+    let mut encoded = serde_json::to_vec(&payload).unwrap_or_default();
+    encoded.push(b'\n');
+
+    let _ = crate::remote_exec::write_stream_bytes(
+        stream_id,
+        &encoded,
+        &outbound_tx,
+        &credit,
+        &credit_notify,
+        &stream_closed,
+        &conn_replay_bytes,
+        &conn_window_notify,
+        &conn_closed,
+    )
+    .await;
+    let _ = outbound_tx.send(OutboundEvent::End { stream_id });
 }
 
 /// Strictly connect to loopback (`127.0.0.1` then `::1`) so device-mode pipes
@@ -1443,5 +1760,195 @@ mod tests {
         assert_eq!(req.reason.as_deref(), Some("Sync"));
         assert_eq!(req.thread_id.as_deref(), Some("thread-abc"));
         assert_eq!(req.thread_title.as_deref(), Some("Build logs"));
+    }
+
+    #[test]
+    fn parse_pipe_wake_payload_validates_fields_and_builds_host_url() {
+        let pipe_id = "a".repeat(43);
+        let host_sig = "b".repeat(43);
+        let future_exp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 600;
+        let parsed = parse_pipe_wake_payload(&serde_json::json!({
+            "pipeId": pipe_id,
+            "sub": "org_1:user_1",
+            "port": 1,
+            "exp": future_exp,
+            "hostSig": host_sig,
+            "mode": "directories",
+            "relayUrl": "ws://127.0.0.1:8787"
+        }))
+        .expect("valid wake payload");
+        assert_eq!(parsed.pipe_id, "a".repeat(43));
+        assert_eq!(parsed.mode, PipeHostMode::Directories);
+        assert!(parsed.host_url.contains("role=host"));
+        assert!(parsed.host_url.contains("port=1"));
+
+        // Rejects expired wake
+        let expired = parse_pipe_wake_payload(&serde_json::json!({
+            "pipeId": "a".repeat(43),
+            "sub": "org_1:user_1",
+            "port": 1,
+            "exp": 1,
+            "hostSig": "b".repeat(43),
+            "mode": "remote"
+        }));
+        assert!(expired.is_err());
+
+        // Rejects non-loopback plaintext WebSocket relay
+        let insecure = parse_pipe_wake_payload(&serde_json::json!({
+            "pipeId": "a".repeat(43),
+            "sub": "org_1:user_1",
+            "port": 1,
+            "exp": future_exp,
+            "hostSig": "b".repeat(43),
+            "mode": "remote",
+            "relayUrl": format!("{}://pipe.example.com", "ws")
+        }));
+        assert!(insecure.is_err());
+    }
+
+    #[tokio::test]
+    async fn directories_mode_lists_within_boundary_and_rejects_exec() {
+        let outer = tempfile::tempdir().unwrap();
+        let allowed = outer.path().join("allowed");
+        let outside = outer.path().join("outside");
+        fs::create_dir(&allowed).unwrap();
+        fs::create_dir(allowed.join("repo-a")).unwrap();
+        fs::create_dir(&outside).unwrap();
+
+        let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let relay_port = relay_listener.local_addr().unwrap().port();
+        let outside_str = outside.to_string_lossy().to_string();
+
+        let relay_task = tokio::spawn(async move {
+            let (tcp, _) = relay_listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(WsMessage::Text(r#"{"type":"paired"}"#.into()))
+                .await
+                .unwrap();
+            while let Some(Ok(msg)) = ws.next().await {
+                if let WsMessage::Binary(bin) = msg
+                    && let Some(frame) = decode_frame(&bin)
+                    && frame.frame_type == FRAME_RESUME
+                {
+                    break;
+                }
+            }
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_RESUME, 0, 0, &encode_u32(0)).into(),
+            ))
+            .await
+            .unwrap();
+
+            // Stream 1: valid directories.list for "~"
+            let open_ok_req = serde_json::json!({ "v": 1, "port": 1, "service": "directories" })
+                .to_string()
+                .into_bytes();
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_OPEN, 1, 0, &open_ok_req).into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_DATA, 1, 1, b"{\"path\":\"~\"}\n").into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(WsMessage::Binary(encode_frame(FRAME_END, 1, 2, &[]).into()))
+                .await
+                .unwrap();
+
+            // Stream 3: directories.list outside boundary
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_OPEN, 3, 3, &open_ok_req).into(),
+            ))
+            .await
+            .unwrap();
+            let outside_req = format!("{}\n", serde_json::json!({ "path": outside_str }));
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_DATA, 3, 4, outside_req.as_bytes()).into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(WsMessage::Binary(encode_frame(FRAME_END, 3, 5, &[]).into()))
+                .await
+                .unwrap();
+
+            // Stream 5: exec must be rejected on a directories-mode pipe
+            let open_exec = serde_json::json!({ "v": 1, "port": 1, "service": "exec" })
+                .to_string()
+                .into_bytes();
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_OPEN, 5, 6, &open_exec).into(),
+            ))
+            .await
+            .unwrap();
+
+            let mut stream1_bytes = Vec::new();
+            let mut stream3_bytes = Vec::new();
+            let mut stream1_done = false;
+            let mut stream3_done = false;
+            let mut stream5_rst: Option<String> = None;
+            while !(stream1_done && stream3_done && stream5_rst.is_some()) {
+                let Some(Ok(msg)) = ws.next().await else {
+                    break;
+                };
+                if let WsMessage::Binary(bin) = msg
+                    && let Some(frame) = decode_frame(&bin)
+                {
+                    match (frame.stream_id, frame.frame_type) {
+                        (1, FRAME_DATA) => stream1_bytes.extend_from_slice(&frame.payload),
+                        (1, FRAME_END) => stream1_done = true,
+                        (3, FRAME_DATA) => stream3_bytes.extend_from_slice(&frame.payload),
+                        (3, FRAME_END) => stream3_done = true,
+                        (5, FRAME_RST) => stream5_rst = Some(decode_reset(&frame.payload)),
+                        _ => {}
+                    }
+                }
+            }
+            ws.send(WsMessage::Text(
+                r#"{"type":"closed","reason":"directories test done"}"#.into(),
+            ))
+            .await
+            .unwrap();
+            (stream1_bytes, stream3_bytes, stream5_rst)
+        });
+
+        let url = format!(
+            "ws://127.0.0.1:{relay_port}/v1/pipes/test-dirs?role=host&port=1&exp=9999999999&sig=abc"
+        );
+        let browser = Arc::new(DirectoryBrowser::new(
+            allowed.clone(),
+            Some(allowed.clone()),
+        ));
+        let reason = run_pipe_host_with_config(
+            &url,
+            PipeHostConfig {
+                mode: PipeHostMode::Directories,
+                directories: Some(browser),
+                cancel: CancellationToken::new(),
+                register_pid: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(reason, "directories test done");
+
+        let (s1, s3, s5_rst) = relay_task.await.unwrap();
+        let res1: serde_json::Value = serde_json::from_slice(&s1).unwrap();
+        assert_eq!(res1["ok"], true);
+        assert_eq!(res1["listing"]["directories"][0]["name"], "repo-a");
+
+        let res3: serde_json::Value = serde_json::from_slice(&s3).unwrap();
+        assert_eq!(res3["ok"], false);
+        assert_eq!(res3["error"]["code"], "permission_denied");
+
+        assert_eq!(
+            s5_rst.as_deref(),
+            Some("Directory pipe only supports directories service")
+        );
     }
 }

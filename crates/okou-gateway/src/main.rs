@@ -14,7 +14,10 @@ use okou_gateway::config::{
     GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, audit_log_path, config_path, home_dir,
     os_version_string, pipe_pids_dir,
 };
-use okou_gateway::pipe_host::{PipeHostMode, daemonize_before_runtime, run_pipe_host_with_mode};
+use okou_gateway::directories::DirectoryBrowser;
+use okou_gateway::pipe_host::{
+    PipeHostConfig, PipeHostMode, daemonize_before_runtime, run_pipe_host_with_config,
+};
 use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabilities};
 use okou_gateway::service::{
     InstallOptions, install_user_service, service_file_path, uninstall_user_service,
@@ -36,6 +39,7 @@ struct Cli {
 enum PipeModeArg {
     Forward,
     Remote,
+    Directories,
 }
 
 impl From<PipeModeArg> for PipeHostMode {
@@ -43,6 +47,7 @@ impl From<PipeModeArg> for PipeHostMode {
         match value {
             PipeModeArg::Forward => Self::Forward,
             PipeModeArg::Remote => Self::Remote,
+            PipeModeArg::Directories => Self::Directories,
         }
     }
 }
@@ -81,7 +86,7 @@ enum Command {
     },
     /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
     PipeHost {
-        /// Pipe host service mode (`forward` for loopback TCP, `remote` for exec + rsync)
+        /// Pipe host service mode (`forward` for loopback TCP, `remote` for exec + rsync, `directories` for folder browsing)
         #[arg(long, value_enum, default_value_t = PipeModeArg::Forward)]
         mode: PipeModeArg,
         /// Detach into a background session (`setsid`) before connecting
@@ -90,6 +95,9 @@ enum Command {
         /// Log file path used when `--daemonize` is set
         #[arg(long)]
         log: Option<PathBuf>,
+        /// Restrict directory listing (`--mode directories`) to this root directory
+        #[arg(long)]
+        allow_dir: Option<PathBuf>,
     },
     /// Install a user background service (systemd on Linux, launchd on macOS)
     Install {
@@ -204,9 +212,27 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             no_shell,
             allow_dir,
         } => run_foreground(api_url, name, no_shell, allow_dir).await,
-        Command::PipeHost { mode, .. } => {
+        Command::PipeHost {
+            mode, allow_dir, ..
+        } => {
             let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
-            let reason = run_pipe_host_with_mode(&url, mode.into()).await?;
+            let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
+            let cancel = CancellationToken::new();
+            let cancel_for_signals = cancel.clone();
+            tokio::spawn(async move {
+                wait_for_shutdown_signal().await;
+                cancel_for_signals.cancel();
+            });
+            let reason = run_pipe_host_with_config(
+                &url,
+                PipeHostConfig {
+                    mode: mode.into(),
+                    directories: Some(Arc::new(DirectoryBrowser::new(home, allow_dir))),
+                    cancel,
+                    register_pid: true,
+                },
+            )
+            .await?;
             tracing::info!(%reason, "Pipe host exited");
             Ok(())
         }

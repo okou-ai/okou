@@ -17,6 +17,7 @@ from pathlib import Path
 from debug_symbols import verify_symbols
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = ROOT.parent
 AGENT_DESKTOP_VERSION = "1.4.0"
 AGENT_DESKTOP_ARCHIVE = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-aarch64-apple-darwin.tar.gz"
 AGENT_DESKTOP_URL = (
@@ -36,7 +37,7 @@ RIPGREP_URL = (
 RIPGREP_SHA256 = (
     "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
 )
-BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg")
+BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-gateway")
 
 
 def run(*args, **kwargs):
@@ -180,6 +181,45 @@ def stage_ripgrep(app):
         raise ValueError(f"Missing binary {expected_member} in {archive_path.name}")
 
 
+def resolve_okou_gateway_binary():
+    override = os.environ.get("OKOU_GATEWAY_BINARY")
+    if override:
+        binary = Path(override)
+        if not binary.is_file():
+            raise ValueError(f"OKOU_GATEWAY_BINARY does not exist: {binary}")
+        return binary
+    env = os.environ.copy()
+    env.setdefault("MACOSX_DEPLOYMENT_TARGET", "14.0")
+    run(
+        "cargo",
+        "build",
+        "--release",
+        "--locked",
+        "--manifest-path",
+        REPO_ROOT / "crates/Cargo.toml",
+        "--target",
+        "aarch64-apple-darwin",
+        "-p",
+        "okou-gateway",
+        env=env,
+    )
+    binary = REPO_ROOT / "crates/target/aarch64-apple-darwin/release/okou-gateway"
+    if not binary.is_file():
+        raise ValueError(f"Built okou-gateway binary is missing: {binary}")
+    return binary
+
+
+def stage_okou_gateway(app):
+    binary = resolve_okou_gateway_binary()
+    helpers_dir = app / "Contents/Helpers"
+    helpers_dir.mkdir(parents=True, exist_ok=True)
+    run("chmod", "755", helpers_dir)
+    destination = helpers_dir / "okou-gateway"
+    destination.unlink(missing_ok=True)
+    shutil.copyfile(binary, destination)
+    run("chmod", "755", destination)
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -229,6 +269,7 @@ def build(version, development, output):
     # helpers live in Contents/Helpers and do not register as foreground apps.
     stage_agent_desktop(app)
     stage_ripgrep(app)
+    stage_okou_gateway(app)
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)

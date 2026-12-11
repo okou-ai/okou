@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::api::CommandErrorPayload;
 
 pub const DIRECTORIES_LIST_CAPABILITY: &str = "directories.list";
+pub const DIRECTORIES_PIPE_CAPABILITY: &str = "directories.pipe";
 const DEFAULT_MAX_DIRECTORIES: usize = 200;
 
 pub struct DirectoryBrowser {

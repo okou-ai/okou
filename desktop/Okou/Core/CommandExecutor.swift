@@ -4,6 +4,7 @@ public actor CommandExecutor {
   public static let capabilities = DirectoryBrowser.capabilities + ShellSessions.capabilities
   public let shells: ShellSessions
   public let directories: DirectoryBrowser
+  public let pipeHosts: PipeHostManager
   private let permissionsProvider: DesktopPermissions
   private let directoryLister: @Sendable (String?, TimeInterval) async -> JSONValue
   private var shellPermissionId: String?
@@ -13,11 +14,13 @@ public actor CommandExecutor {
   public init(
     shells: ShellSessions = ShellSessions(),
     directories: DirectoryBrowser = DirectoryBrowser(),
-    permissions: DesktopPermissions = DesktopPermissions()
+    permissions: DesktopPermissions = DesktopPermissions(),
+    pipeHosts: PipeHostManager = PipeHostManager()
   ) {
     self.shells = shells
     self.directories = directories
     self.permissionsProvider = permissions
+    self.pipeHosts = pipeHosts
     self.directoryLister = { path, budget in
       await directories.list(path: path, budget: budget)
     }
@@ -27,11 +30,13 @@ public actor CommandExecutor {
     shells: ShellSessions = ShellSessions(),
     directories: DirectoryBrowser = DirectoryBrowser(),
     permissions: DesktopPermissions = DesktopPermissions(),
+    pipeHosts: PipeHostManager = PipeHostManager(),
     directoryLister: @escaping @Sendable (String?, TimeInterval) async -> JSONValue
   ) {
     self.shells = shells
     self.directories = directories
     self.permissionsProvider = permissions
+    self.pipeHosts = pipeHosts
     self.directoryLister = directoryLister
   }
 
@@ -42,14 +47,37 @@ public actor CommandExecutor {
     shellPermissionId = enabled ? UUID().uuidString.lowercased() : nil
     shellConfigurationRevision += 1
     await shells.configure(permissionId: shellPermissionId, revision: shellConfigurationRevision)
+    if !enabled {
+      await pipeHosts.terminateAll(modes: [.remote, .forward])
+    }
   }
 
   public func supportedCapabilities() -> [String] {
-    let supported = DirectoryBrowser.capabilities
+    var supported = DirectoryBrowser.capabilities
+    if pipeHosts.isAvailable {
+      supported.append(PipeHostManager.directoriesPipeCapability)
+    }
     guard let shellPermissionId else { return supported }
-    return supported + ShellSessions.capabilities + [
-      "shell.permission:\(shellPermissionId)"
-    ]
+    supported.append(contentsOf: ShellSessions.capabilities)
+    supported.append("shell.permission:\(shellPermissionId)")
+    if pipeHosts.isAvailable {
+      supported.append(PipeHostManager.pipeDirectCapability)
+    }
+    return supported
+  }
+
+  @discardableResult
+  public func handlePipeWake(_ payload: JSONValue) async -> Bool {
+    guard pipeHosts.isAvailable, let request = PipeWakeRequest.parse(payload) else {
+      return false
+    }
+    switch request.mode {
+    case .directories:
+      break
+    case .remote, .forward:
+      guard shellPermissionId != nil else { return false }
+    }
+    return await pipeHosts.start(request)
   }
 
   public func retireShellSessions(reason: String = "host_stopped") async {
@@ -57,6 +85,7 @@ public actor CommandExecutor {
     shellConfigurationRevision += 1
     await shells.configure(
       permissionId: shellPermissionId, revision: shellConfigurationRevision, reason: reason)
+    await pipeHosts.terminateAll()
   }
 
   public func permissions() async -> JSONValue {

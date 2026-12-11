@@ -489,6 +489,32 @@ export const chatThreadWorkspaceContract: ClientDescriptor<
       404: true,
     },
   },
+  createDirectoryPipe: {
+    method: "POST",
+    path: "/api/chat-threads/workspaces/directories/pipe",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
+  wakeDirectoryPipe: {
+    method: "POST",
+    path: "/api/chat-threads/workspaces/directories/pipe/wake",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
 };
 
 export const chatThreadsContract: ClientDescriptor<

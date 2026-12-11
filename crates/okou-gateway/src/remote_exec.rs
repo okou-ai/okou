@@ -133,7 +133,7 @@ fn encode_exec_json<T: Serialize>(tag: u8, value: &T) -> Vec<u8> {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn write_stream_bytes(
+pub(crate) async fn write_stream_bytes(
     stream_id: u32,
     data: &[u8],
     outbound_tx: &mpsc::UnboundedSender<OutboundEvent>,

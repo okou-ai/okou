@@ -104,6 +104,13 @@ final class AblyCommandNotifications: CommandNotifications {
         continuation?.yield(.workspacesChanged)
       }
     }
+    channel.subscribe(ApiConstants.computerUsePipeWakeEvent) { [weak self] message in
+      guard let payload = Self.decodeMessageData(message.data) else { return }
+      Task { @MainActor [weak self] in
+        guard let self, generation == expected else { return }
+        continuation?.yield(.pipeWake(payload))
+      }
+    }
     channel.on { [weak self] change in
       let state = change.current
       let message = change.reason?.message
@@ -143,6 +150,18 @@ final class AblyCommandNotifications: CommandNotifications {
       }
     }
     realtime.connect()
+  }
+
+  nonisolated private static func decodeMessageData(_ raw: Any?) -> JSONValue? {
+    if let text = raw as? String, let data = text.data(using: .utf8) {
+      return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+    if let raw, JSONSerialization.isValidJSONObject(raw),
+      let data = try? JSONSerialization.data(withJSONObject: raw)
+    {
+      return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+    return nil
   }
 
   private func refreshWhenReady() {

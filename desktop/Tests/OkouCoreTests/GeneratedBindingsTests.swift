@@ -19,6 +19,7 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertEqual(ApiConstants.apiErrorCodeConflict, "CONFLICT")
     XCTAssertEqual(ApiConstants.computerUseWorkspacesChangedEvent, "workspacesChanged")
     XCTAssertEqual(ApiConstants.computerUseAccessChangedEvent, "accessChanged")
+    XCTAssertEqual(ApiConstants.computerUsePipeWakeEvent, "pipeWake")
   }
 
   func testRoutesResolveAgainstTheAPIOriginWithEncodedSegments() throws {

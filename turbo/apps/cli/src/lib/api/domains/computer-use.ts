@@ -1,6 +1,7 @@
 import {
   desktopShellContract,
   type DesktopShellPipeGrant,
+  type DesktopShellPipeMode,
   type DesktopShellRequest,
 } from "@okouai/api-contracts/contracts/desktop-shell";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
@@ -72,6 +73,7 @@ export async function createDesktopShellCommand(
 export async function createDesktopShellPipeGrant(body: {
   readonly hostId?: string;
   readonly port: number;
+  readonly mode?: DesktopShellPipeMode;
 }): Promise<DesktopShellPipeGrant> {
   const client = initClient(
     desktopShellContract,
@@ -80,4 +82,21 @@ export async function createDesktopShellPipeGrant(body: {
   const result = await client.createPipe({ body });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize pipe relay connection");
+}
+
+export async function wakeDesktopPipeDirect(body: {
+  readonly hostId?: string;
+  readonly pipeId: string;
+  readonly port: number;
+  readonly exp: number;
+  readonly clientSig: string;
+  readonly mode: DesktopShellPipeMode;
+}): Promise<void> {
+  const client = initClient(
+    desktopShellContract,
+    await getComputerUseClientConfig(),
+  );
+  const result = await client.wakePipe({ body });
+  if (result.status === 200) return;
+  handleError(result, "Failed to wake remote host for pipe connection");
 }

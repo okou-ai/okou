@@ -4,6 +4,7 @@ import {
   chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -25,6 +26,7 @@ import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -570,5 +572,166 @@ describe("chat thread workspace routes and prompt injection", () => {
       connectionId: host.hostId,
       path: "~/workspace/okou",
     });
+  });
+
+  it("issues browser directory pipe grants without hostSig, wakes the host via Ably, and falls back to legacy for older hosts", async () => {
+    const desktops = createComputerUseBddApi(context);
+    const owner = member();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+
+    const modernHost = await desktops.startComputerUseHost(owner, {
+      hostName: "Direct Dir Mac",
+      supportedCapabilities: ["directories.list", "directories.pipe"],
+    });
+    const legacyHost = await desktops.startComputerUseHost(owner, {
+      hostName: "Legacy Dir Mac",
+      supportedCapabilities: ["directories.list"],
+    });
+
+    signIn(owner);
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const findDeviceId = (connectionId: string): string => {
+      const id = directory.body.devices.find((device) => {
+        return device.connections.some((connection) => {
+          return (
+            connection.kind === "desktop" && connection.id === connectionId
+          );
+        });
+      })?.id;
+      if (!id) {
+        throw new Error(`Expected remote device for ${connectionId}`);
+      }
+      return id;
+    };
+    const modernDeviceId = findDeviceId(modernHost.hostId);
+    const legacyDeviceId = findDeviceId(legacyHost.hostId);
+
+    // Without device authorization, createDirectoryPipe fails closed with 403.
+    const unauthorized = await accept(
+      workspaceApi.createDirectoryPipe({
+        headers,
+        body: { connectionId: modernHost.hostId },
+      }),
+      [403],
+    );
+    expect(unauthorized.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+
+    await Promise.all([
+      accept(
+        remoteDevicesApi.setAccess({
+          headers,
+          params: { deviceId: modernDeviceId },
+          body: { mode: "always" },
+        }),
+        [200],
+      ),
+      accept(
+        remoteDevicesApi.setAccess({
+          headers,
+          params: { deviceId: legacyDeviceId },
+          body: { mode: "always" },
+        }),
+        [200],
+      ),
+    ]);
+
+    // Legacy host without directories.pipe gets { mode: "legacy" } and no pipeWake.
+    const legacyResponse = await accept(
+      workspaceApi.createDirectoryPipe({
+        headers,
+        body: { connectionId: legacyHost.hostId },
+      }),
+      [200],
+    );
+    expect(legacyResponse.body).toStrictEqual({ mode: "legacy" });
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
+    ).toHaveLength(0);
+
+    // Modern host gets { mode: "pipe", ... } with clientSig only (never hostSig) + Ably pipeWake.
+    const pipeResponse = await accept(
+      workspaceApi.createDirectoryPipe({
+        headers,
+        body: { connectionId: modernHost.hostId },
+      }),
+      [200],
+    );
+    expect(pipeResponse.body.mode).toBe("pipe");
+    expect("hostSig" in pipeResponse.body).toBeFalsy();
+    if (pipeResponse.body.mode !== "pipe") {
+      throw new Error("Expected pipe mode grant");
+    }
+
+    const wakes = publishedChannelMessages(
+      context.mocks,
+      computerUsePipeWakeEvent,
+    );
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.payload).toMatchObject({
+      pipeId: pipeResponse.body.pipeId,
+      sub: pipeResponse.body.sub,
+      port: pipeResponse.body.port,
+      exp: pipeResponse.body.exp,
+      mode: "directories",
+      relayUrl: pipeResponse.body.relayUrl,
+    });
+
+    // Idempotent wakeDirectoryPipe verifies clientSig and re-publishes Ably pipeWake.
+    await accept(
+      workspaceApi.wakeDirectoryPipe({
+        headers,
+        body: {
+          connectionId: modernHost.hostId,
+          pipeId: pipeResponse.body.pipeId,
+          port: pipeResponse.body.port,
+          exp: pipeResponse.body.exp,
+          clientSig: pipeResponse.body.clientSig,
+        },
+      }),
+      [200],
+    );
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
+    ).toHaveLength(2);
+
+    // Tampered clientSig is rejected.
+    await accept(
+      workspaceApi.wakeDirectoryPipe({
+        headers,
+        body: {
+          connectionId: modernHost.hostId,
+          pipeId: pipeResponse.body.pipeId,
+          port: pipeResponse.body.port,
+          exp: pipeResponse.body.exp,
+          clientSig: "A".repeat(43),
+        },
+      }),
+      [403],
+    );
+
+    // Revoking device access immediately blocks wakeDirectoryPipe.
+    await accept(
+      remoteDevicesApi.setAccess({
+        headers,
+        params: { deviceId: modernDeviceId },
+        body: { mode: "denied" },
+      }),
+      [200],
+    );
+    await accept(
+      workspaceApi.wakeDirectoryPipe({
+        headers,
+        body: {
+          connectionId: modernHost.hostId,
+          pipeId: pipeResponse.body.pipeId,
+          port: pipeResponse.body.port,
+          exp: pipeResponse.body.exp,
+          clientSig: pipeResponse.body.clientSig,
+        },
+      }),
+      [403],
+    );
   });
 });

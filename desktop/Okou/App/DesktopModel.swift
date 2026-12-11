@@ -145,7 +145,8 @@ final class DesktopModel: ObservableObject {
         helpersDirectory: Self.helpersDirectoryURL,
         onLifecycle: { [weak preview] event in
           Task { @MainActor in preview?.handleShellLifecycle(event) }
-        }))
+        }),
+      pipeHosts: PipeHostManager(helpersDirectory: Self.helpersDirectoryURL))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     host = HostRuntime(

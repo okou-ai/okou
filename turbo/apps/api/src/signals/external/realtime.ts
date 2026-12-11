@@ -14,6 +14,7 @@ import {
   computerUseCommandsChangedEvent,
   computerUseAccessChangedEvent,
   computerUseAccessRevokedEvent,
+  computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
   computerUseCommandResultChannelName,
   computerUseCommandResultChangedEvent,
@@ -435,6 +436,60 @@ export function publishComputerUseAccessRevokedSafely(target: {
       },
     ),
   );
+}
+
+export interface ComputerUsePipeWakePayload {
+  readonly pipeId: string;
+  readonly sub: string;
+  readonly port: number;
+  readonly exp: number;
+  readonly hostSig: string;
+  readonly mode: "forward" | "remote" | "directories";
+  readonly relayUrl: string;
+}
+
+/**
+ * Push a stateless direct-pipe wake event to one registered host channel.
+ * Retries once on transient publish failure and never logs `hostSig`.
+ */
+export async function publishComputerUsePipeWake(
+  target: {
+    readonly userId: string;
+    readonly orgId: string;
+    readonly hostId: string;
+    readonly connectionGeneration: number;
+  },
+  payload: ComputerUsePipeWakePayload,
+): Promise<boolean> {
+  const channelName = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  const first = await settle(
+    ablyClient()
+      .channels.get(channelName)
+      .publish(computerUsePipeWakeEvent, payload),
+  );
+  if (first.ok) {
+    return true;
+  }
+  const second = await settle(
+    ablyClient()
+      .channels.get(channelName)
+      .publish(computerUsePipeWakeEvent, payload),
+  );
+  if (second.ok) {
+    return true;
+  }
+  L.warn("Unable to publish computer-use direct pipe wakeup", {
+    hostId: target.hostId,
+    channelName,
+    mode: payload.mode,
+    error: second.error,
+  });
+  return false;
 }
 
 export async function createBuiltInGenerationRealtimeSubscription(

@@ -13,6 +13,9 @@ on:
       - ".github/scripts/resolve-app-preview-url.sh"
       - ".github/scripts/release/resolve-desktop-version-change.sh"
       - ".github/scripts/artifacts/verify-okou-desktop-artifact.sh"
+      - "crates/Cargo.toml"
+      - "crates/Cargo.lock"
+      - "crates/okou-gateway/**"
       - "desktop/**"
       - "turbo/package.json"
       - "turbo/pnpm-lock.yaml"
@@ -29,6 +32,9 @@ on:
       - ".github/scripts/resolve-app-preview-url.sh"
       - ".github/scripts/release/resolve-desktop-version-change.sh"
       - ".github/scripts/artifacts/verify-okou-desktop-artifact.sh"
+      - "crates/Cargo.toml"
+      - "crates/Cargo.lock"
+      - "crates/okou-gateway/**"
       - "desktop/**"
       - "turbo/package.json"
       - "turbo/pnpm-lock.yaml"
@@ -84,7 +90,8 @@ jobs:
             "$MERGE_GROUP_BASE_SHA" \
             "$GITHUB_SHA")"
           dmg_inputs="$(git diff --name-only --no-renames "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA" -- \
-            desktop/ .github/workflows/desktop.yml .github/workflows/release-please.yml \
+            desktop/ crates/Cargo.toml crates/Cargo.lock crates/okou-gateway/ \
+            .github/workflows/desktop.yml .github/workflows/release-please.yml \
             ':(glob).github/scripts/artifacts/*desktop*' .github/scripts/release/resolve-desktop-version-change.sh)"
           dmg_inputs_changed=false
           if [[ -n "$dmg_inputs" ]]; then
@@ -141,10 +148,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+        with:
+          workspaces: crates
+
+      - name: Build bundled okou-gateway helper
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin
+          cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-gateway
+
       - name: Build production-configured native app
         env:
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PROD }}
           SENTRY_DSN_DESKTOP: ${{ secrets.SENTRY_DSN_DESKTOP }}
+          OKOU_GATEWAY_BINARY: crates/target/aarch64-apple-darwin/release/okou-gateway
         run: |
           python3 desktop/scripts/build.py
           python3 - 'desktop/out/Okou-darwin-arm64/Okou.app/Contents/MacOS/Okou' 'ai.okou.desktop.native-auth' <<'PY'
@@ -172,6 +192,7 @@ jobs:
         env:
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PREVIEW }}
           OKOU_DESKTOP_PLATFORM_URL: ${{ steps.preview.outputs.url }}
+          OKOU_GATEWAY_BINARY: crates/target/aarch64-apple-darwin/release/okou-gateway
         run: |
           python3 desktop/scripts/build.py --development --package zip
           python3 - 'desktop/out/Okou Dev-darwin-arm64/Okou Dev.app/Contents/MacOS/Okou Dev' 'ai.okou.desktop.dev.native-auth' <<'PY'
@@ -332,12 +353,27 @@ jobs:
           swift test --package-path desktop -j 4 --parallel --num-workers 2
           python3 desktop/scripts/debug_symbols_test.py
 
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+        if: steps.existing.outputs.exists != 'true'
+        with:
+          workspaces: crates
+
+      - name: Build bundled okou-gateway helper
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin
+          cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-gateway
+
       - name: Build canonical unsigned Desktop app
         if: steps.existing.outputs.exists != 'true'
         env:
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PROD }}
           SENTRY_DSN_DESKTOP: ${{ secrets.SENTRY_DSN_DESKTOP }}
           OKOU_DESKTOP_PLATFORM_URL: https://app.okou.ai
+          OKOU_GATEWAY_BINARY: crates/target/aarch64-apple-darwin/release/okou-gateway
         run: python3 desktop/scripts/build.py
 
       - name: Create canonical Desktop artifact

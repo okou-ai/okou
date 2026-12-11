@@ -9,6 +9,7 @@ import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios
 import { createStore } from "ccstate";
 import { closeDbPool } from "../lib/db";
 import desktopCompatibilityConfig from "../lib/desktop-compatibility.json";
+import gatewayCompatibilityConfig from "../lib/gateway-compatibility.json";
 import { clearMockedEnv } from "../lib/env";
 import iosClientCompatibilityConfig from "../lib/ios-client-compatibility.json";
 import androidClientCompatibilityConfig from "../lib/android-client-compatibility.json";
@@ -29,6 +30,11 @@ export const desktopCompatibility: { minimumSupportedVersion: string | null } =
   desktopCompatibilityConfig;
 export const shippedDesktopMinimumVersion =
   desktopCompatibility.minimumSupportedVersion;
+
+export const gatewayCompatibility: { minimumSupportedVersion: string | null } =
+  gatewayCompatibilityConfig;
+export const shippedGatewayMinimumVersion =
+  gatewayCompatibility.minimumSupportedVersion;
 
 export const iosClientCompatibility: IosCompatibilityPolicy =
   iosClientCompatibilityConfig;
@@ -116,6 +122,7 @@ export function testContext(): TestContext {
     createStore().set(updateMaxAutonomyBudgetForTest$, undefined);
     clearMockListStripeInvoices();
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
+    gatewayCompatibility.minimumSupportedVersion = shippedGatewayMinimumVersion;
     Object.assign(iosClientCompatibility, shippedIosPolicy);
     androidClientCompatibility.minimumSupportedVersion =
       shippedAndroidMinimumVersion;

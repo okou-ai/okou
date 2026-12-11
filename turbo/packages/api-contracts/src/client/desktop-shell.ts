@@ -31,4 +31,16 @@ export const desktopShellContract: ClientDescriptor<
       409: true,
     },
   },
+  wakePipe: {
+    method: "POST",
+    path: "/api/computer-use/shell/pipes/wake",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
 };
