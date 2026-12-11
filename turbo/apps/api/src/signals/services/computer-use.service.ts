@@ -1695,7 +1695,10 @@ export const resolvePipeGrantAccess$ = command(
     const supportsDirectPipe = host.supportedCapabilities.includes(
       PIPE_DIRECT_CAPABILITY,
     );
-    if (!supportsDirectPipe && !hostSupportsCommand({ host, kind: "shell.cmd" })) {
+    if (
+      !supportsDirectPipe &&
+      !hostSupportsCommand({ host, kind: "shell.cmd" })
+    ) {
       return { status: "not_authorized" };
     }
     const allowedBase = {

@@ -358,7 +358,9 @@ describe("Desktop Shell pipe relay grant route", () => {
       });
     });
     if (!directDevice) {
-      throw new Error("Expected direct host device in remote devices directory");
+      throw new Error(
+        "Expected direct host device in remote devices directory",
+      );
     }
     await accept(
       remoteDevices.setAccess({

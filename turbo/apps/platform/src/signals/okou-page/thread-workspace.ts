@@ -281,16 +281,21 @@ async function browseDirectoriesLegacy(
   return pollDirectoryListing(apiClient, started.body.commandId, signal);
 }
 
+type DirectoryPipeBrowseAttempt =
+  | { readonly kind: "legacy"; readonly session: null }
+  | {
+      readonly kind: "outcome";
+      readonly outcome: PollBrowseOutcome;
+      readonly session: DirectoryPipeSession | null;
+    };
+
 async function browseDirectoriesOverPipe(
   apiClient: ReturnType<(typeof apiClient$)["read"]>,
   existingSession: DirectoryPipeSession | null,
   connectionId: string,
   path: string | null,
   signal: AbortSignal,
-): Promise<{
-  readonly result: PollBrowseOutcome | "legacy";
-  readonly session: DirectoryPipeSession | null;
-}> {
+): Promise<DirectoryPipeBrowseAttempt> {
   let session: DirectoryPipeSession | null = null;
   let reusedSession = false;
 
@@ -314,10 +319,14 @@ async function browseDirectoriesOverPipe(
       );
       signal.throwIfAborted();
       if (opened.kind === "legacy") {
-        return { result: "legacy", session: null };
+        return { kind: "legacy", session: null };
       }
       if (opened.kind === "error") {
-        return { result: { ok: false, code: opened.code }, session: null };
+        return {
+          kind: "outcome",
+          outcome: { ok: false, code: opened.code },
+          session: null,
+        };
       }
       session = opened.session;
     }
@@ -334,7 +343,7 @@ async function browseDirectoriesOverPipe(
     signal.throwIfAborted();
 
     if (outcome.ok) {
-      return { result: outcome, session: currentSession };
+      return { kind: "outcome", outcome, session: currentSession };
     }
     if (outcome.transportFailed) {
       currentSession.close();
@@ -343,15 +352,24 @@ async function browseDirectoriesOverPipe(
         reusedSession = false;
         continue;
       }
-      return { result: { ok: false, code: outcome.code }, session: null };
+      return {
+        kind: "outcome",
+        outcome: { ok: false, code: outcome.code },
+        session: null,
+      };
     }
     return {
-      result: { ok: false, code: outcome.code },
+      kind: "outcome",
+      outcome: { ok: false, code: outcome.code },
       session: currentSession,
     };
   }
 
-  return { result: { ok: false, code: "failed" }, session: null };
+  return {
+    kind: "outcome",
+    outcome: { ok: false, code: "failed" },
+    session: null,
+  };
 }
 
 function createBrowseDirectoryCommand(
@@ -407,9 +425,9 @@ function createBrowseDirectoryCommand(
       set(pipeSessionState$, piped.session);
 
       const outcome =
-        piped.result === "legacy"
+        piped.kind === "legacy"
           ? await browseDirectoriesLegacy(apiClient, connectionId, path, signal)
-          : piped.result;
+          : piped.outcome;
       signal.throwIfAborted();
       set(
         browseState$,

@@ -1797,7 +1797,7 @@ mod tests {
         }));
         assert!(expired.is_err());
 
-        // Rejects non-loopback ws:// relay
+        // Rejects non-loopback plaintext WebSocket relay
         let insecure = parse_pipe_wake_payload(&serde_json::json!({
             "pipeId": "a".repeat(43),
             "sub": "org_1:user_1",

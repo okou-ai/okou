@@ -691,7 +691,10 @@ export function readDaemonLogTail(logPath: string): string {
   }
 }
 
-function formatDaemonStartupError(baseMessage: string, logPath: string): string {
+function formatDaemonStartupError(
+  baseMessage: string,
+  logPath: string,
+): string {
   const tail = readDaemonLogTail(logPath);
   if (!tail) {
     return `${baseMessage} See ${logPath} for details.`;

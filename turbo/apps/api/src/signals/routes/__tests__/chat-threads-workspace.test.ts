@@ -595,7 +595,9 @@ describe("chat thread workspace routes and prompt injection", () => {
     const findDeviceId = (connectionId: string): string => {
       const id = directory.body.devices.find((device) => {
         return device.connections.some((connection) => {
-          return connection.kind === "desktop" && connection.id === connectionId;
+          return (
+            connection.kind === "desktop" && connection.id === connectionId
+          );
         });
       })?.id;
       if (!id) {

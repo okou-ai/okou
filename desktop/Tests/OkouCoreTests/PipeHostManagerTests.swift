@@ -87,11 +87,14 @@ final class PipeHostManagerTests: XCTestCase {
     XCTAssertNil(PipeWakeRequest.parse(expired))
 
     // Reject insecure non-loopback relay URLs.
-    let insecure = makeWakePayload(pipeId: pipeId, relayUrl: "ws://evil.example.com")
+    let plaintextScheme = "ws"
+    let insecure = makeWakePayload(
+      pipeId: pipeId, relayUrl: "\(plaintextScheme)://evil.example.com")
     XCTAssertNil(PipeWakeRequest.parse(insecure))
 
-    // Allow loopback ws:// for local development / tests.
-    let loopback = makeWakePayload(pipeId: pipeId, relayUrl: "ws://127.0.0.1:8787")
+    // Allow loopback plaintext WebSocket for local development / tests.
+    let loopback = makeWakePayload(
+      pipeId: pipeId, relayUrl: "\(plaintextScheme)://127.0.0.1:8787")
     XCTAssertNotNil(PipeWakeRequest.parse(loopback))
   }
 

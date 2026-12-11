@@ -610,7 +610,9 @@ const pipeWakeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The authorized computer is offline");
   }
   if (!access.supportsDirectPipe) {
-    return conflict("The authorized computer does not support direct pipe wake");
+    return conflict(
+      "The authorized computer does not support direct pipe wake",
+    );
   }
   if (
     !verifyPipeClientSignature({

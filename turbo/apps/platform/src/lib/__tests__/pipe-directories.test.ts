@@ -68,8 +68,7 @@ class FakePipeWebSocket extends EventTarget {
   readonly sent: (string | Uint8Array)[] = [];
   closeCount = 0;
   private onFrameCallback:
-    | ((frame: ReturnType<typeof decodeClientFrame>) => void)
-    | null = null;
+    ((frame: ReturnType<typeof decodeClientFrame>) => void) | null = null;
 
   constructor(url: string) {
     super();
@@ -113,7 +112,9 @@ class FakePipeWebSocket extends EventTarget {
   }
 }
 
-function makeGrant(overrides: Partial<DirectoryPipeGrant> = {}): DirectoryPipeGrant {
+function makeGrant(
+  overrides: Partial<DirectoryPipeGrant> = {},
+): DirectoryPipeGrant {
   return {
     pipeId: "pipe-id-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     sub: "org_test:user_test",
@@ -160,14 +161,18 @@ describe("directoryPipeSession", () => {
         };
         openRequests.push(openReq);
         hostSeq += 1;
-        socket.receiveBinary(encodeServerFrame(FRAME.OPEN_OK, frame.streamId, hostSeq));
+        socket.receiveBinary(
+          encodeServerFrame(FRAME.OPEN_OK, frame.streamId, hostSeq),
+        );
       } else if (frame.type === FRAME.DATA) {
         requestData.set(
           frame.streamId,
           (requestData.get(frame.streamId) ?? "") + decodeUtf8(frame.payload),
         );
       } else if (frame.type === FRAME.END) {
-        const req = JSON.parse((requestData.get(frame.streamId) ?? "{}").trim()) as {
+        const req = JSON.parse(
+          (requestData.get(frame.streamId) ?? "{}").trim(),
+        ) as {
           path?: string;
         };
         const response =
@@ -199,7 +204,9 @@ describe("directoryPipeSession", () => {
           ),
         );
         hostSeq += 1;
-        socket.receiveBinary(encodeServerFrame(FRAME.END, frame.streamId, hostSeq));
+        socket.receiveBinary(
+          encodeServerFrame(FRAME.END, frame.streamId, hostSeq),
+        );
       }
     });
 
@@ -211,7 +218,9 @@ describe("directoryPipeSession", () => {
     socket.receiveText(JSON.stringify({ type: "paired" }));
 
     const first = await firstPromise;
-    expect(openRequests).toStrictEqual([{ v: 1, port: 1, service: "directories" }]);
+    expect(openRequests).toStrictEqual([
+      { v: 1, port: 1, service: "directories" },
+    ]);
     expect(first).toStrictEqual({
       ok: true,
       listing: {
@@ -250,7 +259,11 @@ describe("directoryPipeSession", () => {
       socket?.receiveText(JSON.stringify({ type: "peer_left" }));
       return Promise.resolve();
     });
-    const outcome = await session.list(null, AbortSignal.timeout(5000), retryWake);
+    const outcome = await session.list(
+      null,
+      AbortSignal.timeout(5000),
+      retryWake,
+    );
     expect(retryWake).toHaveBeenCalledTimes(1);
     expect(outcome).toStrictEqual({
       ok: false,

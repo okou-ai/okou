@@ -17,7 +17,9 @@ export function pipeRelayUrl(): string {
 }
 
 export function resolveGrantRelayUrl(grant: DesktopShellPipeGrant): string {
-  return process.env.OKOU_PIPE_RELAY_URL ?? grant.relayUrl ?? DEFAULT_PIPE_RELAY_URL;
+  return (
+    process.env.OKOU_PIPE_RELAY_URL ?? grant.relayUrl ?? DEFAULT_PIPE_RELAY_URL
+  );
 }
 
 export function isAllowedPipeRelayUrl(raw: string): boolean {

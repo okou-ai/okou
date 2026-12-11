@@ -43,10 +43,7 @@ export interface DirectoryPipeGrant {
 }
 
 export type DirectoryPipeErrorCode =
-  | "permission-denied"
-  | "not-found"
-  | "timeout"
-  | "failed";
+  "permission-denied" | "not-found" | "timeout" | "failed";
 
 export type DirectoryPipeOutcome =
   | { readonly ok: true; readonly listing: WorkspaceDirectoryListing }
@@ -138,7 +135,10 @@ function decodeFrame(data: ArrayBuffer): {
   };
 }
 
-function concatBytes(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+function concatBytes(
+  chunks: readonly Uint8Array[],
+  totalBytes: number,
+): Uint8Array {
   const combined = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of chunks) {
@@ -219,7 +219,10 @@ export class DirectoryPipeSession {
     if (this.closed) {
       return false;
     }
-    if (this.socket.readyState === WebSocket.CLOSING || this.socket.readyState === WebSocket.CLOSED) {
+    if (
+      this.socket.readyState === WebSocket.CLOSING ||
+      this.socket.readyState === WebSocket.CLOSED
+    ) {
       return false;
     }
     return now() + EXPIRY_SAFETY_MARGIN_MS < this.grant.exp * 1000;
@@ -419,7 +422,11 @@ export class DirectoryPipeSession {
       }
       stream.opened = true;
       if (
-        !this.sendSequenced(FRAME.DATA, stream.streamId, stream.requestPayload) ||
+        !this.sendSequenced(
+          FRAME.DATA,
+          stream.streamId,
+          stream.requestPayload,
+        ) ||
         !this.sendSequenced(FRAME.END, stream.streamId)
       ) {
         this.finishStream(stream, {
