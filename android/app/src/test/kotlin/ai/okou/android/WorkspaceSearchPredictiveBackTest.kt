@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -68,6 +69,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val input = DirectNavigationEventInput()
     private var searching by mutableStateOf(false)
+    private var viewport by mutableStateOf(IntSize(400, 320))
     private var closes = 0
     private var otherBacks = 0
     private val query
@@ -130,6 +132,40 @@ internal class WorkspaceSearchPredictiveBackTest {
         compose.mainClock.advanceTimeBy(280)
         assertEquals(Color.Red, bodyPixel())
         query.assertDoesNotExist()
+    }
+
+    @Test
+    fun initiallyRestoredSearchStaysVisibleUntilBackCompletes() {
+        searching = true
+        render()
+        query.performTextReplacement("restored query")
+        val expanded = query.getUnclippedBoundsInRoot()
+        drag(0.70f)
+        assertEquals(Color.Blue, bodyPixel())
+        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        query.assertIsFocused().assertTextContains("restored query")
+        compose.runOnIdle { input.backCompleted() }
+        assertEquals(Color.Red, bodyPixel())
+        assertEquals(1, closes)
+    }
+
+    @Test
+    fun viewportChangeInvalidatesHomeAndKeepsSearchVisibleOnCancel() {
+        render()
+        open()
+        query.performTextReplacement("launch agenda")
+        query.performTextInputSelection(TextRange(2, 6))
+        compose.runOnIdle { viewport = IntSize(399, 320) }
+        val expanded = query.getUnclippedBoundsInRoot()
+        drag(0.70f)
+        assertEquals(Color.Blue, bodyPixel())
+        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        compose.runOnIdle { input.backCancelled() }
+        query.assertIsFocused().assertTextContains("launch agenda")
+        query.assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(2, 6)),
+        )
+        assertEquals(0, closes)
     }
 
     @Test
@@ -217,20 +253,25 @@ internal class WorkspaceSearchPredictiveBackTest {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 MaterialTheme {
                     BackHandler { otherBacks++ }
+                    val previews =
+                        if (searchOwnsBack) rememberWorkspaceSearchPreviews(viewport) else null
                     val transition =
                         rememberWorkspaceSearchTransition(
                             searching,
                             ownsBack = searching && searchOwnsBack,
+                            previews = previews,
                         ) {
                             closes++
                             searching = false
                         }
                     WorkspaceSearchPane(
                         transition,
-                        Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
+                        Modifier.size(viewport.width.dp, viewport.height.dp)
+                            .background(Color.White)
+                            .testTag("pane"),
                         toolbar = {
                             WorkspaceListSearchToolbar(
-                                widthDp = 400,
+                                widthDp = viewport.width,
                                 listWidth = null,
                                 transition = it,
                                 avatar = null,
@@ -243,11 +284,11 @@ internal class WorkspaceSearchPredictiveBackTest {
                                 },
                                 actions = {},
                                 liveSearch = searching,
-                                retainHomeSnapshot = searchOwnsBack,
+                                previews = previews,
                             )
                         },
                         liveSearch = searching,
-                        retainHomeSnapshot = searchOwnsBack,
+                        homePreview = previews?.body,
                     ) { live ->
                         if (live) {
                             LazyColumn(

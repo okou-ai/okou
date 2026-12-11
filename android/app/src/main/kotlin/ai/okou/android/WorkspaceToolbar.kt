@@ -227,7 +227,7 @@ internal fun WorkspaceListSearchToolbar(
     field: @Composable (Modifier, Boolean) -> Unit,
     actions: @Composable () -> Unit,
     liveSearch: Boolean = transition.targetState,
-    retainHomeSnapshot: Boolean = false,
+    previews: WorkspaceSearchPreviews? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
     val expansion =
@@ -252,7 +252,7 @@ internal fun WorkspaceListSearchToolbar(
                         .testTag("workspace_search_leading"),
                 contentAlignment = Alignment.Center,
                 liveState = liveSearch,
-                retainInactiveSnapshot = retainHomeSnapshot,
+                homePreview = previews?.leading,
             ) { search ->
                 if (search) searchBack()
                 else if (avatar != null) avatar()
@@ -280,7 +280,7 @@ internal fun WorkspaceListSearchToolbar(
                 contentAlignment = Alignment.CenterStart,
                 fillMaxSize = false,
                 liveState = liveSearch,
-                retainInactiveSnapshot = retainHomeSnapshot,
+                homePreview = previews?.entryField,
             ) { search ->
                 field(Modifier.fillMaxWidth(), search)
             }
@@ -294,7 +294,7 @@ internal fun WorkspaceListSearchToolbar(
                 exitMillis = WorkspacePageExitMillis,
                 modifier = modifier,
                 liveVisible = !liveSearch,
-                retainInactiveSnapshot = retainHomeSnapshot,
+                homePreview = previews?.actions,
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
