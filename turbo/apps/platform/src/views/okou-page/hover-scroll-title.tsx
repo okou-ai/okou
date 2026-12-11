@@ -1,4 +1,6 @@
 import { cn } from "@okouai/ui";
+import { useGet } from "ccstate-react";
+import { titleRevealSupported$ } from "../../signals/chat-page/title-reveal.ts";
 
 /**
  * CSS compares the max-content text width (100%) with its clipping container
@@ -8,6 +10,9 @@ import { cn } from "@okouai/ui";
  *
  * Tile titles centre when they fit. Auto inline margins cannot go negative,
  * so clipped titles still start at the leading edge.
+ *
+ * Where titleRevealSupported$ is false the title is static and truncated. It
+ * carries no data-title-reveal, so the input handlers find nothing to reveal.
  */
 export function HoverScrollTitle({
   title,
@@ -20,6 +25,23 @@ export function HoverScrollTitle({
   readonly variant?: "row" | "tile";
   readonly "data-slot"?: string;
 }) {
+  const revealSupported = useGet(titleRevealSupported$);
+  if (!revealSupported) {
+    return (
+      <span
+        data-slot={slot}
+        className={cn(
+          "min-w-0 truncate",
+          // Button rows inherit centred text. Overflowing centred text is
+          // start-aligned, so a clipped tile still starts at the leading edge.
+          variant === "tile" ? "w-full text-center" : "flex-1 text-left",
+          className,
+        )}
+      >
+        {title}
+      </span>
+    );
+  }
   return (
     <span
       data-slot={slot}
