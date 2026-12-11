@@ -60,10 +60,10 @@ export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
 );
 export const planProImg = r2ImageTransformUrl(
-  pageAssetUrl("components/org-manage/assets/plan-pro.webp"),
+  pageAssetUrl("components/org-manage/assets/plan-pro-88d6099c4bdc.webp"),
   { width: 168, height: 168 },
 );
 export const planTeamImg = r2ImageTransformUrl(
-  pageAssetUrl("components/org-manage/assets/plan-team.webp"),
+  pageAssetUrl("components/org-manage/assets/plan-team-a3bf7044f0ff.webp"),
   { width: 168, height: 168 },
 );
