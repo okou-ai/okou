@@ -1440,26 +1440,45 @@ describe("internal Discord run callbacks", () => {
     readonly answer: string;
     readonly repeat?: boolean;
   }): Promise<void> {
+    await submitRunOutputCompletion({
+      runId: args.runId,
+      sandboxToken: args.sandboxToken,
+      events: [
+        {
+          type: "assistant",
+          sequenceNumber: 1,
+          message: { content: [{ type: "text", text: args.answer }] },
+        },
+        { type: "result", sequenceNumber: 2, result: args.answer },
+      ],
+      ...(args.repeat ? { repeat: true } : {}),
+    });
+  }
+
+  /** Posts the events, then completes through the highest sequence. A repeat
+   * resends the completion, as the Runner does after a lost response. */
+  async function submitRunOutputCompletion(args: {
+    readonly runId: string;
+    readonly sandboxToken: string;
+    readonly events: Parameters<
+      typeof webhooks.requestAgentEvents
+    >[0]["events"];
+    readonly repeat?: boolean;
+  }): Promise<void> {
     const headers = callbackSandboxHeaders(args.sandboxToken);
     await webhooks.requestAgentEvents(
-      {
-        runId: args.runId,
-        events: [
-          {
-            type: "assistant",
-            sequenceNumber: 1,
-            message: { content: [{ type: "text", text: args.answer }] },
-          },
-          { type: "result", sequenceNumber: 2, result: args.answer },
-        ],
-      },
+      { runId: args.runId, events: args.events },
       headers,
       [200],
     );
     const body = {
       runId: args.runId,
       exitCode: 0,
-      lastEventSequence: 2,
+      lastEventSequence: Math.max(
+        ...args.events.map((event) => {
+          return event.sequenceNumber;
+        }),
+      ),
       completion: {
         cliAgentType: "claude-code" as const,
         cliAgentSessionId: `bdd-cli-${args.runId}`,
@@ -1472,6 +1491,24 @@ describe("internal Discord run callbacks", () => {
       await webhooks.requestAgentComplete(body, headers, [200]);
       await flushWaitUntilForTest();
     }
+  }
+
+  async function threadRunOutputs(
+    actor: Pick<ConnectedDiscordActor, "userId" | "orgId">,
+    runId: string,
+  ): Promise<readonly string[]> {
+    const threads = await discordChatThreads(context, actor);
+    expect(threads).toHaveLength(1);
+    const threadId = threads[0]?.id;
+    if (!threadId) {
+      throw new Error("Expected the Discord chat thread");
+    }
+    const events = await readThreadEvents(actor, threadId);
+    return events.flatMap((event) => {
+      return event.eventType === "output.message" && event.runId === runId
+        ? [event.content]
+        : [];
+    });
   }
 
   async function startThreadRun(args: {
@@ -1521,6 +1558,105 @@ describe("internal Discord run callbacks", () => {
         channel_id: thread.id,
         content: "Delivered to auto-archived thread.",
       });
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-049 replies with the result when the Run streamed no assistant text",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, provider, thread, execution } = await startThreadRun({
+        content: "Summarize without streaming",
+      });
+
+      await submitRunOutputCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        events: [
+          { type: "result", sequenceNumber: 0, result: "Result-only summary." },
+        ],
+      });
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: thread.id,
+        content: "Result-only summary.",
+      });
+      await expect(
+        threadRunOutputs(actor, execution.runId),
+      ).resolves.toStrictEqual(["Result-only summary."]);
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-050 replies with a newer distinct result after streamed progress",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, provider, thread, execution } = await startThreadRun({
+        content: "Check the deploy and report",
+      });
+
+      await submitRunOutputCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 0,
+            message: {
+              content: [{ type: "text", text: "Reading the deploy logs." }],
+            },
+          },
+          { type: "result", sequenceNumber: 1, result: "Deploy is healthy." },
+        ],
+      });
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: thread.id,
+        content: "Deploy is healthy.",
+      });
+      await expect(
+        threadRunOutputs(actor, execution.runId),
+      ).resolves.toStrictEqual([
+        "Reading the deploy logs.",
+        "Deploy is healthy.",
+      ]);
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-051 keeps the result reply when the Runner resends its result and completion",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, provider, thread, execution } = await startThreadRun({
+        content: "Answer despite lost responses",
+      });
+      const events = [
+        { type: "result", sequenceNumber: 0, result: "Survives resends." },
+      ];
+
+      // Lost responses make the Runner resend the batch and the completion.
+      await webhooks.requestAgentEvents(
+        { runId: execution.runId, events },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await submitRunOutputCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        events,
+        repeat: true,
+      });
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: thread.id,
+        content: "Survives resends.",
+      });
+      await expect(
+        threadRunOutputs(actor, execution.runId),
+      ).resolves.toStrictEqual(["Survives resends."]);
     },
   );
 

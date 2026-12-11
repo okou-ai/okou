@@ -631,6 +631,7 @@ const handleCompletedChatCallback$ = command(
     const output = await set(loadCompletedRunOutput$, {
       runId: args.runId,
       lastEventSequence: args.run.lastEventSequence,
+      latestResult: args.run.latestResult,
     });
     signal.throwIfAborted();
 

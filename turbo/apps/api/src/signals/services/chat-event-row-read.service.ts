@@ -12,7 +12,6 @@ import { chatThreadOrganizationPredicate } from "./chat-thread-organization.serv
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatEventSearchMessageWatermarks } from "@okouai/db/schema/chat-event-search";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
-import { runOutputMaterializations } from "@okouai/db/schema/run-output-materialization";
 import { command, computed, type Computed } from "ccstate";
 import { and, asc, desc, eq, gt, isNotNull, lte, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -32,30 +31,25 @@ export interface CompletedRunOutput {
   } | null;
 }
 
-/** The callback observes cancellation after this complete read batch. */
+/**
+ * The result candidate comes from the terminal snapshot, read from the active
+ * row by the statement that released it. The callback observes cancellation
+ * after this read.
+ */
 export const loadCompletedRunOutput$ = command(
   async (
     { get },
     args: {
       readonly runId: string;
       readonly lastEventSequence: number | null;
+      readonly latestResult: CompletedRunOutput["resultFallback"];
     },
   ): Promise<CompletedRunOutput> => {
     if (args.lastEventSequence === null) {
       return { latestAssistant: null, resultFallback: null };
     }
 
-    const db = get(db$);
-    const [state] = await db
-      .select({
-        latestResultSequence: runOutputMaterializations.latestResultSequence,
-        latestResultText: runOutputMaterializations.latestResultText,
-      })
-      .from(runOutputMaterializations)
-      .where(eq(runOutputMaterializations.runId, args.runId))
-      .limit(1);
-
-    const [event] = await db
+    const [event] = await get(db$)
       .select({
         content: canonicalChatEventContent(),
         sequenceNumber: chatEvents.runEventSequenceNumber,
@@ -79,14 +73,9 @@ export const loadCompletedRunOutput$ = command(
         ? null
         : { content: event.content, sequenceNumber: event.sequenceNumber };
     const resultFallback =
-      state?.latestResultSequence !== null &&
-      state?.latestResultSequence !== undefined &&
-      state.latestResultSequence <= args.lastEventSequence &&
-      state.latestResultText !== null
-        ? {
-            sequenceNumber: state.latestResultSequence,
-            content: state.latestResultText,
-          }
+      args.latestResult !== null &&
+      args.latestResult.sequenceNumber <= args.lastEventSequence
+        ? args.latestResult
         : null;
     return { latestAssistant, resultFallback };
   },
