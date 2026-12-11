@@ -3,12 +3,11 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { uuid } from "zod";
-import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { remoteDevices } from "@okouai/db/schema/remote-device";
 import {
   desktopMinimumSupportedVersion,
@@ -917,6 +916,11 @@ export const resolvePipeGrantAccess$ = command(
     | { readonly status: "host_offline" }
     | { readonly status: "host_unsupported" }
   > => {
+    // Shell runs only under Remote Device access. Without Remote Devices a run
+    // has no Shell capability, so there is no grant to mint.
+    if (!params.deviceMode) {
+      return { status: "not_authorized" };
+    }
     const now = nowDate();
     const { hasHosts, onlineHosts } = await set(
       availableCommandHosts$,
@@ -924,7 +928,7 @@ export const resolvePipeGrantAccess$ = command(
         orgId: params.orgId,
         userId: params.userId,
         runId: params.runId,
-        deviceMode: params.deviceMode,
+        deviceMode: true,
         targetHostId: params.targetHostId,
       },
       now,
@@ -949,72 +953,35 @@ export const resolvePipeGrantAccess$ = command(
       connectionGeneration: host.connectionGeneration,
       localPort: host.localPort,
     };
-    if (params.deviceMode) {
-      const [device] = await get(db$)
-        .select({
-          accessAllowed: remoteDevices.accessAllowed,
-          accessExpiresAt: remoteDevices.accessExpiresAt,
-        })
-        .from(remoteDevices)
-        .where(
-          and(
-            eq(remoteDevices.id, host.remoteDeviceId),
-            eq(remoteDevices.orgId, params.orgId),
-            eq(remoteDevices.userId, params.userId),
-            eq(remoteDevices.accessAllowed, true),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!device) {
-        return { status: "not_authorized" };
-      }
-      if (device.accessExpiresAt !== null) {
-        const remainingSeconds = Math.floor(
-          (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
-        );
-        if (remainingSeconds <= 0) {
-          return { status: "not_authorized" };
-        }
-        return { ...allowedBase, maxTtlSeconds: remainingSeconds };
-      }
-      return allowedBase;
-    }
-
-    const [grant] = await get(db$)
-      .select({ grantExpiresAt: desktopShellAuthorizations.grantExpiresAt })
-      .from(desktopShellAuthorizations)
-      .innerJoin(
-        activeAgentRuns,
-        eq(
-          activeAgentRuns.chatThreadId,
-          desktopShellAuthorizations.chatThreadId,
-        ),
-      )
+    const [device] = await get(db$)
+      .select({
+        accessAllowed: remoteDevices.accessAllowed,
+        accessExpiresAt: remoteDevices.accessExpiresAt,
+      })
+      .from(remoteDevices)
       .where(
         and(
-          eq(activeAgentRuns.runId, params.runId),
-          eq(activeAgentRuns.orgId, params.orgId),
-          eq(activeAgentRuns.userId, params.userId),
-          eq(desktopShellAuthorizations.orgId, params.orgId),
-          eq(desktopShellAuthorizations.userId, params.userId),
-          eq(desktopShellAuthorizations.computerUseHostId, params.targetHostId),
-          eq(desktopShellAuthorizations.status, "approved"),
-          gt(desktopShellAuthorizations.grantExpiresAt, now),
+          eq(remoteDevices.id, host.remoteDeviceId),
+          eq(remoteDevices.orgId, params.orgId),
+          eq(remoteDevices.userId, params.userId),
+          eq(remoteDevices.accessAllowed, true),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!grant?.grantExpiresAt) {
+    if (!device) {
       return { status: "not_authorized" };
     }
-    const remainingSeconds = Math.floor(
-      (grant.grantExpiresAt.getTime() - now.getTime()) / 1000,
-    );
-    if (remainingSeconds <= 0) {
-      return { status: "not_authorized" };
+    if (device.accessExpiresAt !== null) {
+      const remainingSeconds = Math.floor(
+        (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+      );
+      if (remainingSeconds <= 0) {
+        return { status: "not_authorized" };
+      }
+      return { ...allowedBase, maxTtlSeconds: remainingSeconds };
     }
-    return { ...allowedBase, maxTtlSeconds: remainingSeconds };
+    return allowedBase;
   },
 );
 

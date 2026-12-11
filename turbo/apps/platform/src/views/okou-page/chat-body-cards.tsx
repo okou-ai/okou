@@ -80,7 +80,6 @@ import {
   ChatNoticeCard,
 } from "./components/chat-notice-card.tsx";
 import { HostAuthorizationCard } from "./host-authorization-card.tsx";
-import { DesktopShellAuthorizationCard } from "./desktop-shell-authorization-card.tsx";
 import { BankingActionCard } from "./banking-action-card.tsx";
 import { WalletActionCard } from "./wallet-action-card.tsx";
 import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx";
@@ -352,8 +351,7 @@ type AuthorizationActionCardRef = Extract<
       | "computer-use-authorization"
       | "browser-authorization"
       | "vnc-authorization"
-      | "ssh-authorization"
-      | "desktop-shell-authorization";
+      | "ssh-authorization";
   }
 >;
 
@@ -370,9 +368,6 @@ function renderAuthorizationActionCard(
     case "vnc-authorization":
     case "ssh-authorization": {
       return <HostAuthorizationCard signals={card.signals} />;
-    }
-    case "desktop-shell-authorization": {
-      return <DesktopShellAuthorizationCard signals={card.signals} />;
     }
   }
 }

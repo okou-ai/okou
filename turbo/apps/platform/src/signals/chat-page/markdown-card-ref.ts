@@ -9,7 +9,6 @@ import type { ConnectorAccountActionSignals } from "./connector-account-action-b
 import type { RemoteDeviceApprovalSignals } from "./remote-device-approval-block.ts";
 import type { ComputerUseAuthorizationSignals } from "./computer-use-authorization-block.ts";
 import type { HostAuthorizationSignals } from "./host-authorization-block.ts";
-import type { DesktopShellAuthorizationSignals } from "./desktop-shell-authorization-block.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
 import type { MailDraftBatchLinkSignals } from "./mail-draft-batch.ts";
 import type { PermissionSignals } from "./permission-card-signals.ts";
@@ -69,10 +68,6 @@ export type MarkdownCardRef =
   | {
       readonly kind: "computer-use-authorization";
       readonly signals: ComputerUseAuthorizationSignals;
-    }
-  | {
-      readonly kind: "desktop-shell-authorization";
-      readonly signals: DesktopShellAuthorizationSignals;
     }
   | { readonly kind: "plan-upgrade"; readonly signals: PlanUpgradeSignals }
   | {

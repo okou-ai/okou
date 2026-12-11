@@ -3919,35 +3919,6 @@
       "connected": "{{connector}} terhubung"
     }
   },
-  "desktopShellAuthorization": {
-    "accessEnded": "{{computer}} · Akses telah berakhir",
-    "actionFailed": "Tidak dapat memperbarui otorisasi.",
-    "allow": "Izinkan selama 1 jam",
-    "allowedTitle": "Akses Shell diizinkan",
-    "approved": "Diizinkan",
-    "blocked": {
-      "computerChanged": "Pilih kembali {{computer}} sebelum menyetujui."
-    },
-    "checkFailed": "Tidak dapat memeriksa akses. Coba lagi nanti.",
-    "denied": "Permintaan ditolak",
-    "deniedTitle": "Akses Shell ditolak",
-    "deny": "Tolak",
-    "description": "Agen memerlukan izin untuk menggunakan Shell di komputer Anda.",
-    "duration": "Akses berlaku selama 1 jam setelah disetujui",
-    "expired": "Otorisasi kedaluwarsa",
-    "expiredTitle": "Akses Shell kedaluwarsa",
-    "loading": "Memuat otorisasi…",
-    "pendingSummary": "{{computer}} · 1 jam",
-    "reasonTitle": "Alasan akses",
-    "requestExpired": "Permintaan kedaluwarsa",
-    "revoke": "Cabut",
-    "revoked": "Akses Shell dicabut",
-    "scope": "Akses satu jam untuk chat ini",
-    "summary": "{{computer}} · Chat ini",
-    "title": "Akses Shell",
-    "unavailable": "Otorisasi tidak tersedia",
-    "unavailableTitle": "Akses Shell tidak tersedia"
-  },
   "documentTemplates": {
     "agreementNote": "Titik awal untuk perjanjian Anda. Tinjau ketentuan sesuai proyek dan yurisdiksi sebelum menandatangani.",
     "categories": {
@@ -4081,7 +4052,10 @@
       "vnc": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah."
     },
     "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
+    "loading": "Memuat otorisasi…",
+    "reasonTitle": "Alasan akses",
     "retry": "Coba lagi",
+    "revoke": "Cabut",
     "scope": "Host ini · Hanya chat ini",
     "status": {
       "approved": "Akses {{protocol}} diizinkan",

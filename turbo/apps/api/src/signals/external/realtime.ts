@@ -701,7 +701,7 @@ export function publishPresentationTemplatesChangedForOrgSafely(
   return Promise.resolve();
 }
 
-/** Re-read shell approval eligibility after a committed thread/run change. */
+/** Re-read authorization card eligibility after a committed thread/run change. */
 export async function publishDesktopShellAuthorizationChangedSafely(
   userId: string,
 ): Promise<void> {

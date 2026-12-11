@@ -259,7 +259,7 @@ function HostAuthorizationActions({
           }}
         >
           {t(($) => {
-            return $.desktopShellAuthorization.revoke;
+            return $.hostAuthorization.revoke;
           })}
         </Button>
       )}
@@ -297,7 +297,7 @@ export function HostAuthorizationCard({
       {loading ? (
         <Skeleton
           aria-label={t(($) => {
-            return $.desktopShellAuthorization.loading;
+            return $.hostAuthorization.loading;
           })}
           className="h-full w-full rounded-[var(--okou-chat-card-radius)]"
         />
@@ -319,7 +319,7 @@ export function HostAuthorizationCard({
             <div
               role="region"
               aria-label={t(($) => {
-                return $.desktopShellAuthorization.reasonTitle;
+                return $.hostAuthorization.reasonTitle;
               })}
               tabIndex={0}
               className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain"

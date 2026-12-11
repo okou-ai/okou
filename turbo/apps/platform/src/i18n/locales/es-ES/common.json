@@ -4015,35 +4015,6 @@
       "connected": "{{connector}} conectado"
     }
   },
-  "desktopShellAuthorization": {
-    "accessEnded": "{{computer}} · El acceso ha finalizado",
-    "actionFailed": "No se pudo actualizar la autorización.",
-    "allow": "Permitir durante 1 hora",
-    "allowedTitle": "Acceso a Shell permitido",
-    "approved": "Permitido",
-    "blocked": {
-      "computerChanged": "Vuelve a seleccionar {{computer}} antes de aprobar."
-    },
-    "checkFailed": "No se pudo comprobar el acceso. Inténtalo más tarde.",
-    "denied": "Solicitud rechazada",
-    "deniedTitle": "Acceso a Shell denegado",
-    "deny": "Rechazar",
-    "description": "El agente necesita permiso para usar Shell en tu ordenador.",
-    "duration": "El acceso dura 1 hora después de aprobarlo",
-    "expired": "Autorización caducada",
-    "expiredTitle": "Acceso a Shell caducado",
-    "loading": "Cargando autorización…",
-    "pendingSummary": "{{computer}} · 1 hora",
-    "reasonTitle": "Motivo del acceso",
-    "requestExpired": "Solicitud caducada",
-    "revoke": "Revocar",
-    "revoked": "Acceso a Shell revocado",
-    "scope": "Acceso de una hora para este chat",
-    "summary": "{{computer}} · Este chat",
-    "title": "Acceso a Shell",
-    "unavailable": "Autorización no disponible",
-    "unavailableTitle": "Acceso a Shell no disponible"
-  },
   "documentTemplates": {
     "agreementNote": "Un punto de partida para tu acuerdo. Revisa las condiciones de tu proyecto y jurisdicción antes de firmar.",
     "categories": {
@@ -4178,7 +4149,10 @@
       "vnc": "Permite ver y controlar este escritorio hasta que se desactive el acceso. Los hosts SSH requieren una aprobación independiente."
     },
     "failed": "No se pudo completar la acción. Reintenta para comprobar el acceso y continuar.",
+    "loading": "Cargando autorización…",
+    "reasonTitle": "Motivo del acceso",
     "retry": "Reintentar",
+    "revoke": "Revocar",
     "scope": "Este host · Solo este chat",
     "status": {
       "approved": "Acceso {{protocol}} permitido",
