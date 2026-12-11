@@ -3,10 +3,11 @@ import { healthContract } from "@okouai/api-contracts/contracts/health";
 import { describe, expect, it } from "vitest";
 
 import { mockEnv } from "../lib/env";
+import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
+import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
 import { healthRoutes } from "../signals/routes/health";
-import { vncConnectionsRoutes } from "../signals/routes/vnc-connections";
 import { accept, testContext } from "./test-context";
 import { setupApp, setupRawAppRequest } from "./test-helpers";
 
@@ -171,25 +172,33 @@ describe("createApp", () => {
   });
 
   describe("web client compatibility", () => {
-    it("app-factory-034 force-upgrades App 0.1224.3 before route matching", async () => {
-      const request = setupRawAppRequest({
-        context,
-        routes: vncConnectionsRoutes,
-      });
+    it.each(["/api/feature-switches", "/api/feature-switches/enabled"])(
+      "app-factory-034 force-upgrades App 0.1257.0 before matching %s",
+      async (path) => {
+        const request = setupRawAppRequest({
+          context,
+          routes: featureSwitchesRoutes,
+        });
 
-      const response = await request("/api/vnc/connections", {
-        method: "GET",
-        headers: { "x-client-type": "App", "x-client-version": "0.1224.3" },
-      });
+        const response = await request(path, {
+          method: "GET",
+          headers: { "x-client-type": "App", "x-client-version": "0.1257.0" },
+        });
 
-      expect(response.status).toBe(426);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(response.body).toStrictEqual({ error: "Client update required" });
-    });
+        expect(response.status).toBe(426);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.body).toStrictEqual({
+          error: "Client update required",
+        });
+      },
+    );
 
-    it("app-factory-039 allows the canonical web client floor 0.1225.0", async () => {
+    it("app-factory-039 allows the minimum supported App version", async () => {
       await expect(
-        checkHealth({ "x-client-type": "App", "x-client-version": "0.1225.0" }),
+        checkHealth({
+          "x-client-type": "App",
+          "x-client-version": webClientCompatibility.minimumSupportedVersion,
+        }),
       ).resolves.toMatchObject({ status: 200 });
     });
 

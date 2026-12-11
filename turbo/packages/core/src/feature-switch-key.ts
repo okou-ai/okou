@@ -60,6 +60,3 @@ export enum FeatureSwitchKey {
   ChatFollowupV2 = "chatFollowupV2",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
 }
-
-/** Released wire capability for old Web clients; remove after #55518's App/floor gate. */
-export const RELEASED_PREFILL_CAPABILITY = "marketingPrefill";
