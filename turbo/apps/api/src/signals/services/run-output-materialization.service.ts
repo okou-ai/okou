@@ -7,8 +7,7 @@ import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
-import { and, count, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
 
@@ -22,7 +21,6 @@ import {
   type InsertAssistantEventsInput,
 } from "./chat-event-shared.service";
 import { recordFirstAssistantEventAcknowledgementMetric } from "./chat-first-assistant-event-metric.service";
-import { runMetadataWritePlan } from "./agent-run-metadata-write.service";
 import { captureRunNativeSession$ } from "./run-native-session.service";
 import {
   upsertRunOutputMaterialization$,
@@ -271,55 +269,8 @@ const materializeAdmittedRunOutputEvents$ = command(
     let firstAssistantAcknowledgement = null;
     if (args.insertion?.shouldAttemptFirstAssistantEventClaim ?? false) {
       const acknowledgedAt = nowDate();
-      const firstAssistantClaimWhere = and(
-        eq(agentRuns.id, payload.runId),
-        isNotNull(agentRuns.apiStartedAt),
-        isNull(agentRuns.firstAssistantEventAcknowledgedAt),
-      );
-      if (!firstAssistantClaimWhere) {
-        throw new Error("First assistant acknowledgement predicate is empty");
-      }
       args.diagnostics.enter("first_assistant_metric");
       const acknowledgementStartedAt = performance.now();
-      const plan = runMetadataWritePlan({
-        patch: { firstAssistantEventAcknowledgedAt: acknowledgedAt },
-        where: firstAssistantClaimWhere,
-      });
-      const claimedRun = db.$with("run_output_first_assistant_run").as(
-        db
-          .update(agentRuns)
-          .set({
-            firstAssistantEventAcknowledgedAt:
-              plan.patch.firstAssistantEventAcknowledgedAt,
-          })
-          .where(plan.where)
-          .returning({ id: agentRuns.id }),
-      );
-      // The Run dual-write keeps the existing Run -> active lock order; the
-      // active row alone claims the first acknowledgement.
-      const claimedActive = db.$with("run_output_first_assistant_active").as(
-        db
-          .update(activeAgentRuns)
-          .set({
-            firstAssistantEventAcknowledgedAt:
-              plan.patch.firstAssistantEventAcknowledgedAt,
-          })
-          .where(
-            and(
-              eq(activeAgentRuns.runId, payload.runId),
-              isNotNull(activeAgentRuns.apiStartedAt),
-              isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
-              gte(
-                sql`(SELECT ${count()} FROM run_output_first_assistant_run)`,
-                0,
-              ),
-            ),
-          )
-          .returning({
-            runId: activeAgentRuns.runId,
-            apiStartedAt: activeAgentRuns.apiStartedAt,
-          }),
-      );
       const [firstAssistantClaim] =
         (await observeRunOutputAuxiliaryWrite(
           args,
@@ -328,10 +279,18 @@ const materializeAdmittedRunOutputEvents$ = command(
             phase: "first_assistant_metric",
             startedAt: acknowledgementStartedAt,
           },
+          // The active row alone claims the first acknowledgement.
           db
-            .with(claimedRun, claimedActive)
-            .select({ apiStartedAt: claimedActive.apiStartedAt })
-            .from(claimedActive),
+            .update(activeAgentRuns)
+            .set({ firstAssistantEventAcknowledgedAt: acknowledgedAt })
+            .where(
+              and(
+                eq(activeAgentRuns.runId, payload.runId),
+                isNotNull(activeAgentRuns.apiStartedAt),
+                isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
+              ),
+            )
+            .returning({ apiStartedAt: activeAgentRuns.apiStartedAt }),
           signal,
         )) ?? [];
       firstAssistantAcknowledgement = firstAssistantClaim?.apiStartedAt

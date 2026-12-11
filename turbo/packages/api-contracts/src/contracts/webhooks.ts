@@ -330,8 +330,8 @@ const webhookCompleteBodySchema = object({
   failureReason: runFailureReasonTokenSchema.optional(),
   lastEventSequence: eventSequenceNumberSchema.optional(),
   // Sandbox id the run executed against. Optional because a run that fails
-  // before sandbox creation has no sandbox. Persisted to agent_runs.sandbox_id;
-  // the 255-char cap matches the DB column (defense in depth).
+  // before sandbox creation has no sandbox. The 255-char cap matches the
+  // active_agent_runs.sandbox_id column (defense in depth).
   sandboxId: string().max(255).optional(),
   completion: runCompletionMetadataSchema.optional(),
 });
@@ -1044,7 +1044,7 @@ export type WebhookStoragesCommitContract =
 const webhookUsageEventItemSchema = object({
   idempotencyKey: uuid(),
   kind: zEnum(["connector", "model", "image"]),
-  // Runtime model identities share agent_runs.model_runtime_model's 255 limit.
+  // Runtime model identities share active_agent_runs.model_runtime_model's 255 limit.
   provider: string().min(1).max(255),
   category: string().min(1).max(100),
   quantity: number().int().min(0).max(Number.MAX_SAFE_INTEGER),

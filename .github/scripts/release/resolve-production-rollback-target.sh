@@ -176,6 +176,7 @@ readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-re
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
 readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
+readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -1721,6 +1722,23 @@ if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" origin/ma
 fi
 if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the remote shell command table retirement: ${remote_shell_command_tables_floor}."
+fi
+
+# #55691 moved every Run reader and terminal decision to active_agent_runs.
+# Later APIs stop writing agent_runs, so their Runs have no agent_runs row.
+# Earlier APIs decide completion, cancellation and timeout from agent_runs and
+# could not settle those Runs.
+if ! active_agent_runs_only_floor=$(git show "origin/main:${ACTIVE_AGENT_RUNS_ONLY_API_PATH}"); then
+  fail "Cannot read the active-agent-runs-only rollback floor from main."
+fi
+if [[ ! "$active_agent_runs_only_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid active-agent-runs-only rollback floor."
+fi
+if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" origin/main; then
+  fail "Active-agent-runs-only rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the active_agent_runs read cutover: ${active_agent_runs_only_floor}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath

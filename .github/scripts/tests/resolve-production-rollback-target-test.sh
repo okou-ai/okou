@@ -32,6 +32,7 @@ pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-
 pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-route-class-reader-retired")
 antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
 remote_shell_command_tables_floor=$(<"${repo_root}/.github/rollback-floors/remote-shell-command-tables-independent-api")
+active_agent_runs_only_floor=$(<"${repo_root}/.github/rollback-floors/active-agent-runs-only-api")
 invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
 run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 chat_event_v9_release_2_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-2-api")
@@ -301,6 +302,13 @@ case "${1:-}" in
           [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR")
@@ -1060,6 +1068,10 @@ case "${1:-}" in
         [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_REMOTE_SHELL_COMMAND_TABLES_COMMIT-$MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/active-agent-runs-only-api")
+        [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT-$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/invitation-attempt-storage-independent-api")
         [ "${MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_INVITATION_ATTEMPT_STORAGE_COMMIT-$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR}"
@@ -1190,6 +1202,7 @@ run_resolver() {
     MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR="$pi_route_class_reader_retired_floor" \
     MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
     MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR="$remote_shell_command_tables_floor" \
+    MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR="$active_agent_runs_only_floor" \
     MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
     MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_CHAT_EVENT_V9_RELEASE_2_FLOOR="$chat_event_v9_release_2_floor" \
@@ -1460,6 +1473,14 @@ queue_rejection "Cannot read the remote shell command tables rollback floor from
   MOCK_REMOTE_SHELL_COMMAND_TABLES_AVAILABLE=0
 queue_rejection "Missing or invalid remote shell command tables rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_REMOTE_SHELL_COMMAND_TABLES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the active_agent_runs read cutover" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID=0
+queue_rejection "Active-agent-runs-only rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN=0
+queue_rejection "Cannot read the active-agent-runs-only rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE=0
+queue_rejection "Missing or invalid active-agent-runs-only rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the invitation-attempt storage retirement" '^(curl|ssh) ' '' '' \
   MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID=0
 queue_rejection "Invitation-attempt storage rollback floor is not on main" '^(curl|ssh) ' '' '' \

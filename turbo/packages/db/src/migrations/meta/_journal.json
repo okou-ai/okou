@@ -4663,6 +4663,13 @@
       "when": 1796984137084,
       "tag": "1744_drop_computer_use_command_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 1745,
+      "version": "7",
+      "when": 1796985728238,
+      "tag": "1745_stop_agent_runs_writes",
+      "breakpoints": true
     }
   ]
 }

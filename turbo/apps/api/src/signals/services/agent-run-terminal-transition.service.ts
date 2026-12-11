@@ -4,7 +4,6 @@ import {
 } from "./unstarted-run-cleanup";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   normalizeRunFailureReason,
   type RunFailureReasonToken,
@@ -25,7 +24,6 @@ import {
   notInArray,
   or,
   sql,
-  type Param,
   type SQL,
 } from "drizzle-orm";
 import {
@@ -137,7 +135,7 @@ function withLaunchStatus<
 
 /**
  * Terminal statements decide from the locked `active_agent_runs` row. Its
- * fields feed results, completion telemetry and the agent_runs dual-write.
+ * fields feed results and completion telemetry.
  */
 const activeTerminalRunFields = {
   runId: activeAgentRuns.runId,
@@ -218,25 +216,6 @@ function sqlConditions(conditions: readonly SQL[]): SQL {
   return sql.join([...conditions], sql` AND `);
 }
 
-/**
- * Lock-only: old instances still update agent_runs before active_agent_runs,
- * so take the agent_runs row locks first until agent_runs stops being written.
- */
-function agentRunLocksSql(activeScope: SQL): SQL {
-  return sql`SELECT ${agentRuns.id} FROM ${agentRuns}
-    WHERE ${agentRuns.id} IN (
-      SELECT ${activeAgentRuns.runId} FROM ${activeAgentRuns}
-      WHERE ${activeScope}
-    )
-    ORDER BY ${agentRuns.id}
-    FOR UPDATE`;
-}
-
-/** Scope the authoritative active row lock after the agent_runs lock CTE. */
-function lockedActiveScope(activeScope: SQL, lockCte: string): SQL {
-  return sqlConditions([activeScope, barrier(lockCte)]);
-}
-
 function runIdsFrom(cte: string, where?: SQL): SQL {
   return sql`(SELECT id FROM ${sql.identifier(cte)}${
     where ? sql` WHERE ${where}` : sql``
@@ -245,21 +224,6 @@ function runIdsFrom(cte: string, where?: SQL): SQL {
 
 function barrier(cte: string): SQL {
   return sql`(SELECT ${count()} FROM ${sql.identifier(cte)}) >= 0`;
-}
-
-/** Dual-write of a decided terminal transition into agent_runs. */
-function agentRunHistorySql(
-  set: Record<string, SQL | Param>,
-  source: string,
-  idColumn = "id",
-): SQL {
-  return new PgDialect().buildUpdateQuery({
-    table: agentRuns,
-    set,
-    from: sql`${sql.identifier(source)}`,
-    joins: [],
-    where: sql`${agentRuns.id} = ${sql.identifier(source)}.${sql.identifier(idColumn)}`,
-  });
 }
 
 function cancellationActiveScope(args: CancelRunArgs): SQL {
@@ -416,31 +380,6 @@ function cancellationRetainedSlotsSql() {
   });
 }
 
-function cancellationTerminalHistorySql(completedAt: Date) {
-  return agentRunHistorySql(
-    {
-      status: sql.param("cancelled", agentRuns.status),
-      failureReason: sql`NULL`,
-      completedAt: sql.param(completedAt, agentRuns.completedAt),
-      runnerCancellationMode: sql`cancellation_terminal_runs.runner_cancellation_mode`,
-    },
-    "cancellation_terminal_runs",
-  );
-}
-
-function cancellationHardUpgradeHistorySql() {
-  return agentRunHistorySql(
-    {
-      runnerCancellationMode: sql.param(
-        "hard",
-        agentRuns.runnerCancellationMode,
-      ),
-    },
-    "cancellation_hard_upgrade",
-    "run_id",
-  );
-}
-
 /** The tenant-scoped active row lock classifies current state, followed by
  * one atomic terminal/billing/cleanup/slot statement. Started slots remain
  * held. The entry's existing post-commit abort and scheduling order is retained. */
@@ -449,25 +388,18 @@ export const commitRunCancellation$ = command(
     const apiStartTime = args.apiStartTime ?? now();
     const writeDb = set(writeDb$);
     const completedAt = new Date(apiStartTime);
-    const scope = cancellationActiveScope(args);
-    const runLock = writeDb
-      .$with("cancellation_run_lock", {})
-      .as(agentRunLocksSql(scope));
     const locked = writeDb
       .$with("cancellation_locked_run")
       .as(
         new QueryBuilder()
           .select(lockedCancellationRunFields)
           .from(activeAgentRuns)
-          .where(lockedActiveScope(scope, "cancellation_run_lock"))
+          .where(cancellationActiveScope(args))
           .for("update"),
       );
     const terminal = writeDb
       .$with("cancellation_terminal_runs", {})
       .as(cancellationTerminalRunsSql(args.runnerCancellationMode));
-    const terminalHistory = writeDb
-      .$with("cancellation_terminal_history", {})
-      .as(cancellationTerminalHistorySql(completedAt));
     const hardUpgrade = writeDb
       .$with("cancellation_hard_upgrade")
       .as(
@@ -478,9 +410,6 @@ export const commitRunCancellation$ = command(
           .where(cancellationHardUpgradeCondition(args))
           .returning({ runId: activeAgentRuns.runId }),
       );
-    const hardUpgradeHistory = writeDb
-      .$with("cancellation_hard_upgrade_history", {})
-      .as(cancellationHardUpgradeHistorySql());
     const lastThreadMeta = writeDb
       .$with("cancellation_last_thread_run_meta", {})
       .as(
@@ -528,12 +457,9 @@ export const commitRunCancellation$ = command(
     );
     const [row] = await writeDb
       .with(
-        runLock,
         locked,
         terminal,
-        terminalHistory,
         hardUpgrade,
-        hardUpgradeHistory,
         lastThreadMeta,
         diagnostics,
         accounts,
@@ -592,23 +518,6 @@ function unacceptedActiveScope(args: UnacceptedRunFailure): SQL {
   ]);
 }
 
-function unacceptedRunHistorySql(
-  args: UnacceptedRunFailure,
-  completedAt: Date,
-) {
-  const cancelled = sql`unaccepted_terminal_runs.status = 'cancelled'`;
-  return agentRunHistorySql(
-    {
-      status: sql`CASE WHEN ${cancelled} THEN 'cancelled' ELSE 'failed' END`,
-      completedAt: sql`COALESCE(${agentRuns.completedAt}, ${sql.param(completedAt, agentRuns.completedAt)})`,
-      failureReason: sql`CASE WHEN ${cancelled} THEN NULL ELSE ${normalizeRunFailureReason(args.failureReason)} END`,
-      // A preselected but definitely unaccepted process has no finalizer.
-      cancellationRecoveryCompleted: sql`true`,
-    },
-    "unaccepted_terminal_runs",
-  );
-}
-
 /** Only the in-memory sender that proved non-acceptance may release this owner. */
 export interface UnacceptedRunOwner {
   readonly runnerId: string;
@@ -620,26 +529,19 @@ export const failUnacceptedRun$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const completedAt = nowDate();
-    const scope = unacceptedActiveScope(args);
-    const runLock = db
-      .$with("unaccepted_run_lock", {})
-      .as(agentRunLocksSql(scope));
     const locked = db
       .$with("unaccepted_locked_run")
       .as(
         new QueryBuilder()
           .select(activeTerminalRunFields)
           .from(activeAgentRuns)
-          .where(lockedActiveScope(scope, "unaccepted_run_lock"))
+          .where(unacceptedActiveScope(args))
           .for("update"),
       );
     const terminal = db.$with("unaccepted_terminal_runs", {}).as(
       sql`SELECT run_id AS id, org_id, user_id, model_provider_id, status
         FROM unaccepted_locked_run`,
     );
-    const terminalHistory = db
-      .$with("unaccepted_terminal_history", {})
-      .as(unacceptedRunHistorySql(args, completedAt));
     const terminalRunIds = runIdsFrom("unaccepted_terminal_runs");
     const lastThreadMeta = db.$with("unaccepted_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
@@ -690,10 +592,8 @@ export const failUnacceptedRun$ = command(
     );
     const [row] = await db
       .with(
-        runLock,
         locked,
         terminal,
-        terminalHistory,
         lastThreadMeta,
         diagnostics,
         accounts,
@@ -769,22 +669,6 @@ export type DeletedOwner =
   | { readonly kind: "user"; readonly userId: string }
   | { readonly kind: "organization"; readonly orgId: string };
 
-/** Agent_runs dual-write shared by bulk cancellations. */
-function bulkCancellationHistorySql(source: string, completedAt: Date) {
-  return agentRunHistorySql(
-    {
-      status: sql.param("cancelled", agentRuns.status),
-      completedAt: sql.param(completedAt, agentRuns.completedAt),
-      failureReason: sql`NULL`,
-      runnerCancellationMode: sql.param(
-        "hard",
-        agentRuns.runnerCancellationMode,
-      ),
-    },
-    source,
-  );
-}
-
 /** Clerk deletion stops runtime work without erasing credentials or history.
  * This owner-scoped statement commits terminal cancellation, transient diagnostic cleanup, and all held slots together, including started
  * runs. Only committed releases schedule picks; notification stays with Clerk.
@@ -799,24 +683,18 @@ export const commitClerkDeletedOwnerRuns$ = command(
       sql`${activeAgentRuns.status} IN ('pending', 'running')`,
     ]);
     const completedAt = nowDate();
-    const runLocks = db
-      .$with("clerk_run_locks", {})
-      .as(agentRunLocksSql(scope));
-    const cancelled = db
-      .$with("clerk_stopped_runs")
-      .as(
-        new QueryBuilder()
-          .select(activeTerminalRunFields)
-          .from(activeAgentRuns)
-          .where(lockedActiveScope(scope, "clerk_run_locks"))
-          .for("update"),
-      );
+    const cancelled = db.$with("clerk_stopped_runs").as(
+      new QueryBuilder()
+        .select(activeTerminalRunFields)
+        .from(activeAgentRuns)
+        .where(scope)
+        // Multi-Run transitions lock in Run ID order.
+        .orderBy(activeAgentRuns.runId)
+        .for("update"),
+    );
     const terminal = db
       .$with("clerk_terminal_runs", {})
       .as(sql`SELECT run_id AS id FROM clerk_stopped_runs`);
-    const terminalHistory = db
-      .$with("clerk_terminal_history", {})
-      .as(bulkCancellationHistorySql("clerk_terminal_runs", completedAt));
     const terminalRunIds = runIdsFrom("clerk_terminal_runs");
     const lastThreadMeta = db.$with("clerk_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
@@ -844,15 +722,7 @@ export const commitClerkDeletedOwnerRuns$ = command(
         }),
     );
     const runs = await db
-      .with(
-        runLocks,
-        cancelled,
-        terminal,
-        terminalHistory,
-        lastThreadMeta,
-        removedDiagnostics,
-        released,
-      )
+      .with(cancelled, terminal, lastThreadMeta, removedDiagnostics, released)
       .select({
         ...cancelled._.selectedFields,
         releasedOrgId: released.orgId,
@@ -972,25 +842,19 @@ export const cancelClerkBannedUserRuns$ = command(
       sql`${activeAgentRuns.userId} = ${userId}`,
       sql`${activeAgentRuns.status} IN ('pending', 'running')`,
     ]);
-    const runLocks = db
-      .$with("banned_run_locks", {})
-      .as(agentRunLocksSql(scope));
-    const cancelled = db
-      .$with("banned_runs")
-      .as(
-        new QueryBuilder()
-          .select(activeTerminalRunFields)
-          .from(activeAgentRuns)
-          .where(lockedActiveScope(scope, "banned_run_locks"))
-          .for("update"),
-      );
+    const cancelled = db.$with("banned_runs").as(
+      new QueryBuilder()
+        .select(activeTerminalRunFields)
+        .from(activeAgentRuns)
+        .where(scope)
+        // Multi-Run transitions lock in Run ID order.
+        .orderBy(activeAgentRuns.runId)
+        .for("update"),
+    );
     const terminal = db.$with("banned_terminal_runs", {}).as(
       sql`SELECT run_id AS id, org_id, user_id, model_provider_id, started_at
         FROM banned_runs`,
     );
-    const terminalHistory = db
-      .$with("banned_terminal_history", {})
-      .as(bulkCancellationHistorySql("banned_terminal_runs", completedAt));
     const terminalRunIds = runIdsFrom("banned_terminal_runs");
     const lastThreadMeta = db.$with("banned_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
@@ -1035,10 +899,8 @@ export const cancelClerkBannedUserRuns$ = command(
     );
     const runs = await db
       .with(
-        runLocks,
         cancelled,
         terminal,
-        terminalHistory,
         lastThreadMeta,
         removedDiagnostics,
         removedAccounts,
@@ -1201,16 +1063,13 @@ export const commitStaleRunTimeout$ = command(
     while (true) {
       signal.throwIfAborted();
       const completedAt = nowDate();
-      const runLock = db
-        .$with("timeout_run_lock", {})
-        .as(agentRunLocksSql(scope));
       const locked = db
         .$with("timeout_locked_run")
         .as(
           new QueryBuilder()
             .select(lockedTimeoutRunFields)
             .from(activeAgentRuns)
-            .where(lockedActiveScope(scope, "timeout_run_lock"))
+            .where(scope)
             .for("update"),
         );
       const terminal = db
@@ -1218,23 +1077,6 @@ export const commitStaleRunTimeout$ = command(
           id: sql`id`.mapWith(activeAgentRuns.runId).as("id"),
         })
         .as(timeoutTerminalRunsSql(run, expectedChatThreadId, cutoff));
-      const terminalHistory = db.$with("timeout_terminal_history", {}).as(
-        agentRunHistorySql(
-          {
-            status: sql.param("timeout", agentRuns.status),
-            runnerCancellationMode: sql.param(
-              "hard",
-              agentRuns.runnerCancellationMode,
-            ),
-            completedAt: sql.param(completedAt, agentRuns.completedAt),
-            failureReason: sql.param(
-              TIMEOUT_FAILURE_REASON,
-              agentRuns.failureReason,
-            ),
-          },
-          "timeout_terminal_runs",
-        ),
-      );
       const diagnostics = db.$with("timeout_removed_diagnostics").as(
         db
           .delete(agentRunConnectorDiagnosticRegistrations)
@@ -1270,16 +1112,7 @@ export const commitStaleRunTimeout$ = command(
           }),
       );
       const [row] = await db
-        .with(
-          runLock,
-          locked,
-          terminal,
-          terminalHistory,
-          diagnostics,
-          accounts,
-          providers,
-          released,
-        )
+        .with(locked, terminal, diagnostics, accounts, providers, released)
         .select({
           ...locked._.selectedFields,
           terminalRunId: terminal.id,

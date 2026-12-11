@@ -1,12 +1,10 @@
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
-import { normalizeRunFailureReason } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import {
   runResultSchema,
   runStatusSchema,
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
@@ -152,52 +150,11 @@ function outputDecision(input: CompletionPublicationInput) {
     FROM completion_output_facts AS r`;
 }
 
-/** Dual-write the active row's decision to the already locked agent_runs row. */
-function runDualWrite(
-  input: CompletionPublicationInput,
-  terminalStatus: "completed" | "failed",
-) {
-  const output = input.body.completion;
-  const eligible = sql`d.decision = 'ready' AND d.status <> 'timeout'`;
-  const active = sql`d.status IN ('pending','running')`;
-  const newOutput = sql`${output !== undefined} AND d.decision = 'ready'`;
-  return new PgDialect().buildUpdateQuery({
-    table: agentRuns,
-    set: {
-      // A row condition keeps the parameter's length coercion out of plan-time
-      // constant folding, so rejected decisions never evaluate it.
-      framework: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentType ?? null, agentRuns.framework)} ELSE ${agentRuns.framework} END`,
-      frameworkSessionId: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentSessionId ?? null, agentRuns.frameworkSessionId)} ELSE ${agentRuns.frameworkSessionId} END`,
-      result: sql`CASE WHEN ${output !== undefined} THEN d.output_result ELSE ${agentRuns.result} END`,
-      lastEventSequence:
-        input.body.lastEventSequence === undefined
-          ? sql`${agentRuns.lastEventSequence}`
-          : sql`GREATEST(COALESCE(${agentRuns.lastEventSequence},-1),${input.body.lastEventSequence})`,
-      status: sql`CASE WHEN ${active} THEN ${terminalStatus} ELSE ${agentRuns.status} END`,
-      completedAt: sql`CASE WHEN ${active} THEN ${sql.param(input.at, agentRuns.completedAt)}::timestamp ELSE ${agentRuns.completedAt} END`,
-      failureReason: sql`CASE WHEN ${active} THEN ${terminalStatus === "failed" ? normalizeRunFailureReason(input.body.exitCode !== 0 ? input.body.failureReason : undefined) : null} ELSE ${agentRuns.failureReason} END`,
-      sandboxId:
-        input.body.sandboxId === undefined
-          ? sql`${agentRuns.sandboxId}`
-          : sql`CASE WHEN ${active} THEN ${input.body.sandboxId} WHEN d.status = 'cancelled' THEN COALESCE(${agentRuns.sandboxId},${input.body.sandboxId}) ELSE ${agentRuns.sandboxId} END`,
-      cancellationRecoveryCompleted: sql`CASE WHEN d.status = 'cancelled' AND d.cancellation_recovery_completed = false THEN true ELSE ${agentRuns.cancellationRecoveryCompleted} END`,
-    },
-    from: sql`completion_decision AS d`,
-    joins: [],
-    where: and(
-      eq(agentRuns.id, sql`d.id`),
-      eligible,
-      sql`(${output !== undefined} OR ${input.body.lastEventSequence !== undefined} OR ${active}
-        OR d.status = 'cancelled' AND (d.cancellation_recovery_completed = false OR ${input.body.sandboxId !== undefined}))`,
-    ),
-    returning: returned({ id: agentRuns.id }),
-  });
-}
-
 /** Bind the reported native session to the active Run's current Thread. */
 function nativeThreadPublication(input: CompletionPublicationInput) {
   const output = input.body.completion;
-  // As in the Run dual-write, keep reported values behind a row condition.
+  // A row condition keeps the parameter's length coercion out of plan-time
+  // constant folding, so rejected decisions never evaluate it.
   const ready = sql`d.decision = 'ready'`;
   return new PgDialect().buildUpdateQuery({
     table: chatThreads,
@@ -213,7 +170,6 @@ function nativeThreadPublication(input: CompletionPublicationInput) {
       eq(chatThreads.userId, sql`d.user_id`),
       eq(chatThreads.orgId, sql`d.org_id`),
       sql`d.decision = 'ready' AND d.status <> 'timeout' AND ${output !== undefined}`,
-      sql`(SELECT ${count()} FROM completion_changed_run) >= 0`,
     ),
     returning: returned({ id: chatThreads.id }),
   });
@@ -232,7 +188,7 @@ function terminalCleanup() {
     slots: dialect.buildDeleteQuery({
       table: activeAgentRuns,
       where: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_decision WHERE decision = 'ready')
-      AND (SELECT ${count()} FROM completion_changed_run) >= 0 AND (SELECT ${count()} FROM completion_native_thread) >= 0
+      AND (SELECT ${count()} FROM completion_native_thread) >= 0
       AND (SELECT ${count()} FROM completion_last_thread_run_meta) >= 0
       AND (SELECT ${count()} FROM completion_diagnostics) >= 0`,
       returning: returned({
@@ -261,31 +217,12 @@ function workflowCompletionSource(
   );
 }
 
-/** Lock-only: keep the agent_runs-before-active_agent_runs lock order shared
- * with dual-writing transitions until agent_runs stops being written. */
-function completionRunLockQuery(input: CompletionPublicationInput) {
-  return new QueryBuilder()
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
-    .where(
-      and(
-        eq(agentRuns.id, input.body.runId),
-        eq(agentRuns.userId, input.userId),
-      ),
-    )
-    .for("update");
-}
-
 /**
  * Every decision reads the locked active row; a Run whose slot is already
- * released is not found. The dual-written agent_runs row is locked first, as
- * every other transition does, and the slot DELETE stays last.
+ * released is not found. The slot DELETE stays last.
  */
 export function completionPublicationPlan(input: CompletionPublicationInput) {
   const qb = new QueryBuilder();
-  const runLock = qb
-    .$with("completion_run_lock")
-    .as(completionRunLockQuery(input));
   const locked = qb.$with("completion_locked_run").as(
     qb
       .select(completionRunColumns)
@@ -294,7 +231,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         and(
           eq(activeAgentRuns.runId, input.body.runId),
           eq(activeAgentRuns.userId, input.userId),
-          sql`(SELECT ${count()} FROM completion_run_lock) >= 0`,
         ),
       )
       .for("update")
@@ -307,13 +243,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
   return {
     terminalStatus,
     ctes: [
-      runLock,
       locked,
       qb.$with("completion_output_facts", {}).as(outputFacts(input)),
       qb.$with("completion_decision", {}).as(outputDecision(input)),
-      qb
-        .$with("completion_changed_run", {})
-        .as(runDualWrite(input, terminalStatus)),
       qb
         .$with("completion_native_thread", {})
         .as(nativeThreadPublication(input)),

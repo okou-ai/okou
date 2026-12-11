@@ -1,9 +1,8 @@
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
 import { elapsedSinceApiStartMs } from "@okouai/api-contracts/contracts/api-start-time";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { and, count, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { writeDb$ } from "../external/db";
@@ -47,47 +46,20 @@ const recordFirstAssistantEventAcknowledgement$ = command(
   ): Promise<void> => {
     signal.throwIfAborted();
     const acknowledgedAt = new Date(args.acknowledgedAt);
-    const db = set(writeDb$);
-    const claimedRun = db.$with("first_assistant_claimed_run").as(
-      db
-        .update(agentRuns)
-        .set({
-          firstAssistantEventAcknowledgedAt: acknowledgedAt,
-        })
-        .where(
-          and(
-            eq(agentRuns.id, args.runId),
-            isNotNull(agentRuns.apiStartedAt),
-            isNull(agentRuns.firstAssistantEventAcknowledgedAt),
-          ),
-        )
-        .returning({ id: agentRuns.id }),
-    );
-    // The Run dual-write keeps the existing Run -> active lock order; the
-    // active row alone claims the first acknowledgement.
-    const claimedActive = db.$with("first_assistant_claimed_active").as(
-      db
-        .update(activeAgentRuns)
-        .set({
-          firstAssistantEventAcknowledgedAt: acknowledgedAt,
-        })
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            isNotNull(activeAgentRuns.apiStartedAt),
-            isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
-            gte(sql`(SELECT ${count()} FROM first_assistant_claimed_run)`, 0),
-          ),
-        )
-        .returning({
-          runId: activeAgentRuns.runId,
-          apiStartedAt: activeAgentRuns.apiStartedAt,
-        }),
-    );
-    const [claimed] = await db
-      .with(claimedRun, claimedActive)
-      .select({ apiStartedAt: claimedActive.apiStartedAt })
-      .from(claimedActive);
+    // The active row alone claims the first acknowledgement.
+    const [claimed] = await set(writeDb$)
+      .update(activeAgentRuns)
+      .set({
+        firstAssistantEventAcknowledgedAt: acknowledgedAt,
+      })
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          isNotNull(activeAgentRuns.apiStartedAt),
+          isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
+        ),
+      )
+      .returning({ apiStartedAt: activeAgentRuns.apiStartedAt });
     signal.throwIfAborted();
     if (!claimed?.apiStartedAt) {
       return;

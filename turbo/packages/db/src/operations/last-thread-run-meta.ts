@@ -1,5 +1,4 @@
 import { isNotNull, sql, type SQL } from "drizzle-orm";
-import { chatThreads } from "../runtime/chat-thread";
 import { activeAgentRuns } from "../schema/active-agent-run";
 import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
 
@@ -11,9 +10,7 @@ import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
  * data-modifying CTE whose snapshot still sees each Run's active row, even when
  * the same statement releases that slot. The active row has no completion time,
  * so the transition supplies its explicit `completedAt` timestamp. Thread
- * deletion detaches active rows; the existence check only covers rows whose
- * Thread was deleted before migration 1743 started detaching them. Remove it
- * once no active row predates 1743, or when `agent_runs` writes stop.
+ * deletion detaches the Thread's active rows before deleting the Thread.
  */
 export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;
@@ -51,10 +48,6 @@ export function upsertLastThreadRunMetaSql(args: {
   FROM ${activeAgentRuns}
   WHERE ${args.condition}
     AND ${isNotNull(activeAgentRuns.chatThreadId)}
-    AND EXISTS (
-      SELECT 1 FROM ${chatThreads}
-      WHERE ${chatThreads.id} = ${activeAgentRuns.chatThreadId}
-    )
   ORDER BY ${activeAgentRuns.chatThreadId}, ${activeAgentRuns.createdAt} DESC, ${activeAgentRuns.runId} DESC
   ON CONFLICT (chat_thread_id) DO UPDATE SET
     last_run_id = EXCLUDED.last_run_id,
