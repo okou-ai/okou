@@ -209,6 +209,11 @@ internal constructor(
         closeEditor(request)
     }
 
+    internal fun dismissEditorForNavigation() {
+        val active = entries.value.values.firstOrNull { it.editor != null } ?: return
+        closeEditor(active.request)
+    }
+
     private fun closeEditor(request: BrowserUserActionRequest) {
         returnedFiles.remove(request.token)
         val cancelled = cancelEditorJob(request)

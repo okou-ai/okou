@@ -53,7 +53,10 @@ internal fun ElicitationActionCard(
     val editor = state.editor?.takeIf { it.source == source }
     val focus = remember(model, request, source) { FocusRequester() }
     val inputMode = LocalInputModeManager.current
-    var returnFocus by remember(model, request, source) { mutableStateOf(false) }
+    var returnFocus by
+        remember(model, request, source, LocalConversationOverlayEpoch.current) {
+            mutableStateOf(false)
+        }
     val canRestore =
         state.editor == null &&
             (entry.canRespond ||

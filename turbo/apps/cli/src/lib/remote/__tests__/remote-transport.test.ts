@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import {
   chmod as chmodAsync,
   mkdtemp as mkdtempAsync,
@@ -380,12 +380,11 @@ describe("unified remote transport over okou pipe", () => {
 
     // Wait for the detached remote process to finish writing its marker file.
     await vi.waitFor(
-      () => {
-        expect(existsSync(marker)).toBe(true);
+      async () => {
+        expect(await readFileAsync(marker, "utf8")).toBe("alive");
       },
       { timeout: 3_000, interval: 30 },
     );
-    expect(await readFileAsync(marker, "utf8")).toBe("alive");
   });
 
   it("uploads and downloads files with special characters over pipe via rsync", async () => {

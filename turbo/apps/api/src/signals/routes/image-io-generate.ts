@@ -10,9 +10,6 @@ import {
   DEFAULT_IMAGE_MODEL,
   isExpandedImageModel,
 } from "@okouai/core/image-model-catalog";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -244,27 +241,15 @@ const startImageProviderJob$ = command(
   },
 );
 
-const checkExpandedImageModelAccess$ = command(
+const checkImageModelPlan$ = command(
   async (
     { set },
-    { orgId, userId }: { readonly orgId: string; readonly userId: string },
+    { orgId }: { readonly orgId: string },
     model: ImageOptions["model"],
     signal: AbortSignal,
   ) => {
     if (!isExpandedImageModel(model)) {
       return;
-    }
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    if (!isFeatureEnabled(FeatureSwitchKey.ExpandedImageModels, context)) {
-      return serviceUnavailable(
-        "This image model is unavailable in this workspace",
-        "NOT_CONFIGURED",
-      );
     }
     if (isImageModelRestrictedForPlan(model, null)) {
       const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
@@ -344,12 +329,7 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return options;
   }
 
-  const denied = await set(
-    checkExpandedImageModelAccess$,
-    auth,
-    options.model,
-    signal,
-  );
+  const denied = await set(checkImageModelPlan$, auth, options.model, signal);
   return denied ?? { auth, runId, options };
 });
 

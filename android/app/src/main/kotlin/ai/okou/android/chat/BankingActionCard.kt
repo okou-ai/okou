@@ -45,12 +45,14 @@ internal fun BankingActionCard(
             BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
         }
     val state by model.state.collectAsStateWithLifecycle()
-    var reviewing by remember(model, key) { mutableStateOf(false) }
+    val overlayEpoch = LocalConversationOverlayEpoch.current
+    var reviewing by remember(model, key, overlayEpoch) { mutableStateOf(false) }
     val reviewFocus = remember(model, key) { FocusRequester() }
     val manageFocus = remember(model, key) { FocusRequester() }
     var reviewFocused by remember(model, key) { mutableStateOf(false) }
     var manageFocused by remember(model, key) { mutableStateOf(false) }
-    var returnFocusTarget by remember(model, key) { mutableStateOf<FocusRequester?>(null) }
+    var returnFocusTarget by
+        remember(model, key, overlayEpoch) { mutableStateOf<FocusRequester?>(null) }
     val inputMode = LocalInputModeManager.current
     LaunchedEffect(reviewing) {
         val target = returnFocusTarget

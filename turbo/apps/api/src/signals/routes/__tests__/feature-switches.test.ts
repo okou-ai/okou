@@ -72,22 +72,22 @@ const mailBatchSend = FeatureSwitchKey.MailBatchSend;
 const mailBatchSendOwnerId = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
 
 describe("/api/feature-switches", () => {
-  it("feature-switches-001 stores the Antigravity opt-in only for the individual staff member", async () => {
+  it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
     const orgId = createUniqueStaffOrgIdFixture();
     const memberId = newUser();
     signIn(memberId, orgId);
 
-    await expect(effective(antigravity)).resolves.toBeFalsy();
-    expect(
-      (await update({ [antigravity]: true })).effectiveSwitches[antigravity],
-    ).toBeTruthy();
-    signIn(newUser(), orgId);
-    await expect(effective(antigravity)).resolves.toBeFalsy();
-    signIn(memberId, orgId);
     await expect(effective(antigravity)).resolves.toBeTruthy();
     expect(
       (await update({ [antigravity]: false })).effectiveSwitches[antigravity],
     ).toBeFalsy();
+    signIn(newUser(), orgId);
+    await expect(effective(antigravity)).resolves.toBeTruthy();
+    signIn(memberId, orgId);
+    await expect(effective(antigravity)).resolves.toBeFalsy();
+    expect(
+      (await update({ [antigravity]: true })).effectiveSwitches[antigravity],
+    ).toBeTruthy();
   });
 
   it("feature-switches-010 shares larkIntegration overrides only within the same organization", async () => {

@@ -5,7 +5,6 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
-  isExpandedImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
@@ -90,15 +89,6 @@ export function createRuntimePrompt(
         (await get(requestedImageModel$)) ??
         (await get(memberMetadata$)).preferences?.selectedImageModel;
       selectedImageModel = isImageModelId(model) ? model : DEFAULT_IMAGE_MODEL;
-      if (
-        isExpandedImageModel(selectedImageModel) &&
-        !isFeatureEnabled(
-          FeatureSwitchKey.ExpandedImageModels,
-          await get(workspace.featureSwitches$),
-        )
-      ) {
-        selectedImageModel = DEFAULT_IMAGE_MODEL;
-      }
       if (
         isImageModelRestrictedForPlan(selectedImageModel, null) &&
         isImageModelRestrictedForPlan(

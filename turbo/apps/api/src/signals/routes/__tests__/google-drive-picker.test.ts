@@ -93,11 +93,12 @@ test("pf-318 keeps the saved Picker preference and the browser configuration in 
   const preferences = setupApp({ context, routes: featureSwitchesRoutes })(
     featureSwitchesContract,
   );
-  const hidden = await accept(picker.getConfig({ headers }), [404]);
-  expect(hidden.body).toStrictEqual({
+  const initial = await accept(picker.getConfig({ headers }), [200]);
+  expect(initial.body).toStrictEqual(browserConfig);
+  expect(initial.headers.get("cache-control")).toBe("no-store");
+  const hiddenBody = {
     error: { code: "NOT_FOUND", message: "Not found" },
-  });
-  expect(hidden.headers.get("cache-control")).toBe("no-store");
+  };
 
   for (const enabled of [true, false]) {
     await updateFeatureSwitchesForUser(context, actor, {
@@ -113,7 +114,7 @@ test("pf-318 keeps the saved Picker preference and the browser configuration in 
     const config = await accept(picker.getConfig({ headers }), [
       enabled ? 200 : 404,
     ]);
-    expect(config.body).toStrictEqual(enabled ? browserConfig : hidden.body);
+    expect(config.body).toStrictEqual(enabled ? browserConfig : hiddenBody);
     expect(config.headers.get("cache-control")).toBe("no-store");
   }
 
@@ -123,11 +124,11 @@ test("pf-318 keeps the saved Picker preference and the browser configuration in 
     FeatureSwitchKey.GoogleDrivePicker,
   );
   expect(reset.body.effectiveSwitches).toMatchObject({
-    [FeatureSwitchKey.GoogleDrivePicker]: false,
+    [FeatureSwitchKey.GoogleDrivePicker]: true,
   });
   expect(
-    (await accept(picker.getConfig({ headers }), [404])).body,
-  ).toStrictEqual(hidden.body);
+    (await accept(picker.getConfig({ headers }), [200])).body,
+  ).toStrictEqual(browserConfig);
 });
 
 test("pf-319 keeps independent Picker settings for a peer and for a second organization", async () => {
@@ -144,7 +145,9 @@ test("pf-319 keeps independent Picker settings for a peer and for a second organ
 
   for (const actor of [peer, other]) {
     mocks.clerk.session(actor.userId, actor.orgId, "org:member");
-    await accept(picker.getConfig({ headers }), [404]);
+    expect(
+      (await accept(picker.getConfig({ headers }), [200])).body,
+    ).toStrictEqual(browserConfig);
   }
   await updateFeatureSwitchesForUser(context, other, {
     [FeatureSwitchKey.GoogleDrivePicker]: false,
@@ -348,6 +351,9 @@ test("pf-345 (2/3) gates Picker sessions by switch, member isolation, and Chat a
   const peer = { userId: `user_${randomUUID()}`, orgId: owner.orgId };
 
   // Feature switch gates session access.
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.GoogleDrivePicker]: false,
+  });
   const disabled = await accept(
     apis.picker.getSession({ headers: asUser(owner), body: {} }),
     [404],

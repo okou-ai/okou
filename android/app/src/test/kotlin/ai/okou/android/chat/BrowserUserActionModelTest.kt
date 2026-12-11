@@ -31,6 +31,33 @@ class BrowserUserActionModelTest {
     private val password = browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD)
 
     @Test
+    fun externalNavigationClosesTheEditorWhileItsSubmittedApplyFinishes() = runTest {
+        withModel { api, model, _ ->
+            val reply = CountDownLatch(1)
+            api.apply = {
+                check(reply.await(5, TimeUnit.SECONDS))
+                api.response = api.response.copy(state = ActionState.SUCCEEDED)
+                jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
+            }
+            try {
+                model.open(request, "card")
+                model.settled { it.editor?.form != null }
+                model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
+                model.submit(request)
+                model.observe(request).first { it?.operation == BrowserActionOperation.Applying }
+                model.dismissEditorForNavigation()
+                val hidden = model.observe(request).first()
+                assertNull(hidden?.editor)
+                assertEquals(BrowserActionOperation.Applying, hidden?.operation)
+            } finally {
+                reply.countDown()
+            }
+            model.settled { it.followup == BrowserFollowup.Sent }
+            assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
+        }
+    }
+
+    @Test
     fun websiteValidationPreservesEditsAcrossFreshPreflightAndSendsSeparateSuccessIds() = runTest {
         withModel { api, model, _ ->
             api.apply = {

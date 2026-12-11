@@ -11,9 +11,6 @@ import {
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { readContentBundle } from "@okouai/core/content-bundle";
-import { FeatureSwitchKey } from "@okouai/core";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -46,7 +43,6 @@ const app = setupApp({
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...chatThreadCreateRoutes,
-    ...featureSwitchesRoutes,
   ],
 });
 const headers = { authorization: "Bearer clerk-session" } as const;
@@ -659,13 +655,6 @@ describe("workflows", () => {
       instruction: "Audit the notes",
       files: [{ path: "notes.md", content: "first notes" }],
     });
-    await accept(
-      app(featureSwitchesContract).update({
-        headers: as(creator),
-        body: { switches: { [FeatureSwitchKey.WorkflowSharingRoles]: true } },
-      }),
-      [200],
-    );
     await accept(
       visibility().updateAccess({
         headers: as(creator),

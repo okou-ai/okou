@@ -473,6 +473,7 @@ describe("Project artifact reference send and materialization", () => {
       [201],
     );
     await setEnabled(item.actor, false);
+    await setEnabled(item.actor, false, FeatureSwitchKey.ArtifactLibrary);
     await fixture.chat.requestSendEvent(
       item.actor,
       {

@@ -8,6 +8,11 @@ import Synchronization
 
 /// Mixed variable-height messages served through the real event-decoding and replay boundary.
 final class ConversationHistoryFixture: Sendable {
+  struct UsageResponse: Sendable {
+    let runIDs: Set<String>
+    let respond: @Sendable ([String]) async throws -> ChatHTTPResponse
+  }
+
   static let threadID = "60000000-0000-4000-8000-000000000001"
   let http: ChatHTTPFixture
   let requests = HistoryRequests()
@@ -32,7 +37,7 @@ final class ConversationHistoryFixture: Sendable {
   init(
     rows initial: [String], beforeRequest: (@Sendable () throws -> Void)? = nil,
     file: (id: String, url: URL)? = nil,
-    usage: ChatHTTPFixture.Handler? = nil, artifactResources: ChatHTTPFixture.Handler? = nil,
+    usage: UsageResponse? = nil, artifactResources: ChatHTTPFixture.Handler? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil, send: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
@@ -63,9 +68,16 @@ final class ConversationHistoryFixture: Sendable {
       let fileResponse =
         requestPath == "/api/web/file-url"
         ? try file.map { try fixtureFileURLResponse(request, id: $0.id, url: $0.url) } : nil
+      let usageIDs =
+        requestPath == path + "/usage"
+        ? try runUsageRequestIDs(request, threadID: Self.threadID, allowedIDs: usage?.runIDs) : nil
       try beforeRequest?()
       requests.values.withLock {
         $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
+      }
+      if let usageIDs {
+        if let usage { return try await usage.respond(usageIDs) }
+        return ChatHTTPResponse(body: #"{"runs":[]}"#)
       }
       if let page {
         try await beforeEventRows?(request)
@@ -81,9 +93,6 @@ final class ConversationHistoryFixture: Sendable {
         return response
       }
       switch request.url?.path {
-      case path + "/usage":
-        if let usage { return try await usage(request) }
-        return ChatHTTPResponse(body: #"{"runs":[]}"#)
       case "/api/web/file-url":
         if let fileResponse { return fileResponse }
         return try await Self.fallbackResponse(

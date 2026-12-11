@@ -292,7 +292,6 @@ test.each([
     await setupPage({
       context,
       path: "/?settings=tools",
-      featureSwitches: { [FeatureSwitchKey.ExpandedImageModels]: true },
     });
     const picker = await screen.findByRole("combobox", { name: "Model" });
     await waitFor(() => {

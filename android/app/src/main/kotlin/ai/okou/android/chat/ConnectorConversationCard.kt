@@ -103,7 +103,7 @@ internal fun ConnectorConversationCard(
     val hasDetails =
         entry != null &&
             (entry.label != null || entry.member != null || entry.permissions.isNotEmpty())
-    var review by remember(id) { mutableStateOf(false) }
+    var review by remember(id, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
     FailureFeedbackCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
             is Authorize -> {
@@ -223,7 +223,7 @@ internal fun ConnectorConversationCard(
                     },
                     enabled =
                         phase != Phase.Reading &&
-                            (action !is Authorize || snapshot.authorizing == null),
+                            (action !is Authorize || snapshot.authorizing?.canReopen(id) != false),
                 ) {
                     Text(stringResource(button))
                 }
@@ -276,7 +276,7 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
         request.slug,
         panel.connectionId,
         model::closeAuthorization,
-        protectReceipt = true,
+        presented = panel.presented,
     )
 }
 
@@ -286,14 +286,16 @@ internal fun ConnectorAccountAuthorizationHost(
     slug: String,
     connectionId: String?,
     close: () -> Unit,
-    protectReceipt: Boolean = false,
+    presented: Boolean = true,
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
+    if (!presented) return
     val state by authorization.uiState.collectAsStateWithLifecycle()
-    val dismissible = !protectReceipt || state.action?.canDismissConversationPanel != false
-    val verifyingReceipt = protectReceipt && state.action?.reconciling == true
+    val dismissible = state.action?.canDismissConversationPanel != false
+    val verifyingReceipt = state.action?.reconciling == true
     val account = connectionId?.let { id -> state.accountsFor(slug).find { it.id == id } }
     val feedback = remember(slug, connectionId) { SnackbarHostState() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
     if (
         !verifyingReceipt && (state.detail.data == null || connectionId != null && account == null)
     ) {

@@ -22,7 +22,7 @@ interface OperationTimingAttrs {
   readonly dimensions?: Record<string, unknown>;
 }
 
-interface SandboxOperationAttrs extends OperationTimingAttrs {
+export interface SandboxOperationAttrs extends OperationTimingAttrs {
   readonly sandboxType: "runner" | "docker" | "chat";
   readonly runId?: string;
   readonly userId?: string;

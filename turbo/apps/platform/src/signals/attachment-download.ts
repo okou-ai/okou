@@ -80,9 +80,6 @@ const hostedPublication$ = command(
   ): Promise<HostedSiteFilesResponse | null> => {
     const reference = parseArtifactReference(attachment.url, location.origin);
     const client = get(apiClient$);
-    // New App -> old API: missing public-files routes retain the existing
-    // single-resource path. Remove once the old API is neither serving nor
-    // retained for production rollback (follow-up #55493).
     if (reference) {
       const params = { reference: `${reference.hash}${reference.extension}` };
       if (audience === "app") {
@@ -143,18 +140,15 @@ const hostedPublication$ = command(
   },
 );
 
-function memberUrl(
-  file: HostedSiteFilesResponse["files"][number],
-  baseUrl: string,
-) {
+function memberUrl(file: HostedSiteFilesResponse["files"][number]) {
   const url = new URL(file.downloadUrl);
-  // Retain delivery-host reads for supported API rollback targets that still
-  // return server-only storage URLs. Current lists always issue hosted grants.
-  // Remove when that API is neither serving nor retained for rollback (#55493).
-  return isHostedSiteUrl(file.downloadUrl) &&
-    /^\/\.okou\/download\/[a-f0-9]{48}$/u.test(url.pathname)
-    ? file.downloadUrl
-    : new URL(file.path, baseUrl).href;
+  if (
+    !isHostedSiteUrl(file.downloadUrl) ||
+    !/^\/\.okou\/download\/[a-f0-9]{48}$/u.test(url.pathname)
+  ) {
+    throw new Error("Hosted download member has no controlled delivery URL");
+  }
+  return file.downloadUrl;
 }
 
 function samePublication(
@@ -230,7 +224,7 @@ async function saveHostedPublication(
         ? site.files[0]
         : undefined;
   if (selected) {
-    const response = await read(memberUrl(selected, resourceUrl), signal);
+    const response = await read(memberUrl(selected), signal);
     if (!response.ok) {
       throw new Error("Hosted download member is unavailable");
     }
@@ -252,7 +246,7 @@ async function saveHostedPublication(
       members: site.files.map((file) => {
         return {
           ...file,
-          deliveryUrl: memberUrl(file, resourceUrl),
+          deliveryUrl: memberUrl(file),
         };
       }),
       baseUrl: resourceUrl,
@@ -284,10 +278,10 @@ const downloadHostedPublication$ = command(
       readonly audience: "app" | "public";
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
     const attempt = await settle(
-      (async (): Promise<boolean | null> => {
+      (async () => {
         const site = await set(
           hostedPublication$,
           args.attachment,
@@ -296,20 +290,7 @@ const downloadHostedPublication$ = command(
           signal,
         );
         if (!site) {
-          return null;
-        }
-        // A supported older API may still return a storage-only single member.
-        // Managed references already have a native attachment URL for that case.
-        // Remove when that API is neither serving nor retained for rollback (#55493).
-        const onlyFile = site.files.length === 1 ? site.files[0] : undefined;
-        if (
-          onlyFile &&
-          parseArtifactReference(args.attachment.url, location.origin) &&
-          !/^\/\.okou\/download\/[a-f0-9]{48}$/u.test(
-            new URL(onlyFile.downloadUrl).pathname,
-          )
-        ) {
-          return null;
+          throw new Error("Hosted publication is unavailable");
         }
 
         const requestedFile = requestedHostedMember(site, args.siteUrl);
@@ -332,7 +313,7 @@ const downloadHostedPublication$ = command(
         );
         const originalPaths = new Map(
           site.files.map((file) => {
-            return [memberUrl(file, resourceUrl), file.path];
+            return [memberUrl(file), file.path];
           }),
         );
         // Concurrent readers share the same in-flight reauthorization.
@@ -341,10 +322,7 @@ const downloadHostedPublication$ = command(
           url: string | URL,
           owner: AbortSignal,
         ): Promise<Response> => {
-          if (
-            current.downloadExpiresAt &&
-            Date.parse(current.downloadExpiresAt) <= now() + 30_000
-          ) {
+          if (Date.parse(current.downloadExpiresAt) <= now() + 30_000) {
             renewal ??= (async () => {
               const renewed = await set(
                 hostedPublication$,
@@ -375,7 +353,7 @@ const downloadHostedPublication$ = command(
             throw new Error("Hosted download member is unavailable");
           }
           return await fetchResource(
-            memberUrl(file, resourceUrl),
+            memberUrl(file),
             { cache: "reload", mode: "cors" },
             owner,
           );
@@ -391,25 +369,18 @@ const downloadHostedPublication$ = command(
           },
           signal,
         );
-        return true;
       })(),
       signal,
     );
-    if (attempt.ok && attempt.value === null) {
-      return false;
-    }
     if (!attempt.ok) {
       // Signed URLs and provider errors must not enter diagnostics.
       log.error("Hosted publication download failed");
-    }
-    if (!attempt.ok || !attempt.value) {
       toast.error(
         i18n.t(($) => {
           return $.artifacts.toasts.downloadFailed;
         }),
       );
     }
-    return true;
   },
 );
 
@@ -456,14 +427,12 @@ const performAttachmentDownload$ = command(
     const { resourceUrl, hosted } = source;
     const siteUrl =
       hostedPublicationUrl(attachment.url) ?? hostedPublicationUrl(resourceUrl);
-    if (
-      (hosted || siteUrl) &&
-      (await set(
+    if (hosted || siteUrl) {
+      await set(
         downloadHostedPublication$,
         { attachment, resourceUrl, siteUrl, audience },
         signal,
-      ))
-    ) {
+      );
       return;
     }
     await downloadAttachmentUrl(

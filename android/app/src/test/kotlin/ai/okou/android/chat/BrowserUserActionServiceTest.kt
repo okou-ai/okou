@@ -156,11 +156,14 @@ class BrowserUserActionServiceTest {
             browserPickerMimeTypes("image/png, text/*, "),
         )
         assertArrayEquals(
-            arrayOf(
-                "image/png",
-                "application/pdf",
-                checkNotNull(MimeTypeMap.getSingleton().getMimeTypeFromExtension("csv")),
-            ),
+            listOfNotNull(
+                    "image/png",
+                    "application/pdf",
+                    "text/csv",
+                    MimeTypeMap.getSingleton().getMimeTypeFromExtension("csv"),
+                )
+                .distinct()
+                .toTypedArray(),
             browserPickerMimeTypes("image/png, .PDF, .csv, application/pdf"),
         )
         assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes("image/png,.unknown-extension"))

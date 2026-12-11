@@ -18,8 +18,6 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
-import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
-import { fetchCodexSubscriptionModelAccess } from "./subscription-model-catalog.service";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const CHATGPT_RESET_CREDITS_CONSUME_URL =
@@ -95,7 +93,6 @@ type CodexNamedMetadata = zInfer<typeof namedMetadataSchema>;
 type CodexUsageResponse = zInfer<typeof codexUsageResponseSchema>;
 
 interface CodexUsageMetadata {
-  readonly modelAccess?: ModelProviderSubscriptionModelAccess;
   readonly accountEmail: string | null;
   readonly planType: string | null;
   readonly workspaceName: string | null;
@@ -350,7 +347,6 @@ function subscriptionUsageFromRateLimit(
 
 export async function fetchCodexUsageMetadata(
   args: {
-    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
     readonly accountId: string;
     readonly idToken?: string | null;
@@ -362,7 +358,7 @@ export async function fetchCodexUsageMetadata(
 ): Promise<CodexUsageMetadata> {
   const detailsWaiter = new AbortController();
   const detailsSignal = AbortSignal.any([signal, detailsWaiter.signal]);
-  const [response, resetCreditExpiry, modelAccess] = await Promise.all([
+  const [response, resetCreditExpiry] = await Promise.all([
     (async () => {
       const acceptedResponse = await settle(
         accept(
@@ -388,9 +384,6 @@ export async function fetchCodexUsageMetadata(
       return acceptedResponse.value;
     })(),
     args.readResetCreditExpiry(args, detailsSignal),
-    args.modelAvailabilityEnabled
-      ? settle(fetchCodexSubscriptionModelAccess(args, detailsSignal), signal)
-      : undefined,
   ]).finally(() => {
     detailsWaiter.abort(new Error("Codex usage metadata read settled"));
   });
@@ -403,7 +396,6 @@ export async function fetchCodexUsageMetadata(
   signal.throwIfAborted();
   const resetWindow = chooseSubscriptionResetWindow(parsed.data.rate_limit);
   return {
-    ...(modelAccess?.ok ? { modelAccess: modelAccess.value } : {}),
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
     workspaceName: workspaceNameFromUsage(parsed.data),

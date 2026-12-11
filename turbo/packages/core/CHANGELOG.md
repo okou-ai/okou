@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.938.6](https://github.com/okou-ai/okou/compare/core-v8.938.5...core-v8.938.6) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.18.1
+
+## [8.938.5](https://github.com/okou-ai/okou/compare/core-v8.938.4...core-v8.938.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* enable google ai subscription linking for staff ([#55596](https://github.com/okou-ai/okou/issues/55596)) ([3817ca9](https://github.com/okou-ai/okou/commit/3817ca90cf38b492781dc56dc6e7b2148875c07d))
+
+
+### Refactoring
+
+* **api:** retire prefill and check-in capabilities with the web upgrade floor ([#55603](https://github.com/okou-ai/okou/issues/55603)) ([26e0b20](https://github.com/okou-ai/okou/commit/26e0b201956b2098ad7944f9f65bcb85292e2b2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.18.0
+
 ## [8.938.4](https://github.com/okou-ai/okou/compare/core-v8.938.3...core-v8.938.4) (2026-12-11)
 
 

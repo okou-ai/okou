@@ -3,8 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DeviceAuthSessionPublication } from "./model-provider-device-session-publication";
 
 import type { ClaudeCodeDeviceAuthMode } from "@okouai/api-contracts/contracts/claude-code-device-auth";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
@@ -786,10 +784,6 @@ const importClaudeCodeOAuthToken$ = command(
       fetchClaudeCodeSubscriptionMetadata(
         {
           accessToken: args.accessToken,
-          modelAvailabilityEnabled: isFeatureEnabled(
-            FeatureSwitchKey.SubscriptionModelAvailability,
-            featureSwitchContext,
-          ),
         },
         signal,
       ),

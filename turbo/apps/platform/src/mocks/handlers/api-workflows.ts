@@ -5,6 +5,7 @@ import {
   workflowVisibilityContract,
   type ChatThreadWorkflowAutomation,
   type WorkflowDetailResponse,
+  type WorkflowAccess,
   type WorkflowSummary,
   type WorkflowAutomationsListEntry,
   type WorkflowAutomationCreateRequest,
@@ -22,6 +23,7 @@ const DEFAULT_WORKFLOWS: WorkflowDetailResponse[] = [];
 
 let mockWorkflows: WorkflowDetailResponse[] = [...DEFAULT_WORKFLOWS];
 let mockRecentWorkflowIds: string[] | null = null;
+const mockWorkflowRoles = new Map<string, WorkflowAccess["organizationRole"]>();
 
 function notFound(workflowId: string) {
   return {
@@ -99,6 +101,7 @@ function publicWorkflowAutomation(
 export function resetMockWorkflows(): void {
   mockWorkflows = [...DEFAULT_WORKFLOWS];
   mockRecentWorkflowIds = null;
+  mockWorkflowRoles.clear();
 }
 
 export const apiWorkflowsHandlers = [
@@ -294,49 +297,47 @@ export const apiWorkflowsHandlers = [
     });
   }),
 
-  ...visibilityHandlers(),
+  mockApi(workflowVisibilityContract.getAccess, ({ params, respond }) => {
+    const workflow = mockWorkflows.find((item) => {
+      return item.id === params.workflowId;
+    });
+    return workflow
+      ? respond(200, workflowAccess(workflow))
+      : respond(404, notFound(params.workflowId));
+  }),
+  mockApi(
+    workflowVisibilityContract.updateAccess,
+    ({ params, body, respond }) => {
+      const workflow = mockWorkflows.find((item) => {
+        return item.id === params.workflowId;
+      });
+      if (!workflow) {
+        return respond(404, notFound(params.workflowId));
+      }
+      workflow.visibility =
+        body.visibility === "organization" ? "public" : "private";
+      mockWorkflowRoles.set(
+        workflow.id,
+        body.visibility === "private" ? "viewer" : body.organizationRole,
+      );
+      workflow.updatedByUserId = "test-user-123";
+      workflow.updatedAt = new Date().toISOString();
+      return respond(200, workflowAccess(workflow));
+    },
+  ),
   ...workflowAutomationHandlers(),
 ];
 
-function visibilityHandlers() {
-  const transition = (
-    workflowId: string,
-    apply: (workflow: WorkflowDetailResponse) => WorkflowDetailResponse,
-  ): WorkflowSummary | null => {
-    const index = mockWorkflows.findIndex((item) => {
-      return item.id === workflowId;
-    });
-    if (index === -1) {
-      return null;
-    }
-    const updated = apply(mockWorkflows[index]!);
-    const now = new Date().toISOString();
-    mockWorkflows[index] = {
-      ...updated,
-      updatedByUserId: "test-user-123",
-      updatedAt: now,
-    };
-    return summary(mockWorkflows[index]!);
+function workflowAccess(workflow: WorkflowDetailResponse): WorkflowAccess {
+  const organizationRole = mockWorkflowRoles.get(workflow.id) ?? "viewer";
+  return {
+    visibility: workflow.visibility === "public" ? "organization" : "private",
+    organizationRole,
+    canManage: workflow.canManage,
+    canEdit:
+      workflow.canManage ||
+      (workflow.visibility === "public" && organizationRole === "editor"),
   };
-
-  return [
-    mockApi(workflowVisibilityContract.publish, ({ params, respond }) => {
-      const result = transition(params.workflowId, (workflow) => {
-        return { ...workflow, visibility: "public" };
-      });
-      return result
-        ? respond(200, result)
-        : respond(404, notFound(params.workflowId));
-    }),
-    mockApi(workflowVisibilityContract.demote, ({ params, respond }) => {
-      const result = transition(params.workflowId, (workflow) => {
-        return { ...workflow, visibility: "private" };
-      });
-      return result
-        ? respond(200, result)
-        : respond(404, notFound(params.workflowId));
-    }),
-  ];
 }
 
 function updateDetailAutomation(

@@ -7415,19 +7415,15 @@
         "slug": "Slug",
         "slugHelp": "Hanya huruf kecil, angka, dan - . Gunakan {{command}} di chat untuk menggunakan alur kerja ini.",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "Gunakan hanya huruf kecil, angka, dan tanda hubung",
-        "visibility": "Visibilitas",
-        "visibilityHelp": "Pilih cara alur kerja ini dibagikan di dalam ruang kerja Anda."
+        "slugTitle": "Gunakan hanya huruf kecil, angka, dan tanda hubung"
       },
       "notFound": "Alur kerja tidak ditemukan.",
       "refineWith": "Perhalus dengan {{assistantName}}",
       "sectionNavigation": "Bagian detail alur kerja",
       "visibility": {
-        "automationWarning": "Otomatisasi akan berhenti",
         "confirmDescription": "Ini adalah operasi berbahaya. Saat alur kerja ini bersifat pribadi, otomatisasi yang dibuat anggota lain di atasnya berhenti berjalan.",
         "confirmTitle": "Jadikan alur kerja ini privat?",
         "makePrivate": "Jadikan privat",
-        "publishAria": "Jadikan alur kerja publik",
         "workflowHidden": "{{title}} akan disembunyikan dari anggota lain dan otomatisasinya akan berhenti."
       }
     },
@@ -7505,7 +7501,6 @@
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
-      "publicationPermissionRequired": "Anda tidak memiliki izin untuk menerbitkan alur kerja di ruang kerja ini.",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }

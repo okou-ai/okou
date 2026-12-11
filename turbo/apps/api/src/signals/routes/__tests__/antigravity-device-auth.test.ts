@@ -159,18 +159,15 @@ async function completeGoogleSignIn(modelProviderId?: string) {
 }
 
 describe("Antigravity Google sign-in", () => {
-  it("antigravity-device-auth-001 is offered to opted-in members with a configured client", async () => {
+  it("antigravity-device-auth-001 is offered to staff by default with a configured client", async () => {
     configureClient();
     const api = deviceAuthClient();
     const staffMember = { userId: `user_${randomUUID()}`, orgId: staffOrgId };
 
     createRouteMocks(context).clerk.session(staffMember.userId, staffOrgId);
-    const notOptedIn = await accept(api.start({ headers, body: {} }), [404]);
-    expect(notOptedIn.status).toBe(404);
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    expect(started.body.status).toBe("pending");
 
-    await updateFeatureSwitchesForUser(context, staffMember, {
-      [FeatureSwitchKey.GeminiAntigravity]: true,
-    });
     mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", undefined);
     createRouteMocks(context).clerk.session(staffMember.userId, staffOrgId);
     const unconfigured = await accept(api.start({ headers, body: {} }), [503]);

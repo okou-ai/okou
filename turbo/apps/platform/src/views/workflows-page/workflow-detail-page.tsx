@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   useWorkflowAccessDescription,
   useWorkflowCanEdit,
@@ -91,7 +89,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -110,10 +107,9 @@ import { useTranslation } from "react-i18next";
 
 import { currentLocale, i18n } from "../../i18n/index.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import { currentOrgInfo$, user$ } from "../../signals/auth.ts";
+import { user$ } from "../../signals/auth.ts";
 import { brandName$ } from "../../signals/branding.ts";
 import {
-  changeWorkflowVisibility$,
   createNotionPageContentUpdatedScope$,
   makePrivateWorkflowCopy$,
   allVisibleWorkflows$,
@@ -174,8 +170,6 @@ import {
   saveWorkflowAutomation$,
   updateWorkflow$,
   workflowActionDialog$,
-  workflowDemoteConfirmOpen$,
-  setWorkflowDemoteConfirmOpen$,
   setWorkflowAutomationPickerCategory$,
   setWorkflowAutomationPickerOpen$,
   setWorkflowWebhookUpgradeDialogOpen$,
@@ -241,11 +235,6 @@ import { TiptapInstructionsEditor } from "../okou-page/tiptap-instructions-edito
 import { UnsavedBar } from "../okou-page/unsaved-bar.tsx";
 import { InlineSettingsRow } from "../okou-page/components/inline-settings-row.tsx";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@okouai/ui/components/ui/alert";
 import {
   buildGmailLabelAppliedEventConfig,
   buildGmailNewMessageEventConfig,
@@ -384,38 +373,6 @@ function workflowMetadataCopy() {
     }),
     slugTitle: i18n.t(($) => {
       return $.workflows.detail.metadata.slugTitle;
-    }),
-    visibility: i18n.t(($) => {
-      return $.workflows.detail.metadata.visibility;
-    }),
-    visibilityHelp: i18n.t(($) => {
-      return $.workflows.detail.metadata.visibilityHelp;
-    }),
-  };
-}
-
-function workflowVisibilityCopy() {
-  return {
-    automationWarning: i18n.t(($) => {
-      return $.workflows.detail.visibility.automationWarning;
-    }),
-    cancel: i18n.t(($) => {
-      return $.workflows.common.cancel;
-    }),
-    confirmDescription: i18n.t(($) => {
-      return $.workflows.detail.visibility.confirmDescription;
-    }),
-    confirmTitle: i18n.t(($) => {
-      return $.workflows.detail.visibility.confirmTitle;
-    }),
-    makePrivate: i18n.t(($) => {
-      return $.workflows.detail.visibility.makePrivate;
-    }),
-    private: i18n.t(($) => {
-      return $.workflows.common.private;
-    }),
-    publishAria: i18n.t(($) => {
-      return $.workflows.detail.visibility.publishAria;
     }),
   };
 }
@@ -1819,139 +1776,17 @@ function WorkflowAccessSetting({
 }: {
   readonly detail: WorkflowDetailResponse;
 }) {
-  const features = useLastResolved(featureSwitches$);
-  const sharingEnabled =
-    !!features?.[FeatureSwitchKey.WorkflowSharingRoles] && !detail.official;
-  const copy = workflowMetadataCopy();
   const accessDescription = useWorkflowAccessDescription(detail);
   return (
     <InlineSettingsRow
-      label={
-        sharingEnabled
-          ? i18n.t(($) => {
-              return $.workflows.detail.access.label;
-            })
-          : copy.visibility
-      }
-      description={sharingEnabled ? accessDescription : copy.visibilityHelp}
+      label={i18n.t(($) => {
+        return $.workflows.detail.access.label;
+      })}
+      description={accessDescription}
       alignControls="center"
     >
-      {sharingEnabled ? (
-        <WorkflowSharingControl detail={detail} />
-      ) : (
-        <div className="w-full max-w-72">
-          <LegacyWorkflowPublicToggle detail={detail} />
-        </div>
-      )}
+      <WorkflowSharingControl detail={detail} />
     </InlineSettingsRow>
-  );
-}
-
-function LegacyWorkflowPublicToggle({
-  detail,
-}: {
-  readonly detail: WorkflowDetailResponse;
-}) {
-  const copy = workflowVisibilityCopy();
-  const pageSignal = useGet(pageSignal$);
-  const [changeLoadable, changeVisibility] = useLoadableSet(
-    changeWorkflowVisibility$,
-  );
-  const demoteConfirmOpen = useGet(workflowDemoteConfirmOpen$);
-  const setDemoteConfirmOpen = useSet(setWorkflowDemoteConfirmOpen$);
-  const busy = changeLoadable.state === "loading";
-  const isPublic = detail.visibility === "public";
-
-  const org = useLastResolved(currentOrgInfo$);
-  const statusLabel = isPublic
-    ? i18n.t(
-        ($) => {
-          return $.workflows.workspace.sharedWith;
-        },
-        { workspace: org?.name ?? "" },
-      )
-    : copy.private;
-  const publishBlocked =
-    detail.visibility === "private" && detail.canManage && !detail.canPublish;
-  const toggleAction: Parameters<typeof changeVisibility>[0]["action"] | null =
-    isPublic
-      ? detail.canManage
-        ? "demote"
-        : null
-      : detail.canPublish
-        ? "publish"
-        : null;
-  const submitVisibilityAction = (
-    action: Parameters<typeof changeVisibility>[0]["action"],
-  ) => {
-    detach(
-      changeVisibility({ workflowId: detail.id, action }, pageSignal),
-      Reason.DomCallback,
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-end gap-3">
-        <span className="text-xs text-muted-foreground">{statusLabel}</span>
-        <Switch
-          size="compact"
-          aria-label={copy.publishAria}
-          checked={isPublic}
-          disabled={busy || !toggleAction}
-          onCheckedChange={() => {
-            if (!toggleAction) {
-              return;
-            }
-            if (toggleAction === "demote") {
-              setDemoteConfirmOpen(true);
-              return;
-            }
-            submitVisibilityAction(toggleAction);
-          }}
-        />
-      </div>
-      {publishBlocked ? (
-        <p className="text-xs leading-5 text-muted-foreground">
-          {i18n.t(($) => {
-            return $.workflows.workspace.publicationPermissionRequired;
-          })}
-        </p>
-      ) : null}
-      <Dialog open={demoteConfirmOpen} onOpenChange={setDemoteConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{copy.confirmTitle}</DialogTitle>
-            <DialogDescription>{copy.confirmDescription}</DialogDescription>
-          </DialogHeader>
-          <Alert variant="destructive">
-            <AlertTriangle size={16} />
-            <AlertTitle>{copy.automationWarning}</AlertTitle>
-            <AlertDescription>
-              {i18n.t(
-                ($) => {
-                  return $.workflows.detail.visibility.workflowHidden;
-                },
-                { title: workflowTitle(detail) },
-              )}
-            </AlertDescription>
-          </Alert>
-          <WorkflowDialogFooter
-            busy={busy}
-            variant="destructive"
-            cancelLabel={copy.cancel}
-            label={copy.makePrivate}
-            onCancel={() => {
-              setDemoteConfirmOpen(false);
-            }}
-            onConfirm={() => {
-              setDemoteConfirmOpen(false);
-              submitVisibilityAction("demote");
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-    </div>
   );
 }
 

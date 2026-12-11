@@ -14,6 +14,39 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1258.6](https://github.com/okou-ai/okou/compare/app-v0.1258.5...app-v0.1258.6) (2026-12-11)
+
+
+### Refactoring
+
+* **app:** retire hosted download api compatibility ([#55604](https://github.com/okou-ai/okou/issues/55604)) ([f0b7800](https://github.com/okou-ai/okou/commit/f0b78002e4cafc753d9a3068b7597c6731648c16))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.18.1
+    * @okouai/core bumped to 8.938.6
+    * @okouai/ui bumped to 1.28.10
+
+## [0.1258.5](https://github.com/okou-ai/okou/compare/app-v0.1258.4...app-v0.1258.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* align audit history scope and use page sidebar ([#55605](https://github.com/okou-ai/okou/issues/55605)) ([22c8321](https://github.com/okou-ai/okou/commit/22c83210750bdd86e85d862994d4f04ccc3e78bf))
+* **app:** bump chat idb cache version to rebuild project local folder bindings ([#55588](https://github.com/okou-ai/okou/issues/55588)) ([701c322](https://github.com/okou-ai/okou/commit/701c322b5ef37bb562b975aa43b5824fd8a2baf2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.18.0
+    * @okouai/core bumped to 8.938.5
+    * @okouai/ui bumped to 1.28.9
+
 ## [0.1258.4](https://github.com/okou-ai/okou/compare/app-v0.1258.3...app-v0.1258.4) (2026-12-11)
 
 

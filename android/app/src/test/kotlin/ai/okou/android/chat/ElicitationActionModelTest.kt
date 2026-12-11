@@ -56,6 +56,30 @@ class ElicitationActionModelTest {
         )
 
     @Test
+    fun externalNavigationClosesTheFormWhileItsSubmittedResponseFinishes() = runTest {
+        withModel { api, model, _, _, _ ->
+            val reply = CompletableDeferred<Unit>()
+            api.send = { reply.await() }
+            show(model, form)
+            assertTrue(model.open(form, "card"))
+            model.edit(form, "card", "name", JsonPrimitive("Ada"))
+            model.submit(form, "card")
+            runCurrent()
+            try {
+                model.dismissEditorForNavigation()
+                val hidden = model.observe(form).first()
+                assertNull(hidden.editor)
+                assertEquals(ElicitationOperation.Responding, hidden.entry.operation)
+            } finally {
+                reply.complete(Unit)
+            }
+            runCurrent()
+            assertEquals(ElicitationReceipt.Answered, model.observe(form).first().entry.receipt)
+            assertEquals(form.requestId, api.writes.single().clientEventId)
+        }
+    }
+
+    @Test
     fun confirmationAndDeclineUseTheOriginalEventIdsAndRejectConcurrentDuplicateActions() =
         runTest {
             withModel { api, model, _, _, _ ->

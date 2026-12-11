@@ -7415,19 +7415,15 @@
         "slug": "ナメクジ",
         "slugHelp": "小文字、数字、および - のみ。このワークフローを使用するには、チャットで {{command}} を使用します。",
         "slugPlaceholder": "ワークフロースラッグ",
-        "slugTitle": "小文字、数字、ハイフンのみを使用してください",
-        "visibility": "公開範囲",
-        "visibilityHelp": "このワークフローをワークスペース内で共有する方法を選択します。"
+        "slugTitle": "小文字、数字、ハイフンのみを使用してください"
       },
       "notFound": "ワークフローが見つかりません。",
       "refineWith": "{{assistantName}} で絞り込む",
       "sectionNavigation": "ワークフロー詳細セクション",
       "visibility": {
-        "automationWarning": "オートメーションは停止します",
         "confirmDescription": "これは危険な操作です。このワークフローは非公開ですが、その上に構築された他のメンバーのオートメーションは実行を停止します。",
         "confirmTitle": "このワークフローを非公開にしますか？",
         "makePrivate": "非公開にする",
-        "publishAria": "ワークフローを公開",
         "workflowHidden": "{{title}} は他のメンバーから非表示になり、オートメーションは停止します。"
       }
     },
@@ -7505,7 +7501,6 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
-      "publicationPermissionRequired": "このワークスペースでワークフローを公開する権限がありません。",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }

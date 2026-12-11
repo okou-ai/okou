@@ -260,12 +260,17 @@ internal fun browserPickerMimeTypes(accept: String?): Array<String> {
             .split(',')
             .map { it.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
-            .map { token ->
-                if (token.startsWith('.')) {
+            .flatMap { token ->
+                if (!token.startsWith('.')) listOf(token)
+                else {
                     // A MIME-only picker cannot represent an unknown but accepted extension.
-                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(token.drop(1))
-                        ?: return arrayOf("*/*")
-                } else token
+                    val mapped = MimeTypeMap.getSingleton().getMimeTypeFromExtension(token.drop(1))
+                    when {
+                        token == ".csv" -> listOfNotNull("text/csv", mapped)
+                        mapped != null -> listOf(mapped)
+                        else -> return arrayOf("*/*")
+                    }
+                }
             }
             .distinct()
     return if (types.isNotEmpty() && types.all { safMimeType.matches(it) }) types.toTypedArray()

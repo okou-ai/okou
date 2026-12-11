@@ -20,42 +20,39 @@ describe("FeatureSwitchKey", () => {
 });
 
 describe("isFeatureEnabled", () => {
-  it.each([
-    FeatureSwitchKey.MailBatchSend,
-    FeatureSwitchKey.ProjectArtifactMentions,
-  ])("enables %s for staff and the pilot account", (key) => {
-    for (const identity of [
-      {
-        userId: "staff-member",
-        orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-      },
-      {
-        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-        orgId: "external-org",
-      },
-    ]) {
-      expect(isFeatureEnabled(key, identity)).toBe(true);
-      expect(getAllFeatureStates(identity)[key]).toBe(true);
-      const optedOut = { ...identity, overrides: { [key]: false } };
-      expect(isFeatureEnabled(key, optedOut)).toBe(false);
-      expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-    }
-  });
+  it.each([FeatureSwitchKey.MailBatchSend])(
+    "enables %s for staff and the pilot account",
+    (key) => {
+      for (const identity of [
+        {
+          userId: "staff-member",
+          orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+        },
+        {
+          userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+          orgId: "external-org",
+        },
+      ]) {
+        expect(isFeatureEnabled(key, identity)).toBe(true);
+        expect(getAllFeatureStates(identity)[key]).toBe(true);
+        const optedOut = { ...identity, overrides: { [key]: false } };
+        expect(isFeatureEnabled(key, optedOut)).toBe(false);
+        expect(getAllFeatureStates(optedOut)[key]).toBe(false);
+      }
+    },
+  );
   it.each([
     FeatureSwitchKey.ChannelAppDownloads,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
-    FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.ComposerImageModelPicker,
-    FeatureSwitchKey.ExpandedImageModels,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
-    FeatureSwitchKey.SubscriptionModelAvailability,
     FeatureSwitchKey.StrictModelProviderFirewall,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -73,27 +70,30 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([FeatureSwitchKey.RemoteDevices, FeatureSwitchKey.ChatFollowupV2])(
-    "enables %s for everyone and honors Lab overrides",
-    (key) => {
-      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
-      for (const identity of [
-        {},
-        { userId: "external-user" },
-        { orgId: "external-org" },
-        { userId: "external-user", orgId: "external-org" },
-        { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-      ]) {
-        expect(isFeatureEnabled(key, identity)).toBe(true);
-        expect(getAllFeatureStates(identity)[key]).toBe(true);
-        for (const enabled of [false, true]) {
-          const context = { ...identity, overrides: { [key]: enabled } };
-          expect(isFeatureEnabled(key, context)).toBe(enabled);
-          expect(getAllFeatureStates(context)[key]).toBe(enabled);
-        }
+  it.each([
+    FeatureSwitchKey.RemoteDevices,
+    FeatureSwitchKey.ChatFollowupV2,
+    FeatureSwitchKey.GoogleDrivePicker,
+    FeatureSwitchKey.ProjectArtifactMentions,
+    FeatureSwitchKey.ArtifactLibrary,
+  ])("enables %s for everyone and honors Lab overrides", (key) => {
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
+    for (const identity of [
+      {},
+      { userId: "external-user" },
+      { orgId: "external-org" },
+      { userId: "external-user", orgId: "external-org" },
+      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+      for (const enabled of [false, true]) {
+        const context = { ...identity, overrides: { [key]: enabled } };
+        expect(isFeatureEnabled(key, context)).toBe(enabled);
+        expect(getAllFeatureStates(context)[key]).toBe(enabled);
       }
-    },
-  );
+    }
+  });
 
   it("enables three-point timing for everyone and honors personal overrides", () => {
     const key = FeatureSwitchKey.ArtifactThreePointTiming;

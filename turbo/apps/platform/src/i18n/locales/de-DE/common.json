@@ -7449,19 +7449,15 @@
         "slug": "Slug",
         "slugHelp": "Nur Kleinbuchstaben, Zahlen und -. Verwenden Sie {{command}} im Chat, um diesen Workflow zu verwenden.",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche",
-        "visibility": "Sichtweite",
-        "visibilityHelp": "Wählen Sie aus, wie dieser Workflow in Ihrem Arbeitsbereich geteilt wird."
+        "slugTitle": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche"
       },
       "notFound": "Workflow nicht gefunden.",
       "refineWith": "Verfeinern mit {{assistantName}}",
       "sectionNavigation": "Bereich der Workflow-Details",
       "visibility": {
-        "automationWarning": "Automatisierungen werden gestoppt",
         "confirmDescription": "Dies ist eine gefährliche Operation. Während dieser Workflow privat ist, werden darauf basierende Automatisierungen anderer Mitglieder nicht mehr ausgeführt.",
         "confirmTitle": "Diesen Workflow privat machen?",
         "makePrivate": "Privat machen",
-        "publishAria": "Machen Sie den Workflow öffentlich",
         "workflowHidden": "{{title}} wird für andere Mitglieder ausgeblendet und ihre Automatisierungen werden gestoppt."
       }
     },
@@ -7539,7 +7535,6 @@
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
-      "publicationPermissionRequired": "Du hast keine Berechtigung, Workflows in diesem Workspace zu veröffentlichen.",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }

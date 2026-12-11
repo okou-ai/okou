@@ -35,6 +35,7 @@ import {
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
+import { postCreditPurchaseInvoicePaid } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -272,7 +273,7 @@ test(
 );
 
 test(
-  "limited-free-1 caps Data Router spend at 1000 credits per run with a 5s lease and fails closed on billing errors",
+  "limited-free-1 caps Data Router spend at min(1000, run budget) with a 5s lease and fails closed on billing errors",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const endpoint = "https://router-free-cap.example.test/mcp";
@@ -284,46 +285,22 @@ test(
 
     const req1 = randomUUID();
     const req2 = randomUUID();
+    const req3 = randomUUID();
+    const req4 = randomUUID();
     const creditsByRequest = new Map<string, number>([
-      [req1, 999],
+      [req1, 499],
       [req2, 1],
+      [req3, 499],
+      [req4, 1],
     ]);
-    let billingCalls = 0;
-    let failBilling = false;
-    server.use(
-      http.post(endpoint, async ({ request }) => {
-        billingCalls += 1;
-        if (failBilling) {
-          return HttpResponse.text("upstream unavailable", { status: 500 });
-        }
-        const body = (await request.json()) as {
-          params?: { arguments?: { requestIds?: string[] } };
-        };
-        const ids = body.params?.arguments?.requestIds ?? [];
-        return HttpResponse.json({
-          jsonrpc: "2.0",
-          id: 1,
-          result: {
-            structuredContent: {
-              records: ids
-                .filter((id) => {
-                  return creditsByRequest.has(id);
-                })
-                .map((id) => {
-                  return {
-                    requestId: id,
-                    credits: creditsByRequest.get(id) ?? 0,
-                  };
-                }),
-            },
-          },
-        });
-      }),
-    );
+    const billing = createRouterBillingMock(endpoint, creditsByRequest);
 
-    const { execution } = await launchLimitedFreeRun(
+    const { actor, execution } = await launchLimitedFreeRun(
       "Analyze social profiles on free plan",
     );
+    if (!actor.orgId) {
+      throw new Error("Expected organization member");
+    }
     const headers = bearer(execution.firewallToken);
 
     // First call before any registered request does not hit billing_get and gets a 5s lease.
@@ -332,25 +309,26 @@ test(
       { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
       [200],
     );
-    expect(billingCalls).toBe(0);
+    expect(billing.calls).toBe(0);
     expect(initial.body).toMatchObject({
       expiresAt: Math.floor(fixedNowMs / 1000) + 5,
     });
 
-    // At 999 credits (< 1000), firewall auth still succeeds with a 5s lease.
+    // With 1,000 onboarding credits, min(1000, min(1000, max(500, 100))) = 500.
+    // At 499 credits (< 500), firewall auth still succeeds with a 5s lease.
     await registerDataRequest(execution.sandboxToken, execution.runId, req1);
     const underLimit = await firewall.requestFirewallAuth(
       headers,
       { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
       [200],
     );
-    expect(billingCalls).toBe(1);
+    expect(billing.calls).toBe(1);
     expect(underLimit.body).toMatchObject({
       expiresAt: Math.floor(fixedNowMs / 1000) + 5,
     });
 
-    // If billing_get fails on a limited-free-1 run, fail closed with 502.
-    failBilling = true;
+    // If billing_get fails, fail closed with 502.
+    billing.setFail(true);
     const unavailable = await firewall.requestFirewallAuth(
       headers,
       { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
@@ -362,9 +340,195 @@ test(
         failureReason: "upstream_provider",
       },
     });
-    failBilling = false;
+    billing.setFail(false);
 
-    // At 1000 credits (>= 1000), Data Router firewall auth is blocked with 402.
+    // At 500 credits (>= 500), Data Router firewall auth is blocked with 402.
+    await registerDataRequest(execution.sandboxToken, execution.runId, req2);
+    const blockedAt500 = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [402],
+    );
+    expect(blockedAt500.body).toMatchObject({
+      error: {
+        code: "INSUFFICIENT_CREDITS",
+        message: expect.stringContaining("500 Data Router credits"),
+      },
+    });
+
+    // Adding 15,000 credits raises 1/10 share to 1,600, which limited-free-1 still caps at 1,000.
+    await postCreditPurchaseInvoicePaid(context.signal, {
+      orgId: actor.orgId,
+      credits: 15_000,
+    });
+    await registerDataRequest(execution.sandboxToken, execution.runId, req3);
+    const underFreeCap = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [200],
+    );
+    expect(underFreeCap.body).toMatchObject({
+      expiresAt: Math.floor(fixedNowMs / 1000) + 5,
+    });
+
+    await registerDataRequest(execution.sandboxToken, execution.runId, req4);
+    const blockedAtFreeCap = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [402],
+    );
+    expect(blockedAtFreeCap.body).toMatchObject({
+      error: {
+        code: "INSUFFICIENT_CREDITS",
+        message: expect.stringContaining("1000 Data Router credits"),
+      },
+    });
+  },
+);
+
+function createRouterBillingMock(
+  endpoint: string,
+  creditsByRequest: ReadonlyMap<string, number>,
+) {
+  let billingCalls = 0;
+  let failBilling = false;
+  server.use(
+    http.post(endpoint, async ({ request }) => {
+      billingCalls += 1;
+      if (failBilling) {
+        return HttpResponse.text("upstream unavailable", { status: 500 });
+      }
+      const body = (await request.json()) as {
+        params?: { arguments?: { requestIds?: string[] } };
+      };
+      const ids = body.params?.arguments?.requestIds ?? [];
+      return HttpResponse.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          structuredContent: {
+            records: ids
+              .filter((id) => {
+                return creditsByRequest.has(id);
+              })
+              .map((id) => {
+                return {
+                  requestId: id,
+                  credits: creditsByRequest.get(id) ?? 0,
+                };
+              }),
+          },
+        },
+      });
+    }),
+  );
+  return {
+    get calls() {
+      return billingCalls;
+    },
+    setFail(value: boolean) {
+      failBilling = value;
+    },
+  };
+}
+
+async function completeTestRun(execution: {
+  readonly runId: string;
+  readonly sandboxToken: string;
+  readonly cliAgentType: string;
+  readonly piSessionId?: string | null;
+}) {
+  await callbacks.requestAgentComplete(
+    {
+      runId: execution.runId,
+      exitCode: 0,
+      completion: {
+        cliAgentType: execution.cliAgentType,
+        cliAgentSessionId:
+          execution.piSessionId ?? `data-guard-${execution.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    bearer(execution.sandboxToken),
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
+test(
+  "paid plans cap Data Router spend at 1/10 of spendable credits with a 5s lease and fail closed on billing errors",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const endpoint = "https://router-pro-share.example.test/mcp";
+    const token = "synthetic-pro-router-token";
+    const fixedNowMs = Date.parse("2026-12-10T10:00:00Z");
+    mockNow(fixedNowMs);
+    const owner = await publicChatActor(context, {
+      tier: "pro",
+      stripeTransport: "http",
+      clockTime: fixedNowMs,
+      optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
+    });
+    mockNow(fixedNowMs);
+    mockEnv("OKOU_DATA_ROUTER_URL", endpoint);
+    mockEnv("OKOU_DATA_TOKEN", token);
+    const creditsByRequest = new Map<string, number>();
+    const billing = createRouterBillingMock(endpoint, creditsByRequest);
+
+    const openingCredits = (await runs.readBillingStatus(owner.actor)).credits;
+    expect(openingCredits).toBeGreaterThan(5000);
+    const shareBudget = Math.floor(openingCredits / 10);
+
+    const launched = await owner.sendChatRun(owner.actor, {
+      prompt: "Heavy research on Pro plan",
+    });
+    const execution = await owner.executionInput(launched.runId);
+    const headers = bearer(execution.firewallToken);
+
+    // First call before any registered request skips billing_get and uses a 5s lease.
+    const initial = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [200],
+    );
+    expect(billing.calls).toBe(0);
+    expect(initial.body).toMatchObject({
+      headers: { Authorization: `Bearer ${token}` },
+      resolvedSecrets: ["OKOU_DATA_TOKEN"],
+      expiresAt: Math.floor(fixedNowMs / 1000) + 5,
+    });
+
+    const req1 = randomUUID();
+    const req2 = randomUUID();
+    creditsByRequest.set(req1, shareBudget - 1);
+    creditsByRequest.set(req2, 1);
+
+    await registerDataRequest(execution.sandboxToken, execution.runId, req1);
+    const underShare = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [200],
+    );
+    expect(billing.calls).toBe(1);
+    expect(underShare.body).toMatchObject({
+      expiresAt: Math.floor(fixedNowMs / 1000) + 5,
+    });
+
+    // Paid runs also fail closed when billing_get fails.
+    billing.setFail(true);
+    const unavailable = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [502],
+    );
+    expect(unavailable.body).toMatchObject({
+      error: {
+        code: "TOKEN_ACCESS_RESOLUTION_FAILED",
+        failureReason: "upstream_provider",
+      },
+    });
+    billing.setFail(false);
+
     await registerDataRequest(execution.sandboxToken, execution.runId, req2);
     const blocked = await firewall.requestFirewallAuth(
       headers,
@@ -374,57 +538,148 @@ test(
     expect(blocked.body).toMatchObject({
       error: {
         code: "INSUFFICIENT_CREDITS",
-        message: expect.stringContaining("1000 Data Router credits per run"),
+        message: expect.stringContaining(`${shareBudget} Data Router credits`),
       },
     });
   },
 );
 
 test(
-  "paid plans are not capped at 1000 Data Router credits per run",
-  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  "paid plans enforce the 500-credit minimum per-run Data Router budget when 1/10 of balance is below 500",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const endpoint = "https://router-pro-uncapped.example.test/mcp";
-    const token = "synthetic-pro-router-token";
+    const endpoint = "https://router-pro-floor.example.test/mcp";
+    const token = "synthetic-pro-floor-token";
+    const fixedNowMs = Date.parse("2026-12-10T10:00:00Z");
+    mockNow(fixedNowMs);
     const owner = await publicChatActor(context, {
       tier: "pro",
       stripeTransport: "http",
+      clockTime: fixedNowMs,
       optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
     });
+    mockNow(fixedNowMs);
     mockEnv("OKOU_DATA_ROUTER_URL", endpoint);
     mockEnv("OKOU_DATA_TOKEN", token);
-    let billingCalls = 0;
-    server.use(
-      http.post(endpoint, () => {
-        billingCalls += 1;
-        return HttpResponse.json({
-          jsonrpc: "2.0",
-          id: 1,
-          result: { structuredContent: { records: [] } },
-        });
-      }),
-    );
+    const creditsByRequest = new Map<string, number>();
+    createRouterBillingMock(endpoint, creditsByRequest);
 
-    const launched = await owner.sendChatRun(owner.actor, {
-      prompt: "Heavy research on Pro plan",
+    const openingCredits = (await runs.readBillingStatus(owner.actor)).credits;
+    expect(openingCredits).toBeGreaterThan(2000);
+
+    // Drain balance to exactly 2,000 credits (floor(2000 / 10) = 200 -> min 500).
+    const drainRun = await owner.sendChatRun(owner.actor, {
+      prompt: "Drain credits to 2000",
     });
-    const execution = await owner.executionInput(launched.runId);
+    const drainExec = await owner.executionInput(drainRun.runId);
+    const drainReq = randomUUID();
+    creditsByRequest.set(drainReq, openingCredits - 2000);
     await registerDataRequest(
-      execution.sandboxToken,
-      execution.runId,
-      randomUUID(),
+      drainExec.sandboxToken,
+      drainExec.runId,
+      drainReq,
     );
+    await completeTestRun(drainExec);
+    await expect(runs.readBillingStatus(owner.actor)).resolves.toMatchObject({
+      credits: 2000,
+    });
 
-    const allowed = await firewall.requestFirewallAuth(
-      bearer(execution.firewallToken),
+    const floorRun = await owner.sendChatRun(owner.actor, {
+      prompt: "Research with 2000 credits remaining",
+    });
+    const floorExec = await owner.executionInput(floorRun.runId);
+    const headers = bearer(floorExec.firewallToken);
+    const req1 = randomUUID();
+    const req2 = randomUUID();
+    creditsByRequest.set(req1, 499);
+    creditsByRequest.set(req2, 1);
+
+    await registerDataRequest(floorExec.sandboxToken, floorExec.runId, req1);
+    await firewall.requestFirewallAuth(
+      headers,
       { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
       [200],
     );
-    expect(allowed.body).toMatchObject({
-      headers: { Authorization: `Bearer ${token}` },
-      resolvedSecrets: ["OKOU_DATA_TOKEN"],
+    await registerDataRequest(floorExec.sandboxToken, floorExec.runId, req2);
+    const blocked = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [402],
+    );
+    expect(blocked.body).toMatchObject({
+      error: {
+        code: "INSUFFICIENT_CREDITS",
+        message: expect.stringContaining("500 Data Router credits"),
+      },
     });
-    expect(billingCalls).toBe(0);
+  },
+);
+
+test(
+  "per-run Data Router budget is capped at remaining spendable credits when balance is below 500",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const endpoint = "https://router-low-balance.example.test/mcp";
+    const token = "synthetic-low-balance-token";
+    mockEnv("OKOU_DATA_ROUTER_URL", endpoint);
+    mockEnv("OKOU_DATA_TOKEN", token);
+    const fixedNowMs = Date.parse("2026-12-10T10:00:00Z");
+    mockNow(fixedNowMs);
+    const creditsByRequest = new Map<string, number>();
+    createRouterBillingMock(endpoint, creditsByRequest);
+
+    // Start with 1,000 onboarding credits and settle 800 to leave exactly 200.
+    const {
+      actor,
+      group,
+      execution: drainExec,
+    } = await launchLimitedFreeRun("Drain balance to 200 credits");
+    const drainReq = randomUUID();
+    creditsByRequest.set(drainReq, 800);
+    await registerDataRequest(
+      drainExec.sandboxToken,
+      drainExec.runId,
+      drainReq,
+    );
+    await completeTestRun(drainExec);
+
+    await accept(
+      chats.requestSendEvent(
+        actor,
+        {
+          prompt: "Research with 200 credits remaining",
+          clientEventId: randomUUID(),
+          model: null,
+        },
+        [201],
+      ),
+      [201],
+    );
+    const lowExec = await runs.nextReceivedExecution(group);
+    const headers = bearer(lowExec.firewallToken);
+    const req1 = randomUUID();
+    const req2 = randomUUID();
+    creditsByRequest.set(req1, 199);
+    creditsByRequest.set(req2, 1);
+
+    await registerDataRequest(lowExec.sandboxToken, lowExec.runId, req1);
+    await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [200],
+    );
+    await registerDataRequest(lowExec.sandboxToken, lowExec.runId, req2);
+    const blocked = await firewall.requestFirewallAuth(
+      headers,
+      { authHeaders: dataRouterAuthHeaders(), firewallBillable: true },
+      [402],
+    );
+    expect(blocked.body).toMatchObject({
+      error: {
+        code: "INSUFFICIENT_CREDITS",
+        message: expect.stringContaining("200 Data Router credits"),
+      },
+    });
     expect(now()).toBeGreaterThan(0);
   },
 );

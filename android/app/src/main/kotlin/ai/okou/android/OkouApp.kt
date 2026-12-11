@@ -1986,6 +1986,7 @@ internal fun OkouApp(
         }
         val consumed = tap.consume() ?: return@LaunchedEffect
         deepLinkEpoch++
+        dismissHostOverlays()
         when (resolved) {
             is ThreadResolution.Found -> {
                 openChat(resolved.chat, refreshIfSame = true)
@@ -4393,6 +4394,7 @@ internal fun OkouApp(
                                             dismissQueue = {
                                                 queueOpenState?.value = false
                                             },
+                                            overlayDismissEpoch = deepLinkEpoch,
                                             codeReading = codeReading,
                                             readVisit = conversationReadVisit,
                                             modelOptions =
@@ -4621,6 +4623,7 @@ internal fun OkouApp(
                                                     dismissQueue = {
                                                         queueOpenState?.value = false
                                                     },
+                                                    overlayDismissEpoch = deepLinkEpoch,
                                                 )
                                             }
                                         } else if (newTarget != null) {

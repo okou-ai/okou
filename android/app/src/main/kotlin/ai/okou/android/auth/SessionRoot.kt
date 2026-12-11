@@ -27,6 +27,7 @@ import ai.okou.android.chat.LocalElicitationActions
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.LocalWorkspaceConversationActions
+import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
@@ -158,6 +159,9 @@ internal fun SessionRoot(
                 val presentation = rememberWorkspacePresentationState()
                 val connectorConversation =
                     ready?.connectorConversation ?: opened?.connectorConversation
+                val mailDrafts = ready?.mailDrafts ?: opened?.mailDrafts
+                val browserUserActions = ready?.browserUserActions ?: opened?.browserUserActions
+                val elicitationActions = ready?.elicitationActions ?: opened?.elicitationActions
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
@@ -318,9 +322,10 @@ internal fun SessionRoot(
                         pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
-                            if (connectorConversation?.state?.value?.authorizing != null) {
-                                connectorConversation.closeAuthorization()
-                            }
+                            connectorConversation?.hideAuthorizationForNavigation()
+                            mailDrafts?.hideReconnect()
+                            browserUserActions?.dismissEditorForNavigation()
+                            elicitationActions?.dismissEditorForNavigation()
                             dismissHostOverlays()
                         },
                         actionOrgId = identity.workspaceId,
@@ -335,15 +340,13 @@ internal fun SessionRoot(
                         LocalRemoteDeviceActions provides
                             (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
                         LocalConnectorConversation provides connectorConversation,
-                        LocalMailDrafts provides (ready?.mailDrafts ?: opened?.mailDrafts),
+                        LocalMailDrafts provides mailDrafts,
                         LocalBankingActions provides
                             (ready?.bankingActions ?: opened?.bankingActions),
                         LocalBrowserSessions provides
                             (ready?.browserSessions ?: opened?.browserSessions),
-                        LocalBrowserUserActions provides
-                            (ready?.browserUserActions ?: opened?.browserUserActions),
-                        LocalElicitationActions provides
-                            (ready?.elicitationActions ?: opened?.elicitationActions),
+                        LocalBrowserUserActions provides browserUserActions,
+                        LocalElicitationActions provides elicitationActions,
                         LocalWorkspaceConversationActions provides
                             (ready?.workspaceActions ?: opened?.workspaceActions),
                     ) {
@@ -351,6 +354,7 @@ internal fun SessionRoot(
                         if (connectorConversation != null) {
                             ConnectorConversationAuthorizationHost(connectorConversation)
                         }
+                        if (mailDrafts != null) MailReconnectAuthorizationHost(mailDrafts)
                     }
                 }
             }

@@ -5,7 +5,6 @@ import {
   workflowsCollectionContract,
   workflowsDetailContract,
   workflowAutomationsContract,
-  workflowVisibilityContract,
 } from "@okouai/api-contracts/client/workflows";
 import type {
   ChatRunFinishedEventConfig,
@@ -897,27 +896,6 @@ export const openWorkflowChat$ = command(
     set(detachedNavigateTo$, ROUTES.chat, {
       pathParams: { threadId: result.body.chatThreadId },
     });
-  },
-);
-
-type WorkflowVisibilityAction = "publish" | "demote";
-
-export const changeWorkflowVisibility$ = command(
-  async (
-    { get, set },
-    input: { workflowId: string; action: WorkflowVisibilityAction },
-    signal: AbortSignal,
-  ) => {
-    const client = get(apiClient$)(workflowVisibilityContract);
-    const params = { workflowId: input.workflowId };
-    const options = { params, fetchOptions: { signal } };
-    const request =
-      input.action === "publish"
-        ? client.publish(options)
-        : client.demote(options);
-    await accept(request, [200]);
-    signal.throwIfAborted();
-    set(reloadWorkflows$);
   },
 );
 

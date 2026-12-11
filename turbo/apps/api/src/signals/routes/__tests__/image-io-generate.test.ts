@@ -1,6 +1,4 @@
 import { Buffer } from "node:buffer";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
@@ -30,7 +28,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { imageIoGenerateRoutes } from "../image-io-generate";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
@@ -210,21 +207,11 @@ async function setupAdmin(options: {
   return admin;
 }
 
-async function setupNanoBanana3() {
-  const admin = await setupAdmin({
+function setupNanoBanana3() {
+  return setupAdmin({
     credits: 1000,
     model: "google/gemini-nano-banana-3",
   });
-  await accept(
-    setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    ).update({
-      headers: signIn(admin),
-      body: { switches: { [FeatureSwitchKey.ExpandedImageModels]: true } },
-    }),
-    [200],
-  );
-  return admin;
 }
 
 function generateClient(actor: ApiTestUser) {
@@ -378,28 +365,6 @@ function expectShortArtifactPathname(url: string, extension: string): void {
 
 describe("POST /api/image-io/generate", () => {
   it.each([
-    "recraft/recraft-v4.1-vector",
-    "google/gemini-nano-banana-3",
-  ] as const)(
-    "blocks %s when the expanded catalog switch is off",
-    async (model) => {
-      const admin = await setupAdmin({
-        credits: 1000,
-        model,
-      });
-      const response = await accept(
-        generateClient(admin).post({
-          headers,
-          body: { prompt: "A blue icon" },
-        }),
-        [503],
-      );
-      expect(response.body.error.code).toBe("NOT_CONFIGURED");
-      await expect(readBalance(admin)).resolves.toBe(1000);
-    },
-  );
-
-  it.each([
     {
       model: "recraft/recraft-v4.1-vector",
       endpointPath: "fal-ai/recraft/v4.1/text-to-vector",
@@ -453,15 +418,6 @@ describe("POST /api/image-io/generate", () => {
     "queues and settles Fal output for $model",
     async ({ model, endpointPath, units, credits, format }) => {
       const admin = await setupAdmin({ credits: 1000, model });
-      await accept(
-        setupApp({ context, routes: featureSwitchesRoutes })(
-          featureSwitchesContract,
-        ).update({
-          headers: signIn(admin),
-          body: { switches: { [FeatureSwitchKey.ExpandedImageModels]: true } },
-        }),
-        [200],
-      );
       installStorageTracker();
       const imageUrl = `https://fal.media/expanded.${format}`;
       const contentType = format === "svg" ? "image/svg+xml" : "image/png";

@@ -431,7 +431,17 @@ test(
   "image-io-generate-005 keeps the dispatched model after a member changes their preference",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("fal-ai/flux-pro/v1.1");
+    const image = await activeImage("bytedance-seed/seedream-5-5");
+    server.use(
+      http.get("https://queue.fal.run/requests/image-1", () => {
+        return HttpResponse.json(successfulImage().payload, {
+          headers: { "x-fal-billable-units": "1" },
+        });
+      }),
+    );
+    expect(image.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
+      "seedream-5.5",
+    );
     await accept(
       preferences.update({
         headers: image.session(),
@@ -449,7 +459,10 @@ test(
       image.requests.map(({ path }) => {
         return path;
       }),
-    ).toStrictEqual(["/fal-ai/flux-pro/v1.1", "/openai/gpt-image-2"]);
+    ).toStrictEqual([
+      "/bytedance/seedream/v5.5/text-to-image",
+      "/openai/gpt-image-2",
+    ]);
     await image.settle(fromRun.body.generationId, successfulImage());
     await image.settle(fromMember.body.generationId, successfulImage());
   },

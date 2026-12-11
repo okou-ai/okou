@@ -7538,19 +7538,15 @@
         "slug": "Slug",
         "slugHelp": "Use apenas letras minúsculas, números e -. Use {{command}} no chat para usar este fluxo de trabalho.",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "Use apenas letras minúsculas, números e hifens",
-        "visibility": "Visibilidade",
-        "visibilityHelp": "Escolha como este fluxo de trabalho é compartilhado no seu espaço de trabalho."
+        "slugTitle": "Use apenas letras minúsculas, números e hifens"
       },
       "notFound": "Fluxo de trabalho não encontrado.",
       "refineWith": "Refinar com {{assistantName}}",
       "sectionNavigation": "Seção de detalhes do fluxo de trabalho",
       "visibility": {
-        "automationWarning": "As automações serão interrompidas",
         "confirmDescription": "Esta é uma operação perigosa. Enquanto este fluxo de trabalho estiver privado, as automações criadas por outros membros deixarão de ser executadas.",
         "confirmTitle": "Tornar este fluxo de trabalho privado?",
         "makePrivate": "Tornar privado",
-        "publishAria": "Tornar o fluxo de trabalho público",
         "workflowHidden": "{{title}} ficará oculto para outros membros, e as automações deles deixarão de ser executadas."
       }
     },
@@ -7628,7 +7624,6 @@
       "openPrivateCopy": "Abrir cópia privada",
       "overridden": "Substituído para você",
       "overrideHelp": "/{{name}} usa sua cópia privada. Você está vendo a definição compartilhada.",
-      "publicationPermissionRequired": "Você não tem permissão para publicar fluxos neste espaço de trabalho.",
       "sharedWith": "Compartilhado com {{workspace}}",
       "usedFor": "Usado para /{{name}}"
     }
