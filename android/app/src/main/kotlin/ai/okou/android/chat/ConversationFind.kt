@@ -4,6 +4,7 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LocalCalendarDay
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -712,15 +713,23 @@ internal fun ConversationFind(
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
     val mailModel = LocalMailDrafts.current
-    if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
-    LaunchedEffect(visit, cacheDirectory, mailModel) {
-        visit.search(
-            cacheDirectory,
-            timeFormats = snapshotFlow { timeFormat },
-            mailLinks = mailModel?.findMailLinks ?: flowOf(null),
-        )
+    if (LocalDestinationInteractive.current) {
+        if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
+        LaunchedEffect(visit, cacheDirectory, mailModel) {
+            visit.search(
+                cacheDirectory,
+                timeFormats = snapshotFlow { timeFormat },
+                mailLinks = mailModel?.findMailLinks ?: flowOf(null),
+            )
+        }
+        ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
+        LaunchedEffect(visit) {
+            if (visit.focusOnEntry && inputFocus.requestFocus()) {
+                visit.entryFocused()
+                keyboard?.show()
+            }
+        }
     }
-    ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results
     val dates = rememberLocalActivityDates()
@@ -736,12 +745,6 @@ internal fun ConversationFind(
     val returnRow = returnRequest?.rowKey?.let(groups::findRowPosition)
     val canChooseAlternative =
         returnRequest != null && returnRow == null && !results.isNullOrEmpty()
-    LaunchedEffect(visit) {
-        if (visit.focusOnEntry && inputFocus.requestFocus()) {
-            visit.entryFocused()
-            keyboard?.show()
-        }
-    }
     Column(
         Modifier.fillMaxSize()
             .restoreDirectoryFocus(

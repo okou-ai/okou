@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
@@ -41,7 +42,8 @@ internal fun ArtifactDocumentLayers(
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
     val documentId = preview?.id?.takeIf { document?.images?.isNotEmpty() == true }
-    if (documentId != null) {
+    val interactive = LocalDestinationInteractive.current
+    if (interactive && documentId != null) {
         key(model, documentId) {
             LifecycleEventEffect(Lifecycle.Event.ON_START) {
                 model.inlineImages.revisit(artifactDocumentImageScope(documentId))
@@ -83,9 +85,11 @@ internal fun ArtifactDocumentLayers(
                 viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
                     model.documentImageModel(visit)
                 }
-            LifecycleStartEffect(viewer) {
-                viewer.setActive(true, showCatalog = false)
-                onStopOrDispose { viewer.setActive(false) }
+            if (interactive) {
+                LifecycleStartEffect(viewer) {
+                    viewer.setActive(true, showCatalog = false)
+                    onStopOrDispose { viewer.setActive(false) }
+                }
             }
             val page = rememberArtifactPageState()
             ArtifactPreviewSequence(

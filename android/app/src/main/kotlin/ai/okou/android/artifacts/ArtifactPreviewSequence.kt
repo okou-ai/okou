@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
@@ -191,9 +192,11 @@ internal fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    LifecycleStartEffect(model, visit) {
-        model.setActive(true, showCatalog = false)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleStartEffect(model, visit) {
+            model.setActive(true, showCatalog = false)
+            onStopOrDispose { model.setActive(false) }
+        }
     }
     ArtifactPreviewSequence(
         model,
@@ -239,38 +242,40 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    LaunchedEffect(model, visit, selectedEntry, settledPage) {
-        if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
-        visit.selectedIndex = settledPage
-        model.select(selected, selectedEntry.item)
-    }
-    LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
-        model.prepareNeighbors(visit, settledPage, currentStarted)
-    }
-    LaunchedEffect(model, visit, pager) {
-        snapshotFlow {
-            EdgePosition(
-                model.active,
-                pager.isScrollInProgress,
-                pager.settledPage,
-                visit.entries.size,
-                visit.edge,
-                visit.nextCursor,
-                visit.receivedPage != null,
-            )
+    if (LocalDestinationInteractive.current) {
+        LaunchedEffect(model, visit, selectedEntry, settledPage) {
+            if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
+            visit.selectedIndex = settledPage
+            model.select(selected, selectedEntry.item)
         }
-            .collect { edge ->
-                if (edge.status == ArtifactPreviewEdge.Denied) {
-                    onBack()
-                } else if (edge.active && !edge.moving) {
-                    when {
-                        edge.received -> visit.applyAppend()
-                        !edge.atEnd -> visit.clearEdgeFailure()
-                        edge.cursor != null && edge.status == ArtifactPreviewEdge.Idle ->
-                            model.loadPreviewEdge(visit)
+        LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
+            model.prepareNeighbors(visit, settledPage, currentStarted)
+        }
+        LaunchedEffect(model, visit, pager) {
+            snapshotFlow {
+                EdgePosition(
+                    model.active,
+                    pager.isScrollInProgress,
+                    pager.settledPage,
+                    visit.entries.size,
+                    visit.edge,
+                    visit.nextCursor,
+                    visit.receivedPage != null,
+                )
+            }
+                .collect { edge ->
+                    if (edge.status == ArtifactPreviewEdge.Denied) {
+                        onBack()
+                    } else if (edge.active && !edge.moving) {
+                        when {
+                            edge.received -> visit.applyAppend()
+                            !edge.atEnd -> visit.clearEdgeFailure()
+                            edge.cursor != null && edge.status == ArtifactPreviewEdge.Idle ->
+                                model.loadPreviewEdge(visit)
+                        }
                     }
                 }
-            }
+        }
     }
     if (visit.edge == ArtifactPreviewEdge.Denied) return
     fun sourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =

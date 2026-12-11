@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -356,6 +357,7 @@ internal fun ArtifactExportFeedback(
     copyResult: FeedbackReceipt<Int>?,
     dismissCopied: (FeedbackReceipt<Int>) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     PaneFeedback(
         listOf(
             failure?.let {

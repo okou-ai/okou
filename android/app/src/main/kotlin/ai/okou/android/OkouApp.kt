@@ -756,10 +756,10 @@ internal fun OkouApp(
         )
     }
     DisposableEffect(workspaceSearch) { onDispose { workspaceSearch?.pauseReads() } }
+    // These destinations still belong to the workspace while Settings covers it.
     val resourcesId =
         thread?.id?.takeIf {
             chatArtifacts != null &&
-                settings == null &&
                 !showingDirectWorkflow &&
                 !showingDirectConnector &&
                 !hubShowingDirectoryDetail &&
@@ -767,13 +767,13 @@ internal fun OkouApp(
                 navigation.chatResourcesId == it
         }
     val showingFind =
-        settings == null &&
-            !showingDirectWorkflow &&
+        !showingDirectWorkflow &&
             !showingDirectConnector &&
             !hubShowingDirectoryDetail &&
             !managingChatConnectors &&
             resourcesId == null &&
             findVisit?.let { it.target == null } == true
+    val findVisible = settings == null && showingFind
     val inlineArtifactLink =
         when (val link = navigation.chatArtifactLink) {
             RetainedExternalImagePreview -> chatArtifacts?.retainedExternalImageId()
@@ -789,7 +789,6 @@ internal fun OkouApp(
                         listWidth != null && target == WorkspaceTarget.List)
             (thread != null || composerPreview) &&
                 chatArtifacts != null &&
-                settings == null &&
                 !showingDirectWorkflow &&
                 !showingDirectConnector &&
                 !hubShowingDirectoryDetail &&
@@ -818,7 +817,7 @@ internal fun OkouApp(
         }
     }
     val showChatArtifactPane =
-        !showingDirectConnector && (inlineArtifactLink != null || resourcesId != null)
+        settings == null && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {
         LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
     }
@@ -1025,14 +1024,14 @@ internal fun OkouApp(
 
     val activeFind = findVisit
     if (activeFind != null && chats != null && target is WorkspaceTarget.Chat) {
-        LaunchedEffect(chats.history, target.id, activeFind, showingFind) {
+        LaunchedEffect(chats.history, target.id, activeFind, findVisible) {
             chats.history.uiState.first { state ->
                 state.thread?.id == target.id &&
                     (state.phase == HistoryPhase.Missing ||
                         activeFind.hasLoadedMessages && state.transcript == null)
             }
             if (findHost.visit === activeFind) {
-                if (showingFind) closeFind() else findHost.visit = null
+                if (findVisible) closeFind() else findHost.visit = null
             }
         }
     }
@@ -2445,8 +2444,8 @@ internal fun OkouApp(
             }
         }
     val conversationMissing = missingHistory || runActions?.confirmed?.phase == HistoryPhase.Missing
-    LaunchedEffect(inlineArtifactLink, conversationMissing) {
-        if (inlineArtifactLink != null && conversationMissing) closeResources()
+    LaunchedEffect(inlineArtifactLink, conversationMissing, settings == null) {
+        if (settings == null && inlineArtifactLink != null && conversationMissing) closeResources()
     }
     val actionableThread = thread.takeUnless { conversationMissing }
     val detailPaneVisible =
@@ -2555,7 +2554,7 @@ internal fun OkouApp(
             }
         else null
     // Keep the initial history read alive if Find was opened before its snapshot was available.
-    val waitingForFindHistory = showingFind && findVisit?.needsSnapshot == true
+    val waitingForFindHistory = findVisible && findVisit.needsSnapshot
     val conversationReadVisit =
         if (
             listOwner != null &&
@@ -4218,14 +4217,13 @@ internal fun OkouApp(
                             return@detailPane
                         }
                         if (resourcesId != null && chatArtifacts != null) {
-                            val conversation by
-                                checkNotNull(chats).history.uiState.collectAsStateWithLifecycle()
-                            LifecycleStartEffect(
-                                checkNotNull(chats).history,
-                                resourcesId,
-                            ) {
-                                checkNotNull(chats).history.invalidate(resourcesId)
-                                onStopOrDispose {}
+                            val history = checkNotNull(chats).history
+                            val conversation by history.uiState.collectAsStateWithLifecycle()
+                            if (LocalDestinationInteractive.current) {
+                                LifecycleStartEffect(history, resourcesId) {
+                                    history.invalidate(resourcesId)
+                                    onStopOrDispose {}
+                                }
                             }
                             val availableChats =
                                 remember(list.threads) {
@@ -4288,10 +4286,11 @@ internal fun OkouApp(
                             return@detailPane
                         }
                         if (showingFind) {
+                            val visit = checkNotNull(findVisit)
                             Box(Modifier.fillMaxSize().imePadding()) {
                                 ConversationFind(
-                                    checkNotNull(findVisit),
-                                    history = findHistoryState.takeIf { waitingForFindHistory },
+                                    visit,
+                                    history = findHistoryState.takeIf { visit.needsSnapshot },
                                     onClose = {
                                         closeFind(returnToActions = true)
                                     },
