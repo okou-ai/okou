@@ -76,6 +76,19 @@ private class MarkdownExcerpt(
         when (node) {
             is Text -> appendText(node.literal, node.sourceSpans, escapes)
             is BareConversationLink -> appendText(node.raw, node.sourceSpans, escapes)
+            is MarkdownMathInline ->
+                appendLiteral(node.formula.raw, node.sourceSpans, escapes) { start, end, offset ->
+                    appendCopy(
+                        escapes.originalMarkdownIndex(start),
+                        escapes.originalMarkdownIndex(end),
+                        offset,
+                        emptyList(),
+                    )
+                }
+            is MarkdownMathBlock -> {
+                appendLines(node.formula.raw, node.sourceSpans, escapes)
+                if (!firstMatchOnly) text.append(' ')
+            }
             is Code -> appendCode(node, escapes)
             is FencedCodeBlock ->
                 appendLines(node.literal, node.sourceSpans, escapes, skipLines = 1)
