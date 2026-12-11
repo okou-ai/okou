@@ -2594,6 +2594,11 @@
         "secondsShort_one": "{{count}}秒",
         "secondsShort_other": "{{count}}秒"
       },
+      "estimate": {
+        "credits": "約 {{credits}} クレジット",
+        "duration": "約 {{duration}} の見込み",
+        "takingLonger": "内容が多いため、丁寧に仕上げています。もう少々お待ちください"
+      },
       "expandWorkHistory": "作業履歴を展開",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Fastモード オフ",

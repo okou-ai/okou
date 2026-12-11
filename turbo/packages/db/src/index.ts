@@ -145,6 +145,7 @@ import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
 import * as lastThreadRunMetaSchema from "./schema/last-thread-run-meta";
 import * as runOutputMaterializationSchema from "./schema/run-output-materialization";
+import * as runEstimateSchema from "./schema/run-estimate";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
 import * as orgCustomConnectorCloudflareBindingSchema from "./schema/org-custom-connector-cloudflare-binding";
 import * as orgCustomConnectorOauthConfigSchema from "./schema/org-custom-connector-oauth-config";
@@ -328,6 +329,7 @@ export const schema = {
   ...chatThreadSnapshotSchema,
   ...lastThreadRunMetaSchema,
   ...runOutputMaterializationSchema,
+  ...runEstimateSchema,
   ...orgCustomConnectorSchema,
   ...orgCustomConnectorOauthConfigSchema,
   ...orgCustomConnectorDcrRegistrationSchema,

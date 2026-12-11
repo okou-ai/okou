@@ -16,7 +16,8 @@ type AuxiliaryFeature =
   | "chat_activity_summary"
   | "chat_initial_thinking"
   | "recommended_followups"
-  | "notification_summary";
+  | "notification_summary"
+  | "run_estimate";
 type Outcome = "success" | "degraded" | "cancelled" | "error" | "skipped";
 type Reason =
   | VertexTextError["reason"]

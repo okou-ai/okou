@@ -2594,6 +2594,11 @@
         "secondsShort_one": "{{count}} detik",
         "secondsShort_other": "{{count}} detik"
       },
+      "estimate": {
+        "credits": "sekitar {{credits}} kredit",
+        "duration": "perkiraan sekitar {{duration}}",
+        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi."
+      },
       "expandWorkHistory": "Kembangkan riwayat kerja",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Mode cepat nonaktif",

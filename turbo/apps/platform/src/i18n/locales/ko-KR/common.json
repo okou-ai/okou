@@ -2594,6 +2594,11 @@
         "secondsShort_one": "{{count}}초",
         "secondsShort_other": "{{count}}초"
       },
+      "estimate": {
+        "credits": "약 {{credits}} 크레딧",
+        "duration": "약 {{duration}} 예상",
+        "takingLonger": "내용이 많아 꼼꼼하게 다듬고 있어요. 조금만 더 기다려 주세요"
+      },
       "expandWorkHistory": "작업 기록 펼치기",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Fast 모드 꺼짐",

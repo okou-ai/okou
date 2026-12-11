@@ -2615,6 +2615,11 @@
         "secondsShort_one": "{{count}} से॰",
         "secondsShort_other": "{{count}} से॰"
       },
+      "estimate": {
+        "credits": "लगभग {{credits}} क्रेडिट",
+        "duration": "लगभग {{duration}} अनुमानित",
+        "takingLonger": "इस बार काफ़ी सामग्री है, हम इसे ध्यान से निखार रहे हैं। थोड़ा और इंतज़ार करें"
+      },
       "expandWorkHistory": "कार्य इतिहास का विस्तार करें",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "फ़ास्ट मोड बंद",
