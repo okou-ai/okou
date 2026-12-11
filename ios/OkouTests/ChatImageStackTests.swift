@@ -25,7 +25,10 @@ final class ChatImageStackTests: XCTestCase {
         event("caption", [photo, .init(type: "text", text: "After the edit")], at: now),
         event("third", [photo], at: now), event("file", [pdf], at: now),
         event("fourth", [photo], at: now),
-        event("tomorrow", [photo], at: now.addingTimeInterval(86_400))
+        event("tomorrow", [photo], at: now.addingTimeInterval(86_400)),
+        // Leave content after the last target so it can scroll to the top of the viewport.
+        event("after", [pdf], at: now.addingTimeInterval(86_400)),
+        event("end", [pdf], at: now.addingTimeInterval(86_400))
       ])
     let conversation = ConversationHistoryFixture(count: 0).conversation()
     defer { conversation.close() }
@@ -35,30 +38,23 @@ final class ChatImageStackTests: XCTestCase {
     let list = ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: .init(items: transcript.items),
       isSending: false, models: nil)
-    let layout = UICollectionViewFlowLayout()
-    let collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
-    let dataSource = UICollectionViewDiffableDataSource<Int, String>(
-      collectionView: collection, cellProvider: { _, _, _ in nil })
-    let rows = list.rows
+    let scroll = ConversationCollectionScroll()
     let view = ConversationCollectionView(
-      rows: rows, markdown: conversation.messageMarkdown,
+      rows: list.rows, markdown: conversation.messageMarkdown,
       renderContext: { _ in
         .init(webURL: conversation.webURL, action: nil, permissionMember: nil, artifacts: nil)
-      }, anchor: ConversationScrollAnchor(), scroll: ConversationCollectionScroll(),
+      }, anchor: ConversationScrollAnchor(), scroll: scroll,
       followsBottom: false, phaseChanged: { _ in }, metricsChanged: { _ in },
-      rowsPresented: { _ in }, refresh: {}, content: { _, _ in EmptyView() })
-    var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
-    snapshot.appendSections([0])
-    snapshot.appendItems(rows.map(\.id))
-    await dataSource.applySnapshotUsingReloadData(snapshot)
-    let context = ConversationPositionInput(
-      source: view, collection: collection, dataSource: dataSource, layout: layout,
-      displayedRows: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) }),
-      displayedWidth: 0, displayedCategory: .unspecified, traits: collection.traitCollection,
-      stopped: false)
-    for id in ["first", "second", "caption", "third", "file", "fourth", "tomorrow"] {
-      let target = try XCTUnwrap(context.indexPath(for: id), id)
-      XCTAssertEqual(dataSource.itemIdentifier(for: target), id == "second" ? "first" : id)
+      rowsPresented: { _ in }, refresh: {}, content: { row, _ in Text(row.id).frame(height: 120) })
+    let host = UIHostingController(rootView: view.frame(height: 150))
+    let window = try await mountNativeHost(host) { _ in scroll.captureReadingPosition() != nil }
+    defer { unmount(window) }
+    for id in ["tomorrow", "first", "file", "second", "caption", "fourth", "third"] {
+      scroll.scrollTo(id, anchor: .top)
+      let expected = id == "second" ? "first" : id
+      try await eventually(message: "Scrolling to \(id) should land on \(expected)") {
+        scroll.captureReadingPosition()?.messageID == expected
+      }
     }
   }
 

@@ -10,13 +10,7 @@ import XCTest
 @MainActor
 final class UserMessageVoiceTests: XCTestCase {
   func testLegacyInterleavedRecordingsAggregateIntoOnePlayerAboveTheBody() async throws {
-    let recording = try XCTUnwrap(
-      Bundle(for: Self.self).url(forResource: "voice-speech", withExtension: "wav"))
-    let directory = CacheTestDirectory(owner: self).url
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    for id in ["first", "second", "other"] {
-      try FileManager.default.copyItem(at: recording, to: directory.appending(path: id + ".wav"))
-    }
+    let directory = try recordingDirectory(for: ["first", "second", "other"])
     let http = ChatHTTPFixture { request in
       guard request.httpMethod == "GET", let url = request.url, url.path == "/api/web/file-url",
         let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -48,28 +42,20 @@ final class UserMessageVoiceTests: XCTestCase {
         voicePlayback: playback
       ) { EmptyView() })
     let window = try await mountNativeHost(host) { window in
-      let controls = nativeViews(in: window).compactMap { $0 as? VoiceClipControl }
-      return controls.count == 1 && controls.allSatisfy { $0.duration != nil && !$0.isHidden }
+      let buttons = self.recordingButtons(in: window)
+      return buttons.count == 1 && buttons.first?.accessibilityValue == self.spokenTime(3)
     }
     defer { unmount(window) }
-    let views = nativeViews(in: window)
     let inline = UserMessageInlineText(
       parts: try XCTUnwrap(message.userMessage?.transcriptBodyParts), webURL: http.baseURL
     ).content
     XCTAssertFalse(String(inline.characters).contains("\u{fffc}"))
     XCTAssertTrue(
       inline.runs.contains { $0.link == URL(string: "https://example.com") })
-    let controls = views.compactMap { $0 as? VoiceClipControl }
-    XCTAssertEqual(controls.count, 1)
-    let clip = try XCTUnwrap(controls.first)
-    XCTAssertEqual(clip.style, .compact)
-    XCTAssertEqual(clip.fileIDs, ["first", "second", "other"])
-    XCTAssertEqual(try XCTUnwrap(clip.duration), 3, accuracy: 0.02)
-    let hit = window.hitTest(
-      clip.convert(CGPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: window), with: nil)
-    XCTAssertTrue(hit === clip)
-
-    clip.sendActions(for: .touchUpInside)
+    let clip = try XCTUnwrap(recordingButtons(in: window).first)
+    let center = clip.convert(CGPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: window)
+    let touchTarget = try XCTUnwrap(window.hitTest(center, with: nil) as? UIControl)
+    touchTarget.sendActions(for: .touchUpInside)
     try await eventually { clip.accessibilityLabel == "Pause voice recording" }
     let output = try XCTUnwrap(outputs.made.last)
     XCTAssertEqual(
@@ -81,7 +67,7 @@ final class UserMessageVoiceTests: XCTestCase {
     output.send(.finished)
     XCTAssertTrue(output.isClosed)
     XCTAssertEqual(clip.accessibilityLabel, "Play voice recording")
-    XCTAssertEqual(clip.accessibilityValue, spokenTime(try XCTUnwrap(clip.duration)))
+    XCTAssertEqual(clip.accessibilityValue, spokenTime(3))
   }
 
   func testRecordingThatCannotPlayOffersRetry() async throws {
@@ -113,37 +99,80 @@ final class UserMessageVoiceTests: XCTestCase {
   }
 
   func testRecordingsWithoutWrittenTextUseOnePlayerWithOrWithoutAnUploadedFile() async throws {
-    let http = ChatHTTPFixture { _ in throw URLError(.unsupportedURL) }
+    let ids = ["a", "b", "c", "d"]
+    let directory = try recordingDirectory(for: ids)
+    let http = ChatHTTPFixture { request in
+      guard
+        let id = ids.first(where: {
+          matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url", query: ["file_id": $0])
+        })
+      else { throw URLError(.unsupportedURL) }
+      let url = directory.appending(path: id + ".wav").absoluteString
+      return try ChatHTTPResponse(json: ["url": url, "downloadUrl": url])
+    }
     let commands = ChatCommands(client: http.client, sync: ChatSync(client: http.client))
     let viewer = MessageAttachmentStore(commands: commands, graph: makeTestWorkspaceGraph()) { _ in
     }
-    let playback = VoiceClipPlayback(artifacts: commands.artifacts)
+    let outputs = VoiceClipOutputFixture()
+    let playback = outputs.playback(commands.artifacts)
     defer {
+      playback.stop()
       viewer.close()
       commands.closeFileCache()
     }
-    let recordings = #"""
-      {"type":"voice","clips":[{"fileId":"a"}]},{"type":"voice","clips":[{"fileId":"b"}]}
-      """#
-    let file =
-      #"{"type":"file","fileId":"upload","filenameSnapshot":"Imported.m4a","contentType":"audio/mp4"}"#
-    let messages = try [recordings, recordings + "," + file].map { try sentMessage($0) }
-    let host = UIHostingController(
-      rootView: VStack {
-        ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
-          UserMessageView(
-            message: message, webURL: http.baseURL, viewer: viewer,
-            loadsAttachments: false, voicePlayback: playback
-          ) { EmptyView() }
-        }
-      })
-    let window = try await mountNativeHost(host) { window in
-      nativeViews(in: window).compactMap { $0 as? VoiceClipControl }.count == 2
+    let scenarios = try [
+      (
+        sentMessage(
+          #"""
+          {"type":"voice","clips":[{"fileId":"a"}]},{"type":"voice","clips":[{"fileId":"b"}]}
+          """#), ["a.wav", "b.wav"]
+      ),
+      (
+        sentMessage(
+          #"""
+          {"type":"voice","clips":[{"fileId":"c"}]},{"type":"voice","clips":[{"fileId":"d"}]},
+          {"type":"file","fileId":"upload","filenameSnapshot":"Imported.m4a","contentType":"audio/mp4"}
+          """#), ["c.wav", "d.wav"]
+      )
+    ]
+    for (message, expectedFiles) in scenarios {
+      let host = UIHostingController(
+        rootView: UserMessageView(
+          message: message, webURL: http.baseURL, viewer: viewer,
+          loadsAttachments: true, voicePlayback: playback
+        ) { EmptyView() })
+      let window = try await mountNativeHost(host) { window in
+        let buttons = self.recordingButtons(in: window)
+        return buttons.count == 1 && buttons.first?.accessibilityValue == self.spokenTime(2)
+      }
+      defer { unmount(window) }
+      let button = try XCTUnwrap(recordingButtons(in: window).first)
+      XCTAssertTrue(button.accessibilityActivate())
+      try await eventually { button.accessibilityLabel == "Pause voice recording" }
+      let output = try XCTUnwrap(outputs.made.last)
+      XCTAssertTrue(output.isPlaying)
+      XCTAssertEqual(output.urls.map(\.lastPathComponent), expectedFiles)
+      output.send(.finished)
     }
-    defer { unmount(window) }
-    let players = nativeViews(in: window).compactMap { $0 as? VoiceClipControl }
-    XCTAssertEqual(Set(players.map(\.style)), [.full, .compact])
-    XCTAssertEqual(players.map(\.fileIDs), [["a", "b"], ["a", "b"]])
+  }
+
+  private func recordingButtons(in window: UIWindow) -> [UIView] {
+    nativeViews(in: window).filter {
+      $0.isAccessibilityElement && $0.accessibilityTraits.contains(.button)
+        && $0.accessibilityLabel == "Play voice recording"
+    }
+  }
+
+  private func recordingDirectory(for ids: [String]) throws -> URL {
+    let recording = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "voice-speech", withExtension: "wav"))
+    let directory = CacheTestDirectory(owner: self).url
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for id in ids {
+      try FileManager.default.copyItem(at: recording, to: directory.appending(path: id + ".wav"))
+    }
+    return directory
   }
 
   private func sentMessage(_ parts: String) throws -> ChatMessage {
