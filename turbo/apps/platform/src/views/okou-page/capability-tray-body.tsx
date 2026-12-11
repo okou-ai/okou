@@ -34,30 +34,44 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  * sized for a catalog would leave a third row of empty tint under them. The
  * root is a column, so the viewport's negative margin still carries it 40px
  * past the root's foot, and the scrollbar still stops above the composer.
+ *
+ * Under the `title` line of a tray opened on one kind, the window starts at
+ * the line's foot and keeps only the 4px a focus ring needs: the line is
+ * taller than its name, so the room under the name already sets the covers
+ * apart, and the covers sit as close under it as a category line does.
  */
 export function CapabilityTrayBody({
   children,
   className,
   fit = false,
+  under = "edge",
 }: {
   readonly children: ReactNode;
   readonly className?: string;
   readonly fit?: boolean;
+  readonly under?: "edge" | "title";
 }) {
   return (
     <ScrollArea.Root
       className={cn(
-        "relative -mx-4 -mt-4 sm:-mx-5",
+        "relative -mx-4 sm:-mx-5",
+        under === "title" ? "-mt-1" : "-mt-4",
+        fit && "flex flex-col",
         fit
-          ? "flex max-h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)] flex-col"
-          : "h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]",
+          ? under === "title"
+            ? "max-h-[var(--capability-tray-body,15.25rem)]"
+            : "max-h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]"
+          : under === "title"
+            ? "h-[var(--capability-tray-body,15.25rem)]"
+            : "h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]",
         className,
       )}
     >
       <ScrollArea.Viewport
         focusable={false}
         className={cn(
-          "overscroll-contain px-4 pt-4 pb-10 sm:px-5",
+          "overscroll-contain px-4 pb-10 sm:px-5",
+          under === "title" ? "pt-1" : "pt-4",
           fit ? "-mb-10 min-h-0" : "h-[calc(100%+2.5rem)]",
         )}
       >

@@ -404,30 +404,35 @@ function KindTabsTray({
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
   const titled = !offered || kinds.tabs === null;
-  // Document and Website open on a line of their own categories.
-  const categorized = selected === "document" || selected === "website";
   const trayClassName = cn(
     CAPABILITY_TRAY,
     // A titled panel holds its 48px name line inside, where a tabbed one
-    // stands under a 40px row of tabs, so its window gives up the 8px. A
-    // category line sits 4px under the name instead of 16px, and its window
-    // takes back the 12px.
+    // stands under a 40px row of tabs, but what follows the name sits 4px
+    // under its line instead of 16px under the tabs' foot, so its window
+    // ends up 4px taller.
     titled
-      ? categorized
-        ? "[--capability-tray-body:18.5rem]"
-        : "[--capability-tray-body:17.75rem]"
+      ? "[--capability-tray-body:18.5rem]"
       : "[--capability-tray-body:18.25rem]",
     className,
   );
   const choices =
     selected === "search" || selected === "research" ? (
-      <HomeExploreSuggestions signals={signals} kind={selected} fit />
+      <HomeExploreSuggestions
+        signals={signals}
+        kind={selected}
+        fit
+        under={titled ? "title" : "edge"}
+      />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} />
     ) : selected === "website" ? (
       <ComposerWebsiteExamples signals={signals} />
     ) : (
-      <CapabilityChoices signals={signals} selected={selected} />
+      <CapabilityChoices
+        signals={signals}
+        selected={selected}
+        under={titled ? "title" : "edge"}
+      />
     );
   if (titled) {
     return (
@@ -436,10 +441,10 @@ function KindTabsTray({
           data-slot="capability-tray"
           className={cn(
             CAPABILITY_TRAY_SURFACE,
-            "overflow-hidden pt-2",
-            // Categories narrow this kind, so their line keeps close to its
-            // name; covers keep the 16px their window bleeds through.
-            categorized && "gap-1",
+            // Whatever follows the name, a category line or the covers'
+            // window, starts 4px under its line: the line is taller than the
+            // name, so that is 14px under the name itself.
+            "gap-1 overflow-hidden pt-2",
           )}
         >
           {/* The name starts on the covers' left edge; the close control ends
@@ -590,12 +595,14 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
 function CapabilityChoices({
   signals,
   selected,
+  under,
 }: {
   readonly signals: ComposerSignals;
   readonly selected: Exclude<HomeTask, HomeExploreKind>;
+  readonly under?: "edge" | "title";
 }) {
   return (
-    <CapabilityTrayBody key={selected}>
+    <CapabilityTrayBody key={selected} under={under}>
       {selected === "workflow" ? (
         <HomeWorkflowSuggestions signals={signals} />
       ) : (
@@ -655,12 +662,14 @@ function HomeExploreSuggestions({
   kind,
   headerAction,
   fit = false,
+  under,
 }: {
   readonly signals: ComposerSignals;
   readonly kind: HomeExploreKind;
   readonly headerAction?: ReactNode;
   /** A tray of its own, which never switches kinds, takes the cards' height. */
   readonly fit?: boolean;
+  readonly under?: "edge" | "title";
 }) {
   const { t } = useTranslation();
   const copy = t(
@@ -700,7 +709,7 @@ function HomeExploreSuggestions({
           {headerAction}
         </div>
       )}
-      <CapabilityTrayBody key={kind} fit={fit}>
+      <CapabilityTrayBody key={kind} fit={fit} under={under}>
         <div className="grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3">
           {suggestions.map(({ id, title, Icon }, index) => {
             return (
