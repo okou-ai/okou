@@ -1,19 +1,8 @@
 import { db$, writeDb$ } from "../external/db";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
-import {
-  and,
-  count,
-  eq,
-  exists,
-  gte,
-  isNull,
-  sql,
-  type SQL,
-} from "drizzle-orm";
-import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import type { UnacceptedRunOwner } from "./agent-run-terminal-transition.service";
@@ -30,62 +19,7 @@ interface DirectRunOwnerSelection {
   readonly previous: UnacceptedRunOwner | null;
 }
 
-/** Retired-table dual-write; the active owner row decides the transition. */
-function directRunDualWriteSql(args: DirectRunOwnerSelection, at: Date): SQL {
-  return new PgDialect().buildUpdateQuery({
-    table: agentRuns,
-    set: {
-      status: sql.param("running", agentRuns.status),
-      startedAt: args.previous
-        ? sql`${agentRuns.startedAt}`
-        : sql.param(at, agentRuns.startedAt),
-      runnerId: sql.param(args.target.runnerId, agentRuns.runnerId),
-      runnerHeartbeatGeneration: sql.param(
-        args.target.heartbeatGeneration,
-        agentRuns.runnerHeartbeatGeneration,
-      ),
-      runnerHostname: sql.param(args.target.hostname, agentRuns.runnerHostname),
-      cancellationRecoveryCompleted: sql.param(
-        false,
-        agentRuns.cancellationRecoveryCompleted,
-      ),
-    },
-    joins: [],
-    where: and(
-      eq(agentRuns.id, args.runId),
-      eq(agentRuns.userId, args.userId),
-      eq(agentRuns.orgId, args.orgId),
-      eq(agentRuns.status, args.previous ? "running" : "pending"),
-      args.previous
-        ? and(
-            eq(agentRuns.runnerId, args.previous.runnerId),
-            eq(
-              agentRuns.runnerHeartbeatGeneration,
-              args.previous.heartbeatGeneration,
-            ),
-          )
-        : and(
-            isNull(agentRuns.runnerId),
-            isNull(agentRuns.runnerHeartbeatGeneration),
-          ),
-      exists(
-        new QueryBuilder()
-          .select({ runId: activeAgentRuns.runId })
-          .from(activeAgentRuns)
-          .where(
-            and(
-              eq(activeAgentRuns.runId, agentRuns.id),
-              eq(activeAgentRuns.userId, args.userId),
-              eq(activeAgentRuns.orgId, args.orgId),
-            ),
-          ),
-      ),
-    ),
-    returning: [{ path: ["id"], field: agentRuns.id }],
-  });
-}
-
-/** Run -> active owner -> Thread follows the existing terminal lock order. */
+/** Active owner -> Thread follows the existing terminal lock order. */
 export const selectDirectRunOwner$ = command(
   async (
     { set },
@@ -95,11 +29,7 @@ export const selectDirectRunOwner$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const at = nowDate();
-    const changed = db
-      .$with("direct_selected_run", {})
-      .as(directRunDualWriteSql(args, at));
-    // The Run dual-write keeps the existing Run -> active owner lock order; the
-    // active owner row alone decides the transition.
+    // The active owner row alone decides the transition.
     const slot = db.$with("direct_selected_owner").as(
       db
         .update(activeAgentRuns)
@@ -130,7 +60,6 @@ export const selectDirectRunOwner$ = command(
                   isNull(activeAgentRuns.runnerId),
                   isNull(activeAgentRuns.runnerHeartbeatGeneration),
                 ),
-            gte(sql`(SELECT ${count()} FROM direct_selected_run)`, 0),
           ),
         )
         .returning({
@@ -160,7 +89,7 @@ export const selectDirectRunOwner$ = command(
         .returning({ id: chatThreads.id }),
     );
     const [row] = await db
-      .with(changed, slot, thread)
+      .with(slot, thread)
       .select({
         // An invariant failure rolls back the whole statement, not just its result.
         guard:

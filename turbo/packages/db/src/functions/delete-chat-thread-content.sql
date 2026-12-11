@@ -30,9 +30,6 @@ BEGIN
       'disabledAutomations', '[]'::jsonb);
   END IF;
 
-  PERFORM run.id FROM public.agent_runs AS run
-  WHERE run.chat_thread_id = p_thread_id
-  ORDER BY run.id FOR NO KEY UPDATE;
   -- Active rows precede the Thread, as in native-session binding.
   PERFORM active.run_id FROM public.active_agent_runs AS active
   WHERE active.chat_thread_id = p_thread_id
@@ -53,10 +50,10 @@ BEGIN
   -- The strong parent fence waited for uncommitted FK attachments. Lock and
   -- observe again using the next snapshot, including those committed writers.
   -- Launch inserts the active row with its claimed chat event, and every
-  -- status transition still updates agent_runs before active_agent_runs.
-  PERFORM run.id FROM public.agent_runs AS run
-  WHERE run.chat_thread_id = owned_thread.id
-  ORDER BY run.id FOR NO KEY UPDATE;
+  -- status transition locks that active row first.
+  PERFORM active.run_id FROM public.active_agent_runs AS active
+  WHERE active.chat_thread_id = owned_thread.id
+  ORDER BY active.run_id FOR NO KEY UPDATE;
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'runId', run.run_id, 'orgId', run.org_id
   )), '[]'::jsonb) INTO active_runs
@@ -92,9 +89,8 @@ BEGIN
   DELETE FROM public.chat_event_search_messages
   WHERE chat_thread_id = owned_thread.id;
 
-  UPDATE public.agent_runs SET chat_thread_id = NULL
-  WHERE chat_thread_id = owned_thread.id;
-  -- Mirror the detachment so an in-flight Run never reports a removed Thread.
+  -- Detach in-flight Runs so they never report a removed Thread. Retained
+  -- agent_runs history is detached by its ON DELETE SET NULL foreign key.
   UPDATE public.active_agent_runs SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
   UPDATE public.workflow_user_automation_threads SET chat_thread_id = NULL

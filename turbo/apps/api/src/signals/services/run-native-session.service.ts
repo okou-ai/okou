@@ -1,7 +1,6 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-binding";
-import { and, count, eq, gte, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { command } from "ccstate";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import type { RunEventBatch } from "../../lib/run-events";
@@ -100,58 +99,29 @@ export const captureRunNativeSession$ = command(
       return;
     }
     const { framework, sessionId } = resolved;
-    const capturedRun = db.$with("native_session_captured_run").as(
-      db
-        .update(agentRuns)
-        .set({
-          framework,
-          frameworkSessionId: sessionId,
-        })
-        .where(
-          and(
-            eq(agentRuns.id, run.id),
-            eq(agentRuns.userId, payload.owner.userId),
-            eq(agentRuns.orgId, payload.owner.orgId),
-            or(isNull(agentRuns.framework), eq(agentRuns.framework, framework)),
-            or(
-              isNull(agentRuns.frameworkSessionId),
-              eq(agentRuns.frameworkSessionId, sessionId),
-            ),
-          ),
-        )
-        .returning({ id: agentRuns.id }),
-    );
-    // The active row is the identity authority. The agent_runs dual-write keeps
-    // its existing lock order by finishing before the active row is updated.
-    const capturedActive = db.$with("native_session_captured_active").as(
-      db
-        .update(activeAgentRuns)
-        .set({
-          framework,
-          frameworkSessionId: sessionId,
-        })
-        .where(
-          and(
-            eq(activeAgentRuns.runId, run.id),
-            eq(activeAgentRuns.userId, payload.owner.userId),
-            eq(activeAgentRuns.orgId, payload.owner.orgId),
-            or(
-              isNull(activeAgentRuns.framework),
-              eq(activeAgentRuns.framework, framework),
-            ),
-            or(
-              isNull(activeAgentRuns.frameworkSessionId),
-              eq(activeAgentRuns.frameworkSessionId, sessionId),
-            ),
-            gte(db.select({ count: count() }).from(capturedRun), 0),
-          ),
-        )
-        .returning({ runId: activeAgentRuns.runId }),
-    );
+    // The active row is the identity authority.
     const [captured] = await db
-      .with(capturedRun, capturedActive)
-      .select({ id: capturedActive.runId })
-      .from(capturedActive);
+      .update(activeAgentRuns)
+      .set({
+        framework,
+        frameworkSessionId: sessionId,
+      })
+      .where(
+        and(
+          eq(activeAgentRuns.runId, run.id),
+          eq(activeAgentRuns.userId, payload.owner.userId),
+          eq(activeAgentRuns.orgId, payload.owner.orgId),
+          or(
+            isNull(activeAgentRuns.framework),
+            eq(activeAgentRuns.framework, framework),
+          ),
+          or(
+            isNull(activeAgentRuns.frameworkSessionId),
+            eq(activeAgentRuns.frameworkSessionId, sessionId),
+          ),
+        ),
+      )
+      .returning({ id: activeAgentRuns.runId });
     if (!captured) {
       throw new Error("Run native session identity changed");
     }

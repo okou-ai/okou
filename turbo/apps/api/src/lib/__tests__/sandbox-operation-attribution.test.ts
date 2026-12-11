@@ -17,7 +17,7 @@ describe("sandbox operation attribution", () => {
     });
   });
 
-  it("falls back to agent_runs.framework when launchSnapshot is null", () => {
+  it("falls back to the run framework when launchSnapshot is null", () => {
     const dimensions = sandboxOperationSourceDimensions({
       framework: "codex",
       launchFramework: null,

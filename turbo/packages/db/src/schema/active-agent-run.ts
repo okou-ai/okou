@@ -17,34 +17,24 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { agentRuns } from "./agent-run";
 
 /**
- * Narrow, per-run state that exists while a runner may still work on the run.
- * Launch inserts it together with the `pending` run, so every row belongs to a
- * pending or running run until that run turns terminal. A never-started run
- * loses it when it turns terminal, and a started run keeps it until its runner
- * reports completion or cleanup declares the runner gone. Heartbeat and
- * summary writes therefore never rewrite the wide `agent_runs` row or its
- * indexes. Only immutable identity columns are indexed; mutable fields stay
- * unindexed so single-row updates remain HOT.
+ * The only stored state of a Run, kept while a runner may still work on it.
+ * Launch inserts it as the `pending` run with an application-generated UUID,
+ * and no other table holds the Run. A never-started run loses it when it turns
+ * terminal, and a started run keeps it until its runner reports completion or
+ * cleanup declares the runner gone. Only immutable identity columns are
+ * indexed; mutable fields stay unindexed so single-row updates remain HOT.
  * The unique `chat_thread_id` index is the per-thread active-run lock.
  */
 export const activeAgentRuns = pgTable(
   "active_agent_runs",
   {
-    runId: uuid("run_id")
-      .primaryKey()
-      .references(
-        () => {
-          return agentRuns.id;
-        },
-        { onDelete: "cascade" },
-      ),
+    runId: uuid("run_id").primaryKey(),
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
     // Without a foreign key. Null for threadless runs; thread deletion
-    // detaches it to null, mirroring agent_runs. The unique index makes this row the thread's active-run lock:
+    // detaches it to null. The unique index makes this row the thread's active-run lock:
     // launch inserts it last, and a conflict means the thread is busy.
     chatThreadId: uuid("chat_thread_id"),
     lastHeartbeatAt: timestamp("last_heartbeat_at").notNull(),
@@ -56,10 +46,10 @@ export const activeAgentRuns = pgTable(
     debugRun: boolean("debug_run"),
     /** Monotonic per-run built-in generation admissions started while active. */
     builtInStartedCount: integer("built_in_started_count").notNull().default(0),
-    /** Immutable launch timestamp for ordering active indicators without touching agent_runs. */
+    /** Immutable launch timestamp for ordering active indicators. */
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    // Runtime and terminal-transition columns mirrored from `agent_runs`
-    // (all nullable and unindexed to preserve HOT updates).
+    // Runtime and terminal-transition columns (all nullable and unindexed to
+    // preserve HOT updates).
     status: varchar("status", { length: 20 }),
     triggerSource: varchar("trigger_source", { length: 20 }),
     autonomyBudget: integer("autonomy_budget"),
