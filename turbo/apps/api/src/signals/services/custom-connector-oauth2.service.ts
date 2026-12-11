@@ -56,7 +56,7 @@ import {
   OAuthProviderHttpError,
 } from "@okouai/connectors/auth-providers/oauth/error";
 import { connectors } from "@okouai/db/runtime/connector";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
@@ -1157,7 +1157,7 @@ const commitAutomaticNoAuthConnection$ = command(
               }
               const rows = await db
                 .select(connectorRuntimeWakeupRunColumns())
-                .from(agentRuns)
+                .from(activeAgentRuns)
                 .where(connectorRuntimeWakeupCondition(wakeup.scope));
               await publishConnectorRuntimeWakeupRows({
                 scope: wakeup.scope,

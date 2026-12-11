@@ -14,7 +14,7 @@ import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contr
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
@@ -282,7 +282,7 @@ const commitCustomConnectorOAuth2Connection$ = command(
             }
             const rows = await wakeupDb
               .select(connectorRuntimeWakeupRunColumns())
-              .from(agentRuns)
+              .from(activeAgentRuns)
               .where(connectorRuntimeWakeupCondition(wakeup.scope));
             await publishConnectorRuntimeWakeupRows({
               scope: wakeup.scope,

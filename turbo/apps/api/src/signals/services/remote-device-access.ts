@@ -4,7 +4,7 @@ import {
   isFeatureEnabled,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
@@ -127,22 +127,22 @@ export function remoteDeviceRunActive(
 ) {
   return exists(
     new QueryBuilder()
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.orgId, agentRuns.orgId),
-          eq(chatThreads.userId, agentRuns.userId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.orgId, activeAgentRuns.orgId),
+          eq(chatThreads.userId, activeAgentRuns.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, runId),
-          eq(agentRuns.orgId, owner.orgId),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.runId, runId),
+          eq(activeAgentRuns.orgId, owner.orgId),
+          eq(activeAgentRuns.userId, owner.userId),
+          eq(activeAgentRuns.status, "running"),
           threadId ? eq(chatThreads.id, threadId) : undefined,
         ),
       ),

@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   phoneUseDevices as devices,
   phoneUseGrants as grants,
@@ -26,13 +26,13 @@ export function phoneOperationDeviceAuthority(
       .select({ id: grants.id })
       .from(grants)
       .innerJoin(
-        agentRuns,
+        activeAgentRuns,
         and(
-          eq(agentRuns.id, operations.runId),
-          eq(agentRuns.chatThreadId, grants.threadId),
-          eq(agentRuns.status, "running"),
-          eq(agentRuns.orgId, device.orgId),
-          eq(agentRuns.userId, device.userId),
+          eq(activeAgentRuns.runId, operations.runId),
+          eq(activeAgentRuns.chatThreadId, grants.threadId),
+          eq(activeAgentRuns.status, "running"),
+          eq(activeAgentRuns.orgId, device.orgId),
+          eq(activeAgentRuns.userId, device.userId),
         ),
       )
       .where(

@@ -4,7 +4,6 @@ import type {
   ConcurrencyMemberUsage,
   QueueResponse,
 } from "@okouai/api-contracts/contracts/runs";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { userCache } from "@okouai/db/schema/user-cache";
@@ -102,13 +101,18 @@ function runningRunRows(orgId: string): Computed<Promise<RunningRunRow[]>> {
     const db = get(db$);
     return await db
       .select({
-        id: agentRuns.id,
-        runUserId: agentRuns.userId,
-        startedAt: agentRuns.startedAt,
+        id: activeAgentRuns.runId,
+        runUserId: activeAgentRuns.userId,
+        startedAt: activeAgentRuns.startedAt,
       })
-      .from(agentRuns)
-      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.status, "running")))
-      .orderBy(asc(agentRuns.startedAt));
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.orgId, orgId),
+          eq(activeAgentRuns.status, "running"),
+        ),
+      )
+      .orderBy(asc(activeAgentRuns.startedAt));
   });
 }
 

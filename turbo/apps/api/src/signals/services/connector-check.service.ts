@@ -28,7 +28,7 @@ import type {
 } from "@okouai/connectors/firewall-types";
 import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
 import { variables } from "@okouai/db/schema/variable";
 import { command } from "ccstate";
@@ -588,17 +588,20 @@ const readRunDiagnosticRegistration$ = command(
         registrationRunId: agentRunConnectorDiagnosticRegistrations.runId,
         payload: agentRunConnectorDiagnosticRegistrations.payload,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .leftJoin(
         agentRunConnectorDiagnosticRegistrations,
-        eq(agentRunConnectorDiagnosticRegistrations.runId, agentRuns.id),
+        eq(
+          agentRunConnectorDiagnosticRegistrations.runId,
+          activeAgentRuns.runId,
+        ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-          inArray(agentRuns.status, ["pending", "running"]),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
         ),
       )
       .limit(1);

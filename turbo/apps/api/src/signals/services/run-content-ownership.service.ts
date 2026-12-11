@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { eq } from "drizzle-orm";
 import { command } from "ccstate";
@@ -167,15 +167,15 @@ export const prepareRunOutputOwnership$ = command(
         (async () => {
           const [run] = await db
             .select({
-              status: agentRuns.status,
-              modelProvider: agentRuns.modelProvider,
-              userId: agentRuns.userId,
-              orgId: agentRuns.orgId,
-              chatThreadId: agentRuns.chatThreadId,
-              triggerSource: agentRuns.triggerSource,
+              status: activeAgentRuns.status,
+              modelProvider: activeAgentRuns.modelProvider,
+              userId: activeAgentRuns.userId,
+              orgId: activeAgentRuns.orgId,
+              chatThreadId: activeAgentRuns.chatThreadId,
+              triggerSource: activeAgentRuns.triggerSource,
             })
-            .from(agentRuns)
-            .where(eq(agentRuns.id, runId));
+            .from(activeAgentRuns)
+            .where(eq(activeAgentRuns.runId, runId));
           if (!run) {
             throw new AgentEventRunNotFoundError(runId);
           }

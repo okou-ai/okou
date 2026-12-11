@@ -1,5 +1,5 @@
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
 import { feishuChatThreadRoutes } from "@okouai/db/schema/feishu-chat-thread-route";
@@ -34,12 +34,12 @@ export function feishuRunSource(args: {
         chatType: chatFeishuContext.chatType,
         senderOpenId: chatFeishuContext.senderOpenId,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatEvents,
         and(
-          eq(chatEvents.runId, agentRuns.id),
-          eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
+          eq(chatEvents.runId, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
           eq(chatEvents.eventType, "input.prompt"),
           eq(chatEvents.contextType, "feishu"),
         ),
@@ -80,9 +80,9 @@ export function feishuRunSource(args: {
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
           feishuAccountOwnerCondition(args),
           isNotNull(feishuOrgInstallations.setupCompletedAt),
           isNotNull(feishuOrgConnections.connectorId),

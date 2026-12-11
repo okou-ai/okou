@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   memberMemories,
   memoryVersionLineage,
@@ -68,11 +68,11 @@ function lineageSince(column: PgColumn, cutoff: Date) {
 
 /** A pending or running Run may still mount or merge from its captured version. */
 function capturedByActiveRun() {
-  const mounts = sql`CASE WHEN jsonb_typeof(${agentRuns.storageMounts}) = 'array' THEN ${agentRuns.storageMounts} ELSE '[]'::jsonb END`;
+  const mounts = sql`CASE WHEN jsonb_typeof(${activeAgentRuns.storageMounts}) = 'array' THEN ${activeAgentRuns.storageMounts} ELSE '[]'::jsonb END`;
   // Raw SQL is not parenthesized by NOT EXISTS, unlike a query builder.
-  return sql`(SELECT 1 FROM ${agentRuns}
+  return sql`(SELECT 1 FROM ${activeAgentRuns}
     CROSS JOIN LATERAL jsonb_array_elements(${mounts}) AS mount(value)
-    WHERE ${inArray(agentRuns.status, ["pending", "running"])}
+    WHERE ${inArray(activeAgentRuns.status, ["pending", "running"])}
     AND mount.value->>'storageId' = ${memoryVersions.memoryId}::text
     AND mount.value->>'version' = ${memoryVersions.id})`;
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { browserAuthorizationRequests } from "@okouai/db/schema/browser-authorization-request";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { env } from "../../lib/env";
@@ -75,14 +75,14 @@ const resolveChatThreadId$ = command(
       return "run_not_found";
     }
     const [run] = await get(db$)
-      .select({ chatThreadId: agentRuns.chatThreadId })
-      .from(agentRuns)
+      .select({ chatThreadId: activeAgentRuns.chatThreadId })
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);

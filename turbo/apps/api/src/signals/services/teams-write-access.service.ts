@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { and, eq, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatTeamsContext } from "@okouai/db/schema/chat-teams-context";
 import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
@@ -32,12 +32,12 @@ const sourceInstallation$ = command(
     const db = get(db$);
     const [source] = await db
       .select({ installation: teamsOrgInstallations })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatEvents,
         and(
-          eq(chatEvents.runId, agentRuns.id),
-          eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
+          eq(chatEvents.runId, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
           eq(chatEvents.eventType, "input.prompt"),
           eq(chatEvents.contextType, "teams"),
         ),
@@ -76,9 +76,9 @@ const sourceInstallation$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
           teamsAccountOwnerCondition(args),
           eq(chatTeamsContext.conversationId, args.conversationId),
           notExists(

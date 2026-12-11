@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq, exists, isNotNull, lte } from "drizzle-orm";
@@ -47,19 +47,19 @@ const loadRunTimeBudgetCandidates$ = command(
 
     const rows = await db
       .select({
-        runId: agentRuns.id,
+        runId: activeAgentRuns.runId,
         chatThreadId: chatThreads.id,
       })
-      .from(agentRuns)
-      .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+      .from(activeAgentRuns)
+      .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
       .where(
         and(
-          eq(agentRuns.status, "running"),
-          lte(agentRuns.startedAt, startedBefore),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.status, "running"),
+          lte(activeAgentRuns.startedAt, startedBefore),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
-      .orderBy(agentRuns.startedAt)
+      .orderBy(activeAgentRuns.startedAt)
       .limit(RUN_TIME_BUDGET_SCAN_LIMIT);
     signal.throwIfAborted();
     return rows;
@@ -86,19 +86,22 @@ const persistRunTimeBudgetInput$ = command(
     // A terminal winner excludes the input before any sequence is reserved.
     const eligibleRun = exists(
       new QueryBuilder()
-        .select({ id: agentRuns.id })
-        .from(agentRuns)
-        .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+        .select({ id: activeAgentRuns.runId })
+        .from(activeAgentRuns)
+        .innerJoin(
+          chatThreads,
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+        )
         .where(
           and(
-            eq(agentRuns.id, args.candidate.runId),
-            eq(agentRuns.status, "running"),
-            eq(agentRuns.chatThreadId, args.candidate.chatThreadId),
-            lte(agentRuns.startedAt, args.startedBefore),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, args.candidate.runId),
+            eq(activeAgentRuns.status, "running"),
+            eq(activeAgentRuns.chatThreadId, args.candidate.chatThreadId),
+            lte(activeAgentRuns.startedAt, args.startedBefore),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
-        .for("update", { of: agentRuns })
+        .for("update", { of: activeAgentRuns })
         .limit(1),
     );
     const event: PreparedChatEventRow = {

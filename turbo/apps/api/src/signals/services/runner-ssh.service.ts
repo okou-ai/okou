@@ -12,7 +12,7 @@ import {
 } from "@okouai/api-contracts/contracts/runner-ssh";
 import { cloudflareAccessConfigs } from "@okouai/db/schema/cloudflare-access-config";
 import { tailscaleConfigs } from "@okouai/db/schema/tailscale-config";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   sshConnectionNeedsRebind,
   sshConnections,
@@ -42,9 +42,9 @@ const unavailable = Object.freeze({ outcome: "unavailable" as const });
 // Shared schema selections and predicates are pure data, never query executors.
 const connectionFields = Object.freeze({
   id: sshConnections.id,
-  orgId: agentRuns.orgId,
-  userId: agentRuns.userId,
-  remoteDeviceMode: remoteDeviceMode(agentRuns),
+  orgId: activeAgentRuns.orgId,
+  userId: activeAgentRuns.userId,
+  remoteDeviceMode: remoteDeviceMode(activeAgentRuns),
   host: sshConnections.host,
   port: sshConnections.port,
   username:
@@ -79,45 +79,45 @@ const connectionFields = Object.freeze({
 });
 const credentialAuthority = and(
   eq(sshCredentials.id, sshConnections.credentialId),
-  eq(sshCredentials.orgId, agentRuns.orgId),
-  eq(sshCredentials.userId, agentRuns.userId),
+  eq(sshCredentials.orgId, activeAgentRuns.orgId),
+  eq(sshCredentials.userId, activeAgentRuns.userId),
 );
 const cloudflareAuthority = and(
   eq(cloudflareAccessConfigs.id, sshConnections.cloudflareAccessId),
-  eq(cloudflareAccessConfigs.orgId, agentRuns.orgId),
+  eq(cloudflareAccessConfigs.orgId, activeAgentRuns.orgId),
   or(
     eq(cloudflareAccessConfigs.scope, "organization"),
     and(
       eq(cloudflareAccessConfigs.scope, "personal"),
-      eq(cloudflareAccessConfigs.userId, agentRuns.userId),
+      eq(cloudflareAccessConfigs.userId, activeAgentRuns.userId),
     ),
   ),
 );
 const tailscaleAuthority = and(
   eq(tailscaleConfigs.id, sshConnections.tailscaleId),
-  eq(tailscaleConfigs.orgId, agentRuns.orgId),
+  eq(tailscaleConfigs.orgId, activeAgentRuns.orgId),
   or(
     eq(tailscaleConfigs.scope, "organization"),
     and(
       eq(tailscaleConfigs.scope, "personal"),
-      eq(tailscaleConfigs.userId, agentRuns.userId),
+      eq(tailscaleConfigs.userId, activeAgentRuns.userId),
     ),
   ),
 );
 function connectionAuthority(input: SshResolveInput) {
   return and(
     eq(sshConnections.id, input.connectionId),
-    eq(sshConnections.orgId, agentRuns.orgId),
-    eq(sshConnections.userId, agentRuns.userId),
+    eq(sshConnections.orgId, activeAgentRuns.orgId),
+    eq(sshConnections.userId, activeAgentRuns.userId),
   );
 }
 function runAuthority(input: SshResolveInput) {
   return and(
-    eq(agentRuns.id, input.runId),
-    eq(agentRuns.status, "running"),
-    eq(agentRuns.runnerId, input.runnerIdentity.runnerId),
+    eq(activeAgentRuns.runId, input.runId),
+    eq(activeAgentRuns.status, "running"),
+    eq(activeAgentRuns.runnerId, input.runnerIdentity.runnerId),
     eq(
-      agentRuns.runnerHeartbeatGeneration,
+      activeAgentRuns.runnerHeartbeatGeneration,
       input.runnerIdentity.heartbeatGeneration,
     ),
     runThreadSshAccess(sshConnections, input.supportsDevicePolicy === true),
@@ -141,7 +141,7 @@ export const checkRunnerSsh$ = command(
             pgBooleanDecoder,
           ),
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(sshConnections, connectionAuthority(input))
       .where(runAuthority(input));
     signal.throwIfAborted();
@@ -168,7 +168,7 @@ export function createCurrentRunnerSshConnection(
     }
     const [row] = await get(db$)
       .select(connectionFields)
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .innerJoin(sshConnections, connectionAuthority(input))
       .leftJoin(sshCredentials, credentialAuthority)

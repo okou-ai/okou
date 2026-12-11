@@ -9,7 +9,7 @@ import {
   type RemoteDeviceConnectionKind,
   type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -144,9 +144,15 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   const db = get(db$);
   const active = remoteDeviceRunActive(auth, auth.runId);
   const [run] = await db
-    .select({ chatThreadId: agentRuns.chatThreadId })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, auth.runId), active, remoteDeviceMode(auth)))
+    .select({ chatThreadId: activeAgentRuns.chatThreadId })
+    .from(activeAgentRuns)
+    .where(
+      and(
+        eq(activeAgentRuns.runId, auth.runId),
+        active,
+        remoteDeviceMode(auth),
+      ),
+    )
     .limit(1);
   signal.throwIfAborted();
   if (!run?.chatThreadId) {

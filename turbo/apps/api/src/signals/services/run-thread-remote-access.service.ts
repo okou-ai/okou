@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreadSshAccessOverrides } from "@okouai/db/schema/chat-thread-ssh-access-override";
 import { chatThreadVncAccessOverrides } from "@okouai/db/schema/chat-thread-vnc-access-override";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -18,9 +18,9 @@ export function runThreadExists() {
       .from(chatThreads)
       .where(
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.userId, agentRuns.userId),
-          eq(chatThreads.orgId, agentRuns.orgId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.userId, activeAgentRuns.userId),
+          eq(chatThreads.orgId, activeAgentRuns.orgId),
         ),
       ),
   );
@@ -50,14 +50,14 @@ export function runThreadSshAccess(
       )
       .where(
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.userId, agentRuns.userId),
-          eq(chatThreads.orgId, agentRuns.orgId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.userId, activeAgentRuns.userId),
+          eq(chatThreads.orgId, activeAgentRuns.orgId),
           sql`coalesce(${chatThreadSshAccessOverrides.enabled}, ${host.defaultEnabledForChats}) = true`,
         ),
       ),
   );
-  return sql`CASE WHEN ${remoteDeviceMode(agentRuns)}
+  return sql`CASE WHEN ${remoteDeviceMode(activeAgentRuns)}
     THEN ${supportsDevicePolicy} AND ${runThreadExists()} AND ${remoteDeviceAllowed(host)}
     ELSE ${legacy} END`.mapWith(pgBooleanDecoder);
 }
@@ -77,14 +77,14 @@ export function runThreadVncAccess(supportsDevicePolicy = true) {
       )
       .where(
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.userId, agentRuns.userId),
-          eq(chatThreads.orgId, agentRuns.orgId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.userId, activeAgentRuns.userId),
+          eq(chatThreads.orgId, activeAgentRuns.orgId),
           sql`coalesce(${chatThreadVncAccessOverrides.enabled}, ${vncConnections.defaultEnabledForChats}) = true`,
         ),
       ),
   );
-  return sql`CASE WHEN ${remoteDeviceMode(agentRuns)}
+  return sql`CASE WHEN ${remoteDeviceMode(activeAgentRuns)}
     THEN ${supportsDevicePolicy} AND ${runThreadExists()} AND ${remoteDeviceAllowed(vncConnections)}
     ELSE ${legacy} END`.mapWith(pgBooleanDecoder);
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RunnerBrowserIdentity } from "@okouai/api-contracts/contracts/runner-browser";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { browserOwnerProfiles } from "@okouai/db/schema/browser-owner";
 import { browserChatSessions } from "@okouai/db/schema/browser-chat-session";
@@ -87,9 +87,9 @@ export type BrowserPublicAuthority = {
 
 export function browserRunnerAssignment(identity: RunnerBrowserIdentity) {
   return and(
-    eq(agentRuns.status, "running"),
-    eq(agentRuns.runnerId, identity.runnerId),
-    eq(agentRuns.runnerHeartbeatGeneration, identity.heartbeatGeneration),
+    eq(activeAgentRuns.status, "running"),
+    eq(activeAgentRuns.runnerId, identity.runnerId),
+    eq(activeAgentRuns.runnerHeartbeatGeneration, identity.heartbeatGeneration),
   );
 }
 
@@ -110,20 +110,20 @@ function browserAuthorityThread(owner: BrowserPublicAuthority) {
     owner.runId
       ? exists(
           new QueryBuilder()
-            .select({ id: agentRuns.id })
-            .from(agentRuns)
+            .select({ id: activeAgentRuns.runId })
+            .from(activeAgentRuns)
             .where(
               and(
-                eq(agentRuns.id, owner.runId),
-                eq(agentRuns.orgId, owner.orgId),
-                eq(agentRuns.userId, owner.userId),
-                eq(agentRuns.chatThreadId, chatThreads.id),
-                isNotNull(agentRuns.triggerSource),
+                eq(activeAgentRuns.runId, owner.runId),
+                eq(activeAgentRuns.orgId, owner.orgId),
+                eq(activeAgentRuns.userId, owner.userId),
+                eq(activeAgentRuns.chatThreadId, chatThreads.id),
+                isNotNull(activeAgentRuns.triggerSource),
                 owner.runnerIdentity
                   ? browserRunnerAssignment(owner.runnerIdentity)
                   : or(
-                      eq(agentRuns.status, "pending"),
-                      eq(agentRuns.status, "running"),
+                      eq(activeAgentRuns.status, "pending"),
+                      eq(activeAgentRuns.status, "running"),
                     ),
               ),
             ),

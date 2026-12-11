@@ -8,7 +8,7 @@ import type {
   NotificationResponse,
   NotifyMailBody,
 } from "@okouai/api-contracts/contracts/notifications";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { emailSuppressions } from "@okouai/db/schema/email-suppression";
 import { mailNotifications } from "@okouai/db/schema/mail-notification";
 import { users } from "@okouai/db/runtime/user";
@@ -75,10 +75,10 @@ function notificationKeyScope(owner: Owner, key: string) {
 
 function activeRunScope(owner: Owner & { readonly runId: string }) {
   return and(
-    eq(agentRuns.id, owner.runId),
-    eq(agentRuns.userId, owner.userId),
-    eq(agentRuns.orgId, owner.orgId),
-    eq(agentRuns.status, "running"),
+    eq(activeAgentRuns.runId, owner.runId),
+    eq(activeAgentRuns.userId, owner.userId),
+    eq(activeAgentRuns.orgId, owner.orgId),
+    eq(activeAgentRuns.status, "running"),
   );
 }
 
@@ -166,8 +166,8 @@ function mailAdmissionSql(
 ) {
   const query = new QueryBuilder();
   const run = query
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
+    .select({ id: activeAgentRuns.runId })
+    .from(activeAgentRuns)
     .where(activeRunScope(owner))
     .for("update");
   const winner = query
@@ -318,16 +318,16 @@ export const prepareMailNotification$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
-        triggerSource: agentRuns.triggerSource,
-        status: agentRuns.status,
-        chatThreadId: agentRuns.chatThreadId,
+        triggerSource: activeAgentRuns.triggerSource,
+        status: activeAgentRuns.status,
+        chatThreadId: activeAgentRuns.chatThreadId,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, owner.runId),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.orgId, owner.orgId),
+          eq(activeAgentRuns.runId, owner.runId),
+          eq(activeAgentRuns.userId, owner.userId),
+          eq(activeAgentRuns.orgId, owner.orgId),
         ),
       )
       .limit(1);

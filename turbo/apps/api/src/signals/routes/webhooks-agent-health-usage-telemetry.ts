@@ -509,16 +509,16 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const result = await db
     .select({
-      triggerSource: agentRuns.triggerSource,
-      chatThreadId: agentRuns.chatThreadId,
-      startedAt: agentRuns.startedAt,
+      triggerSource: activeAgentRuns.triggerSource,
+      chatThreadId: activeAgentRuns.chatThreadId,
+      startedAt: activeAgentRuns.startedAt,
     })
-    .from(agentRuns)
+    .from(activeAgentRuns)
     .where(
       and(
-        eq(agentRuns.id, body.runId),
-        eq(agentRuns.userId, auth.userId),
-        inArray(agentRuns.status, ["pending", "running"]),
+        eq(activeAgentRuns.runId, body.runId),
+        eq(activeAgentRuns.userId, auth.userId),
+        inArray(activeAgentRuns.status, ["pending", "running"]),
       ),
     );
   signal.throwIfAborted();

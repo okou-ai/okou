@@ -1,5 +1,5 @@
 import type { RunnerSshResolveRequest } from "@okouai/api-contracts/contracts/runner-ssh";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { cloudflareAccessConfigs } from "@okouai/db/schema/cloudflare-access-config";
 import { tailscaleConfigs } from "@okouai/db/schema/tailscale-config";
@@ -52,11 +52,11 @@ function authorityPredicate(
   { host }: ReturnType<typeof hostQueries>,
 ) {
   return and(
-    eq(agentRuns.id, input.runId),
-    eq(agentRuns.status, "running"),
-    eq(agentRuns.runnerId, input.runnerIdentity.runnerId),
+    eq(activeAgentRuns.runId, input.runId),
+    eq(activeAgentRuns.status, "running"),
+    eq(activeAgentRuns.runnerId, input.runnerIdentity.runnerId),
     eq(
-      agentRuns.runnerHeartbeatGeneration,
+      activeAgentRuns.runnerHeartbeatGeneration,
       input.runnerIdentity.heartbeatGeneration,
     ),
     runThreadSshAccess(host, input.supportsDevicePolicy === true),
@@ -99,34 +99,34 @@ function authorityQuery(
           .mapWith(nullableDriverValueDecoder(tailscaleConfigs.generation))
           .as("current_tailscale_generation"),
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .innerJoin(
         host,
         and(
           eq(host.id, input.connectionId),
-          eq(host.orgId, agentRuns.orgId),
-          eq(host.userId, agentRuns.userId),
+          eq(host.orgId, activeAgentRuns.orgId),
+          eq(host.userId, activeAgentRuns.userId),
         ),
       )
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.userId, agentRuns.userId),
-          eq(chatThreads.orgId, agentRuns.orgId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.userId, activeAgentRuns.userId),
+          eq(chatThreads.orgId, activeAgentRuns.orgId),
         ),
       )
       .leftJoin(
         cloudflareAccessConfigs,
         and(
           eq(cloudflareAccessConfigs.id, host.cloudflareAccessId),
-          eq(cloudflareAccessConfigs.orgId, agentRuns.orgId),
+          eq(cloudflareAccessConfigs.orgId, activeAgentRuns.orgId),
           or(
             eq(cloudflareAccessConfigs.scope, "organization"),
             and(
               eq(cloudflareAccessConfigs.scope, "personal"),
-              eq(cloudflareAccessConfigs.userId, agentRuns.userId),
+              eq(cloudflareAccessConfigs.userId, activeAgentRuns.userId),
             ),
           ),
         ),
@@ -135,12 +135,12 @@ function authorityQuery(
         tailscaleConfigs,
         and(
           eq(tailscaleConfigs.id, host.tailscaleId),
-          eq(tailscaleConfigs.orgId, agentRuns.orgId),
+          eq(tailscaleConfigs.orgId, activeAgentRuns.orgId),
           or(
             eq(tailscaleConfigs.scope, "organization"),
             and(
               eq(tailscaleConfigs.scope, "personal"),
-              eq(tailscaleConfigs.userId, agentRuns.userId),
+              eq(tailscaleConfigs.userId, activeAgentRuns.userId),
             ),
           ),
         ),
