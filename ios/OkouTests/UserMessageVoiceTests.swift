@@ -121,42 +121,40 @@ final class UserMessageVoiceTests: XCTestCase {
       viewer.close()
       commands.closeFileCache()
     }
-    let messages = try [
-      sentMessage(
-        #"""
-        {"type":"voice","clips":[{"fileId":"a"}]},{"type":"voice","clips":[{"fileId":"b"}]}
-        """#),
-      sentMessage(
-        #"""
-        {"type":"voice","clips":[{"fileId":"c"},{"fileId":"d"}]},
-        {"type":"file","fileId":"upload","filenameSnapshot":"Imported.m4a","contentType":"audio/mp4"}
-        """#)
+    let scenarios = try [
+      (
+        sentMessage(
+          #"""
+          {"type":"voice","clips":[{"fileId":"a"}]},{"type":"voice","clips":[{"fileId":"b"}]}
+          """#), ["a.wav", "b.wav"]
+      ),
+      (
+        sentMessage(
+          #"""
+          {"type":"voice","clips":[{"fileId":"c"}]},{"type":"voice","clips":[{"fileId":"d"}]},
+          {"type":"file","fileId":"upload","filenameSnapshot":"Imported.m4a","contentType":"audio/mp4"}
+          """#), ["c.wav", "d.wav"]
+      )
     ]
-    let host = UIHostingController(
-      rootView: VStack {
-        ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
-          UserMessageView(
-            message: message, webURL: http.baseURL, viewer: viewer,
-            loadsAttachments: true, voicePlayback: playback
-          ) { EmptyView() }
-        }
-      })
-    let window = try await mountNativeHost(host) { window in
-      let buttons = self.recordingButtons(in: window)
-      return buttons.count == 2
-        && buttons.allSatisfy { $0.accessibilityValue == self.spokenTime(2) }
-    }
-    defer { unmount(window) }
-    var queues: [[String]] = []
-    for button in recordingButtons(in: window) {
+    for (message, expectedFiles) in scenarios {
+      let host = UIHostingController(
+        rootView: UserMessageView(
+          message: message, webURL: http.baseURL, viewer: viewer,
+          loadsAttachments: true, voicePlayback: playback
+        ) { EmptyView() })
+      let window = try await mountNativeHost(host) { window in
+        let buttons = self.recordingButtons(in: window)
+        return buttons.count == 1 && buttons.first?.accessibilityValue == self.spokenTime(2)
+      }
+      defer { unmount(window) }
+      let button = try XCTUnwrap(recordingButtons(in: window).first)
       XCTAssertTrue(button.accessibilityActivate())
       try await eventually { button.accessibilityLabel == "Pause voice recording" }
       let output = try XCTUnwrap(outputs.made.last)
       XCTAssertTrue(output.isPlaying)
-      queues.append(output.urls.map(\.lastPathComponent))
+      XCTAssertEqual(output.urls.map(\.lastPathComponent), expectedFiles)
       output.send(.finished)
     }
-    XCTAssertEqual(Set(queues), Set([["a.wav", "b.wav"], ["c.wav", "d.wav"]]))
   }
 
   private func recordingButtons(in window: UIWindow) -> [UIView] {
