@@ -8,6 +8,7 @@ export interface ModelProviderSubscriptionModelAccess {
 }
 
 export interface ModelProviderSubscriptionUsageCache {
+  readonly antigravityQuotaRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
