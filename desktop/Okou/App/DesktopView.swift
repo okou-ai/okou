@@ -1238,29 +1238,25 @@ struct DesktopView: View {
   private var settingsView: some View {
     Form {
       Section("General") {
-        Toggle(isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })) {
-          Text("Keep this Mac awake")
-          Text("Prevent display sleep while Okou is running.")
-        }.toggleStyle(.switch)
-        LabeledContent {
+        Toggle(
+          "Keep this Mac awake",
+          isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })
+        ).toggleStyle(.switch)
+        LabeledContent(model.statusLabel) {
           if model.online {
             Button("Go offline") { model.goOffline() }.disabled(model.busy)
           } else {
             Button("Go online") { model.goOnline() }
               .disabled(model.busy || model.runtime.status == "disabled")
           }
-        } label: {
-          Text(model.statusLabel)
-          Text(model.deviceName)
         }
       }
       Section("Permissions") {
         settingsPermissionRow(
-          title: "Accessibility", subtitle: "Read and interact with app controls.",
-          granted: model.permissions["accessibility"].bool == true, screen: false)
+          "Accessibility", granted: model.permissions["accessibility"].bool == true, screen: false)
         settingsPermissionRow(
-          title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
-          granted: model.permissions["screenRecording"].bool == true, screen: true)
+          "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
+          screen: true)
       }
       Section("Account") {
         LabeledContent("Email", value: model.email)
@@ -1290,27 +1286,22 @@ struct DesktopView: View {
     .frame(maxWidth: 640)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
-  private func settingsPermissionRow(title: String, subtitle: String, granted: Bool, screen: Bool)
-    -> some View
-  {
-    LabeledContent {
-      HStack {
-        if granted {
-          Label {
-            Text("Granted")
-          } icon: {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-          }
-        } else {
-          Button("Allow") { model.requestPermission(screenRecording: screen) }
+  private func settingsPermissionRow(_ title: String, granted: Bool, screen: Bool) -> some View {
+    LabeledContent(title) {
+      if granted {
+        Label {
+          Text("Granted")
+        } icon: {
+          Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         }
-        Button("Open settings") {
-          model.openPermissionSettings(screen ? "ScreenCapture" : "Accessibility")
+      } else {
+        HStack {
+          Button("Allow") { model.requestPermission(screenRecording: screen) }
+          Button("Open settings") {
+            model.openPermissionSettings(screen ? "ScreenCapture" : "Accessibility")
+          }
         }
       }
-    } label: {
-      Text(title)
-      Text(subtitle)
     }
   }
   private var diagnostics: some View {
