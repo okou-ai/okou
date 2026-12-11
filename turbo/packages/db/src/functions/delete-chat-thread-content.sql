@@ -90,6 +90,9 @@ BEGIN
 
   UPDATE public.agent_runs SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
+  -- Mirror the detachment so an in-flight Run never reports a removed Thread.
+  UPDATE public.active_agent_runs SET chat_thread_id = NULL
+  WHERE chat_thread_id = owned_thread.id;
   UPDATE public.workflow_user_automation_threads SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
 

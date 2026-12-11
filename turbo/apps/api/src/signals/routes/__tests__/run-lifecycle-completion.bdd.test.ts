@@ -821,7 +821,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-032 preserves exact native recovery outputs after a failed Runner fallback",
+    "run-lifecycle-completion.bdd-032 settles native recovery outputs after a failed Runner fallback without binding them",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -895,22 +895,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             },
           },
         }),
-        [400],
-      );
-      expect(conflict.body.error.message).toContain(
-        "[RUN_OUTPUT_ALREADY_COMMITTED]",
-      );
-      const replayAfterConflict = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: recoveryBody,
-        }),
         [200],
       );
-      expect(replayAfterConflict.body).toStrictEqual({
-        success: true,
-        status: "failed",
-      });
+      expect(conflict.body).toStrictEqual({ success: true, status: "failed" });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after failed fallback",
@@ -926,7 +913,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-033 preserves exact native recovery outputs after a cancelled Runner fallback",
+    "run-lifecycle-completion.bdd-033 binds native recovery outputs after a cancelled Runner fallback and settles later outputs",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -984,22 +971,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             },
           },
         }),
-        [400],
-      );
-      expect(conflict.body.error.message).toContain(
-        "[RUN_OUTPUT_ALREADY_COMMITTED]",
-      );
-      const replayAfterConflict = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: recoveryBody,
-        }),
         [200],
       );
-      expect(replayAfterConflict.body).toStrictEqual({
-        success: true,
-        status: "failed",
-      });
+      expect(conflict.body).toStrictEqual({ success: true, status: "failed" });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after cancelled recovery",
@@ -1179,11 +1153,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             },
           },
         }),
-        [400],
+        [200],
       );
-      expect(conflictingSession.body.error.message).toContain(
-        "[RUN_OUTPUT_ALREADY_COMMITTED]",
-      );
+      expect(conflictingSession.body).toStrictEqual({
+        success: true,
+        status: "failed",
+      });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue uninitialized timed-out conversation",
@@ -1553,9 +1528,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
               completion: { ...completionBody.completion, storageOutputs },
             },
           }),
-          [400],
+          [200],
         );
-        expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
+        expect(changedReplay.body).toStrictEqual({
+          success: true,
+          status: "completed",
+        });
       }
       await expect(
         setup.readRunOutcome(launched.threadId, launched.runId),

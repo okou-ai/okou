@@ -1,7 +1,8 @@
 -- Read run thread and activity facts from active_agent_runs instead of
 -- agent_runs. append_audit_event falls back from the active row to the claimed
 -- turn input chat event (chat_events.id = run_id) once the active row is gone;
--- delete_chat_thread_content reports in-progress runs from active_agent_runs.
+-- delete_chat_thread_content reports in-progress runs from active_agent_runs
+-- and detaches their chat_thread_id, as it already does for agent_runs.
 -- The agent_runs locks and chat_thread_id detachment remain dual-write
 -- maintenance until agent_runs stops being written.
 CREATE OR REPLACE FUNCTION public.append_audit_event(event jsonb)
@@ -116,6 +117,9 @@ BEGIN
   WHERE chat_thread_id = owned_thread.id;
 
   UPDATE public.agent_runs SET chat_thread_id = NULL
+  WHERE chat_thread_id = owned_thread.id;
+  -- Mirror the detachment so an in-flight Run never reports a removed Thread.
+  UPDATE public.active_agent_runs SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
   UPDATE public.workflow_user_automation_threads SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;

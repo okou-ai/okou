@@ -9,6 +9,7 @@ import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { output } from "zod";
+import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 
 export type UsageBody = output<typeof webhookUsageEventContract.send.body>;
 type UsageObservation = UsageBody["events"][number];
@@ -102,8 +103,12 @@ function terminalEventJoin(runId: string) {
 export function xUsageActiveRunQuery(owner: Owner) {
   return new QueryBuilder()
     .select({
-      createdAt: activeAgentRuns.createdAt,
-      completedAt: terminalEvent.createdAt,
+      createdAt: sql`${activeAgentRuns.createdAt}`
+        .mapWith(activeAgentRuns.createdAt)
+        .as("run_created_at"),
+      completedAt: sql`${terminalEvent.createdAt}`
+        .mapWith(nullableDriverValueDecoder(terminalEvent.createdAt))
+        .as("run_completed_at"),
       threadId: activeAgentRuns.chatThreadId,
     })
     .from(activeAgentRuns)
@@ -128,8 +133,12 @@ export function xUsageActiveRunQuery(owner: Owner) {
 export function xUsageClaimedRunQuery(owner: Owner) {
   return new QueryBuilder()
     .select({
-      createdAt: chatEvents.createdAt,
-      completedAt: terminalEvent.createdAt,
+      createdAt: sql`${chatEvents.createdAt}`
+        .mapWith(chatEvents.createdAt)
+        .as("run_created_at"),
+      completedAt: sql`${terminalEvent.createdAt}`
+        .mapWith(nullableDriverValueDecoder(terminalEvent.createdAt))
+        .as("run_completed_at"),
       threadId: chatEvents.chatThreadId,
     })
     .from(chatEvents)

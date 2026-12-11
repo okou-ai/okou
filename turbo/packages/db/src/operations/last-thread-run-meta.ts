@@ -9,7 +9,8 @@ import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
  * `condition` selects `active_agent_runs` rows. This runs as a sibling
  * data-modifying CTE whose snapshot still sees each Run's active row, even when
  * the same statement releases that slot. The active row has no completion time,
- * so the transition supplies its explicit `completedAt` timestamp.
+ * so the transition supplies its explicit `completedAt` timestamp. Thread
+ * deletion detaches active rows, so a removed Thread is never referenced.
  */
 export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;

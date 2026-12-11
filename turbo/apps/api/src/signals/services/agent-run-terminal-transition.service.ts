@@ -18,18 +18,15 @@ import { alias, PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import {
   and,
   count,
-  gte,
   eq,
-  exists,
-  lt,
   inArray,
   isNotNull,
   isNull,
   notInArray,
   or,
   sql,
+  type Param,
   type SQL,
-  type SQLWrapper,
 } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
@@ -72,28 +69,15 @@ export interface CancelRunArgs {
   readonly apiStartTime?: number;
 }
 
-type LockedCancellationRun = Pick<
-  typeof agentRuns.$inferSelect,
-  | "id"
-  | "status"
-  | "userId"
-  | "orgId"
-  | "sandboxId"
-  | "runnerGroup"
-  | "chatThreadId"
-  | "cancellationRecoveryCompleted"
-  | "triggerSource"
-  | "prompt"
-  | "modelProvider"
-  | "modelRuntimeProvider"
-  | "selectedModel"
-  | "lastEventSequence"
-  | "autonomyBudget"
->;
+type LockedCancellationRun = ActiveTerminalRun &
+  Pick<
+    typeof activeAgentRuns.$inferSelect,
+    "prompt" | "lastEventSequence" | "autonomyBudget"
+  >;
 
 /** Build only result values; this helper has no capabilities. */
 function cancellationResult(
-  run: LockedCancellationRun,
+  run: LockedCancellationRun & { readonly status: string },
   apiStartTime: number,
   runnerCancellationMode: RunnerCancellationMode | null,
   runnerCancellationChanged: boolean,
@@ -101,7 +85,7 @@ function cancellationResult(
 ): CancelRunResult {
   return {
     apiStartTime,
-    runId: run.id,
+    runId: run.runId,
     previousStatus: run.status,
     userId: run.userId,
     orgId: run.orgId,
@@ -117,7 +101,7 @@ function cancellationResult(
       triggerSource: run.triggerSource,
       orgId: run.orgId,
       userId: run.userId,
-      prompt: run.prompt,
+      prompt: run.prompt ?? "",
       status: "cancelled",
       failureReason: null,
       modelProvider: run.modelProvider,
@@ -130,55 +114,83 @@ function cancellationResult(
   };
 }
 
-const lockedCancellationRunFields = {
-  id: agentRuns.id,
-  status: agentRuns.status,
-  userId: agentRuns.userId,
-  orgId: agentRuns.orgId,
-  sandboxId: agentRuns.sandboxId,
-  runnerGroup: agentRuns.runnerGroup,
-  runnerCancellationMode: agentRuns.runnerCancellationMode,
-  chatThreadId: agentRuns.chatThreadId,
-  cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
-  triggerSource: agentRuns.triggerSource,
-  prompt: agentRuns.prompt,
-  modelProvider: agentRuns.modelProvider,
-  modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-  selectedModel: agentRuns.selectedModel,
-  lastEventSequence: agentRuns.lastEventSequence,
-  autonomyBudget: agentRuns.autonomyBudget,
-} as const;
-
 const ACTIVE_STATUSES = ["pending", "running"] as const;
 type ActiveStatus = (typeof ACTIVE_STATUSES)[number];
 
-function isActiveStatus(status: string): status is ActiveStatus {
-  return (ACTIVE_STATUSES as readonly string[]).includes(status);
+function isActiveStatus(status: string | null): status is ActiveStatus {
+  return (
+    status !== null && (ACTIVE_STATUSES as readonly string[]).includes(status)
+  );
 }
 
-const runCompletionFields = {
-  runId: agentRuns.id,
-  orgId: agentRuns.orgId,
-  userId: agentRuns.userId,
-  chatThreadId: agentRuns.chatThreadId,
-  failureReason: agentRuns.failureReason,
-  sessionId: agentRuns.frameworkSessionId,
-  framework: sql`${agentRuns.launchSnapshot}->>'framework'`
+/**
+ * Terminal statements decide from the locked `active_agent_runs` row. Its
+ * fields feed results, completion telemetry and the agent_runs dual-write.
+ */
+const activeTerminalRunFields = {
+  runId: activeAgentRuns.runId,
+  orgId: activeAgentRuns.orgId,
+  userId: activeAgentRuns.userId,
+  chatThreadId: activeAgentRuns.chatThreadId,
+  status: activeAgentRuns.status,
+  sessionId: activeAgentRuns.frameworkSessionId,
+  framework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("launch_framework"),
-  triggerSource: agentRuns.triggerSource,
-  modelProvider: agentRuns.modelProvider,
-  modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-  modelRuntimeModel: agentRuns.modelRuntimeModel,
-  selectedModel: agentRuns.selectedModel,
-  runnerHostname: agentRuns.runnerHostname,
-  runnerId: agentRuns.runnerId,
-  runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-  sandboxStartupPath: agentRuns.sandboxStartupPath,
-  startedAt: agentRuns.startedAt,
+  triggerSource: activeAgentRuns.triggerSource,
+  modelProvider: activeAgentRuns.modelProvider,
+  modelProviderId: activeAgentRuns.modelProviderId,
+  modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
+  modelRuntimeModel: activeAgentRuns.modelRuntimeModel,
+  selectedModel: activeAgentRuns.selectedModel,
+  sandboxId: activeAgentRuns.sandboxId,
+  sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
+  runnerGroup: activeAgentRuns.runnerGroup,
+  runnerHostname: activeAgentRuns.runnerHostname,
+  runnerId: activeAgentRuns.runnerId,
+  runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
+  runnerCancellationMode: activeAgentRuns.runnerCancellationMode,
+  cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
+  startedAt: activeAgentRuns.startedAt,
 } as const;
 
 type RunCompletionMetadata = Omit<RunCompletionSnapshot, "status">;
+
+type ActiveTerminalRun = Omit<RunCompletionMetadata, "failureReason"> &
+  Pick<
+    typeof activeAgentRuns.$inferSelect,
+    | "status"
+    | "modelProviderId"
+    | "sandboxId"
+    | "runnerGroup"
+    | "runnerCancellationMode"
+    | "cancellationRecoveryCompleted"
+  >;
+
+function runCompletionMetadata(
+  run: ActiveTerminalRun,
+  failureReason: string | null,
+): RunCompletionMetadata {
+  return {
+    runId: run.runId,
+    userId: run.userId,
+    orgId: run.orgId,
+    chatThreadId: run.chatThreadId,
+    failureReason,
+    sessionId: run.sessionId,
+    framework: run.framework,
+    triggerSource: run.triggerSource,
+    modelProvider: run.modelProvider,
+    modelRuntimeProvider: run.modelRuntimeProvider,
+    modelRuntimeModel: run.modelRuntimeModel,
+    selectedModel: run.selectedModel,
+    runnerHostname: run.runnerHostname,
+    runnerId: run.runnerId,
+    runnerHeartbeatGeneration: run.runnerHeartbeatGeneration,
+    sandboxStartupPath: run.sandboxStartupPath,
+    startedAt: run.startedAt,
+  };
+}
 
 function recordCommittedRunTransition(
   completion: RunCompletionMetadata | null | undefined,
@@ -190,50 +202,85 @@ function recordCommittedRunTransition(
   }
 }
 
-const cancelledRunFields = Object.freeze({
-  ...runCompletionFields,
-  runnerGroup: agentRuns.runnerGroup,
-  modelProviderId: agentRuns.modelProviderId,
-  runnerCancellationMode: agentRuns.runnerCancellationMode,
-  cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
-});
-
-function cancellationOwnerCondition(
-  runId: string,
-  owner: Pick<CancelRunArgs, "userId" | "orgId" | "userRequested">,
-) {
-  return and(
-    eq(agentRuns.id, runId),
-    eq(agentRuns.userId, owner.userId),
-    eq(agentRuns.orgId, owner.orgId),
-    owner.userRequested
-      ? sql`${agentRuns.triggerSource} IS DISTINCT FROM 'proactive'`
-      : undefined,
-  );
+function sqlConditions(conditions: readonly SQL[]): SQL {
+  return sql.join([...conditions], sql` AND `);
 }
 
-const cancellationLockedRows = alias(agentRuns, "cancellation_locked_run");
-const cancellationTerminalRows = alias(agentRuns, "cancellation_terminal_runs");
-
-function cancellationTerminalValues(
-  apiStartTime: number,
-  mode: RunnerCancellationMode,
-) {
-  return {
-    status: "cancelled" as const,
-    failureReason: null,
-    completedAt: new Date(apiStartTime),
-    runnerCancellationMode: sql`CASE WHEN ${isNull(cancellationLockedRows.cancellationRecoveryCompleted)} THEN 'hard' ELSE ${mode} END`,
-  };
+/**
+ * Lock-only: old instances still update agent_runs before active_agent_runs,
+ * so take the agent_runs row locks first until agent_runs stops being written.
+ */
+function agentRunLocksSql(activeScope: SQL): SQL {
+  return sql`SELECT ${agentRuns.id} FROM ${agentRuns}
+    WHERE ${agentRuns.id} IN (
+      SELECT ${activeAgentRuns.runId} FROM ${activeAgentRuns}
+      WHERE ${activeScope}
+    )
+    ORDER BY ${agentRuns.id}
+    FOR UPDATE`;
 }
 
-function cancellationTerminalCondition() {
-  // Use the locking CTE's returned state. A target-status predicate can discard
-  // an older snapshot tuple before EvalPlanQual visits its updated version.
-  return and(
-    eq(agentRuns.id, cancellationLockedRows.id),
-    inArray(cancellationLockedRows.status, ["pending", "running"]),
-  );
+/** Scope the authoritative active row lock after the agent_runs lock CTE. */
+function lockedActiveScope(activeScope: SQL, lockCte: string): SQL {
+  return sqlConditions([activeScope, barrier(lockCte)]);
+}
+
+function runIdsFrom(cte: string, where?: SQL): SQL {
+  return sql`(SELECT id FROM ${sql.identifier(cte)}${
+    where ? sql` WHERE ${where}` : sql``
+  })`;
+}
+
+function barrier(cte: string): SQL {
+  return sql`(SELECT ${count()} FROM ${sql.identifier(cte)}) >= 0`;
+}
+
+/** Dual-write of a decided terminal transition into agent_runs. */
+function agentRunHistorySql(
+  set: Record<string, SQL | Param>,
+  source: string,
+  idColumn = "id",
+): SQL {
+  return new PgDialect().buildUpdateQuery({
+    table: agentRuns,
+    set,
+    from: sql`${sql.identifier(source)}`,
+    joins: [],
+    where: sql`${agentRuns.id} = ${sql.identifier(source)}.${sql.identifier(idColumn)}`,
+  });
+}
+
+function cancellationActiveScope(args: CancelRunArgs): SQL {
+  return sqlConditions([
+    sql`${activeAgentRuns.runId} = ${args.runId.toLowerCase()}`,
+    sql`${activeAgentRuns.userId} = ${args.userId}`,
+    sql`${activeAgentRuns.orgId} = ${args.orgId}`,
+    ...(args.userRequested
+      ? [sql`${activeAgentRuns.triggerSource} IS DISTINCT FROM 'proactive'`]
+      : []),
+  ]);
+}
+
+const lockedCancellationRunFields = {
+  ...activeTerminalRunFields,
+  prompt: activeAgentRuns.prompt,
+  lastEventSequence: activeAgentRuns.lastEventSequence,
+  autonomyBudget: activeAgentRuns.autonomyBudget,
+} as const;
+
+const cancellationLockedRows = alias(
+  activeAgentRuns,
+  "cancellation_locked_run",
+);
+
+function cancellationTerminalRunsSql(mode: RunnerCancellationMode): SQL {
+  // A Run without recovery state cannot honor a soft request.
+  return sql`SELECT run_id AS id, org_id, user_id, model_provider_id,
+      started_at,
+      CASE WHEN cancellation_recovery_completed IS NULL THEN 'hard'
+        ELSE ${mode} END AS runner_cancellation_mode
+    FROM cancellation_locked_run
+    WHERE status IN ('pending', 'running')`;
 }
 
 function cancellationHardUpgradeCondition(
@@ -243,7 +290,7 @@ function cancellationHardUpgradeCondition(
   >,
 ) {
   return and(
-    eq(agentRuns.id, cancellationLockedRows.id),
+    eq(activeAgentRuns.runId, cancellationLockedRows.runId),
     eq(cancellationLockedRows.status, "cancelled"),
     !args.preserveExistingCancellation && args.runnerCancellationMode === "hard"
       ? or(
@@ -255,21 +302,10 @@ function cancellationHardUpgradeCondition(
 }
 
 function cancellationAccountCleanupCondition() {
-  const query = new QueryBuilder();
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
-    gte(
-      query
-        .select({ count: count() })
-        .from(sql`cancellation_last_thread_run_meta`),
-      0,
-    ),
-    gte(
-      query
-        .select({ count: count() })
-        .from(sql`cancellation_removed_diagnostics`),
-      0,
-    ),
+    barrier("cancellation_last_thread_run_meta"),
+    barrier("cancellation_removed_diagnostics"),
     sql`EXISTS (
     SELECT 1 FROM cancellation_terminal_runs
     WHERE cancellation_terminal_runs.model_provider_id = ${modelProviderAccounts.id}
@@ -303,41 +339,18 @@ function cancellationProviderCleanupCondition() {
 }
 
 function cancellationSlotReleaseCondition() {
-  const query = new QueryBuilder();
-  return and(
-    inArray(
-      activeAgentRuns.runId,
-      query
-        .select({
-          id: sql`${cancellationTerminalRows.id}`.mapWith(agentRuns.id),
-        })
-        .from(sql`cancellation_terminal_runs`)
-        .where(isNull(cancellationTerminalRows.startedAt)),
-    ),
-    gte(
-      query
-        .select({ count: count() })
-        .from(sql`cancellation_last_thread_run_meta`),
-      0,
-    ),
-    gte(
-      query
-        .select({ count: count() })
-        .from(sql`cancellation_removed_diagnostics`),
-      0,
-    ),
-    gte(
-      query
-        .select({ count: count() })
-        .from(sql`cancellation_removed_providers`),
-      0,
-    ),
-  );
+  return sqlConditions([
+    sql`${activeAgentRuns.runId} IN ${runIdsFrom(
+      "cancellation_terminal_runs",
+      sql`started_at IS NULL`,
+    )}`,
+    barrier("cancellation_last_thread_run_meta"),
+    barrier("cancellation_removed_diagnostics"),
+    barrier("cancellation_removed_providers"),
+  ]);
 }
 
 type CommittedCancellationRow = LockedCancellationRun & {
-  readonly runnerCancellationMode: RunnerCancellationMode | null;
-  readonly completion: RunCompletionMetadata | null;
   readonly upgradedRunId: string | null;
   readonly releasedOrgId: string | null;
 };
@@ -347,13 +360,14 @@ function committedCancellationResult(
   args: CancelRunArgs,
   apiStartTime: number,
 ) {
+  // A finished Run no longer has an active row and is reported as missing.
   if (!run) {
     return notFound(`No such run: '${args.runId}'`);
   }
   if (run.status === "cancelled") {
     const changed = run.upgradedRunId !== null;
     return cancellationResult(
-      run,
+      { ...run, status: run.status },
       apiStartTime,
       changed ? "hard" : run.runnerCancellationMode,
       changed,
@@ -362,17 +376,20 @@ function committedCancellationResult(
   }
   if (!isActiveStatus(run.status)) {
     return runNotCancellable(
-      `Run cannot be cancelled: current status is '${run.status}'`,
+      `Run cannot be cancelled: current status is '${run.status ?? "unknown"}'`,
     );
-  }
-  if (run.completion === null) {
-    throw new Error("Locked cancellable run was not updated");
   }
   const mode =
     run.cancellationRecoveryCompleted === null
       ? "hard"
       : args.runnerCancellationMode;
-  return cancellationResult(run, apiStartTime, mode, true, false);
+  return cancellationResult(
+    { ...run, status: run.status },
+    apiStartTime,
+    mode,
+    true,
+    false,
+  );
 }
 
 function cancellationRetainedSlotsSql() {
@@ -381,7 +398,6 @@ function cancellationRetainedSlotsSql() {
     set: {
       status: sql.param("cancelled", activeAgentRuns.status),
       runnerCancellationMode: sql`cancellation_terminal_runs.runner_cancellation_mode`,
-      cancellationRecoveryCompleted: sql`cancellation_terminal_runs.cancellation_recovery_completed`,
     },
     from: sql`cancellation_terminal_runs`,
     joins: [],
@@ -393,103 +409,87 @@ function cancellationRetainedSlotsSql() {
   });
 }
 
-function cancellationUpgradedSlotsSql() {
-  return new PgDialect().buildUpdateQuery({
-    table: activeAgentRuns,
-    set: {
-      status: sql.param("cancelled", activeAgentRuns.status),
+function cancellationTerminalHistorySql(completedAt: Date) {
+  return agentRunHistorySql(
+    {
+      status: sql.param("cancelled", agentRuns.status),
+      failureReason: sql`NULL`,
+      completedAt: sql.param(completedAt, agentRuns.completedAt),
+      runnerCancellationMode: sql`cancellation_terminal_runs.runner_cancellation_mode`,
+    },
+    "cancellation_terminal_runs",
+  );
+}
+
+function cancellationHardUpgradeHistorySql() {
+  return agentRunHistorySql(
+    {
       runnerCancellationMode: sql.param(
         "hard",
-        activeAgentRuns.runnerCancellationMode,
+        agentRuns.runnerCancellationMode,
       ),
-      cancellationRecoveryCompleted: sql`cancellation_hard_upgrade.cancellation_recovery_completed`,
     },
-    from: sql`cancellation_hard_upgrade`,
-    joins: [],
-    where: eq(activeAgentRuns.runId, sql`cancellation_hard_upgrade.id`),
-    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
-  });
+    "cancellation_hard_upgrade",
+    "run_id",
+  );
 }
 
-function cancellationUpgradedSlotValues(hardUpgrade: {
-  readonly cancellationRecoveryCompleted: SQLWrapper;
-}) {
-  return {
-    status: "cancelled" as const,
-    runnerCancellationMode: "hard" as const,
-    cancellationRecoveryCompleted: sql`${hardUpgrade.cancellationRecoveryCompleted}`,
-  };
-}
-
-function cancellationTerminalIdsQuery() {
-  return new QueryBuilder()
-    .select({ id: sql`${cancellationTerminalRows.id}`.mapWith(agentRuns.id) })
-    .from(sql`cancellation_terminal_runs`);
-}
-
-function cancellationLockedRunSelectQuery(args: CancelRunArgs) {
-  return new QueryBuilder()
-    .select(lockedCancellationRunFields)
-    .from(agentRuns)
-    .where(cancellationOwnerCondition(args.runId.toLowerCase(), args))
-    .for("update");
-}
-
-/** The original tenant-scoped Run lock classifies current state, followed by
+/** The tenant-scoped active row lock classifies current state, followed by
  * one atomic terminal/billing/cleanup/slot statement. Started slots remain
  * held. The entry's existing post-commit abort and scheduling order is retained. */
 export const commitRunCancellation$ = command(
   async ({ set }, args: CancelRunArgs, signal: AbortSignal) => {
     const apiStartTime = args.apiStartTime ?? now();
     const writeDb = set(writeDb$);
+    const completedAt = new Date(apiStartTime);
+    const scope = cancellationActiveScope(args);
+    const runLock = writeDb
+      .$with("cancellation_run_lock", {})
+      .as(agentRunLocksSql(scope));
     const locked = writeDb
       .$with("cancellation_locked_run")
-      .as(cancellationLockedRunSelectQuery(args));
-    const terminal = writeDb.$with("cancellation_terminal_runs").as(
-      writeDb
-        .update(agentRuns)
-        .set(
-          cancellationTerminalValues(apiStartTime, args.runnerCancellationMode),
-        )
-        .from(locked)
-        .where(cancellationTerminalCondition())
-        .returning({ ...cancelledRunFields }),
-    );
-    const hardUpgrade = writeDb.$with("cancellation_hard_upgrade").as(
-      writeDb
-        .update(agentRuns)
-        .set({ runnerCancellationMode: "hard" })
-        .from(locked)
-        .where(cancellationHardUpgradeCondition(args))
-        .returning({
-          id: agentRuns.id,
-          cancellationRecoveryCompleted:
-            agentRuns.cancellationRecoveryCompleted,
-        }),
-    );
-    const terminalIds = cancellationTerminalIdsQuery();
-    const completedAt = new Date(apiStartTime);
+      .as(
+        new QueryBuilder()
+          .select(lockedCancellationRunFields)
+          .from(activeAgentRuns)
+          .where(lockedActiveScope(scope, "cancellation_run_lock"))
+          .for("update"),
+      );
+    const terminal = writeDb
+      .$with("cancellation_terminal_runs", {})
+      .as(cancellationTerminalRunsSql(args.runnerCancellationMode));
+    const terminalHistory = writeDb
+      .$with("cancellation_terminal_history", {})
+      .as(cancellationTerminalHistorySql(completedAt));
+    const hardUpgrade = writeDb
+      .$with("cancellation_hard_upgrade")
+      .as(
+        writeDb
+          .update(activeAgentRuns)
+          .set({ runnerCancellationMode: "hard" })
+          .from(locked)
+          .where(cancellationHardUpgradeCondition(args))
+          .returning({ runId: activeAgentRuns.runId }),
+      );
+    const hardUpgradeHistory = writeDb
+      .$with("cancellation_hard_upgrade_history", {})
+      .as(cancellationHardUpgradeHistorySql());
     const lastThreadMeta = writeDb
       .$with("cancellation_last_thread_run_meta", {})
       .as(
         upsertLastThreadRunMetaSql({
-          condition: inArray(activeAgentRuns.runId, terminalIds),
+          condition: sql`${activeAgentRuns.runId} IN ${runIdsFrom("cancellation_terminal_runs")}`,
           completedAt,
         }),
       );
-    const diagnostics = writeDb
-      .$with("cancellation_removed_diagnostics")
-      .as(
-        writeDb
-          .delete(agentRunConnectorDiagnosticRegistrations)
-          .where(
-            inArray(
-              agentRunConnectorDiagnosticRegistrations.runId,
-              terminalIds,
-            ),
-          )
-          .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-      );
+    const diagnostics = writeDb.$with("cancellation_removed_diagnostics").as(
+      writeDb
+        .delete(agentRunConnectorDiagnosticRegistrations)
+        .where(
+          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${runIdsFrom("cancellation_terminal_runs")}`,
+        )
+        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
+    );
     const accounts = writeDb.$with("cancellation_removed_accounts").as(
       writeDb
         .delete(modelProviderAccounts)
@@ -510,9 +510,6 @@ export const commitRunCancellation$ = command(
     const retainedSlots = writeDb
       .$with("cancellation_retained_slots", {})
       .as(cancellationRetainedSlotsSql());
-    const upgradedSlots = writeDb
-      .$with("cancellation_upgraded_slots", {})
-      .as(cancellationUpgradedSlotsSql());
     const released = writeDb.$with("cancellation_released_slots").as(
       writeDb
         .delete(activeAgentRuns)
@@ -524,44 +521,44 @@ export const commitRunCancellation$ = command(
     );
     const [run] = await writeDb
       .with(
+        runLock,
         locked,
         terminal,
+        terminalHistory,
         hardUpgrade,
+        hardUpgradeHistory,
         lastThreadMeta,
         diagnostics,
         accounts,
         providers,
         retainedSlots,
-        upgradedSlots,
         released,
       )
       .select({
         ...locked._.selectedFields,
-        completion: terminal._.selectedFields,
-        upgradedRunId: hardUpgrade.id,
+        upgradedRunId: hardUpgrade.runId,
         releasedOrgId: released.orgId,
       })
       .from(locked)
-      .leftJoin(terminal, eq(terminal.runId, locked.id))
-      .leftJoin(hardUpgrade, eq(hardUpgrade.id, locked.id))
-      .leftJoin(released, eq(released.runId, locked.id));
+      .leftJoin(hardUpgrade, eq(hardUpgrade.runId, locked.runId))
+      .leftJoin(released, eq(released.runId, locked.runId));
     signal.throwIfAborted();
-    recordCommittedRunTransition(run?.completion, "cancelled", completedAt);
+    if (run && isActiveStatus(run.status)) {
+      recordCommittedRunTransition(
+        runCompletionMetadata(run, null),
+        "cancelled",
+        completedAt,
+      );
+    }
     const result = committedCancellationResult(run, args, apiStartTime);
     // Only committed slot releases schedule picks, before other side effects.
     const releasedSlots =
       run === undefined || run.releasedOrgId === null
         ? []
-        : [{ runId: run.id, orgId: run.releasedOrgId }];
+        : [{ runId: run.runId, orgId: run.releasedOrgId }];
     return { result, releasedSlots };
   },
 );
-
-const unacceptedTerminalFields = {
-  ...runCompletionFields,
-  modelProviderId: agentRuns.modelProviderId,
-  status: agentRuns.status,
-} as const;
 
 interface UnacceptedRunFailure {
   readonly runId: string;
@@ -571,40 +568,36 @@ interface UnacceptedRunFailure {
   readonly failureReason?: RunFailureReasonToken;
 }
 
-function unacceptedRunValues(args: UnacceptedRunFailure, completedAt: Date) {
-  return {
-    status: sql`CASE WHEN ${agentRuns.status} = 'cancelled' THEN 'cancelled' ELSE 'failed' END`,
-    completedAt: sql`COALESCE(${agentRuns.completedAt},${sql.param(completedAt, agentRuns.completedAt)})`,
-    failureReason: sql`CASE WHEN ${agentRuns.status} = 'cancelled' THEN NULL ELSE ${normalizeRunFailureReason(args.failureReason)} END`,
-    // A preselected but definitely unaccepted process has no finalizer.
-    cancellationRecoveryCompleted: true,
-  };
+function unacceptedActiveScope(args: UnacceptedRunFailure): SQL {
+  return sqlConditions([
+    sql`${activeAgentRuns.runId} = ${args.runId}`,
+    sql`${activeAgentRuns.userId} = ${args.userId}`,
+    sql`${activeAgentRuns.orgId} = ${args.orgId}`,
+    sql`(${activeAgentRuns.status} IN ('pending', 'running')
+      OR (${activeAgentRuns.status} = 'cancelled'
+        AND ${activeAgentRuns.cancellationRecoveryCompleted} = false))`,
+    args.owner
+      ? sql`${activeAgentRuns.runnerId} = ${args.owner.runnerId}
+        AND ${activeAgentRuns.runnerHeartbeatGeneration} = ${args.owner.heartbeatGeneration}`
+      : sql`${activeAgentRuns.runnerId} IS NULL
+        AND ${activeAgentRuns.runnerHeartbeatGeneration} IS NULL`,
+  ]);
 }
 
-function unacceptedRunCondition(args: UnacceptedRunFailure) {
-  return and(
-    eq(agentRuns.id, args.runId),
-    eq(agentRuns.userId, args.userId),
-    eq(agentRuns.orgId, args.orgId),
-    or(
-      inArray(agentRuns.status, ["pending", "running"]),
-      and(
-        eq(agentRuns.status, "cancelled"),
-        eq(agentRuns.cancellationRecoveryCompleted, false),
-      ),
-    ),
-    args.owner
-      ? and(
-          eq(agentRuns.runnerId, args.owner.runnerId),
-          eq(
-            agentRuns.runnerHeartbeatGeneration,
-            args.owner.heartbeatGeneration,
-          ),
-        )
-      : and(
-          isNull(agentRuns.runnerId),
-          isNull(agentRuns.runnerHeartbeatGeneration),
-        ),
+function unacceptedRunHistorySql(
+  args: UnacceptedRunFailure,
+  completedAt: Date,
+) {
+  const cancelled = sql`unaccepted_terminal_runs.status = 'cancelled'`;
+  return agentRunHistorySql(
+    {
+      status: sql`CASE WHEN ${cancelled} THEN 'cancelled' ELSE 'failed' END`,
+      completedAt: sql`COALESCE(${agentRuns.completedAt}, ${sql.param(completedAt, agentRuns.completedAt)})`,
+      failureReason: sql`CASE WHEN ${cancelled} THEN NULL ELSE ${normalizeRunFailureReason(args.failureReason)} END`,
+      // A preselected but definitely unaccepted process has no finalizer.
+      cancellationRecoveryCompleted: sql`true`,
+    },
+    "unaccepted_terminal_runs",
   );
 }
 
@@ -619,35 +612,41 @@ export const failUnacceptedRun$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const completedAt = nowDate();
-    const terminal = db
-      .$with("unaccepted_terminal_runs")
+    const scope = unacceptedActiveScope(args);
+    const runLock = db
+      .$with("unaccepted_run_lock", {})
+      .as(agentRunLocksSql(scope));
+    const locked = db
+      .$with("unaccepted_locked_run")
       .as(
-        db
-          .update(agentRuns)
-          .set(unacceptedRunValues(args, completedAt))
-          .where(unacceptedRunCondition(args))
-          .returning(unacceptedTerminalFields),
+        new QueryBuilder()
+          .select(activeTerminalRunFields)
+          .from(activeAgentRuns)
+          .where(lockedActiveScope(scope, "unaccepted_run_lock"))
+          .for("update"),
       );
-    const terminalRunIds = db.select({ id: terminal.runId }).from(terminal);
+    const terminal = db.$with("unaccepted_terminal_runs", {}).as(
+      sql`SELECT run_id AS id, org_id, user_id, model_provider_id, status
+        FROM unaccepted_locked_run`,
+    );
+    const terminalHistory = db
+      .$with("unaccepted_terminal_history", {})
+      .as(unacceptedRunHistorySql(args, completedAt));
+    const terminalRunIds = runIdsFrom("unaccepted_terminal_runs");
     const lastThreadMeta = db.$with("unaccepted_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
-        condition: inArray(activeAgentRuns.runId, terminalRunIds),
+        condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
         completedAt,
       }),
     );
-    const diagnostics = db
-      .$with("unaccepted_removed_diagnostics")
-      .as(
-        db
-          .delete(agentRunConnectorDiagnosticRegistrations)
-          .where(
-            inArray(
-              agentRunConnectorDiagnosticRegistrations.runId,
-              terminalRunIds,
-            ),
-          )
-          .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-      );
+    const diagnostics = db.$with("unaccepted_removed_diagnostics").as(
+      db
+        .delete(agentRunConnectorDiagnosticRegistrations)
+        .where(
+          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
+        )
+        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
+    );
     const accounts = db.$with("unaccepted_removed_accounts").as(
       db
         .delete(modelProviderAccounts)
@@ -669,15 +668,12 @@ export const failUnacceptedRun$ = command(
       db
         .delete(activeAgentRuns)
         .where(
-          and(
-            inArray(activeAgentRuns.runId, terminalRunIds),
-            gte(
-              sql`(SELECT ${count()} FROM unaccepted_last_thread_run_meta)`,
-              0,
-            ),
-            gte(db.select({ count: count() }).from(diagnostics), 0),
-            gte(db.select({ count: count() }).from(providers), 0),
-          ),
+          sqlConditions([
+            sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
+            barrier("unaccepted_last_thread_run_meta"),
+            barrier("unaccepted_removed_diagnostics"),
+            barrier("unaccepted_removed_providers"),
+          ]),
         )
         .returning({
           runId: activeAgentRuns.runId,
@@ -686,7 +682,10 @@ export const failUnacceptedRun$ = command(
     );
     const [row] = await db
       .with(
+        runLock,
+        locked,
         terminal,
+        terminalHistory,
         lastThreadMeta,
         diagnostics,
         accounts,
@@ -694,21 +693,29 @@ export const failUnacceptedRun$ = command(
         released,
       )
       .select({
-        completion: terminal._.selectedFields,
+        ...locked._.selectedFields,
         releasedOrgId: released.orgId,
       })
-      .from(terminal)
-      .leftJoin(released, eq(released.runId, terminal.runId));
+      .from(locked)
+      .leftJoin(released, eq(released.runId, locked.runId));
     signal.throwIfAborted();
-    // The cancelled branch repairs a previous terminal transition.
-    if (row?.completion.status === "failed") {
-      recordCommittedRunTransition(row.completion, "failed", completedAt);
-    }
     if (!row) {
       return null;
     }
-    const { completion, releasedOrgId } = row;
-    const { runId, orgId, userId, status, failureReason } = completion;
+    // The cancelled branch repairs a previous terminal transition.
+    const status = row.status === "cancelled" ? "cancelled" : "failed";
+    const failureReason =
+      status === "cancelled"
+        ? null
+        : normalizeRunFailureReason(args.failureReason);
+    if (status === "failed") {
+      recordCommittedRunTransition(
+        runCompletionMetadata(row, failureReason),
+        "failed",
+        completedAt,
+      );
+    }
+    const { runId, orgId, userId, releasedOrgId } = row;
     return {
       runId,
       orgId,
@@ -754,6 +761,22 @@ export type DeletedOwner =
   | { readonly kind: "user"; readonly userId: string }
   | { readonly kind: "organization"; readonly orgId: string };
 
+/** Agent_runs dual-write shared by bulk cancellations. */
+function bulkCancellationHistorySql(source: string, completedAt: Date) {
+  return agentRunHistorySql(
+    {
+      status: sql.param("cancelled", agentRuns.status),
+      completedAt: sql.param(completedAt, agentRuns.completedAt),
+      failureReason: sql`NULL`,
+      runnerCancellationMode: sql.param(
+        "hard",
+        agentRuns.runnerCancellationMode,
+      ),
+    },
+    source,
+  );
+}
+
 /** Clerk deletion stops runtime work without erasing credentials or history.
  * This owner-scoped statement commits terminal cancellation, transient diagnostic cleanup, and all held slots together, including started
  * runs. Only committed releases schedule picks; notification stays with Clerk.
@@ -761,29 +784,35 @@ export type DeletedOwner =
 export const commitClerkDeletedOwnerRuns$ = command(
   async ({ set }, owner: DeletedOwner, signal: AbortSignal) => {
     const db = set(writeDb$);
-    const runScope =
+    const scope = sqlConditions([
       owner.kind === "user"
-        ? eq(agentRuns.userId, owner.userId)
-        : eq(agentRuns.orgId, owner.orgId);
+        ? sql`${activeAgentRuns.userId} = ${owner.userId}`
+        : sql`${activeAgentRuns.orgId} = ${owner.orgId}`,
+      sql`${activeAgentRuns.status} IN ('pending', 'running')`,
+    ]);
     const completedAt = nowDate();
-    const cancelled = db.$with("clerk_stopped_runs").as(
-      db
-        .update(agentRuns)
-        .set({
-          status: "cancelled",
-          completedAt,
-          failureReason: null,
-          runnerCancellationMode: "hard",
-        })
-        .where(and(runScope, inArray(agentRuns.status, ["pending", "running"])))
-        .returning({ ...cancelledRunFields }),
-    );
+    const runLocks = db
+      .$with("clerk_run_locks", {})
+      .as(agentRunLocksSql(scope));
+    const cancelled = db
+      .$with("clerk_stopped_runs")
+      .as(
+        new QueryBuilder()
+          .select(activeTerminalRunFields)
+          .from(activeAgentRuns)
+          .where(lockedActiveScope(scope, "clerk_run_locks"))
+          .for("update"),
+      );
+    const terminal = db
+      .$with("clerk_terminal_runs", {})
+      .as(sql`SELECT run_id AS id FROM clerk_stopped_runs`);
+    const terminalHistory = db
+      .$with("clerk_terminal_history", {})
+      .as(bulkCancellationHistorySql("clerk_terminal_runs", completedAt));
+    const terminalRunIds = runIdsFrom("clerk_terminal_runs");
     const lastThreadMeta = db.$with("clerk_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
-        condition: inArray(
-          activeAgentRuns.runId,
-          db.select({ runId: cancelled.runId }).from(cancelled),
-        ),
+        condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
         completedAt,
       }),
     );
@@ -793,31 +822,31 @@ export const commitClerkDeletedOwnerRuns$ = command(
       db
         .delete(agentRunConnectorDiagnosticRegistrations)
         .where(
-          inArray(
-            agentRunConnectorDiagnosticRegistrations.runId,
-            db.select({ runId: cancelled.runId }).from(cancelled),
-          ),
+          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
         )
         .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
     );
     const released = db.$with("clerk_released_run_slots").as(
       db
         .delete(activeAgentRuns)
-        .where(
-          inArray(
-            activeAgentRuns.runId,
-            db.select({ id: cancelled.runId }).from(cancelled),
-          ),
-        )
+        .where(sql`${activeAgentRuns.runId} IN ${terminalRunIds}`)
         .returning({
           runId: activeAgentRuns.runId,
           orgId: activeAgentRuns.orgId,
         }),
     );
     const runs = await db
-      .with(cancelled, lastThreadMeta, removedDiagnostics, released)
+      .with(
+        runLocks,
+        cancelled,
+        terminal,
+        terminalHistory,
+        lastThreadMeta,
+        removedDiagnostics,
+        released,
+      )
       .select({
-        completion: cancelled._.selectedFields,
+        ...cancelled._.selectedFields,
         releasedOrgId: released.orgId,
       })
       .from(cancelled)
@@ -829,10 +858,10 @@ export const commitClerkDeletedOwnerRuns$ = command(
 
 function bannedUserAccountCleanupCondition() {
   return sql`EXISTS (
-        SELECT 1 FROM banned_runs
-        WHERE banned_runs.model_provider_id = ${modelProviderAccounts.id}
-          AND banned_runs.org_id = ${modelProviderAccounts.orgId}
-          AND banned_runs.user_id = ${modelProviderAccounts.userId}
+        SELECT 1 FROM banned_terminal_runs
+        WHERE banned_terminal_runs.model_provider_id = ${modelProviderAccounts.id}
+          AND banned_terminal_runs.org_id = ${modelProviderAccounts.orgId}
+          AND banned_terminal_runs.user_id = ${modelProviderAccounts.userId}
       )
       AND NOT EXISTS (
         SELECT 1 FROM ${activeAgentRuns}
@@ -841,7 +870,8 @@ function bannedUserAccountCleanupCondition() {
           AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
           AND ${activeAgentRuns.status} IN ('pending', 'running')
           AND NOT EXISTS (
-            SELECT 1 FROM banned_runs WHERE banned_runs.id = ${activeAgentRuns.runId}
+            SELECT 1 FROM banned_terminal_runs
+            WHERE banned_terminal_runs.id = ${activeAgentRuns.runId}
           )
       )`;
 }
@@ -860,68 +890,63 @@ function bannedUserProviderCleanupCondition() {
 }
 
 function publishBulkCancellations(
-  runs: readonly {
-    readonly completion: RunCompletionMetadata & {
-      readonly runnerGroup: string | null;
-    };
+  runs: readonly (ActiveTerminalRun & {
     readonly releasedOrgId: string | null;
-  }[],
+  })[],
   completedAt: Date,
 ) {
   recordRunCompletionSnapshots(
-    runs.map(({ completion }) => {
-      return { ...completion, status: "cancelled" };
+    runs.map((run) => {
+      return { ...runCompletionMetadata(run, null), status: "cancelled" };
     }),
     completedAt,
   );
-  return runs.map(({ completion, releasedOrgId }) => {
-    const { runId, orgId, userId, runnerGroup, startedAt } = completion;
-    return { runId, orgId, userId, runnerGroup, startedAt, releasedOrgId };
-  });
-}
-
-function bannedUserCancellableRunsCondition(userId: string) {
-  return and(
-    eq(agentRuns.userId, userId),
-    inArray(agentRuns.status, ["pending", "running"]),
+  return runs.map(
+    ({ runId, orgId, userId, runnerGroup, startedAt, releasedOrgId }) => {
+      return { runId, orgId, userId, runnerGroup, startedAt, releasedOrgId };
+    },
   );
 }
-
-const bannedRunRows = alias(agentRuns, "banned_runs");
 
 function bannedSlotReleaseCondition() {
-  const query = new QueryBuilder();
-  return and(
-    inArray(
-      activeAgentRuns.runId,
-      query
-        .select({ runId: sql`${bannedRunRows.id}`.mapWith(agentRuns.id) })
-        .from(sql`banned_runs`)
-        .where(isNull(bannedRunRows.startedAt)),
-    ),
-    gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
-    gte(
-      query.select({ total: count() }).from(sql`banned_removed_diagnostics`),
-      0,
-    ),
-    gte(
-      query.select({ total: count() }).from(sql`banned_removed_providers`),
-      0,
-    ),
-  );
+  return sqlConditions([
+    sql`${activeAgentRuns.runId} IN ${runIdsFrom(
+      "banned_terminal_runs",
+      sql`started_at IS NULL`,
+    )}`,
+    barrier("banned_last_thread_run_meta"),
+    barrier("banned_removed_diagnostics"),
+    barrier("banned_removed_providers"),
+  ]);
 }
 
 function bannedAccountCleanupWhere() {
-  const query = new QueryBuilder();
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
     bannedUserAccountCleanupCondition(),
-    gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
-    gte(
-      query.select({ total: count() }).from(sql`banned_removed_diagnostics`),
-      0,
-    ),
+    barrier("banned_last_thread_run_meta"),
+    barrier("banned_removed_diagnostics"),
   );
+}
+
+function bannedRetainedSlotsSql() {
+  return new PgDialect().buildUpdateQuery({
+    table: activeAgentRuns,
+    set: {
+      status: sql.param("cancelled", activeAgentRuns.status),
+      runnerCancellationMode: sql.param(
+        "hard",
+        activeAgentRuns.runnerCancellationMode,
+      ),
+    },
+    from: sql`banned_terminal_runs`,
+    joins: [],
+    where: and(
+      eq(activeAgentRuns.runId, sql`banned_terminal_runs.id`),
+      sql`banned_terminal_runs.started_at IS NOT NULL`,
+    ),
+    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
+  });
 }
 
 // Ban behavior is deliberately separate from account-deletion stop behavior.
@@ -935,38 +960,44 @@ export const cancelClerkBannedUserRuns$ = command(
   ) {
     const db = set(writeDb$);
     const completedAt = nowDate();
-    const cancelled = db.$with("banned_runs").as(
-      db
-        .update(agentRuns)
-        .set({
-          status: "cancelled",
-          completedAt,
-          failureReason: null,
-          runnerCancellationMode: "hard",
-        })
-        .where(bannedUserCancellableRunsCondition(userId))
-        .returning({ ...cancelledRunFields }),
+    const scope = sqlConditions([
+      sql`${activeAgentRuns.userId} = ${userId}`,
+      sql`${activeAgentRuns.status} IN ('pending', 'running')`,
+    ]);
+    const runLocks = db
+      .$with("banned_run_locks", {})
+      .as(agentRunLocksSql(scope));
+    const cancelled = db
+      .$with("banned_runs")
+      .as(
+        new QueryBuilder()
+          .select(activeTerminalRunFields)
+          .from(activeAgentRuns)
+          .where(lockedActiveScope(scope, "banned_run_locks"))
+          .for("update"),
+      );
+    const terminal = db.$with("banned_terminal_runs", {}).as(
+      sql`SELECT run_id AS id, org_id, user_id, model_provider_id, started_at
+        FROM banned_runs`,
     );
-    const cancelledIds = db.select({ runId: cancelled.runId }).from(cancelled);
+    const terminalHistory = db
+      .$with("banned_terminal_history", {})
+      .as(bulkCancellationHistorySql("banned_terminal_runs", completedAt));
+    const terminalRunIds = runIdsFrom("banned_terminal_runs");
     const lastThreadMeta = db.$with("banned_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
-        condition: inArray(activeAgentRuns.runId, cancelledIds),
+        condition: sql`${activeAgentRuns.runId} IN ${terminalRunIds}`,
         completedAt,
       }),
     );
-    const removedDiagnostics = db
-      .$with("banned_removed_diagnostics")
-      .as(
-        db
-          .delete(agentRunConnectorDiagnosticRegistrations)
-          .where(
-            inArray(
-              agentRunConnectorDiagnosticRegistrations.runId,
-              cancelledIds,
-            ),
-          )
-          .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-      );
+    const removedDiagnostics = db.$with("banned_removed_diagnostics").as(
+      db
+        .delete(agentRunConnectorDiagnosticRegistrations)
+        .where(
+          sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${terminalRunIds}`,
+        )
+        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
+    );
     const removedAccounts = db.$with("banned_removed_accounts").as(
       db
         .delete(modelProviderAccounts)
@@ -984,19 +1015,9 @@ export const cancelClerkBannedUserRuns$ = command(
           .where(bannedUserProviderCleanupCondition())
           .returning({ id: modelProviders.id }),
       );
-    const retainedSlots = db.$with("banned_retained_slots").as(
-      db
-        .update(activeAgentRuns)
-        .set(cancellationUpgradedSlotValues(cancelled))
-        .from(cancelled)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, cancelled.runId),
-            isNotNull(cancelled.startedAt),
-          ),
-        )
-        .returning({ runId: activeAgentRuns.runId }),
-    );
+    const retainedSlots = db
+      .$with("banned_retained_slots", {})
+      .as(bannedRetainedSlotsSql());
     // Subtract winning terminal/deleted rows in-statement so slot release consumes all cleanup.
     const released = db.$with("banned_released_slots").as(
       db.delete(activeAgentRuns).where(bannedSlotReleaseCondition()).returning({
@@ -1006,7 +1027,10 @@ export const cancelClerkBannedUserRuns$ = command(
     );
     const runs = await db
       .with(
+        runLocks,
         cancelled,
+        terminal,
+        terminalHistory,
         lastThreadMeta,
         removedDiagnostics,
         removedAccounts,
@@ -1015,7 +1039,7 @@ export const cancelClerkBannedUserRuns$ = command(
         released,
       )
       .select({
-        completion: cancelled._.selectedFields,
+        ...cancelled._.selectedFields,
         releasedOrgId: released.orgId,
       })
       .from(cancelled)
@@ -1029,17 +1053,6 @@ interface StaleRunTimeoutCandidate {
   readonly status: string;
   readonly chatThreadId: string | null;
 }
-
-type LockedTimeoutRun = Pick<
-  typeof agentRuns.$inferSelect,
-  | "status"
-  | "launchSnapshot"
-  | "orgId"
-  | "userId"
-  | "sandboxId"
-  | "runnerGroup"
-  | "chatThreadId"
->;
 
 export interface StaleRunTimeoutResult {
   readonly previousStatus: "pending" | "running";
@@ -1056,86 +1069,30 @@ type TimeoutTransactionResult =
   | { readonly kind: "skipped" }
   | { readonly kind: "committed"; readonly timeout: StaleRunTimeoutResult };
 
-const timeoutLockedRows = alias(agentRuns, "timeout_locked_run");
-const timeoutActiveRows = alias(activeAgentRuns, "timeout_locked_active");
-const timeoutTerminalRows = alias(agentRuns, "timeout_terminal_runs");
+const lockedTimeoutRunFields = {
+  ...activeTerminalRunFields,
+  lastHeartbeatAt: activeAgentRuns.lastHeartbeatAt,
+} as const;
 
-function timeoutRunLockQuery(runId: string) {
-  return new QueryBuilder()
-    .select({
-      id: agentRuns.id,
-      status: agentRuns.status,
-      launchSnapshot: agentRuns.launchSnapshot,
-      orgId: agentRuns.orgId,
-      userId: agentRuns.userId,
-      sandboxId: agentRuns.sandboxId,
-      runnerGroup: agentRuns.runnerGroup,
-      chatThreadId: agentRuns.chatThreadId,
-    })
-    .from(agentRuns)
-    .where(eq(agentRuns.id, runId))
-    .for("update", { of: agentRuns })
-    .limit(1);
-}
-
-function timeoutActiveLockQuery(
-  runId: string,
-  status: string,
+/** The candidate is re-decided from the locked active row: unchanged status
+ * and thread, and a heartbeat that is still stale after waiting for the lock. */
+function timeoutTerminalRunsSql(
+  run: StaleRunTimeoutCandidate,
   expectedChatThreadId: string | null,
-) {
-  const query = new QueryBuilder();
-  return query
-    .select({
-      runId: activeAgentRuns.runId,
-      lastHeartbeatAt: activeAgentRuns.lastHeartbeatAt,
-    })
-    .from(activeAgentRuns)
-    .where(
-      and(
-        eq(activeAgentRuns.runId, runId),
-        exists(
-          query
-            .select({ id: sql`${timeoutLockedRows.id}`.mapWith(agentRuns.id) })
-            .from(sql`timeout_locked_run`)
-            .where(
-              and(
-                eq(timeoutLockedRows.status, status),
-                inArray(timeoutLockedRows.status, ["pending", "running"]),
-                expectedChatThreadId === null
-                  ? isNull(timeoutLockedRows.chatThreadId)
-                  : eq(timeoutLockedRows.chatThreadId, expectedChatThreadId),
-              ),
-            ),
-        ),
-      ),
-    )
-    .for("update", { of: activeAgentRuns });
-}
-
-function timeoutTransitionCondition(cutoff: Date) {
-  // Both original locks precede the decision. Test the heartbeat returned by
-  // its lock, so a refresh that committed while we waited prevents all writes.
-  return and(
-    eq(agentRuns.id, timeoutLockedRows.id),
-    exists(
-      new QueryBuilder()
-        .select({
-          id: sql`${timeoutActiveRows.runId}`.mapWith(activeAgentRuns.runId),
-        })
-        .from(sql`timeout_locked_active`)
-        .where(lt(timeoutActiveRows.lastHeartbeatAt, cutoff)),
-    ),
-  );
+  cutoff: Date,
+): SQL {
+  return sql`SELECT run_id AS id, org_id, user_id, model_provider_id
+    FROM timeout_locked_run
+    WHERE status = ${run.status}
+      AND status IN ('pending', 'running')
+      AND chat_thread_id IS NOT DISTINCT FROM ${expectedChatThreadId}::uuid
+      AND last_heartbeat_at < ${sql.param(cutoff, activeAgentRuns.lastHeartbeatAt)}`;
 }
 
 function timeoutAccountCleanupCondition() {
-  const query = new QueryBuilder();
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
-    gte(
-      query.select({ count: count() }).from(sql`timeout_removed_diagnostics`),
-      0,
-    ),
+    barrier("timeout_removed_diagnostics"),
     sql`EXISTS (
       SELECT 1 FROM timeout_terminal_runs
       WHERE timeout_terminal_runs.model_provider_id = ${modelProviderAccounts.id}
@@ -1169,29 +1126,16 @@ function timeoutProviderCleanupCondition() {
 }
 
 function timeoutSlotReleaseCondition() {
-  const query = new QueryBuilder();
-  return and(
-    inArray(
-      activeAgentRuns.runId,
-      query
-        .select({ id: sql`${timeoutTerminalRows.id}`.mapWith(agentRuns.id) })
-        .from(sql`timeout_terminal_runs`),
-    ),
-    gte(
-      query.select({ count: count() }).from(sql`timeout_removed_diagnostics`),
-      0,
-    ),
-    gte(
-      query.select({ count: count() }).from(sql`timeout_removed_providers`),
-      0,
-    ),
-  );
+  return sqlConditions([
+    sql`${activeAgentRuns.runId} IN ${runIdsFrom("timeout_terminal_runs")}`,
+    barrier("timeout_removed_diagnostics"),
+    barrier("timeout_removed_providers"),
+  ]);
 }
 
-type TimeoutStatementRow = LockedTimeoutRun & {
-  readonly id: string;
-  readonly lastHeartbeatAt: Date | null;
-  readonly completion: RunCompletionMetadata | null;
+type TimeoutStatementRow = ActiveTerminalRun & {
+  readonly lastHeartbeatAt: Date;
+  readonly terminalRunId: string | null;
   readonly releasedOrgId: string | null;
 };
 
@@ -1210,12 +1154,11 @@ function timeoutStatementResult(
   if (
     row.status !== run.status ||
     (row.status !== "pending" && row.status !== "running") ||
-    row.lastHeartbeatAt === null ||
     row.lastHeartbeatAt >= cutoff
   ) {
     return { kind: "skipped" };
   }
-  if (row.completion === null) {
+  if (row.terminalRunId === null) {
     throw new Error("Locked stale run lost its timeout transition");
   }
   return {
@@ -1230,24 +1173,12 @@ function timeoutStatementResult(
       releasedSlots:
         row.releasedOrgId === null
           ? []
-          : [{ runId: row.id, orgId: row.releasedOrgId }],
+          : [{ runId: row.runId, orgId: row.releasedOrgId }],
     },
   };
 }
 
-const timeoutTerminalFields = {
-  ...runCompletionFields,
-  modelProviderId: agentRuns.modelProviderId,
-} as const;
-
-function timeoutTerminalValues(completedAt: Date) {
-  return {
-    status: "timeout" as const,
-    runnerCancellationMode: "hard" as const,
-    completedAt,
-    failureReason: "unknown",
-  };
-}
+const TIMEOUT_FAILURE_REASON = "unknown";
 
 export const commitStaleRunTimeout$ = command(
   async (
@@ -1258,31 +1189,49 @@ export const commitStaleRunTimeout$ = command(
   ): Promise<StaleRunTimeoutResult | undefined> => {
     const db = set(writeDb$);
     let expectedChatThreadId = run.chatThreadId;
+    const scope = sql`${activeAgentRuns.runId} = ${run.id}`;
     while (true) {
       signal.throwIfAborted();
       const completedAt = nowDate();
+      const runLock = db
+        .$with("timeout_run_lock", {})
+        .as(agentRunLocksSql(scope));
       const locked = db
         .$with("timeout_locked_run")
-        .as(timeoutRunLockQuery(run.id));
-      const active = db
-        .$with("timeout_locked_active")
-        .as(timeoutActiveLockQuery(run.id, run.status, expectedChatThreadId));
-      const terminal = db.$with("timeout_terminal_runs").as(
-        db
-          .update(agentRuns)
-          .set(timeoutTerminalValues(completedAt))
-          .from(locked)
-          .where(timeoutTransitionCondition(cutoff))
-          .returning({ ...timeoutTerminalFields }),
+        .as(
+          new QueryBuilder()
+            .select(lockedTimeoutRunFields)
+            .from(activeAgentRuns)
+            .where(lockedActiveScope(scope, "timeout_run_lock"))
+            .for("update"),
+        );
+      const terminal = db
+        .$with("timeout_terminal_runs", {
+          id: sql`id`.mapWith(activeAgentRuns.runId).as("id"),
+        })
+        .as(timeoutTerminalRunsSql(run, expectedChatThreadId, cutoff));
+      const terminalHistory = db.$with("timeout_terminal_history", {}).as(
+        agentRunHistorySql(
+          {
+            status: sql.param("timeout", agentRuns.status),
+            runnerCancellationMode: sql.param(
+              "hard",
+              agentRuns.runnerCancellationMode,
+            ),
+            completedAt: sql.param(completedAt, agentRuns.completedAt),
+            failureReason: sql.param(
+              TIMEOUT_FAILURE_REASON,
+              agentRuns.failureReason,
+            ),
+          },
+          "timeout_terminal_runs",
+        ),
       );
       const diagnostics = db.$with("timeout_removed_diagnostics").as(
         db
           .delete(agentRunConnectorDiagnosticRegistrations)
           .where(
-            inArray(
-              agentRunConnectorDiagnosticRegistrations.runId,
-              db.select({ id: terminal.runId }).from(terminal),
-            ),
+            sql`${agentRunConnectorDiagnosticRegistrations.runId} IN ${runIdsFrom("timeout_terminal_runs")}`,
           )
           .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
       );
@@ -1314,33 +1263,31 @@ export const commitStaleRunTimeout$ = command(
       );
       const [row] = await db
         .with(
+          runLock,
           locked,
-          active,
           terminal,
+          terminalHistory,
           diagnostics,
           accounts,
           providers,
           released,
         )
         .select({
-          id: locked.id,
-          status: locked.status,
-          launchSnapshot: locked.launchSnapshot,
-          orgId: locked.orgId,
-          userId: locked.userId,
-          sandboxId: locked.sandboxId,
-          runnerGroup: locked.runnerGroup,
-          chatThreadId: locked.chatThreadId,
-          lastHeartbeatAt: active.lastHeartbeatAt,
-          completion: terminal._.selectedFields,
+          ...locked._.selectedFields,
+          terminalRunId: terminal.id,
           releasedOrgId: released.orgId,
         })
         .from(locked)
-        .leftJoin(active, eq(active.runId, locked.id))
-        .leftJoin(terminal, eq(terminal.runId, locked.id))
-        .leftJoin(released, eq(released.runId, locked.id));
+        .leftJoin(terminal, eq(terminal.id, locked.runId))
+        .leftJoin(released, eq(released.runId, locked.runId));
       signal.throwIfAborted();
-      recordCommittedRunTransition(row?.completion, "timeout", completedAt);
+      if (row?.terminalRunId) {
+        recordCommittedRunTransition(
+          runCompletionMetadata(row, TIMEOUT_FAILURE_REASON),
+          "timeout",
+          completedAt,
+        );
+      }
       const result = timeoutStatementResult(
         row,
         run,
