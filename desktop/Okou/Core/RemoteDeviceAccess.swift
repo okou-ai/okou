@@ -50,7 +50,7 @@ public enum RemoteDeviceAccessOption: String, CaseIterable, Equatable, Hashable,
 
 public enum RemoteDeviceAccessPhase: Equatable, Sendable {
   case off
-  case timed(expiresAt: Date, remaining: TimeInterval)
+  case timed(expiresAt: Date, remaining: TimeInterval, label: String)
   case always
 
   public var isOpen: Bool {
@@ -109,8 +109,8 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     guard accessAllowed else { return .off }
     guard let expiresAt = accessExpiresAt else { return .always }
     let remaining = expiresAt.timeIntervalSince(now)
-    guard remaining > 0 else { return .off }
-    return .timed(expiresAt: expiresAt, remaining: remaining)
+    guard let label = Self.formatRemaining(remaining) else { return .off }
+    return .timed(expiresAt: expiresAt, remaining: remaining, label: label)
   }
 
   /// Formats a positive remaining duration into calm adaptive units:
@@ -132,8 +132,8 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   }
 
   public func menuBarTitle(at now: Date = Date()) -> String? {
-    guard case .timed(_, let remaining) = phase(at: now) else { return nil }
-    return Self.formatRemaining(remaining)
+    guard case .timed(_, _, let label) = phase(at: now) else { return nil }
+    return label
   }
 
   public func menuItemTitle(at now: Date = Date()) -> String {
@@ -142,14 +142,14 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       return "Access off"
     case .always:
       return "Access allowed · Always"
-    case .timed(_, let remaining):
-      return "Access allowed · \(Self.formatRemaining(remaining) ?? "<1m")"
+    case .timed(_, _, let label):
+      return "Access allowed · \(label)"
     }
   }
 
   /// Delay until the next visible countdown transition or expiry, avoiding 1-second polling.
   public func nextRefreshDelay(at now: Date = Date()) -> TimeInterval? {
-    guard case .timed(_, let remaining) = phase(at: now) else { return nil }
+    guard case .timed(_, let remaining, _) = phase(at: now) else { return nil }
     if remaining < 60 {
       return max(0.1, remaining + 0.1)
     }

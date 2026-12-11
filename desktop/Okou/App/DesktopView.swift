@@ -279,10 +279,10 @@ struct DesktopView: View {
           .frame(width: 7, height: 7)
         Group {
           switch phase {
-          case .timed(_, let remaining):
+          case .timed(_, _, let label):
             HStack(spacing: 0) {
               Text("Access allowed · ").foregroundStyle(foreground)
-              Text(RemoteDeviceAccessState.formatRemaining(remaining) ?? "<1m")
+              Text(label)
                 .foregroundStyle(accent)
             }
           case .always:

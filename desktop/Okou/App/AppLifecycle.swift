@@ -390,8 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       button.imagePosition = .imageOnly
       button.attributedTitle = NSAttributedString(string: "")
       button.toolTip = "Okou · Access allowed (Always)"
-    case .timed(_, let remaining):
-      let label = RemoteDeviceAccessState.formatRemaining(remaining) ?? "<1m"
+    case .timed(_, _, let label):
       button.image = orangeTrayImage ?? defaultTrayImage
       button.imagePosition = .imageLeading
       button.attributedTitle = NSAttributedString(
@@ -414,7 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       let accessItem = item(access.menuItemTitle(at: model.accessNow))
       let submenu = NSMenu()
       submenu.autoenablesItems = false
-      if case .timed(let expiresAt, _) = phase {
+      if case .timed(let expiresAt, _, _) = phase {
         submenu.addItem(item("Until \(Self.formatClockTime(expiresAt))", enabled: false))
         submenu.addItem(.separator())
       }

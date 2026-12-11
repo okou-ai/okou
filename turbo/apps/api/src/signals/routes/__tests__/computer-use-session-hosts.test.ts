@@ -5,6 +5,7 @@ import {
   computerUseSessionHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   computerUseAccessChangedEvent,
   computerUseAccessRevokedEvent,
@@ -25,6 +26,7 @@ import { mockEnv } from "../../../lib/env";
 import { mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
+import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { computerUseRoutes } from "../computer-use";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -1620,5 +1622,27 @@ describe("Native Computer Use session authentication", () => {
         topic: computerUseAccessRevokedEvent,
       }),
     ).toBe(1);
+
+    const threads = setupApp({ context, routes: chatThreadCreateRoutes })(
+      chatThreadsContract,
+    );
+    const thread = await accept(
+      threads.create({ headers: sessionHeaders, body: { model: null } }),
+      [201],
+    );
+    await accept(
+      remoteDevices.approve({
+        headers: sessionHeaders,
+        params: { threadId: thread.body.id },
+        body: { deviceId: device.id },
+      }),
+      [200],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(5);
   });
 });
