@@ -74,7 +74,10 @@ finally:
         port: None,
         methods: vec!["GET".into()],
         path_prefixes: vec!["/v1/usage".into()],
-        inject_headers: BTreeMap::from([("Authorization".into(), "Bearer fixture".into())]),
+        inject_headers: BTreeMap::from([(
+            "Authorization".into(),
+            Zeroizing::new("Bearer fixture".into()),
+        )]),
         strip_headers: vec!["x-old-token".into()],
     }];
     owner

@@ -62,6 +62,16 @@ const expectedBindings = [
     };
   }),
   {
+    rustModulePath: ["runners", "ephemeral_tasks"],
+    rustTypeName: "Request",
+    direction: "request",
+  },
+  {
+    rustModulePath: ["runners", "ephemeral_tasks"],
+    rustTypeName: "Response",
+    direction: "response",
+  },
+  {
     rustModulePath: ["runners", "vnc"],
     rustTypeName: "InvalidateNotification",
     direction: "response",
@@ -317,6 +327,19 @@ function compareBindingName(
 }
 
 describe("Rust type bindings", () => {
+  it("renders private ephemeral inputs and a numeric HTTP observation status", () => {
+    const source = renderRustTypes(rustTypeBindings);
+    const module = source
+      .split("pub mod ephemeral_tasks {")[1]
+      ?.split("pub mod runs {")[0];
+    expect(module).toMatch(
+      /#\[derive\(serde::Deserialize\)\]\s*#\[serde\(rename_all = "camelCase", deny_unknown_fields\)\]\s*pub struct RequestEgressRule \{/,
+    );
+    expect(module).toContain("crate::SecretUtf8Text<8192>");
+    expect(module).toContain("pub status: Option<u64>");
+    expect(module).toContain("pub status: ResponseStatus");
+  });
+
   it("renders private SSH and VNC handoffs without aggregate debug, clone or tagged value buffering", () => {
     const source = renderRustTypes(rustTypeBindings);
     expect(source).toContain("pub enum ResolveResponse {");

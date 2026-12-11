@@ -67,6 +67,16 @@ previous process's custody: generation mismatch, expired history, connection los
 or a missing route never authorizes blind reassignment.
 Caller disconnect and Caddy restart do not cancel accepted execution.
 
+## Ephemeral Sandbox Tasks
+
+The authenticated `POST /runners/<runnerId>/control/ephemeral-tasks` endpoint
+uses `X-Okou-Runner-Heartbeat-Generation` to target the current Runner process. Each
+accepted task owns a disposable VM. A disconnected caller triggers teardown.
+
+Set `sandbox.max_concurrent_ephemeral` in `runner.yaml` to cap simultaneous
+tasks. The default is two, and zero disables admission. Tasks also reserve from
+the shared Runner resource budget while leaving capacity for a foreground Run.
+
 ## Configure Host I/O Capacity
 
 Host-local overrides live in `/etc/vm0-runner/host.env`. The file is parsed by

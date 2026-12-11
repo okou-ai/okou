@@ -3,6 +3,50 @@ use runner_lifecycle::idle_pool::{
     IdlePool, IdlePoolConfig, ParkResult, test_support::ParkedIdleCandidateBuilder,
 };
 use runner_lifecycle::resource_budget::ResourceBudget;
+
+#[tokio::test]
+async fn ephemeral_orphans_hold_budget_and_slot_until_conclusive_absence() {
+    let fixture = OrphanReapFixture::new();
+    let slots = Arc::new(tokio::sync::Semaphore::new(1));
+    let budget = Arc::new(ResourceBudget::new(8, 8192, 1.0, 2));
+    let mut ephemeral = OrphanedEphemeralSandboxes::default();
+    for mode in [OrphanReapMode::ConfirmAbsent, OrphanReapMode::ShutdownFinal] {
+        ephemeral.insert(
+            EphemeralLease {
+                sandbox_id: SandboxId::new_v4(),
+                task_id: Uuid::new_v4(),
+                _budget: ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap(),
+                _slot: slots.clone().try_acquire_owned().unwrap(),
+            },
+            None,
+        );
+        if mode == OrphanReapMode::ConfirmAbsent {
+            ephemeral.observe_processes(&[], true, 2);
+            ephemeral.observe_processes(&[], false, 2);
+            assert!(ephemeral.may_have_live_vms());
+            assert_eq!(slots.available_permits(), 0);
+            assert_eq!(budget.allocated(), (2, 4096, 1));
+        }
+        let discovery = OrphanReapProcessDiscovery {
+            firecrackers: Arc::new(Vec::new()),
+            proc_scan_complete: true,
+            incomplete_for_current_runner: false,
+        };
+        reap_orphaned_active_runs_inner(
+            &fixture.orphans,
+            &fixture.idle_pool,
+            &fixture.status,
+            mode,
+            Some(&discovery),
+            Some(&mut ephemeral),
+        )
+        .await;
+        assert!(ephemeral.is_empty());
+        assert_eq!(slots.available_permits(), 1);
+        assert_eq!(budget.allocated(), (0, 0, 0));
+    }
+}
+
 struct OrphanReapFixture {
     _dir: tempfile::TempDir,
     status_path: std::path::PathBuf,
@@ -98,6 +142,7 @@ impl OrphanReapFixture {
             &self.status,
             records,
             mode,
+            None,
             None,
         )
         .await;

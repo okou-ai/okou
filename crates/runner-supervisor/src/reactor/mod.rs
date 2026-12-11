@@ -50,6 +50,7 @@ use crate::idle_pool::ParkingGate;
 #[cfg(test)]
 use crate::idle_pool::{IdlePool, IdlePoolConfig};
 use crate::ingress::dispatch;
+use crate::ingress::ephemeral_tasks as ephemeral_intake;
 use crate::kmsg_log;
 use crate::lifecycle::{LifecycleController, RunnerMode};
 use crate::network_log_drain::DrainableLineReaderExit;
@@ -72,6 +73,7 @@ use runner_provider::{JobProvider, RunCancellationRegistry};
 use runner_types::ids::RunId;
 
 mod acceptance_tasks;
+mod ephemeral_tasks;
 pub mod error;
 mod factory_lifecycle;
 mod finalizing_activation;
@@ -94,8 +96,9 @@ use crate::heartbeat::{HEARTBEAT_PERIOD, HeartbeatContext, HeartbeatContextInit}
 use crate::idle_lifecycle::{IdleDestroyTracker, SharedIdlePool, drain_idle_pool};
 #[cfg(test)]
 use crate::orphan_reap::OrphanReapProcessDiscovery;
-use crate::orphan_reap::{OrphanReapMode, OrphanedActiveRuns};
+use crate::orphan_reap::{OrphanReapMode, OrphanedActiveRuns, OrphanedEphemeralSandboxes};
 use acceptance_tasks::AcceptanceTasks;
+use ephemeral_tasks::EphemeralTasks;
 use factory_lifecycle::{shutdown_factory_instances, shutdown_runtime};
 use heartbeat::heartbeat_profiles;
 use home_cache_observation::HomeCacheObservationEvent;
@@ -289,6 +292,7 @@ pub struct CapacityPolicy {
     pub min_vcpu: u32,
     pub min_memory_mb: u32,
     pub max_idle: usize,
+    pub max_concurrent_ephemeral: u16,
     pub device_rate_limits: Option<sandbox::DeviceRateLimits>,
 }
 
@@ -344,6 +348,7 @@ impl OrphanReapState {
                 &shared.idle_pool,
                 &shared.status,
                 OrphanReapMode::Immediate,
+                None,
             )
             .await;
         }
@@ -355,18 +360,16 @@ impl OrphanReapState {
         idle_pool: &SharedIdlePool,
         status: &StatusTracker,
         mode: OrphanReapMode,
+        ephemeral: Option<&mut OrphanedEphemeralSandboxes>,
     ) {
         #[cfg(test)]
-        crate::orphan_reap::reap_orphaned_active_runs_with_discovery(
-            orphans,
-            idle_pool,
-            status,
-            mode,
-            self.process_discovery.as_ref(),
+        let discovery = self.process_discovery.as_ref();
+        #[cfg(not(test))]
+        let discovery = None;
+        crate::orphan_reap::reap_orphaned_active_runs_inner(
+            orphans, idle_pool, status, mode, discovery, ephemeral,
         )
         .await;
-        #[cfg(not(test))]
-        crate::orphan_reap::reap_orphaned_active_runs(orphans, idle_pool, status, mode).await;
     }
 }
 
@@ -994,9 +997,11 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
         mut heartbeat,
         acceptance_slots,
         mut dispatch_rx,
+        mut ephemeral_rx,
     } = started;
 
     let mut jobs: JoinSet<JobResult> = JoinSet::new();
+    let mut ephemeral = EphemeralTasks::new(&runner, &capacity);
 
     if startup_mode == RunnerMode::Running {
         info!(
@@ -1205,7 +1210,11 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                         .start_if_needed(&idle_destroy_tracker, &shared.idle_pool, &shared.status)
                         .await;
                 }
-                if soft_drain.batch_completed() && jobs.is_empty() && acceptance_tasks.is_empty() {
+                if soft_drain.batch_completed()
+                    && jobs.is_empty()
+                    && acceptance_tasks.is_empty()
+                    && ephemeral.is_empty()
+                {
                     // Watch updates can coalesce a resume and renewed drain.
                     // Recheck inventory under the same exclusive access that
                     // commits natural stop so a prior batch cannot skip it.
@@ -1253,7 +1262,10 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
         }
 
         // Spawn background restart task when timer fires
-        mitm_recovery.maybe_start(&mut mitm, &mut mitm_crash_rx);
+        let proxy_can_restart = ephemeral.proxy_can_restart();
+        if proxy_can_restart {
+            mitm_recovery.maybe_start(&mut mitm, &mut mitm_crash_rx);
+        }
 
         let can_discover = if local_source.is_some() && matches!(mode, RunnerMode::Running) {
             capacity
@@ -1268,13 +1280,24 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
             test_hooks.test_observer.notify_budget_exhausted_reactor();
         }
         let can_discover = can_discover && acceptance_tasks.has_capacity();
-        let mitm_retry_deadline = mitm_recovery.retry_deadline();
+        let mitm_retry_deadline = if proxy_can_restart {
+            mitm_recovery.retry_deadline()
+        } else {
+            None
+        };
         let heartbeat_sending = heartbeat.is_sending();
         let heartbeat_retry_deadline = heartbeat.retry_deadline().map(Into::into);
         tokio::select! {
             Some(work) = dispatch_rx.recv(), if !acceptance_tasks.is_preparing() => {
                 acceptance_tasks.submit_supplied(work, &runner.profiles, &factories);
             }
+            Some(work) = ephemeral_rx.recv() => {
+                let control = EphemeralTasks::control_for_admission(
+                    &mitm, &mitm_recovery, !mitm_crash_rx.is_empty(),
+                );
+                ephemeral.admit(work, *mode_rx.borrow(), control, &runner, &capacity, &factories);
+            }
+            () = ephemeral.join_one(), if !ephemeral.is_empty() => {}
             result = soft_drain.join(), if soft_drain.is_in_flight() => {
                 if let Err(error) = soft_drain.complete(result, &lifecycle) {
                     warn!(%error, "idle drain cleanup producer lost");
@@ -1527,17 +1550,22 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                 mitm.request_usage_flush();
             }
             // Reconcile active runs left visible after an outer job-task panic.
-            _ = orphan_reap_tick.tick(), if !orphaned_active_runs.is_empty() => {
+            _ = orphan_reap_tick.tick(),
+                if !orphaned_active_runs.is_empty() || !ephemeral.orphans.is_empty() =>
+            {
                 orphan_reap.reap(
                     &orphaned_active_runs,
                     &shared.idle_pool,
                     &shared.status,
                     OrphanReapMode::ConfirmAbsent,
+                    Some(&mut ephemeral.orphans),
                 ).await;
+                ephemeral.reconcile_ready(&factories);
             }
             // Mitmproxy crash detection
             Some(()) = mitm_crash_rx.recv() => {
                 handle_mitm_crash(&mut mitm_recovery);
+                ephemeral.cancel_active();
             }
             // Mitmproxy restart result (background task)
             result = mitm_recovery.wait(&mut mitm) => {
@@ -1624,6 +1652,13 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
     // outcomes still enter the existing activation/executor ownership path.
     drop(discover_fut);
     dispatch::reject_queued(dispatch_rx).await;
+    ephemeral_intake::reject_queued(ephemeral_rx).await;
+    ephemeral.cancel_active();
+    if !ephemeral.is_empty() {
+        let phase = teardown.phase_start("ephemeral_tasks_drain");
+        ephemeral.drain().await;
+        teardown.phase_complete("ephemeral_tasks_drain", phase);
+    }
     teardown.event("drop_discover_fut");
     home_cache_observation.stop_watching();
     let phase = teardown.phase_start("acceptance_drain");
@@ -1715,12 +1750,22 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
     if remaining > 0 {
         info!(remaining, "waiting for running jobs to finish");
         while !jobs.is_empty() {
-            mitm_recovery.maybe_start(&mut mitm, &mut mitm_crash_rx);
-            let mitm_retry_deadline = mitm_recovery.retry_deadline();
+            let mitm_retry_deadline = if ephemeral.proxy_can_restart() {
+                mitm_recovery.maybe_start(&mut mitm, &mut mitm_crash_rx);
+                mitm_recovery.retry_deadline()
+            } else {
+                None
+            };
 
             tokio::select! {
                 result = jobs.join_next() => {
                     orphan_reap.finish_joined_job(result, &orphaned_active_runs, &shared).await;
+                }
+                _ = orphan_reap_tick.tick(), if ephemeral.orphans.may_have_live_vms() => {
+                    orphan_reap.reap(
+                        &orphaned_active_runs, &shared.idle_pool, &shared.status,
+                        OrphanReapMode::ConfirmAbsent, Some(&mut ephemeral.orphans),
+                    ).await;
                 }
                 Some(()) = usage_flush_rx.recv() => {
                     #[cfg(test)]
@@ -1749,7 +1794,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
         cache.drain_checkout_handoffs().await;
         teardown.phase_complete("home_checkout_handoffs_drain", phase);
     }
-    if !orphaned_active_runs.is_empty() {
+    if !orphaned_active_runs.is_empty() || !ephemeral.orphans.is_empty() {
         let phase = teardown.phase_start("orphan_reap_shutdown_final");
         orphan_reap
             .reap(
@@ -1757,6 +1802,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                 &shared.idle_pool,
                 &shared.status,
                 OrphanReapMode::ShutdownFinal,
+                Some(&mut ephemeral.orphans),
             )
             .await;
         teardown.phase_complete("orphan_reap_shutdown_final", phase);
@@ -1796,6 +1842,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
     if let Some(ingress) = ingress {
         ingress.shutdown().await;
     }
+    ephemeral.destroy_shutdown_orphans(&factories).await;
 
     info!("shutting down factories");
     let phase = teardown.phase_start("shutdown_factory_instances");

@@ -4403,6 +4403,7 @@ dependencies = [
  "tracing-subscriber",
  "tracing-test-support",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -4612,6 +4613,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "guest-contracts",
+ "guest-control-proto",
  "hex",
  "http-body-util",
  "httpmock",
@@ -7101,6 +7103,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

@@ -1368,6 +1368,7 @@ async fn idle_pool_config_round_trip() {
             max_concurrent: 4,
             concurrency_factor: 1.5,
             max_idle: 10,
+            max_concurrent_ephemeral: 3,
         },
         server: None,
     };

@@ -29,6 +29,7 @@ tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
 uuid = { workspace = true, features = ["serde", "std", "v4"] }
+zeroize = { workspace = true, features = ["alloc", "serde"] }
 
 [dev-dependencies]
 runner-host = { workspace = true, features = ["test-support"] }
