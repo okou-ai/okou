@@ -6,7 +6,6 @@ import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artif
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
 import { array, object, string } from "zod";
@@ -33,7 +32,6 @@ import {
   mockSlackIdentityLookup,
 } from "./helpers/api-bdd-integrations";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
@@ -895,13 +893,6 @@ describe("Slack artifact channel sharing", () => {
     if (!viewerOrgId) {
       throw new Error("Expected the viewer workspace");
     }
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...viewer, orgId: viewerOrgId },
-      {
-        [FeatureSwitchKey.ArtifactLibrary]: true,
-      },
-    );
     await w.postLink(file.url);
     await w.click("artifact_share_channel");
     const created = await accept(

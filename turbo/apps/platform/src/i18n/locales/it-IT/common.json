@@ -479,21 +479,6 @@
       "emptyDescription": "Gli artefatti appariranno qui quando saranno disponibili.",
       "emptyTitle": "Nessun artefatto trovato",
       "error": "Impossibile caricare gli artefatti.",
-      "filters": {
-        "avatar": "Avatar",
-        "avatarAria": "Mostra artefatti avatar",
-        "file": "File",
-        "fileAria": "Mostra gli artefatti del file",
-        "image": "Immagini",
-        "imageAria": "Mostra artefatti dell'immagine",
-        "label": "Filtri di tipo artefatto",
-        "presentation": "Presentazioni",
-        "presentationAria": "Mostra gli artefatti della presentazione",
-        "sharedConversation": "Conversazioni condivise",
-        "sharedConversationAria": "Mostra gli artefatti delle conversazioni condivise",
-        "website": "Siti web",
-        "websiteAria": "Mostra gli artefatti del sito web"
-      },
       "kindIcon": "{{kind}} artefatto",
       "loading": "Caricamento degli artefatti"
     },

@@ -1,29 +1,10 @@
-import type { UIEvent as ReactUIEvent } from "react";
-import type { ArtifactCatalogKind } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { ChevronRight, MessagesSquare } from "lucide-react";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
+import { useSet } from "ccstate-react";
 import { surfaceVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
-import {
-  artifactCatalogSidebar,
-  artifactLibraryEnabled$,
-} from "../../signals/artifacts-page/artifact-catalog-instance.ts";
-import {
-  artifactCatalog$,
-  loadMoreArtifactCatalog$,
-  openArtifact$,
-  scrollArtifactCardIntoViewRef$,
-  selectedArtifactCatalogKind$,
-  setArtifactCatalogKind$,
-} from "../../signals/artifacts-page/artifact-catalog-signals.ts";
+import { scrollArtifactCardIntoViewRef$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import type { CatalogArtifact } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
-import { ArtifactCatalogSidebar } from "./artifact-catalog-sidebar.tsx";
 import { ArtifactLibraryPage } from "./artifact-library-page.tsx";
-import { detach, Reason } from "../../signals/utils.ts";
 import { emptyArtifactImg } from "../okou-page/platform-assets.ts";
 import {
   ArtifactCatalogCover,
@@ -32,25 +13,11 @@ import {
   useArtifactKindLabel,
   type ArtifactCatalogAppearance,
 } from "./artifact-catalog-cover.tsx";
-import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts";
-import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
-// Distance from the bottom of the scroll container at which the next page is
-// requested. The signal layer deduplicates repeated requests for one cursor.
-const ARTIFACT_AUTO_LOAD_VIEWPORT_COUNT = 2;
 const ARTIFACT_GRID_CLASS_NAME =
   "grid grid-cols-[repeat(auto-fit,minmax(min(100%,292px),1fr))] gap-3";
 const ARTIFACT_GALLERY_CLASS_NAME =
   "grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-6 gap-y-8";
-
-const ARTIFACT_KIND_OPTIONS: readonly ArtifactCatalogKind[] = [
-  "presentation",
-  "hosted-site",
-  "image",
-  "avatar",
-  "shared-thread",
-  "file",
-];
 
 function ArtifactCatalogCard({
   artifact,
@@ -116,67 +83,6 @@ function ArtifactCatalogCard({
         )}
       </span>
     </button>
-  );
-}
-
-function ArtifactSharedConversationList({
-  artifacts,
-  scrollToArtifactId,
-}: {
-  readonly artifacts: readonly CatalogArtifact[];
-  readonly scrollToArtifactId: string | null;
-}) {
-  const { t } = useTranslation();
-  const scrollArtifactCardIntoViewRef = useSet(scrollArtifactCardIntoViewRef$);
-  return (
-    <ul
-      className={surfaceVariants({
-        className: "divide-y divide-border overflow-hidden",
-      })}
-    >
-      {artifacts.map((artifact) => {
-        if (!artifact.sharedThreadId) {
-          throw new Error(
-            `Shared conversation artifact ${artifact.id} is missing its shared thread`,
-          );
-        }
-        const href = `/share/threads/${encodeURIComponent(artifact.sharedThreadId)}`;
-        return (
-          <li key={artifact.id} className="flex items-center">
-            <a
-              ref={
-                artifact.id === scrollToArtifactId
-                  ? scrollArtifactCardIntoViewRef
-                  : undefined
-              }
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-artifact-id={artifact.id}
-              aria-label={t(
-                ($) => {
-                  return $.artifacts.catalog.cardPreview;
-                },
-                { title: artifact.title },
-              )}
-              className="group flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground transition-colors group-hover:text-foreground">
-                <MessagesSquare size={16} aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                {artifact.title}
-              </span>
-              <ChevronRight
-                size={16}
-                aria-hidden
-                className="shrink-0 transition-colors group-hover:text-foreground"
-              />
-            </a>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -320,210 +226,10 @@ export function ArtifactCatalogEmpty() {
   );
 }
 
-function ArtifactCatalogKindFilter({
-  selectedKind,
-  onKindChange,
-}: {
-  readonly selectedKind: ArtifactCatalogKind | null;
-  readonly onKindChange: (value: ArtifactCatalogKind | null) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      className="flex flex-wrap items-center gap-1.5"
-      aria-label={t(($) => {
-        return $.artifacts.catalog.filters.label;
-      })}
-    >
-      {ARTIFACT_KIND_OPTIONS.map((kind) => {
-        const selected = kind === selectedKind;
-        const label =
-          kind === "presentation"
-            ? t(($) => {
-                return $.artifacts.catalog.filters.presentation;
-              })
-            : kind === "hosted-site"
-              ? t(($) => {
-                  return $.artifacts.catalog.filters.website;
-                })
-              : kind === "image"
-                ? t(($) => {
-                    return $.artifacts.catalog.filters.image;
-                  })
-                : kind === "avatar"
-                  ? t(($) => {
-                      return $.artifacts.catalog.filters.avatar;
-                    })
-                  : kind === "shared-thread"
-                    ? t(($) => {
-                        return $.artifacts.catalog.filters.sharedConversation;
-                      })
-                    : t(($) => {
-                        return $.artifacts.catalog.filters.file;
-                      });
-        const ariaLabel =
-          kind === "presentation"
-            ? t(($) => {
-                return $.artifacts.catalog.filters.presentationAria;
-              })
-            : kind === "hosted-site"
-              ? t(($) => {
-                  return $.artifacts.catalog.filters.websiteAria;
-                })
-              : kind === "image"
-                ? t(($) => {
-                    return $.artifacts.catalog.filters.imageAria;
-                  })
-                : kind === "avatar"
-                  ? t(($) => {
-                      return $.artifacts.catalog.filters.avatarAria;
-                    })
-                  : kind === "shared-thread"
-                    ? t(($) => {
-                        return $.artifacts.catalog.filters
-                          .sharedConversationAria;
-                      })
-                    : t(($) => {
-                        return $.artifacts.catalog.filters.fileAria;
-                      });
-        return (
-          <button
-            key={kind}
-            type="button"
-            aria-label={ariaLabel}
-            aria-pressed={selected}
-            onClick={() => {
-              onKindChange(kind);
-            }}
-            className={cn(
-              "inline-flex h-7 shrink-0 items-center rounded-md border border-border px-2.5 text-sm font-medium leading-none transition-colors",
-              selected
-                ? "bg-muted text-foreground"
-                : "bg-background text-muted-foreground hover:bg-state-hover hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function ArtifactCatalogPage({
   scrollToArtifactId,
 }: {
   readonly scrollToArtifactId: string | null;
 }) {
-  const libraryEnabled = useLastResolved(artifactLibraryEnabled$);
-  return libraryEnabled ? (
-    <ArtifactLibraryPage scrollTargetId={scrollToArtifactId} />
-  ) : (
-    <LegacyArtifactCatalogPage scrollToArtifactId={scrollToArtifactId} />
-  );
-}
-
-function LegacyArtifactCatalogPage({
-  scrollToArtifactId,
-}: {
-  readonly scrollToArtifactId: string | null;
-}) {
-  const { t } = useTranslation();
-  const viewportRef = useSet(artifactCatalogViewportRef$);
-  const sidebarOpen = useGet(artifactCatalogSidebar.open$);
-  const selectedKind = useGet(selectedArtifactCatalogKind$);
-  const setKind = useSet(setArtifactCatalogKind$);
-  const openArtifact = useSet(openArtifact$);
-  const [paging, loadMore] = useLoadableSet(loadMoreArtifactCatalog$);
-  const pageSignal = useGet(pageSignal$);
-  const catalog = useLoadable(artifactCatalog$);
-  const artifacts = catalog.state === "hasData" ? catalog.data.artifacts : [];
-  const sharedConversationLayout = selectedKind === "shared-thread";
-  const hasMore =
-    catalog.state === "hasData" && catalog.data.nextCursor !== null;
-  const handleScroll = (event: ReactUIEvent<HTMLElement>) => {
-    if (!hasMore || paging.state === "loading") {
-      return;
-    }
-    const viewport = event.currentTarget;
-    const distanceFromBottom =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    const autoLoadThreshold =
-      viewport.clientHeight * ARTIFACT_AUTO_LOAD_VIEWPORT_COUNT;
-    if (distanceFromBottom > autoLoadThreshold) {
-      return;
-    }
-    detach(loadMore(pageSignal), Reason.DomCallback, "artifact catalog paging");
-  };
-
-  return (
-    <ChatThreadSidebarShell
-      animateEntry
-      open={sidebarOpen}
-      sidebar={<ArtifactCatalogSidebar />}
-    >
-      <div className="flex min-h-0 flex-1 flex-col">
-        {/* The header sits outside the scroll region so the kind filter stays
-          in place while the catalog scrolls and fades out beneath it. */}
-        <header className="shrink-0 bg-transparent px-4 pb-3 pt-3 sm:px-6 md:pt-10">
-          <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
-            <div className="hidden min-w-0 md:block">
-              <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                {t(($) => {
-                  return $.artifacts.title;
-                })}
-              </h1>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.artifacts.catalog.description;
-                })}
-              </p>
-            </div>
-            <ArtifactCatalogKindFilter
-              selectedKind={selectedKind}
-              onKindChange={setKind}
-            />
-          </div>
-        </header>
-
-        <main className="flex min-h-0 flex-1 flex-col">
-          <PageScrollArea
-            viewportRef={viewportRef}
-            tabIndex={-1}
-            onScroll={handleScroll}
-            className="px-4 pb-safe-or-8 pt-1 sm:px-6"
-          >
-            <div className="mx-auto flex w-full max-w-[900px] flex-col gap-4">
-              {catalog.state === "hasError" ? (
-                <ArtifactCatalogError />
-              ) : catalog.state === "loading" ? (
-                <ArtifactCatalogSkeleton
-                  layout={sharedConversationLayout ? "list" : "grid"}
-                />
-              ) : artifacts.length === 0 ? (
-                <ArtifactCatalogEmpty />
-              ) : sharedConversationLayout ? (
-                <ArtifactSharedConversationList
-                  artifacts={artifacts}
-                  scrollToArtifactId={scrollToArtifactId}
-                />
-              ) : (
-                <ArtifactCatalogGrid
-                  artifacts={artifacts}
-                  scrollToArtifactId={scrollToArtifactId}
-                  onOpen={(artifactId) => {
-                    detach(
-                      openArtifact(artifactId, pageSignal),
-                      Reason.DomCallback,
-                      "artifact catalog open",
-                    );
-                  }}
-                />
-              )}
-            </div>
-          </PageScrollArea>
-        </main>
-      </div>
-    </ChatThreadSidebarShell>
-  );
+  return <ArtifactLibraryPage scrollTargetId={scrollToArtifactId} />;
 }

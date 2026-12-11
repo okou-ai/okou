@@ -24,9 +24,6 @@ import { pageSignal$ } from "../page-signal.ts";
 import type { ArtifactLibraryCollection } from "./create-artifact-catalog-signals.ts";
 import { artifactCatalogViewport$ } from "../artifact-deletion.ts";
 
-// Route defaults and serialization follow the mode installed by page setup.
-// Requests independently read the authoritative feature switch.
-const routeLibraryMode$ = state(false);
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
 
 export const selectedArtifactCatalogKind$ = pageCatalog.selectedKind$;
@@ -55,7 +52,6 @@ function artifactCatalogCategoryFromSearchParams(
 
 export function artifactCatalogKindFromSearchParams(
   params: URLSearchParams,
-  libraryEnabled = false,
 ): ArtifactCatalogKind | null {
   const tab = params.get("tab");
   switch (tab) {
@@ -68,7 +64,7 @@ export function artifactCatalogKindFromSearchParams(
       return tab;
     }
     default: {
-      return libraryEnabled ? null : "presentation";
+      return null;
     }
   }
 }
@@ -77,24 +73,18 @@ export const initializeArtifactCatalogQueryFromRoute$ = command(
   (
     { set },
     params: URLSearchParams,
-    libraryEnabled: boolean,
     favoritesEnabled: boolean,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    set(routeLibraryMode$, libraryEnabled);
     set(internalPreviewTrigger$, null);
-    const category = libraryEnabled
-      ? artifactCatalogCategoryFromSearchParams(params)
-      : null;
+    const category = artifactCatalogCategoryFromSearchParams(params);
     set(
       pageCatalog.initializeQuery$,
       {
         category,
-        kind: category
-          ? null
-          : artifactCatalogKindFromSearchParams(params, libraryEnabled),
-        search: libraryEnabled ? (params.get("q") ?? "") : "",
+        kind: category ? null : artifactCatalogKindFromSearchParams(params),
+        search: params.get("q") ?? "",
         direction: params.get("direction") === "asc" ? "asc" : "desc",
         collection:
           favoritesEnabled && params.get("collection") === "favorites"
@@ -110,39 +100,33 @@ const writeArtifactCatalogQueryToRoute$ = command(
   ({ get, set }, replace: boolean) => {
     const next = new URLSearchParams(get(searchParams$));
     const kind = get(pageCatalog.selectedKind$);
-    if (get(routeLibraryMode$)) {
-      if (get(pageCatalog.collection$) === "favorites") {
-        next.set("collection", "favorites");
-      } else {
-        next.delete("collection");
-      }
-      const category = get(pageCatalog.selectedCategory$);
-      if (category) {
-        next.set("category", category);
-        next.delete("tab");
-      } else {
-        next.delete("category");
-        next.set("tab", kind ?? "all");
-      }
-      const search = get(pageCatalog.search$);
-      if (search) {
-        next.set("q", search);
-      } else {
-        next.delete("q");
-      }
-      next.set("direction", get(pageCatalog.direction$));
-    } else if (!kind || kind === "presentation") {
+    if (get(pageCatalog.collection$) === "favorites") {
+      next.set("collection", "favorites");
+    } else {
+      next.delete("collection");
+    }
+    const category = get(pageCatalog.selectedCategory$);
+    if (category) {
+      next.set("category", category);
       next.delete("tab");
     } else {
-      next.set("tab", kind);
+      next.delete("category");
+      next.set("tab", kind ?? "all");
     }
+    const search = get(pageCatalog.search$);
+    if (search) {
+      next.set("q", search);
+    } else {
+      next.delete("q");
+    }
+    next.set("direction", get(pageCatalog.direction$));
+
     if (next.toString() === get(searchParams$).toString()) {
       return;
     }
     const historyState = get(historyState$);
     const artifactId = artifactIdFromCatalogSearchParams(next);
     if (
-      get(routeLibraryMode$) &&
       artifactId !== null &&
       artifactId ===
         artifactIdFromHistoryState(
@@ -165,13 +149,6 @@ const writeArtifactCatalogQueryToRoute$ = command(
       next,
       historyState,
     );
-  },
-);
-
-export const setArtifactCatalogKind$ = command(
-  ({ set }, kind: ArtifactCatalogKind | null) => {
-    set(pageCatalog.setKind$, kind);
-    set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
 
@@ -225,15 +202,12 @@ export const setArtifactCatalogDirection$ = command(
 
 export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(internalPreviewTrigger$, null);
-  set(routeLibraryMode$, false);
   set(pageCatalog.cancelQuery$);
 });
 
 export const rememberArtifactCatalogTrigger$ = command(
-  ({ get, set }, trigger: HTMLElement) => {
-    if (get(routeLibraryMode$)) {
-      set(internalPreviewTrigger$, trigger);
-    }
+  ({ set }, trigger: HTMLElement) => {
+    set(internalPreviewTrigger$, trigger);
   },
 );
 
@@ -413,7 +387,7 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
     window.history.back();
     return;
   }
-  if (get(routeLibraryMode$)) {
+  if (get(pathname$) === ROUTES.artifacts) {
     const viewport = get(artifactCatalogViewport$);
     animationFrame(
       () => {

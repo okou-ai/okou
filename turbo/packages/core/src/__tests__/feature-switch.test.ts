@@ -73,7 +73,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.ChatFollowupV2,
-    FeatureSwitchKey.ArtifactLibrary,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [

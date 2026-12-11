@@ -6,7 +6,6 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -49,7 +48,6 @@ function setupLibraryPage(path = "/artifacts") {
   return setupPage({
     context,
     path,
-    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: true },
   });
 }
 
@@ -163,7 +161,6 @@ test.each(["workspace", "project"] as const)(
       context,
       path: `/chats/${existing.id}`,
       ...pageOptions,
-      featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: true },
     });
     click(linkByName("Artifacts", document.body));
     const cards = await screen.findAllByRole("article", { name: title });
@@ -565,7 +562,6 @@ test("View preferences belong to the active workspace and are restored after swi
       session: { token: alpha.id },
       organization: { activeOrg: alpha, memberships },
     },
-    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: true },
   });
 
   await expect(

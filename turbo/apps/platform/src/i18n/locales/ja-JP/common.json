@@ -463,21 +463,6 @@
       "emptyDescription": "アーティファクトが利用可能になると、ここに表示されます。",
       "emptyTitle": "アーティファクトは見つかりませんでした",
       "error": "アーティファクトをロードできませんでした。",
-      "filters": {
-        "avatar": "アバター",
-        "avatarAria": "アバターのアーティファクトを表示する",
-        "file": "ファイル",
-        "fileAria": "ファイルアーティファクトを表示する",
-        "image": "画像",
-        "imageAria": "画像アーティファクトを表示する",
-        "label": "アーティファクトの種類のフィルター",
-        "presentation": "プレゼンテーション",
-        "presentationAria": "プレゼンテーションのアーティファクトを表示する",
-        "sharedConversation": "共有された会話",
-        "sharedConversationAria": "共有された会話のアーティファクトを表示",
-        "website": "ウェブサイト",
-        "websiteAria": "Web サイトのアーティファクトを表示する"
-      },
       "kindIcon": "{{kind}} アーティファクト",
       "loading": "アーティファクトをロードしています"
     },

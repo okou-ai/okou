@@ -3,8 +3,6 @@ import { resolveArtifactLibraryPreviews$ } from "../services/artifact-library-pr
 import { setResHeader$ } from "../context/hono";
 import { command } from "ccstate";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -17,33 +15,13 @@ import {
 import { ownedGoogleDriveThreadContext$ } from "../services/artifact-google-drive-authorization.service";
 import { googleDriveArtifactDetailStatus$ } from "../services/google-drive-artifact-sync.service";
 import { deleteArtifact$ } from "../services/artifact-deletion.service";
-import {
-  canUseArtifactLibraryReferences,
-  readArtifactChatReferences$,
-} from "../services/artifact-mention.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { readArtifactChatReferences$ } from "../services/artifact-mention.service";
 import type { RouteEntry } from "../route-entry";
 
 const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
-    if (
-      query.direction !== undefined ||
-      query.category !== undefined ||
-      query.projectId !== undefined
-    ) {
-      const featureContext = await set(
-        loadUserFeatureSwitchContext$,
-        auth.orgId,
-        auth.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, featureContext)) {
-        return resourceUnavailable("Artifact library is not available");
-      }
-    }
     const result = await set(
       listArtifactCatalog$,
       {
@@ -94,16 +72,6 @@ const resolveLibraryPreviewsInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = get(organizationAuthContext$);
-    const featureContext = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, featureContext)) {
-      return resourceUnavailable("Artifact library is not available");
-    }
     const body = await get(
       bodyResultOf(artifactLibraryPreviewsContract.resolve),
     );
@@ -148,19 +116,7 @@ const getArtifactCatalogEntryInner$ = command(
 
     if (query.forChat) {
       set(setResHeader$, "Cache-Control", "private, no-store");
-      const featureContext = await set(
-        loadUserFeatureSwitchContext$,
-        auth.orgId,
-        auth.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (
-        !canUseArtifactLibraryReferences(
-          auth.tokenType === "session",
-          featureContext,
-        )
-      ) {
+      if (auth.tokenType !== "session") {
         return resourceUnavailable("Artifact reference is unavailable");
       }
       const references = await set(

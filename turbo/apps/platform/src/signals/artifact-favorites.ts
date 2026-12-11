@@ -1,22 +1,18 @@
 import { command, computed, state } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { rootSignal$ } from "./root-signal.ts";
 import { navigateTo$ } from "./route.ts";
 import { ROUTES } from "./route-paths.ts";
 import { onDomEventFn, resetSignal } from "./utils.ts";
 
-export const artifactFavoritesEnabled$ = computed(async (get) => {
-  const owner = get(authenticatedSessionKey$);
-  const switches = await get(featureSwitches$);
-  return Boolean(owner && switches[FeatureSwitchKey.ArtifactLibrary]);
+export const artifactFavoritesEnabled$ = computed((get) => {
+  return Boolean(get(authenticatedSessionKey$));
 });
 
 const revision$ = state(0);
