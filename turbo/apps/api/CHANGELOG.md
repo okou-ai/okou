@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.24.2](https://github.com/okou-ai/okou/compare/api-v3.24.1...api-v3.24.2) (2026-12-11)
+
+
+### Refactoring
+
+* **api,db:** stop writing agent_runs and drop the active run foreign key ([#55729](https://github.com/okou-ai/okou/issues/55729)) ([14ce147](https://github.com/okou-ai/okou/commit/14ce147305457311c1256ac9d51e6cdf42ed5f1a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.4
+    * @okouai/core bumped to 8.944.1
+    * @okouai/db bumped to 3.10.8
+    * @okouai/pi-agent-runtime bumped to 1.54.32
+
 ## [3.24.1](https://github.com/okou-ai/okou/compare/api-v3.24.0...api-v3.24.1) (2026-12-11)
 
 
