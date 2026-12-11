@@ -208,6 +208,12 @@ Full-page empty and load failure use the original region and center the group
 horizontally. Use 16dp above and below the group and divide remaining space
 above and below 2:3. In a panel align an empty group to the body start.
 
+Use 24dp of bottom list padding for workspace search empty states without a
+catalog header (completed keyword no-match views across all categories and empty
+`Artifacts` and `Connectors` views). Measure the empty group from the body below
+the shared category strip so equivalent empty states line up when switching
+categories or clearing a keyword.
+
 | Element | Empty                                                                                                                             | Terminal load failure                                                                                             |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space                                 | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |

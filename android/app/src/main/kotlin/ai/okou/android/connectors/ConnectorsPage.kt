@@ -24,6 +24,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.activity.compose.BackHandler
@@ -523,7 +524,9 @@ internal fun ConnectorCatalogBody(
             return@directoryContent
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val bodyHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+            val bottomPadding =
+                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding else 16.dp
+            val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             @Composable
             fun rowModifier(slug: String): Modifier {
                 val rowKey = "connector-$slug"
@@ -550,7 +553,7 @@ internal fun ConnectorCatalogBody(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("connector-directory"),
                 state = position,
-                contentPadding = PaddingValues(bottom = 16.dp),
+                contentPadding = PaddingValues(bottom = bottomPadding),
             ) {
                 if (sections == null || sections.isEmpty) {
                     item {
