@@ -237,13 +237,31 @@ export function ImageModelPicker({
           aria-label={label}
           variant={composer || trigger ? "default" : "neutral"}
           className={
+            // A narrow composer gives the task's line to its parameters, so the
+            // name truncates only when that line runs out; inline at the width
+            // rule it keeps its 160px cap. Narrow sides of 6px let GPT Image 2
+            // sit beside the actions from the composer-task-inline width.
             composer
-              ? "h-8 w-auto min-w-0 max-w-40 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3"
+              ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
               : trigger?.className
           }
         >
           {trigger?.leadingIcon}
-          <SelectValue>{current && imageModelLabel(current)}</SelectValue>
+          <SelectValue>
+            {current &&
+              (composer ? (
+                // Beside the actions a long name ends in an ellipsis at the
+                // character, so it fills the room the line leaves. Its own
+                // block carries the ellipsis, independent of how an engine
+                // treats the clamped value box. Inline at the width rule, the
+                // value clamps as before.
+                <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
+                  {imageModelLabel(current)}
+                </span>
+              ) : (
+                imageModelLabel(current)
+              ))}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent
           className="w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]"

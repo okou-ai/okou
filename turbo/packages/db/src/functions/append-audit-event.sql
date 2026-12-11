@@ -11,8 +11,12 @@ BEGIN
     event->>'org_id', event->>'user_id', event->>'type', event->>'action', event->>'outcome', event->>'actor_type', event->>'actor_user_id',
     event->>'connector_slug', (event->>'custom_connector_id')::uuid, (event->>'account_id')::uuid,
     (event->>'device_id')::uuid, (event->>'connection_id')::uuid, event->>'connection_kind',
-    COALESCE((event->>'thread_id')::uuid, (SELECT chat_thread_id FROM public.agent_runs
-      WHERE id = (event->>'run_id')::uuid AND org_id = event->>'org_id' AND user_id = event->>'user_id')),
+    COALESCE((event->>'thread_id')::uuid, (SELECT chat_thread_id FROM public.active_agent_runs
+      WHERE run_id = (event->>'run_id')::uuid AND org_id = event->>'org_id' AND user_id = event->>'user_id'),
+      -- A claimed turn input shares its Run ID and outlives the active row.
+      (SELECT chat_thread_id FROM public.chat_events
+      WHERE id = (event->>'run_id')::uuid AND run_id = (event->>'run_id')::uuid
+        AND org_id = event->>'org_id' AND user_id = event->>'user_id')),
     (event->>'run_id')::uuid, event->>'session_id', (event->>'request_id')::uuid,
     event->>'source', event->>'source_event_id', COALESCE(event->'details', '{}'::jsonb),
     COALESCE((event->>'occurred_at')::timestamp, clock_timestamp() AT TIME ZONE 'UTC')

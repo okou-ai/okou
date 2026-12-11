@@ -262,7 +262,7 @@ describe("chat relations and mail notifications", () => {
                   headers,
                   params: { id: entry.runId },
                 }),
-                [200, 400],
+                [200, 404],
               );
             });
           }),

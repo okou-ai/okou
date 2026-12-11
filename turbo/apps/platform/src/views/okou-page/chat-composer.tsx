@@ -3933,16 +3933,16 @@ function ComposerIdleControls({
     imageModelPicker.state === "hasData" && imageModelPicker.data;
   return (
     <>
-      <div className="flex min-w-0 items-center gap-1 text-muted-foreground composer-wide:gap-1.5">
+      {/* A narrow composer lays these out as the footer's own items, at the
+          footer's 4px gap, so the task row can order itself above them. */}
+      <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
         <ComposerProjectControl signals={signals} />
-        <ComposerTaskControls
-          signals={signals}
-          showImageModel={showImageModel}
-        />
-        <ComposerTools signals={signals} />
+        <ComposerTaskControls signals={signals} showImageModel={showImageModel}>
+          <ComposerTools signals={signals} />
+        </ComposerTaskControls>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
         <ComposerModelPickerSlot signals={signals} iconOnly={showImageModel} />

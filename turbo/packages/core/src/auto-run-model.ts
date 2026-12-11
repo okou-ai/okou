@@ -77,7 +77,7 @@ export function isAutoRunPreset(
     typeof value === "string" &&
     value.startsWith("@preset/") &&
     value.length > "@preset/".length &&
-    // agent_runs.model_runtime_model must retain the complete immutable identity.
+    // active_agent_runs.model_runtime_model must retain the complete immutable identity.
     value.length <= 255
   );
 }

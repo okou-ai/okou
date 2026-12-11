@@ -9,7 +9,6 @@ import {
   IMAGE_MODEL_CONFIGS,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
-import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
 import { monotonicNow } from "../../lib/time";
 import { joinAllInOrder } from "../utils";
@@ -39,10 +38,12 @@ import {
 } from "./thread-environment.signals";
 
 /** Captured inputs for one admitted Thread Run. */
-export type ExecutionContextRun = Pick<
-  typeof agentRuns.$inferSelect,
-  "id" | "orgId" | "userId" | "triggerSource" | "modelUsageProvider"
-> & {
+export type ExecutionContextRun = {
+  readonly id: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly triggerSource: string | null;
+  readonly modelUsageProvider: string | null;
   readonly modelLongContextMinTotalInputTokens: number | null;
   readonly reasoningEffort: ReasoningEffort | null;
   readonly codexServiceTier: CodexServiceTier | null;

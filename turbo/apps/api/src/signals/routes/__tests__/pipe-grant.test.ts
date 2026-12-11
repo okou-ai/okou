@@ -67,7 +67,7 @@ describe("Desktop Shell pipe relay grant route", () => {
               const cancelResponse = await runs.requestCancelRun(
                 member,
                 runId,
-                [200, 400],
+                [200, 404],
               );
               if (cancelResponse.status === 200) {
                 await webhooks.requestAgentComplete(

@@ -219,7 +219,7 @@ describe("standalone Computer Use host directory", () => {
       const runId = dispatch.executionContext.runId;
       const sandboxToken = dispatch.executionContext.sandboxToken;
       onTestFinished(async () => {
-        await runs.requestCancelRun(member, runId, [200, 400]);
+        await runs.requestCancelRun(member, runId, [200, 404]);
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId, exitCode: 1, error: "Run cancelled" },
           { authorization: `Bearer ${sandboxToken}` },

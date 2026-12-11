@@ -449,10 +449,10 @@ test(
     const cancel = await runs.requestCancelRun(
       scene.actor,
       scene.run.runId,
-      [400],
+      [404],
     );
     expect(cancel.body).toMatchObject({
-      error: { code: "RUN_NOT_CANCELLABLE" },
+      error: { code: "NOT_FOUND" },
     });
   },
 );

@@ -1,11 +1,12 @@
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import type { SQL } from "drizzle-orm";
+import type { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 
 import { AUTONOMY_BUDGET_CEILING } from "../autonomy-budget-limit";
 
+/** Launch metadata stored on the active row. The usage provider travels in
+ * the signed sandbox token instead. */
 type StoredRunMetadataValues = Pick<
-  typeof agentRuns.$inferSelect,
+  typeof activeAgentRuns.$inferSelect,
   | "triggerSource"
   | "autonomyBudget"
   | "modelProvider"
@@ -14,13 +15,12 @@ type StoredRunMetadataValues = Pick<
   | "selectedModel"
   | "modelRuntimeProvider"
   | "modelRuntimeModel"
-  | "modelUsageProvider"
   | "builtInModelKeyId"
   | "selectedImageModel"
   | "chatThreadId"
   | "apiStartedAt"
   | "firstAssistantEventAcknowledgedAt"
->;
+> & { readonly modelUsageProvider: string | null };
 
 export type RunMetadataValues = Readonly<
   Omit<StoredRunMetadataValues, "triggerSource" | "autonomyBudget"> & {
@@ -37,23 +37,6 @@ type RunMetadataInput = Readonly<
   Pick<RunMetadataValues, "triggerSource"> &
     Partial<Omit<RunMetadataValues, "triggerSource">>
 >;
-
-// Execution/account/usage provenance is captured at launch, never repinned by
-// later timing or autonomy updates. Historical repair has its own CAS.
-type MutableRunMetadataValues = Pick<
-  RunMetadataValues,
-  "autonomyBudget" | "apiStartedAt" | "firstAssistantEventAcknowledgedAt"
->;
-type RunMetadataPatch = {
-  [Key in keyof MutableRunMetadataValues]: Readonly<
-    Pick<MutableRunMetadataValues, Key> & Partial<MutableRunMetadataValues>
-  >;
-}[keyof MutableRunMetadataValues];
-
-interface RunMetadataWriteArgs {
-  readonly patch: RunMetadataPatch;
-  readonly where: SQL;
-}
 
 function normalizeRunModelMetadata(
   input: RunMetadataInput,
@@ -94,15 +77,5 @@ export function normalizeRunMetadata(
     apiStartedAt: input.apiStartedAt ?? null,
     firstAssistantEventAcknowledgedAt:
       input.firstAssistantEventAcknowledgedAt ?? null,
-  };
-}
-
-// Owners with an existing write boundary execute this value plan themselves;
-// it contains no executor and does not open another connection or transaction.
-export function runMetadataWritePlan(args: RunMetadataWriteArgs) {
-  return {
-    patch: args.patch,
-    where: args.where,
-    returning: { id: agentRuns.id, apiStartedAt: agentRuns.apiStartedAt },
   };
 }
