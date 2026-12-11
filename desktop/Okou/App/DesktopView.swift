@@ -1236,69 +1236,82 @@ struct DesktopView: View {
     }
   }
   private var settingsView: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 8) {
-        settingsSection("General")
-        HStack {
-          Toggle(isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })) {
-            VStack(alignment: .leading, spacing: 3) {
-              Text("Keep this Mac awake").fontWeight(.semibold)
-              Text("Prevent display sleep while Okou is running.").font(.system(size: 12))
-                .foregroundStyle(muted)
-            }
-          }.toggleStyle(.checkbox)
-          Spacer()
-          Text(model.keepAwake ? "Active" : "Off").font(.system(size: 12)).foregroundStyle(muted)
-        }.permissionRow()
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(model.statusLabel).fontWeight(.semibold)
-            Text(model.deviceName).font(.system(size: 12)).foregroundStyle(muted)
-          }
-          Spacer()
+    Form {
+      Section("General") {
+        Toggle(isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })) {
+          Text("Keep this Mac awake")
+          Text("Prevent display sleep while Okou is running.")
+        }.toggleStyle(.switch)
+        LabeledContent {
           if model.online {
             Button("Go offline") { model.goOffline() }.disabled(model.busy)
           } else {
             Button("Go online") { model.goOnline() }
               .disabled(model.busy || model.runtime.status == "disabled")
           }
-        }.permissionRow()
-        settingsSection("Permissions")
-        permissionRow(
+        } label: {
+          Text(model.statusLabel)
+          Text(model.deviceName)
+        }
+      }
+      Section("Permissions") {
+        settingsPermissionRow(
           title: "Accessibility", subtitle: "Read and interact with app controls.",
           granted: model.permissions["accessibility"].bool == true, screen: false)
-        permissionRow(
+        settingsPermissionRow(
           title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
           granted: model.permissions["screenRecording"].bool == true, screen: true)
-        settingsSection("Account")
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(model.email).fontWeight(.semibold)
-            Text(model.organization ?? "").font(.system(size: 12)).foregroundStyle(muted)
-          }
-          Spacer()
-          Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
-          Button("Sign out", role: .destructive) { model.signOut() }.disabled(model.busy)
-        }.permissionRow()
-        settingsSection("About")
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text("Version").fontWeight(.semibold)
-            Text(model.version).font(.system(size: 12)).foregroundStyle(muted)
-          }
-          Spacer()
-          Button("Check for Updates...") { model.checkForUpdates?() }
-            .disabled(!model.canCheckForUpdates)
-        }.permissionRow()
       }
-      .frame(maxWidth: 560, alignment: .leading)
-      .padding(20)
-      .frame(maxWidth: .infinity)
+      Section("Account") {
+        LabeledContent("Email", value: model.email)
+        LabeledContent("Workspace") {
+          HStack {
+            Text(model.organization ?? "")
+            Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
+          }
+        }
+        HStack {
+          Spacer()
+          Button("Sign out", role: .destructive) { model.signOut() }.disabled(model.busy)
+        }
+      }
+      Section("About") {
+        LabeledContent("Version") {
+          HStack {
+            Text(model.version)
+            Button("Check for Updates...") { model.checkForUpdates?() }
+              .disabled(!model.canCheckForUpdates)
+          }
+        }
+      }
     }
+    .formStyle(.grouped)
+    .scrollContentBackground(.hidden)
+    .frame(maxWidth: 640)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
-  private func settingsSection(_ title: String) -> some View {
-    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(muted)
-      .padding(.top, 8).padding(.leading, 2)
+  private func settingsPermissionRow(title: String, subtitle: String, granted: Bool, screen: Bool)
+    -> some View
+  {
+    LabeledContent {
+      HStack {
+        if granted {
+          Label {
+            Text("Granted")
+          } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+          }
+        } else {
+          Button("Allow") { model.requestPermission(screenRecording: screen) }
+        }
+        Button("Open settings") {
+          model.openPermissionSettings(screen ? "ScreenCapture" : "Accessibility")
+        }
+      }
+    } label: {
+      Text(title)
+      Text(subtitle)
+    }
   }
   private var diagnostics: some View {
     VStack(alignment: .leading, spacing: 16) {
