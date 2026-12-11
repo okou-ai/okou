@@ -4628,6 +4628,13 @@
       "when": 1796953619719,
       "tag": "1739_drop_retired_billing_attribution_and_ledger_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 1740,
+      "version": "7",
+      "when": 1796957991464,
+      "tag": "1740_require_feishu_connection_org",
+      "breakpoints": true
     }
   ]
 }

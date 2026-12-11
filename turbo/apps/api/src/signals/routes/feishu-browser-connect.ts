@@ -344,14 +344,10 @@ function feishuBrowserStatus(
 }
 
 function isFeishuBrowserMemberOwner(
-  connection: { readonly orgId: string | null; readonly userId: string },
+  connection: { readonly orgId: string; readonly userId: string },
   auth: { readonly orgId: string; readonly userId: string },
-  installationOrgId: string,
 ) {
-  return (
-    connection.userId === auth.userId &&
-    (connection.orgId ?? installationOrgId) === auth.orgId
-  );
+  return connection.userId === auth.userId && connection.orgId === auth.orgId;
 }
 
 const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -402,10 +398,7 @@ const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(connectionPlan.condition)
     .limit(1);
   signal.throwIfAborted();
-  if (
-    connection &&
-    !isFeishuBrowserMemberOwner(connection, auth, installation.orgId)
-  ) {
+  if (connection && !isFeishuBrowserMemberOwner(connection, auth)) {
     return conflict("This account is already connected");
   }
   const isConnected =

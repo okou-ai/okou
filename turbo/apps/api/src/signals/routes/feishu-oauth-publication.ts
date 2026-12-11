@@ -193,7 +193,7 @@ function feishuOAuthMember(
     DELETE FROM ${members} WHERE ${members.installationId} = ${args.state.installationId}::uuid
       AND ${members.userId} = ${args.state.userId}
       AND (${members.feishuOpenId} <> ${args.userInfo.openId}
-        OR coalesce(${members.orgId}, (SELECT org_id FROM ${feishuOrgInstallations} WHERE id = ${args.state.installationId}::uuid)) <> ${args.state.orgId})
+        OR ${members.orgId} <> ${args.state.orgId})
       AND ${prepared} AND EXISTS (${admission.eligible}) RETURNING id
   `);
   // The account FK is checked at the end of this statement. The member's
@@ -211,11 +211,11 @@ function feishuOAuthMember(
     ON CONFLICT (feishu_open_id, installation_id) DO UPDATE SET
       org_id = EXCLUDED.org_id, feishu_user_name = EXCLUDED.feishu_user_name,
       connector_id = CASE
-        WHEN coalesce(${members.orgId}, (SELECT org_id FROM ${feishuOrgInstallations} WHERE id = ${args.state.installationId}::uuid)) = EXCLUDED.org_id
+        WHEN ${members.orgId} = EXCLUDED.org_id
         THEN coalesce(${members.connectorId}, EXCLUDED.connector_id)
         ELSE EXCLUDED.connector_id
       END, updated_at = ${sql.param(args.at, members.updatedAt)}
-    WHERE ${members.userId} = EXCLUDED.user_id AND coalesce(${members.orgId}, (SELECT org_id FROM ${feishuOrgInstallations} WHERE id = ${args.state.installationId}::uuid)) = EXCLUDED.org_id
+    WHERE ${members.userId} = EXCLUDED.user_id AND ${members.orgId} = EXCLUDED.org_id
     RETURNING id, connector_id, dm_welcome_sent
   `);
   return { proposedAccountId, removed, claimed };

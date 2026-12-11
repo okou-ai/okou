@@ -25,23 +25,7 @@ function feishuMemberDeletionPlan(args: FeishuDisconnectArgs) {
   const memberCondition = and(
     inArray(feishuOrgConnections.installationId, installations),
     eq(feishuOrgConnections.userId, args.userId),
-    or(
-      eq(feishuOrgConnections.orgId, args.orgId),
-      and(
-        sql`${feishuOrgConnections.orgId} IS NULL`,
-        exists(
-          query
-            .select({ id: feishuOrgInstallations.id })
-            .from(feishuOrgInstallations)
-            .where(
-              and(
-                eq(feishuOrgInstallations.id, args.installationId),
-                eq(feishuOrgInstallations.orgId, args.orgId),
-              ),
-            ),
-        ),
-      ),
-    ),
+    eq(feishuOrgConnections.orgId, args.orgId),
   );
   const observed = query.$with("observed_feishu_members").as(
     query
