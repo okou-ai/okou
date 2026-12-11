@@ -166,6 +166,18 @@ fn main() -> ExitCode {
     let _ = raise_open_file_limit();
     init_tracing();
 
+    // `pipe-host` is launched by Okou Desktop and inherits the app's crash
+    // reporter exception ports; drop them before spawning any command.
+    #[cfg(target_os = "macos")]
+    if matches!(cli.command, Command::PipeHost { .. })
+        && let Err(kern_return) = okou_gateway::exception_ports::reset_inherited_exception_ports()
+    {
+        tracing::warn!(
+            kern_return,
+            "Failed to reset inherited Mach exception ports"
+        );
+    }
+
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
