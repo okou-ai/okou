@@ -338,6 +338,15 @@ def ephemeral_entry_for_client(client: object) -> ephemeral_registry.Entry | Non
     return ephemeral_registry.registry.lookup(peer[0]) if peer is not None else None
 
 
+def record_ephemeral_registration(client: object, entry: ephemeral_registry.Entry) -> None:
+    record_tls_admission(
+        client,
+        TlsAdmission(
+            entry.client_ip, TLS_ADMISSION_EPHEMERAL, ephemeral_registration=entry.registration
+        ),
+    )
+
+
 class _RejectEphemeralTransport(layer.Layer):
     def _handle_event(self, event: events.Event) -> layer.CommandGenerator[None]:
         if isinstance(event, events.Start):
@@ -353,14 +362,7 @@ def handle_next_layer(data: layer.NextLayer) -> None:
     if entry is None and (admission is None or admission.ephemeral_registration is None):
         return
     if entry is not None and admission is None:
-        record_tls_admission(
-            client,
-            TlsAdmission(
-                entry.client_ip,
-                TLS_ADMISSION_EPHEMERAL,
-                ephemeral_registration=entry.registration,
-            ),
-        )
+        record_ephemeral_registration(client, entry)
     if isinstance(
         selected, (layers.TCPLayer, layers.UDPLayer, layers.DNSLayer, layers.RawQuicLayer)
     ):
@@ -525,9 +527,6 @@ def handle_tls_clienthello(
     registered = prior.ephemeral_registration if prior is not None else None
     if entry is not None or registered is not None:
         data.ignore_connection = False
-        # Authenticate the client-side TLS without opening an upstream
-        # connection before the HTTP method and path have been admitted.
-        data.establish_server_tls_first = False
         if entry is not None and (registered is None or registered == entry.registration):
             raw_sni = data.client_hello.sni
             record_tls_admission(
