@@ -73,11 +73,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ImageModelDescriptions]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Show explanatory descriptions below image model names.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:

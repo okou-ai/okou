@@ -6119,19 +6119,6 @@
       "imageModel": {
         "description": "Die integrierte Bildgenerierung verwendet dieses Modell für deine Aufgaben.",
         "label": "Modell",
-        "modelDescriptions": {
-          "flux31Image": "Realistische 4K-Produktbilder",
-          "gptImage2": "Layouts mit Text und Bild",
-          "gptImage25Flare": "Schnelle Bilder für den Alltag",
-          "gptImage25Sunburst": "Einzelne Bildbereiche präzise bearbeiten",
-          "gptImage26Sunburst": "Detailreiche, komplexe Bildkompositionen",
-          "nanoBanana21": "Gleiche Motive in verschiedenen Szenen",
-          "nanoBanana2Lite": "Entwürfe für weniger Guthaben",
-          "nanoBanana3": "Transparente Motive und präzise Maskenbearbeitung",
-          "qwenImage3": "Chinesischer und mehrsprachiger Text",
-          "recraft41Vector": "Bearbeitbare Vektorgrafiken",
-          "seedream55": "Bilder mit transparentem Hintergrund"
-        },
         "saveError": "Dein Bildmodell wurde nicht gespeichert."
       },
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",
