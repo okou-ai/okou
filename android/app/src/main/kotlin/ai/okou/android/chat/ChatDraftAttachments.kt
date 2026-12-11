@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -115,10 +116,11 @@ internal fun ChatDraftAttachments(
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) previewKey = null
     }
+    val interactive = LocalDestinationInteractive.current
     val preview = attachments.firstOrNull { it.key == previewKey }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
-        if (restoreImage != null && attachments.none { it.key == restoreImage })
+        if (interactive && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
                 if (panelFocus.requestFocus()) onImageFocusRestored()
             }
@@ -144,7 +146,7 @@ internal fun ChatDraftAttachments(
                             openLocalImage(attachment) { previewKey = attachment.key }
                         else previewKey = attachment.key
                     },
-                    restoreFocus = restoreImage == attachment.key,
+                    restoreFocus = interactive && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
                         if (
@@ -160,7 +162,7 @@ internal fun ChatDraftAttachments(
             }
         }
     }
-    if (preview != null) {
+    if (interactive && preview != null) {
         key(preview.key) {
             val file = model.attachmentFile(preview.key)
             val cached by

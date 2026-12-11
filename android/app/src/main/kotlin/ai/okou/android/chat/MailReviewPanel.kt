@@ -72,6 +72,7 @@ private const val MailBatchPageSize = 20
 
 @Composable
 internal fun ObserveMailBatchSwitch(model: MailDraftModel) {
+    if (!LocalDestinationInteractive.current) return
     LifecycleResumeEffect(model) {
         model.observeBatch()
         onPauseOrDispose { model.stopObservingBatch() }

@@ -1,21 +1,53 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.ChatSnapshot
+import ai.okou.android.api.generated.ChatThreadMetadata
+import ai.okou.android.api.generated.ForYouCards
+import ai.okou.android.api.generated.ForYouConsumeRequest
+import ai.okou.android.api.generated.ForYouFeedbackRequest
+import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreview
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatDraftAttachments
+import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerSuggestionPopup
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationActionBlock
 import ai.okou.android.chat.ConversationDateTimeActions
+import ai.okou.android.chat.ConversationFindHighlight
+import ai.okou.android.chat.ConversationFindTarget
+import ai.okou.android.chat.ConversationFollowup
+import ai.okou.android.chat.ConversationFollowupKind
+import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.ConversationHistoryService
+import ai.okou.android.chat.ConversationLinkActions
+import ai.okou.android.chat.ConversationRoute
+import ai.okou.android.chat.ConversationTriggerSource
+import ai.okou.android.chat.DraftChatAttachment
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.HistoryTriggerOrigin
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftModel
@@ -24,14 +56,24 @@ import ai.okou.android.chat.MailReviewCard
 import ai.okou.android.chat.MailReviewLink
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
+import ai.okou.android.chat.WorkflowTriggerKind
 import ai.okou.android.chat.WorkspaceSearchDirectory
 import ai.okou.android.chat.WorkspaceSearchDirectoryEntries
 import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.conversationFindHighlight
 import ai.okou.android.chat.mailDraft
+import ai.okou.android.foryou.AutomationContent
+import ai.okou.android.foryou.ForYouCard
+import ai.okou.android.foryou.ForYouModel
+import ai.okou.android.foryou.ForYouScreen
+import ai.okou.android.foryou.ForYouService
+import ai.okou.android.foryou.ForYouState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
+import ai.okou.android.state.rememberForYouCardPositions
+import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateUiState
 import android.provider.Settings
@@ -97,9 +139,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -921,6 +970,537 @@ internal class OkouLiveTransitionTest {
             }
         } finally {
             viewModels.clear()
+        }
+    }
+
+    @Test
+    fun inactiveConversationUnderlayKeepsMailCardRenderedAndSkipsSuspendedReadVisitEffects() {
+        val draftId = "22222222-2222-4222-8222-222222222222"
+        val promptId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000101"
+        val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000102"
+        val completedId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000103"
+        val mailReads = mutableListOf<String>()
+        val markReads = AtomicInteger(0)
+        val followups = AtomicInteger(0)
+        val mailService =
+            object : MailDraftService {
+                override suspend fun get(id: String): MailDraft {
+                    mailReads += id
+                    return mailDraft(subject = "Quarterly update")
+                }
+
+                override suspend fun getBatch(id: String): MailDraftBatch =
+                    error("Unexpected batch read")
+
+                override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun delete(id: String) = error("Unexpected delete")
+
+                override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+                    error("Unexpected part")
+
+                override suspend fun downloadPart(
+                    id: String,
+                    partId: String,
+                    file: File,
+                    maxBytes: Long,
+                ) = error("Unexpected download")
+            }
+        val historyService =
+            object : ConversationHistoryService {
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyArchive(url: String): List<HistoryEvent> =
+                    error("No archive")
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    if (cursor.seqId >= 3L) return HistoryPage(emptyList(), cursor, false)
+                    return HistoryPage(
+                        listOf(
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    promptId,
+                                    1,
+                                    threadId,
+                                    type = "input.prompt",
+                                    payload =
+                                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Send the update"}]}}""",
+                                ),
+                            ),
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    replyId,
+                                    2,
+                                    threadId,
+                                    payload = """{"content":"/mail/drafts/$draftId"}""",
+                                ),
+                            ),
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    completedId,
+                                    3,
+                                    threadId,
+                                    type = "run.completed",
+                                    payload = "null",
+                                ),
+                            ),
+                        ),
+                        HistoryCursor(completedId, 3),
+                        false,
+                    )
+                }
+
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
+                    markReads.incrementAndGet()
+                    return ReadState(CHAT_DATE)
+                }
+
+                override suspend fun suggestFollowup(
+                    threadId: String,
+                    userEventId: String,
+                ): ConversationFollowup {
+                    followups.incrementAndGet()
+                    return ConversationFollowup("Follow up", ConversationFollowupKind.Talk)
+                }
+            }
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val storage =
+            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
+        val lease = storage.open(identity) { true }
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val viewModels = ViewModelStore()
+        val history =
+            ConversationHistoryModel(
+                historyService,
+                lease,
+                scope,
+                { true },
+                { throw AssertionError(it) },
+                {},
+                Dispatchers.IO,
+            )
+        val chat =
+            ConfirmedChat(
+                id = CHAT_PERSONAL,
+                title = "Personal chat",
+                sortAt = CHAT_DATE,
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val findTarget = ConversationFindTarget(replyId, null)
+        val readVisit = mutableStateOf<ai.okou.android.chat.ConversationReadSession?>(null)
+        try {
+            val mailModel =
+                MailDraftModel(mailService, { false }, { throw AssertionError(it) }).also {
+                    viewModels.put("mail", it)
+                }
+            compose.runOnIdle { history.open(chat) }
+            try {
+                renderUnderlay {
+                    CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                        ConversationRoute(
+                            model = history,
+                            threadId = CHAT_PERSONAL,
+                            list =
+                                ChatListUiState(
+                                    confirmedAt = 1L,
+                                    threads = listOf(chat),
+                                    threadsByRecency = listOf(chat),
+                                ),
+                            visible = LocalDestinationInteractive.current,
+                            readVisit = readVisit,
+                            findTarget = findTarget,
+                            onFollowup = {},
+                        )
+                    }
+                }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { history.uiState.value.phase == HistoryPhase.Ready }
+                }
+                compose.runOnIdle {
+                    readVisit.value =
+                        history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation)
+                }
+
+                drag()
+                compose.runOnIdle {
+                    assertTrue("Underlay must not fetch mail draft", mailReads.isEmpty())
+                    assertEquals("Underlay must not confirm read", 0, markReads.get())
+                    assertEquals("Underlay must not request follow-up", 0, followups.get())
+                    assertFalse("Underlay must not consume find reveal", findTarget.positioned)
+                    assertTrue("Underlay must keep find highlight", findTarget.highlighted)
+                }
+
+                compose.runOnIdle { input.backCancelled() }
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    assertTrue(mailReads.isEmpty())
+                    assertEquals(0, markReads.get())
+                    assertEquals(0, followups.get())
+                    assertFalse(findTarget.positioned)
+                    assertTrue(findTarget.highlighted)
+                }
+
+                drag()
+                compose.runOnIdle { input.backCompleted() }
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodes(hasText("Quarterly update"))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        markReads.get() >= 1 && followups.get() >= 1 && findTarget.positioned
+                    }
+                }
+                compose.runOnIdle { assertEquals(listOf(draftId), mailReads) }
+
+                compose.mainClock.autoAdvance = false
+                try {
+                    compose.runOnIdle { showingDetail = true }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                    compose.mainClock.advanceTimeBy(80)
+                    compose.waitForIdle()
+                    compose.runOnIdle {
+                        assertNotNull(
+                            "Exiting conversation should keep MailReviewCard mounted until dispose",
+                            mailModel.state.value[draftId]?.draft,
+                        )
+                    }
+
+                    compose.mainClock.advanceTimeBy(300)
+                    compose.waitForIdle()
+                    compose.runOnIdle { assertNull(mailModel.state.value[draftId]) }
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            } finally {
+                compose.runOnIdle { readVisit.value?.let(history::endVisit) }
+            }
+        } finally {
+            compose.runOnIdle {
+                history.close()
+                scope.cancel()
+                lease.close()
+                viewModels.clear()
+            }
+        }
+    }
+
+    @Test
+    fun forYouTitleFocusRunsOncePerSelectionAcrossInteractiveCycles() {
+        showingDetail = false
+        val otherFocus = FocusRequester()
+        val keyboardMode =
+            object : InputModeManager {
+                override val inputMode: InputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode): Boolean = true
+            }
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val cache =
+            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
+        val journal = ComposerJournalStore(compose.activity, temporary.newFolder())
+        val viewModels = ViewModelStore()
+        val json = Json { ignoreUnknownKeys = true }
+        val chatService =
+            object : TestChatService() {
+                override suspend fun chatSnapshot(): ChatSnapshot =
+                    json.decodeFromString(
+                        """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""",
+                    )
+
+                override suspend fun chatEvents(since: Long?): ChatEvents =
+                    ChatEvents(emptyList(), false)
+
+                override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
+
+                override suspend fun draftThreadIds(): List<String> = emptyList()
+            }
+        val forYouService =
+            object : ForYouService {
+                override suspend fun unreadCount(): Long = 0L
+
+                override suspend fun cards(): ForYouCards = ForYouCards(emptyList())
+
+                override suspend fun markRead(id: String) = Unit
+
+                override suspend fun source(id: String): ChatThreadMetadata? = null
+
+                override suspend fun consume(id: String, request: ForYouConsumeRequest) = Unit
+
+                override suspend fun feedback(id: String, request: ForYouFeedbackRequest) = Unit
+
+                override suspend fun dismissEvent(id: String) = Unit
+
+                override suspend fun enableAutomation(id: String) = Unit
+            }
+        val card =
+            ForYouCard.Automation(
+                id = "card-1",
+                content =
+                    AutomationContent(
+                        automationId = "auto-1",
+                        automationName = "Daily digest",
+                        automationDescription = "Check morning updates",
+                        consecutiveFailures = 2,
+                        recoveryScheduled = false,
+                    ),
+            )
+        val state = mutableStateOf(ForYouState(cards = listOf(card), selectedId = card.id))
+        try {
+            val chats =
+                ViewModelProvider.create(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                ChatListModel(
+                                    chatService,
+                                    cache,
+                                    identity,
+                                    { true },
+                                    {},
+                                    Dispatchers.IO,
+                                )
+                            }
+                        },
+                    )[ChatListModel::class]
+            val composer =
+                ViewModelProvider.create(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                ChatComposerModel(
+                                    TestChatComposerService(),
+                                    journal,
+                                    identity,
+                                    { true },
+                                    {},
+                                    {},
+                                )
+                            }
+                        },
+                    )[ChatComposerModel::class]
+            val forYou =
+                ViewModelProvider.create(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                ForYouModel(
+                                    forYouService,
+                                    chats,
+                                    CompletableDeferred(composer),
+                                    { true },
+                                    {},
+                                )
+                            }
+                        },
+                    )[ForYouModel::class]
+            compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+            compose.setContent {
+                MaterialTheme {
+                    CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
+                        LivePageHost(
+                            showingDetail,
+                            IntSize(360, 640),
+                            Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                            predictiveBack =
+                                if (showingDetail) {
+                                    LivePredictiveBackSpec(false) { showingDetail = false }
+                                } else null,
+                            transition = { _, to ->
+                                WorkspacePageTransition(
+                                    if (to) WorkspacePageDirection.Push
+                                    else WorkspacePageDirection.Pop,
+                                )
+                            },
+                        ) { detail ->
+                            if (detail) {
+                                Box(Modifier.fillMaxSize().background(Color.Blue))
+                            } else {
+                                Column(Modifier.fillMaxSize()) {
+                                    Box(
+                                        Modifier.size(48.dp)
+                                            .testTag("other_control")
+                                            .focusRequester(otherFocus)
+                                            .focusable(),
+                                    )
+                                    Box(Modifier.weight(1f)) {
+                                        ForYouScreen(
+                                            model = forYou,
+                                            stateInput = state,
+                                            composer = composer,
+                                            attachmentPicker = null,
+                                            cardPositions = rememberForYouCardPositions(),
+                                            editorState = rememberForYouEditorState(),
+                                            wide = false,
+                                            compactEditor = false,
+                                            workflowOverlay = ComposerWorkflowOverlay(),
+                                            appBarHeight = 0.dp,
+                                            openUploadedAttachment = null,
+                                            attachmentImages = null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            compose.waitForIdle()
+            compose.onNodeWithTag("for_you_card_title").assertIsFocused()
+
+            compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
+            compose.onNodeWithTag("other_control").assertIsFocused()
+            compose.onNodeWithTag("for_you_card_title").assertIsNotFocused()
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnIdle { showingDetail = true }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(80)
+                compose.waitForIdle()
+
+                compose.runOnIdle { showingDetail = false }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+
+            compose.onNodeWithTag("for_you_card_title").assertIsNotFocused()
+        } finally {
+            viewModels.clear()
+        }
+    }
+
+    @Test
+    fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        var triggerRestored by mutableStateOf(0)
+        var highlightReveals = 0
+        var imageFocusRestored by mutableStateOf(0)
+        val findTarget = ConversationFindTarget("msg-1", null)
+        val attachment =
+            DraftChatAttachment(
+                key = "att-1",
+                filename = "photo.png",
+                contentType = "image/png",
+                staged = false,
+                reference = ChatAttachmentReference("file-1", "photo.png", "image/png"),
+            )
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val journal = ComposerJournalStore(compose.activity, temporary.newFolder())
+        val viewModels = ViewModelStore()
+        try {
+            compose.activityRule.scenario.recreate()
+            val composer =
+                ViewModelProvider.create(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                ChatComposerModel(
+                                    TestChatComposerService(),
+                                    journal,
+                                    identity,
+                                    { true },
+                                    {},
+                                    {},
+                                )
+                            }
+                        },
+                    )[ChatComposerModel::class]
+            renderUnderlay {
+                Column(Modifier.fillMaxSize()) {
+                    ConversationTriggerSource(
+                        messageId = "msg-1",
+                        origin =
+                            HistoryTriggerOrigin.Workflow(
+                                name = "Morning brief",
+                                workflowId = "wf-1",
+                                kind = WorkflowTriggerKind.Scheduled,
+                            ),
+                        links =
+                            ConversationLinkActions(
+                                open = { _, _ -> },
+                                restoreKey =
+                                    if (triggerRestored == 0) "trigger_source_msg-1" else null,
+                                restored = { triggerRestored++ },
+                                canOpenTrigger = { true },
+                            ),
+                    )
+                    Box(
+                        Modifier.size(48.dp)
+                            .conversationFindHighlight(
+                                ConversationFindHighlight(
+                                    target = findTarget,
+                                    reveal = { highlightReveals++ },
+                                ),
+                            ),
+                    )
+                    ChatDraftAttachments(
+                        model = composer,
+                        attachments = listOf(attachment),
+                        progress = emptyMap(),
+                        reselect = {},
+                        openUploaded = {},
+                        remoteImages = null,
+                        threadId = CHAT_PERSONAL,
+                        openLocalImage = { _, _ -> },
+                        restoreImage = if (imageFocusRestored == 0) attachment.key else null,
+                        onImageFocusRestored = { imageFocusRestored++ },
+                    )
+                }
+            }
+
+            drag()
+            compose.runOnIdle {
+                assertEquals(0, triggerRestored)
+                assertEquals(0, highlightReveals)
+                assertEquals(0, imageFocusRestored)
+            }
+
+            compose.runOnIdle { input.backCancelled() }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(0, triggerRestored)
+                assertEquals(0, highlightReveals)
+                assertEquals(0, imageFocusRestored)
+            }
+
+            drag()
+            compose.runOnIdle { input.backCompleted() }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(1, triggerRestored)
+                assertEquals(1, highlightReveals)
+                assertEquals(1, imageFocusRestored)
+            }
+        } finally {
+            viewModels.clear()
+            instrumentation.resetInTouchMode()
         }
     }
 

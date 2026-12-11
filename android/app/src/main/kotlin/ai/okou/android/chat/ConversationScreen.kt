@@ -172,8 +172,9 @@ internal fun ConversationRoute(
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
+    val interactive = visible && LocalDestinationInteractive.current
     val state = model.uiState.collectAsStateWithLifecycle().value
-    val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
+    val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
     val mailBatchSwitch = mailModel?.batchSwitch?.collectAsStateWithLifecycle()?.value
     val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
     val mailLinkPresentation =
@@ -217,7 +218,7 @@ internal fun ConversationRoute(
                     model,
                     threadId,
                     state.generation,
-                    visible && historyAvailable,
+                    interactive && historyAvailable,
                 ))
             .value
     val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
@@ -241,7 +242,7 @@ internal fun ConversationRoute(
         }
     val replying = activeMessage?.message?.isOutputReply() == true
     val animateCurrentTurn =
-        visible &&
+        interactive &&
             !missing &&
             (execution == HistoryExecution.Queued ||
                 execution == HistoryExecution.Running && controls?.canStop != false)
@@ -265,7 +266,9 @@ internal fun ConversationRoute(
     val summarizeRun = activeRun.takeIf {
         execution == HistoryExecution.Running && !missing
     }
-    LaunchedEffect(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
+    LaunchedEffect(visit, summarizeRun, interactive) {
+        if (interactive) visit?.showRunActivity(summarizeRun)
+    }
     val activityText =
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
@@ -284,7 +287,9 @@ internal fun ConversationRoute(
     val completion = presentation.completion.takeIf { !missing && activity == null }
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-    LaunchedEffect(visit, followupKey) { visit?.showFollowup(followupKey) }
+    LaunchedEffect(visit, followupKey, interactive) {
+        if (interactive) visit?.showFollowup(followupKey)
+    }
     // A cached transcript can be laid out before the foreground read visit attaches.
     val followupResult =
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
@@ -368,7 +373,8 @@ internal fun ConversationRoute(
             searchTarget == null &&
             !missing &&
             state.phase != HistoryPhase.Failed
-    LaunchedEffect(model, thread?.id, searchMessageAnchor) {
+    LaunchedEffect(model, thread?.id, searchMessageAnchor, interactive) {
+        if (!interactive) return@LaunchedEffect
         val anchor = searchMessageAnchor ?: return@LaunchedEffect
         if (thread != null && model.searchMessageIsMissing(threadId, anchor.sequence)) {
             revealedSearchTarget = null
@@ -376,8 +382,13 @@ internal fun ConversationRoute(
         }
     }
     val searchPositioned = requestedSearchTarget?.positioned == true
-    LaunchedEffect(searchMessageAnchor, requestedSearchTarget, searchPositioned) {
-        if (searchMessageAnchor != null && requestedSearchTarget != null && searchPositioned) {
+    LaunchedEffect(searchMessageAnchor, requestedSearchTarget, searchPositioned, interactive) {
+        if (
+            interactive &&
+                searchMessageAnchor != null &&
+                requestedSearchTarget != null &&
+                searchPositioned
+        ) {
             revealedSearchTarget = requestedSearchTarget
             onSearchMessageResolved(searchMessageAnchor, true)
         }
@@ -400,7 +411,6 @@ internal fun ConversationRoute(
         val timelineFocus = remember { FocusRequester() }
         val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
         val inputMode = LocalInputModeManager.current
-        val interactive = LocalDestinationInteractive.current
         var returnFromKeyboardQueue by remember { mutableStateOf(false) }
         LaunchedEffect(queueOpen, interactive) {
             if (!interactive) return@LaunchedEffect
@@ -568,11 +578,11 @@ internal fun ConversationRoute(
             threadId,
             position,
             lifecycle,
-            visible,
+            interactive,
             usageAuthorized,
             shareVisit,
         ) {
-            if (usageStore == null || !visible || !usageAuthorized || shareVisit != null)
+            if (usageStore == null || !interactive || !usageAuthorized || shareVisit != null)
                 return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val viewport = Any()
@@ -602,7 +612,7 @@ internal fun ConversationRoute(
             remember(threadId, overlayDismissEpoch) { mutableStateOf<String?>(null) }
         val selectedUsage =
             usageSelection
-                ?.takeIf { visible && it in terminatedRuns && shareVisit == null }
+                ?.takeIf { interactive && it in terminatedRuns && shareVisit == null }
                 ?.let { usageResults[it]?.usage }
         LaunchedEffect(usageSelection, selectedUsage) {
             if (selectedUsage == null) usageSelection = null
@@ -700,9 +710,12 @@ internal fun ConversationRoute(
             } else {
                 // A reader's gesture can cancel the scroll without cancelling this entry.
                 coroutineScope { launch { position.scrollToItem(row, offset) }.join() }
-                if (jumpIndex < 0) pendingFind.finishPositioning()
+                if (interactive && jumpIndex < 0) pendingFind.finishPositioning()
             }
             positioned = true
+        }
+        if (interactive && positioned && pendingFind != null && jumpIndex < 0) {
+            LaunchedEffect(pendingFind) { pendingFind.finishPositioning() }
         }
         if (onLinkUnavailable != null) {
             val missingLinkTarget =
@@ -713,8 +726,8 @@ internal fun ConversationRoute(
                     missingLinkTarget &&
                         state.phase == HistoryPhase.Ready &&
                         state.source == ChatListSource.Network
-            LaunchedEffect(linkUnavailable, confirmedUnavailable, linkPosition) {
-                if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
+            LaunchedEffect(linkUnavailable, confirmedUnavailable, linkPosition, interactive) {
+                if (interactive && linkUnavailable) onLinkUnavailable(confirmedUnavailable)
             }
         }
         if (onNotificationRunUnavailable != null && linkTarget != null) {
@@ -726,8 +739,8 @@ internal fun ConversationRoute(
             val latestTargetMessageId = rememberUpdatedState(targetMessageId)
             val latestOnNotificationRunUnavailable =
                 rememberUpdatedState(onNotificationRunUnavailable)
-            LaunchedEffect(model, thread?.id, linkTarget, visible) {
-                if (!visible || thread == null) return@LaunchedEffect
+            LaunchedEffect(model, thread?.id, linkTarget, interactive) {
+                if (!interactive || thread == null) return@LaunchedEffect
                 val confirmed = model.awaitConfirmedHistory(threadId) ?: return@LaunchedEffect
                 val hasRun = snapshotFlow {
                     val history = latestTimelineHistory.value
@@ -748,7 +761,7 @@ internal fun ConversationRoute(
             }
         }
         val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
-        val revealTarget = pendingFind?.takeIf { positioned && foundIndex >= 0 }
+        val revealTarget = pendingFind?.takeIf { interactive && positioned && foundIndex >= 0 }
         if (revealTarget != null) {
             val findRowKey = timeline[foundIndex].key
             LaunchedEffect(position, findRowKey) {
@@ -779,8 +792,8 @@ internal fun ConversationRoute(
                     }
                 }
             } else null
-        LaunchedEffect(readingTarget, pendingFind) {
-            if (pendingFind == null) readingTarget?.expireHighlight()
+        LaunchedEffect(readingTarget, pendingFind, interactive) {
+            if (interactive && pendingFind == null) readingTarget?.expireHighlight()
         }
         val readingReady = positioned && !awaitingFindPosition && !waitingForSearch
         LaunchedEffect(positioned, previewId) {
@@ -825,7 +838,7 @@ internal fun ConversationRoute(
             }
         val displayedConfirmation =
             when {
-                shareVisit != null -> null
+                !interactive || shareVisit != null -> null
                 !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
                 state.confirmation != null -> state.confirmation
                 else ->
@@ -850,7 +863,7 @@ internal fun ConversationRoute(
                         keepOffset = lateFollowup,
                     )
                 }
-                if (visible && latestAtReadingEdge) {
+                if (interactive && latestAtReadingEdge) {
                     hasSeenLatest = true
                     newReply = false
                 } else if (
@@ -865,8 +878,16 @@ internal fun ConversationRoute(
             waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
-        LaunchedEffect(model, thread?.id, position, readingReady, visible, density, shareVisit) {
-            if (!readingReady || !visible || thread == null || shareVisit != null)
+        LaunchedEffect(
+            model,
+            thread?.id,
+            position,
+            readingReady,
+            interactive,
+            density,
+            shareVisit,
+        ) {
+            if (!readingReady || !interactive || thread == null || shareVisit != null)
                 return@LaunchedEffect
             snapshotFlow {
                 when {
@@ -999,7 +1020,7 @@ internal fun ConversationRoute(
             )
         }
         val settledForMotion =
-            visible &&
+            interactive &&
                 visit != null &&
                 !missing &&
                 showTimeline &&
@@ -1159,6 +1180,7 @@ internal fun ConversationRoute(
                                 if (sharing != null && shareReady) {
                                     val message = entry.message
                                     CompositionLocalProvider(
+                                        LocalDestinationInteractive provides interactive,
                                         LocalMarkdownTimeFormat provides markdownTimeFormat,
                                     ) {
                                         ConversationShareChoice(
@@ -1233,6 +1255,7 @@ internal fun ConversationRoute(
                                             )
                                         }
                                     CompositionLocalProvider(
+                                        LocalDestinationInteractive provides interactive,
                                         LocalConversationBrowserUnavailable provides
                                             browserUnavailable,
                                         LocalConversationOverlayEpoch provides overlayDismissEpoch,
@@ -1323,7 +1346,7 @@ internal fun ConversationRoute(
                                                     usageOpened =
                                                         usageRun != null &&
                                                             usageRun == usageSelection,
-                                                    active = visible,
+                                                    active = interactive,
                                                     debugRunId = entryDebugRunId,
                                                 )
                                             }
@@ -1391,13 +1414,16 @@ internal fun ConversationRoute(
                     }
                     if (feedback != null && queueFeedback == null) {
                         // Adds 4dp to the jump's 4dp bottom inset for an 8dp gap above Snackbar.
-                        WorkspaceFeedbackHost(
-                            feedback,
-                            Modifier.padding(top = 4.dp, bottom = feedbackBottomPadding)
-                                .testTag("conversation_feedback"),
-                            manageTimeout = false,
-                            restorePaneFocus = restorePaneFocus?.let { restore -> { restore() } },
-                        )
+                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                            WorkspaceFeedbackHost(
+                                feedback,
+                                Modifier.padding(top = 4.dp, bottom = feedbackBottomPadding)
+                                    .testTag("conversation_feedback"),
+                                manageTimeout = false,
+                                restorePaneFocus =
+                                    restorePaneFocus?.let { restore -> { restore() } },
+                            )
+                        }
                     }
                 }
                 if (positioned && findTarget != null && foundIndex < 0) {
@@ -1412,7 +1438,7 @@ internal fun ConversationRoute(
                     )
                 }
                 if (showTimeline) {
-                    if (showHistoryProgress && visible && !historyProgressShown) {
+                    if (showHistoryProgress && interactive && !historyProgressShown) {
                         SideEffect { historyProgressShown = true }
                     }
                     key(model, threadId) {
@@ -1425,48 +1451,54 @@ internal fun ConversationRoute(
                 }
             }
         }
-        if (queueOpen && !missing)
-            ConversationQueueModal(
-                queue,
-                controls,
-                queueFeedback,
-                queuePosition ?: rememberLazyListState(),
-                dismissQueue,
-            )
-        if (selectedUsage != null) {
-            ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
-        }
-        val visit = mailReview
-        if (mailModel != null && visit != null && !missing) {
-            val (review, link, source) = visit
-            val dismiss = {
-                mailReview = null
-                mailLinkRestore = source.key
-            }
-            val enabled = mailBatchSwitch?.enabled
-            if (review is MailReviewLink.Batch && enabled == false) {
-                LaunchedEffect(visit) {
-                    dismiss()
-                    if (visit.awaitBatchSwitch) onLink?.invoke(link, source)
-                }
-            } else if (review is MailReviewLink.Batch && enabled == null) {
-                MailBatchCapabilityPanel(mailModel, review.id, dismiss)
-            } else {
-                if (visit.awaitBatchSwitch) {
-                    LaunchedEffect(visit) { mailReview = visit.copy(awaitBatchSwitch = false) }
-                }
-                MailReviewPanel(
-                    mailModel,
-                    review,
-                    onUnavailable = {
-                        if (onLink == null) dismiss()
-                        else {
-                            mailReview = null
-                            onLink(link, source)
-                        }
-                    },
-                    dismiss = dismiss,
+        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+            if (queueOpen && !missing)
+                ConversationQueueModal(
+                    queue,
+                    controls,
+                    queueFeedback,
+                    queuePosition ?: rememberLazyListState(),
+                    dismissQueue,
                 )
+            if (selectedUsage != null) {
+                ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
+            }
+            val visit = mailReview
+            if (mailModel != null && visit != null && !missing) {
+                val (review, link, source) = visit
+                val dismiss = {
+                    mailReview = null
+                    mailLinkRestore = source.key
+                }
+                val enabled = mailBatchSwitch?.enabled
+                if (review is MailReviewLink.Batch && enabled == false) {
+                    LaunchedEffect(visit, interactive) {
+                        if (!interactive) return@LaunchedEffect
+                        dismiss()
+                        if (visit.awaitBatchSwitch) onLink?.invoke(link, source)
+                    }
+                } else if (review is MailReviewLink.Batch && enabled == null) {
+                    MailBatchCapabilityPanel(mailModel, review.id, dismiss)
+                } else {
+                    if (visit.awaitBatchSwitch) {
+                        LaunchedEffect(visit, interactive) {
+                            if (!interactive) return@LaunchedEffect
+                            mailReview = visit.copy(awaitBatchSwitch = false)
+                        }
+                    }
+                    MailReviewPanel(
+                        mailModel,
+                        review,
+                        onUnavailable = {
+                            if (onLink == null) dismiss()
+                            else {
+                                mailReview = null
+                                onLink(link, source)
+                            }
+                        },
+                        dismiss = dismiss,
+                    )
+                }
             }
         }
     }
