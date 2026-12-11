@@ -15,7 +15,7 @@ export const signHostedSiteFiles$ = command(
     args: {
       readonly metadata: Omit<
         HostedSiteFilesResponse,
-        "files" | "fileCount" | "size"
+        "files" | "fileCount" | "size" | "downloadExpiresAt"
       >;
       readonly manifest: HostedSiteManifest;
       readonly prefix: string;

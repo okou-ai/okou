@@ -58,6 +58,7 @@ function siteResponse() {
       deploymentId: "00000000-0000-4000-8000-000000000002",
       publicSlug: "shared-site-demo",
       url: "https://shared-site-demo.sites.example.com",
+      downloadExpiresAt: "2099-01-01T00:00:00.000Z",
       artifactUrl: REFERENCE,
       deploymentVersion: 2,
       fileCount: CONTENTS.length,
