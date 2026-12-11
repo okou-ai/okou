@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
@@ -13,14 +13,14 @@ export const proactivePreferenceAccess$ = command(
       return null;
     }
     const [run] = await get(db$)
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, auth.runId),
-          eq(agentRuns.orgId, auth.orgId),
-          eq(agentRuns.userId, auth.userId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.runId, auth.runId),
+          eq(activeAgentRuns.orgId, auth.orgId),
+          eq(activeAgentRuns.userId, auth.userId),
+          eq(activeAgentRuns.status, "running"),
         ),
       )
       .limit(1);

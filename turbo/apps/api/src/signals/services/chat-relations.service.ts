@@ -1,7 +1,6 @@
 import type { RelatedChat } from "@okouai/api-contracts/contracts/chat-relations";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
@@ -37,7 +36,7 @@ const relatedChats$ = command(
       .select({
         threadId: chatThreads.id,
         title: chatThreads.title,
-        runStatus: agentRuns.status,
+        runStatus: activeAgentRuns.status,
         queuedThreadId: queuedChatThreads.chatThreadId,
       })
       .from(chatThreads)
@@ -49,7 +48,6 @@ const relatedChats$ = command(
           eq(activeAgentRuns.userId, owner.userId),
         ),
       )
-      .leftJoin(agentRuns, eq(agentRuns.id, activeAgentRuns.runId))
       .leftJoin(
         queuedChatThreads,
         eq(queuedChatThreads.chatThreadId, chatThreads.id),

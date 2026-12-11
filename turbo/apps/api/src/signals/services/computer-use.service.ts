@@ -25,7 +25,7 @@ import { command, computed, type Computed } from "ccstate";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   queuedShellCommandAllowed,
@@ -968,13 +968,13 @@ export const resolveRunThreadContext$ = command(
         threadId: chatThreads.id,
         threadTitle: chatThreads.title,
       })
-      .from(agentRuns)
-      .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+      .from(activeAgentRuns)
+      .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
       .where(
         and(
-          eq(agentRuns.id, params.runId),
-          eq(agentRuns.orgId, params.orgId),
-          eq(agentRuns.userId, params.userId),
+          eq(activeAgentRuns.runId, params.runId),
+          eq(activeAgentRuns.orgId, params.orgId),
+          eq(activeAgentRuns.userId, params.userId),
         ),
       )
       .limit(1);
@@ -1711,14 +1711,17 @@ export const resolvePipeGrantAccess$ = command(
       .select({ grantExpiresAt: desktopShellAuthorizations.grantExpiresAt })
       .from(desktopShellAuthorizations)
       .innerJoin(
-        agentRuns,
-        eq(agentRuns.chatThreadId, desktopShellAuthorizations.chatThreadId),
+        activeAgentRuns,
+        eq(
+          activeAgentRuns.chatThreadId,
+          desktopShellAuthorizations.chatThreadId,
+        ),
       )
       .where(
         and(
-          eq(agentRuns.id, params.runId),
-          eq(agentRuns.orgId, params.orgId),
-          eq(agentRuns.userId, params.userId),
+          eq(activeAgentRuns.runId, params.runId),
+          eq(activeAgentRuns.orgId, params.orgId),
+          eq(activeAgentRuns.userId, params.userId),
           eq(desktopShellAuthorizations.orgId, params.orgId),
           eq(desktopShellAuthorizations.userId, params.userId),
           eq(desktopShellAuthorizations.computerUseHostId, params.targetHostId),
@@ -2229,14 +2232,17 @@ const publishComputerUseCommand$ = command(
       .select({ id: desktopShellAuthorizations.id })
       .from(desktopShellAuthorizations)
       .innerJoin(
-        agentRuns,
-        eq(agentRuns.chatThreadId, desktopShellAuthorizations.chatThreadId),
+        activeAgentRuns,
+        eq(
+          activeAgentRuns.chatThreadId,
+          desktopShellAuthorizations.chatThreadId,
+        ),
       )
       .where(
         and(
-          eq(agentRuns.id, sql`${values.runId}::uuid`),
-          eq(agentRuns.orgId, values.orgId),
-          eq(agentRuns.userId, values.userId),
+          eq(activeAgentRuns.runId, sql`${values.runId}::uuid`),
+          eq(activeAgentRuns.orgId, values.orgId),
+          eq(activeAgentRuns.userId, values.userId),
           eq(desktopShellAuthorizations.orgId, values.orgId),
           eq(desktopShellAuthorizations.userId, values.userId),
           eq(desktopShellAuthorizations.computerUseHostId, hostId),

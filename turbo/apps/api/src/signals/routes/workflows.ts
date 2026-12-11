@@ -1,7 +1,7 @@
 import { visibleWorkflowCondition } from "../services/workflow-visibility";
 import { workflowRecencyRoutes } from "./workflow-recency";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   readWorkflowCopySnapshot$,
   commitWorkflowCopy$,
@@ -1194,14 +1194,14 @@ const copyWorkflowInner$ = command(
     let inheritedAutonomyBudget: number | undefined;
     if (auth.tokenType === "agent") {
       const [run] = await db
-        .select({ autonomyBudget: agentRuns.autonomyBudget })
-        .from(agentRuns)
+        .select({ autonomyBudget: activeAgentRuns.autonomyBudget })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.userId, auth.userId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
         .limit(1);

@@ -4614,6 +4614,13 @@
       "when": 1796936712187,
       "tag": "1737_drop_retired_chat_thread_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 1738,
+      "version": "7",
+      "when": 1796952332544,
+      "tag": "1738_drop_runtime_agent_runs_fks",
+      "breakpoints": true
     }
   ]
 }

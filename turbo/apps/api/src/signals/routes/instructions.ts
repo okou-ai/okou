@@ -8,7 +8,7 @@ import {
   SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
 } from "@okouai/core/seed-instructions";
 import { instructions } from "@okouai/db/schema/instructions";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command, computed } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import { conflict, resourceUnavailable } from "../../lib/error";
@@ -28,14 +28,14 @@ const personalModeAllowed$ = command(
     set(setResHeader$, "Cache-Control", "private, no-store");
     if (auth.tokenType === "agent") {
       const [run] = await get(db$)
-        .select({ id: agentRuns.id })
-        .from(agentRuns)
+        .select({ id: activeAgentRuns.runId })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.userId, auth.userId),
-            inArray(agentRuns.status, ["pending", "running"]),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
+            inArray(activeAgentRuns.status, ["pending", "running"]),
           ),
         )
         .limit(1);

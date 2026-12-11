@@ -16,6 +16,7 @@ import {
   or,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   linkWalletConnections,
@@ -200,12 +201,12 @@ export const pollLinkApproval$ = command(
     }
     // Never interrupt the approving run or a user's manual continuation.
     const [active] = await database
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.chatThreadId, row.approvalThreadId),
-          inArray(agentRuns.status, ["pending", "running"]),
+          eq(activeAgentRuns.chatThreadId, row.approvalThreadId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
         ),
       )
       .limit(1);

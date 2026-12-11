@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { runnerRemoteAuditContract } from "@okouai/api-contracts/contracts/runner-remote-audit";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { auditEvents } from "@okouai/db/schema/audit-event";
 import { runnerAuth$ } from "../auth/runner-auth";
 import { authorization$ } from "../context/hono";
@@ -45,16 +45,16 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
   // Validate their original authority without recording ordinary operations.
   const rows = await set(writeDb$)
     .select({
-      id: agentRuns.id,
+      id: activeAgentRuns.runId,
     })
-    .from(agentRuns)
+    .from(activeAgentRuns)
     .innerJoin(
       auditEvents,
       and(
         eq(auditEvents.id, event.accessEventId),
-        eq(auditEvents.orgId, agentRuns.orgId),
-        eq(auditEvents.userId, agentRuns.userId),
-        eq(auditEvents.runId, agentRuns.id),
+        eq(auditEvents.orgId, activeAgentRuns.orgId),
+        eq(auditEvents.userId, activeAgentRuns.userId),
+        eq(auditEvents.runId, activeAgentRuns.runId),
         eq(auditEvents.connectionId, event.connectionId),
         eq(auditEvents.connectionKind, event.connectionKind),
         eq(auditEvents.action, "connection.accessed"),
@@ -63,10 +63,10 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .where(
       and(
-        eq(agentRuns.id, runId),
-        eq(agentRuns.runnerId, event.runnerIdentity.runnerId),
+        eq(activeAgentRuns.runId, runId),
+        eq(activeAgentRuns.runnerId, event.runnerIdentity.runnerId),
         eq(
-          agentRuns.runnerHeartbeatGeneration,
+          activeAgentRuns.runnerHeartbeatGeneration,
           event.runnerIdentity.heartbeatGeneration,
         ),
       ),

@@ -12,7 +12,7 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
 import {
@@ -608,14 +608,14 @@ function retainedPersonalAccountPublicationCondition(
     isNull(modelProviderAccounts.disconnectedAt),
     exists(
       new QueryBuilder()
-        .select({ id: agentRuns.id })
-        .from(agentRuns)
+        .select({ id: activeAgentRuns.runId })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.modelProviderId, account.id),
-            eq(agentRuns.orgId, account.orgId),
-            eq(agentRuns.userId, account.userId),
-            inArray(agentRuns.status, ["pending", "running"]),
+            eq(activeAgentRuns.modelProviderId, account.id),
+            eq(activeAgentRuns.orgId, account.orgId),
+            eq(activeAgentRuns.userId, account.userId),
+            inArray(activeAgentRuns.status, ["pending", "running"]),
           ),
         ),
     ),
@@ -1356,14 +1356,17 @@ const commitPersonalAccountDisconnection$ = command(
             isNull(modelProviderAccounts.disconnectedAt),
             exists(
               db
-                .select({ id: agentRuns.id })
-                .from(agentRuns)
+                .select({ id: activeAgentRuns.runId })
+                .from(activeAgentRuns)
                 .where(
                   and(
-                    eq(agentRuns.modelProviderId, modelProviderAccounts.id),
-                    eq(agentRuns.orgId, input.orgId),
-                    eq(agentRuns.userId, input.userId),
-                    inArray(agentRuns.status, ["pending", "running"]),
+                    eq(
+                      activeAgentRuns.modelProviderId,
+                      modelProviderAccounts.id,
+                    ),
+                    eq(activeAgentRuns.orgId, input.orgId),
+                    eq(activeAgentRuns.userId, input.userId),
+                    inArray(activeAgentRuns.status, ["pending", "running"]),
                   ),
                 ),
             ),
@@ -1555,12 +1558,12 @@ export function personalSubscriptionAccountAccessCondition(runId?: string) {
     : or(
         connected,
         sql`EXISTS (
-          SELECT 1 FROM ${agentRuns}
-          WHERE ${agentRuns.id} = ${runId}
-            AND ${agentRuns.orgId} = ${modelProviderAccounts.orgId}
-            AND ${agentRuns.userId} = ${modelProviderAccounts.userId}
-            AND ${agentRuns.modelProviderId} = ${modelProviderAccounts.id}
-            AND ${agentRuns.status} IN ('pending', 'running')
+          SELECT 1 FROM ${activeAgentRuns}
+          WHERE ${activeAgentRuns.runId} = ${runId}
+            AND ${activeAgentRuns.orgId} = ${modelProviderAccounts.orgId}
+            AND ${activeAgentRuns.userId} = ${modelProviderAccounts.userId}
+            AND ${activeAgentRuns.modelProviderId} = ${modelProviderAccounts.id}
+            AND ${activeAgentRuns.status} IN ('pending', 'running')
         )`,
       );
 }
@@ -1599,11 +1602,11 @@ export function disconnectedPersonalAccountCleanupSql(
       WHERE ${affectedAccounts}
         AND ${modelProviderAccounts.disconnectedAt} IS NOT NULL
         AND NOT EXISTS (
-          SELECT 1 FROM ${agentRuns}
-          WHERE ${agentRuns.modelProviderId} = ${modelProviderAccounts.id}
-            AND ${agentRuns.orgId} = ${modelProviderAccounts.orgId}
-            AND ${agentRuns.userId} = ${modelProviderAccounts.userId}
-            AND ${agentRuns.status} IN ('pending', 'running')
+          SELECT 1 FROM ${activeAgentRuns}
+          WHERE ${activeAgentRuns.modelProviderId} = ${modelProviderAccounts.id}
+            AND ${activeAgentRuns.orgId} = ${modelProviderAccounts.orgId}
+            AND ${activeAgentRuns.userId} = ${modelProviderAccounts.userId}
+            AND ${activeAgentRuns.status} IN ('pending', 'running')
         )
       RETURNING ${modelProviderAccounts.id},
         ${modelProviderAccounts.modelProviderId}

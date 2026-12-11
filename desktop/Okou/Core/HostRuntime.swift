@@ -106,6 +106,7 @@ public struct RuntimeState: Sendable {
   public var retryAt: Date?
   public var commands: [CommandLog] = []
   public var errors: [String] = []
+  public var accessState: RemoteDeviceAccessState?
   public init() {}
   public var busy: Bool { commands.contains { $0.response == nil } }
   public var shouldDeferUpdate: Bool {
@@ -118,6 +119,7 @@ public actor HostRuntime {
   private let executor: CommandExecutor
   private let notifications: any CommandNotifications
   private let enableWorkspaceIndexing: Bool
+  private let enableRemoteAccessSync: Bool
   private let skillScanner = WorkspaceSkillScanner()
   private let loopbackServer: LocalLoopbackServer
   private let installationId: String
@@ -175,6 +177,8 @@ public actor HostRuntime {
   private var commandRecoveryAttempt = 0
   private var workspaceSyncTask: Task<Void, Never>?
   private var pendingWorkspaceSync = false
+  private var accessSyncTask: Task<Void, Never>?
+  private var pendingAccessSync = false
   private var skillWatcher: SkillDirectoryWatcher?
   private var watchedSkillPaths: [String] = []
   private enum RecoverySource: Equatable {
@@ -199,6 +203,7 @@ public actor HostRuntime {
     version: String,
     notifications: any CommandNotifications,
     enableWorkspaceIndexing: Bool = false,
+    enableRemoteAccessSync: Bool = false,
     helpersDirectory: URL? = nil,
     tokenProvider: @escaping @Sendable (Bool) async throws -> String,
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
@@ -207,6 +212,7 @@ public actor HostRuntime {
     self.executor = executor
     self.notifications = notifications
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
+    self.enableRemoteAccessSync = enableRemoteAccessSync
     self.loopbackServer = LocalLoopbackServer(
       directories: executor.directories,
       fileIndex: WorkspaceFileIndex(
@@ -375,6 +381,7 @@ public actor HostRuntime {
         subscription: subscription, generation: current, connection: connection)
     }
     requestWorkspaceSync(generation: current, connection: connection)
+    requestAccessSync(generation: current, connection: connection)
   }
   public func stop() async {
     if let stopTask {
@@ -418,6 +425,9 @@ public actor HostRuntime {
     workspaceSyncTask?.cancel()
     workspaceSyncTask = nil
     pendingWorkspaceSync = false
+    accessSyncTask?.cancel()
+    accessSyncTask = nil
+    pendingAccessSync = false
     skillWatcher?.stop()
     skillWatcher = nil
     watchedSkillPaths = []
@@ -439,6 +449,7 @@ public actor HostRuntime {
     connection = nil
     state.status = "offline"
     state.hostId = nil
+    state.accessState = nil
     state.retryAt = nil
     await executor.stop()
     await publish()
@@ -663,12 +674,16 @@ public actor HostRuntime {
           if connection.usesPresence { requestStateRefresh(generation: current, connection: connection) }
           requestCommandRefresh(generation: current, connection: connection)
           requestWorkspaceSync(generation: current, connection: connection)
+          requestAccessSync(generation: current, connection: connection)
           scheduleNotificationReport("ready", connection: connection)
         case .refresh:
           requestCommandRefresh(generation: current, connection: connection)
+        case .accessChanged:
+          requestAccessSync(generation: current, connection: connection)
         case .accessRevoked:
           await executor.retireShellSessions(reason: "access_revoked")
           await refreshAdvertisement()
+          requestAccessSync(generation: current, connection: connection)
         case .workspacesChanged:
           requestWorkspaceSync(generation: current, connection: connection)
         case .unavailable(let message, let code):
@@ -940,6 +955,100 @@ public actor HostRuntime {
         // Skill indexing is best-effort; do not disrupt command execution or presence.
       }
       if !pendingWorkspaceSync { return }
+    }
+  }
+
+  public func refreshAccessState() async {
+    guard let connection, running, acceptingCommands else { return }
+    requestAccessSync(generation: generation, connection: connection)
+  }
+
+  public func updateAccess(_ option: RemoteDeviceAccessOption) async throws
+    -> RemoteDeviceAccessState
+  {
+    guard let connection, running, acceptingCommands else {
+      throw DesktopFailure("offline", "Go online before changing remote access")
+    }
+    let current = generation
+    let deviceId: String
+    if let existingId = state.accessState?.deviceId {
+      deviceId = existingId
+    } else if let fetched = await fetchAccessState(generation: current, connection: connection) {
+      deviceId = fetched.deviceId
+    } else {
+      throw DesktopFailure("missing_device", "Unable to locate this Mac in remote devices")
+    }
+    let provider = tokenProvider
+    let response = try await api.authenticatedRequest(
+      ApiRoutes.remoteDeviceSetAccess(deviceId: deviceId),
+      body: option.requestBody(now: Date()),
+      timeout: 10,
+      tokenProvider: { forceRefresh in
+        let token = try await provider(forceRefresh)
+        try await self.checkGeneration(current)
+        return token
+      }
+    )
+    try checkGeneration(current)
+    guard (200..<300).contains(response.status) else {
+      let message =
+        (try? response.decode(ApiError.self))?.error.message
+        ?? "Unable to update remote access (HTTP \(response.status))"
+      throw DesktopFailure("network_error", message)
+    }
+    let updated = RemoteDeviceAccessState(device: try response.decode(RemoteDevice.self))
+    if state.accessState != updated {
+      state.accessState = updated
+      await publish()
+    }
+    return updated
+  }
+
+  private func requestAccessSync(generation current: Int, connection: Connection) {
+    guard enableRemoteAccessSync, running, acceptingCommands, generation == current else { return }
+    pendingAccessSync = true
+    guard accessSyncTask == nil else { return }
+    accessSyncTask = Task {
+      await self.synchronizeAccessState(generation: current, connection: connection)
+    }
+  }
+
+  private func synchronizeAccessState(generation current: Int, connection: Connection) async {
+    defer { if generation == current { accessSyncTask = nil } }
+    while running && acceptingCommands && generation == current {
+      pendingAccessSync = false
+      if let fetched = await fetchAccessState(generation: current, connection: connection),
+        running, acceptingCommands, generation == current, state.accessState != fetched
+      {
+        state.accessState = fetched
+        await publish()
+      }
+      if !pendingAccessSync { return }
+    }
+  }
+
+  private func fetchAccessState(generation current: Int, connection: Connection) async
+    -> RemoteDeviceAccessState?
+  {
+    do {
+      let provider = tokenProvider
+      let response = try await api.authenticatedRequest(
+        ApiRoutes.remoteDevicesDirectory,
+        body: nil,
+        timeout: 10,
+        tokenProvider: { forceRefresh in
+          let token = try await provider(forceRefresh)
+          try await self.checkGeneration(current)
+          return token
+        }
+      )
+      guard running, acceptingCommands, generation == current else { return nil }
+      guard (200..<300).contains(response.status) else { return nil }
+      let directory = try response.decode(RemoteDeviceDirectory.self)
+      return RemoteDeviceAccessState.from(directory: directory, hostId: connection.hostId)
+    } catch {
+      // Remote access indicator sync is best-effort; never disrupt host liveness.
+      return nil
     }
   }
 }

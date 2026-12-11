@@ -1,6 +1,6 @@
 import { vncHostSchema } from "@okouai/api-contracts/contracts/vnc-access";
 import { remoteHostIdentitySchema } from "@okouai/api-contracts/contracts/remote-host-identity";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   sshConnectionNeedsRebind,
   sshConnections,
@@ -61,13 +61,13 @@ const loadRunVncHostRows$ = command(
             nullableDriverValueDecoder(pgBooleanDecoder),
           ),
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .leftJoin(
         vncConnections,
         and(
-          eq(vncConnections.orgId, agentRuns.orgId),
-          eq(vncConnections.userId, agentRuns.userId),
+          eq(vncConnections.orgId, activeAgentRuns.orgId),
+          eq(vncConnections.userId, activeAgentRuns.userId),
           runThreadVncAccess(),
           visibleVncNativeRole("rfb"),
           visibleVncNativeRole("kdc"),
@@ -77,24 +77,24 @@ const loadRunVncHostRows$ = command(
         sshConnections,
         and(
           eq(sshConnections.id, vncConnections.sshConnectionId),
-          eq(sshConnections.orgId, agentRuns.orgId),
-          eq(sshConnections.userId, agentRuns.userId),
+          eq(sshConnections.orgId, activeAgentRuns.orgId),
+          eq(sshConnections.userId, activeAgentRuns.userId),
         ),
       )
       .leftJoin(
         kdcSsh,
         and(
           eq(kdcSsh.id, vncConnections.kdcSshConnectionId),
-          eq(kdcSsh.orgId, agentRuns.orgId),
-          eq(kdcSsh.userId, agentRuns.userId),
+          eq(kdcSsh.orgId, activeAgentRuns.orgId),
+          eq(kdcSsh.userId, activeAgentRuns.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, owner.runId),
-          eq(agentRuns.orgId, owner.orgId),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.runId, owner.runId),
+          eq(activeAgentRuns.orgId, owner.orgId),
+          eq(activeAgentRuns.userId, owner.userId),
+          eq(activeAgentRuns.status, "running"),
           runThreadExists(),
         ),
       )

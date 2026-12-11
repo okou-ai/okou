@@ -17,6 +17,8 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertEqual(ApiConstants.clientForceUpgradeStatus, 426)
     XCTAssertEqual(ApiConstants.desktopUpdateLineOkou, "ai-okou-desktop")
     XCTAssertEqual(ApiConstants.apiErrorCodeConflict, "CONFLICT")
+    XCTAssertEqual(ApiConstants.computerUseWorkspacesChangedEvent, "workspacesChanged")
+    XCTAssertEqual(ApiConstants.computerUseAccessChangedEvent, "accessChanged")
   }
 
   func testRoutesResolveAgainstTheAPIOriginWithEncodedSegments() throws {
@@ -48,6 +50,12 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertEqual(ApiRoutes.featureSwitches.path, "/api/feature-switches")
     XCTAssertEqual(
       ApiRoutes.enabledFeatureSwitches.path, "/api/feature-switches/enabled")
+    XCTAssertEqual(ApiRoutes.remoteDevicesDirectory.method, "GET")
+    XCTAssertEqual(ApiRoutes.remoteDevicesDirectory.path, "/api/remote-devices/directory")
+    XCTAssertEqual(ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").method, "PUT")
+    XCTAssertEqual(
+      ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").path,
+      "/api/remote-devices/dev%201/access")
   }
 
   func testRegistrationDecodesItsNotificationSubscription() throws {

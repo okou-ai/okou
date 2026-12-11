@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { files } from "@okouai/db/schema/file";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import type { SlackFile } from "../../lib/slack-webhook-context";
@@ -964,14 +964,14 @@ export const preparePublishedImFile$ = command(
   ): Promise<PreparedPublishedImFile | null> => {
     if (args.runId !== null) {
       const [run] = await get(db$)
-        .select({ id: agentRuns.id })
-        .from(agentRuns)
+        .select({ id: activeAgentRuns.runId })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, args.runId),
-            eq(agentRuns.userId, args.userId),
-            eq(agentRuns.orgId, args.orgId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, args.runId),
+            eq(activeAgentRuns.userId, args.userId),
+            eq(activeAgentRuns.orgId, args.orgId),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
         .limit(1);

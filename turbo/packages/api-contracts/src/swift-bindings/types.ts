@@ -12,6 +12,7 @@ import {
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
 import { orgResponseSchema } from "../contracts/orgs";
+import { remoteDevicesContract } from "../contracts/remote-devices";
 
 export interface SwiftTypeBinding {
   readonly schema: ZodType;
@@ -100,6 +101,16 @@ export const swiftTypeBindings = [
     schema: enabledFeatureSwitchesResponseSchema,
     swiftTypeName: "EnabledFeatureSwitches",
     doc: ["`GET /api/feature-switches/enabled` success body."],
+  },
+  {
+    schema: remoteDevicesContract.list.responses[200],
+    swiftTypeName: "RemoteDeviceDirectory",
+    doc: ["`GET /api/remote-devices/directory` success body."],
+  },
+  {
+    schema: remoteDevicesContract.setAccess.responses[200],
+    swiftTypeName: "RemoteDevice",
+    doc: ["`PUT /api/remote-devices/:deviceId/access` success body."],
   },
   {
     schema: apiErrorSchema,

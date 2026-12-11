@@ -4,7 +4,7 @@ import { publishFirstAssistantEventCreatedSafely$ } from "./chat-first-assistant
 import { chatEventAppendResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -417,13 +417,16 @@ export const appendAssistantEventRows$ = command(
 
     const [run] = await database
       .select({
-        apiStartedAt: agentRuns.apiStartedAt,
+        apiStartedAt: activeAgentRuns.apiStartedAt,
         firstAssistantEventAcknowledgedAt:
-          agentRuns.firstAssistantEventAcknowledgedAt,
+          activeAgentRuns.firstAssistantEventAcknowledgedAt,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
-        and(eq(agentRuns.id, args.runId), isNotNull(agentRuns.triggerSource)),
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          isNotNull(activeAgentRuns.triggerSource),
+        ),
       )
       .limit(1);
     signal.throwIfAborted();

@@ -4,6 +4,7 @@ import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { featureSwitchesContract } from "../contracts/feature-switches";
 import { orgContract } from "../contracts/org-routes";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
+import { remoteDevicesContract } from "../contracts/remote-devices";
 
 export interface SwiftRouteLike {
   readonly method?: unknown;
@@ -98,5 +99,13 @@ export const swiftRouteBindings = [
   {
     swiftName: "enabledFeatureSwitches",
     route: featureSwitchesContract.enabled,
+  },
+  {
+    swiftName: "remoteDevicesDirectory",
+    route: remoteDevicesContract.list,
+  },
+  {
+    swiftName: "remoteDeviceSetAccess",
+    route: remoteDevicesContract.setAccess,
   },
 ] as const satisfies readonly SwiftRouteBinding[];

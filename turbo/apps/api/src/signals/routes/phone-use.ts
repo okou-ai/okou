@@ -36,7 +36,7 @@ import {
   phoneUseOperations as operations,
 } from "@okouai/db/schema/phone-use";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import type { AuthContext } from "../../types/auth";
 
 import { env } from "../../lib/env";
@@ -327,11 +327,11 @@ const runGrant$ = command(
         ),
       )
       .innerJoin(
-        agentRuns,
+        activeAgentRuns,
         and(
-          eq(agentRuns.chatThreadId, grants.threadId),
-          eq(agentRuns.id, auth.runId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.chatThreadId, grants.threadId),
+          eq(activeAgentRuns.runId, auth.runId),
+          eq(activeAgentRuns.status, "running"),
         ),
       )
       .where(
@@ -1219,7 +1219,7 @@ const activeNativeRun$ = command(
         .from(grants)
         .where(
           and(
-            eq(grants.threadId, agentRuns.chatThreadId),
+            eq(grants.threadId, activeAgentRuns.chatThreadId),
             eq(grants.deviceId, device.id),
             eq(grants.deviceGeneration, device.generation),
             eq(grants.orgId, device.orgId),
@@ -1230,18 +1230,18 @@ const activeNativeRun$ = command(
     );
     const [active] = await db
       .select({
-        id: agentRuns.id,
+        id: activeAgentRuns.runId,
         deviceOperation: deviceOperation.mapWith(pgBooleanDecoder),
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, claim.runId),
-          eq(agentRuns.userId, device.userId),
-          eq(agentRuns.orgId, device.orgId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.runId, claim.runId),
+          eq(activeAgentRuns.userId, device.userId),
+          eq(activeAgentRuns.orgId, device.orgId),
+          eq(activeAgentRuns.status, "running"),
           claim.threadId
-            ? eq(agentRuns.chatThreadId, claim.threadId)
+            ? eq(activeAgentRuns.chatThreadId, claim.threadId)
             : undefined,
           or(deviceOperation, legacy),
         ),

@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatSlackContext } from "@okouai/db/schema/chat-slack-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -165,12 +165,12 @@ const canonicalSlackThreadHasOutstandingWork$ = command(
         ),
       );
     const activeRuns = db
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
       .innerJoin(
         chatEvents,
         and(
-          eq(chatEvents.runId, agentRuns.id),
+          eq(chatEvents.runId, activeAgentRuns.runId),
           chatEventTypeIn(["input.prompt"]),
         ),
       )
@@ -180,9 +180,9 @@ const canonicalSlackThreadHasOutstandingWork$ = command(
       )
       .where(
         and(
-          eq(agentRuns.chatThreadId, slackChatThreadRoutes.chatThreadId),
-          inArray(agentRuns.status, ACTIVE_RUN_STATUSES),
-          eq(agentRuns.triggerSource, "slack"),
+          eq(activeAgentRuns.chatThreadId, slackChatThreadRoutes.chatThreadId),
+          inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
+          eq(activeAgentRuns.triggerSource, "slack"),
           physicalContext,
         ),
       );

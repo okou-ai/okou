@@ -1,5 +1,5 @@
 import { integrationsHeartbeatContract } from "@okouai/api-contracts/contracts/integrations-heartbeat";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
@@ -173,20 +173,20 @@ const integrationHeartbeat$ = command(
         contextType: chatEvents.contextType,
         contextId: chatEvents.contextId,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatEvents,
         and(
-          eq(chatEvents.id, agentRuns.id),
-          eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
+          eq(chatEvents.id, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, body.runId),
-          eq(agentRuns.userId, auth.userId),
-          eq(agentRuns.orgId, auth.orgId),
-          inArray(agentRuns.status, ACTIVE_RUN_STATUSES),
+          eq(activeAgentRuns.runId, body.runId),
+          eq(activeAgentRuns.userId, auth.userId),
+          eq(activeAgentRuns.orgId, auth.orgId),
+          inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
         ),
       )
       .limit(1);

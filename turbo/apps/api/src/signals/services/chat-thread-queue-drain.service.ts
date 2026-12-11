@@ -1,4 +1,3 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   chatEvents,
@@ -43,15 +42,15 @@ export const notifyRunningChatRunOfPendingInput$ = command(
     const database = get(db$);
     const [run] = await database
       .select({
-        id: agentRuns.id,
-        runnerGroup: agentRuns.runnerGroup,
+        id: activeAgentRuns.runId,
+        runnerGroup: activeAgentRuns.runnerGroup,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.chatThreadId, chatThreadId),
-          eq(agentRuns.status, "running"),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.chatThreadId, chatThreadId),
+          eq(activeAgentRuns.status, "running"),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);

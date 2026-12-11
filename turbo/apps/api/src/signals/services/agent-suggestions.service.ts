@@ -25,7 +25,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { feedItems } from "@okouai/db/schema/feed-item";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   suggestionSchema,
@@ -108,15 +108,15 @@ export const suggestionAccess$ = command(
     if (auth.tokenType === "agent") {
       const [run] = await get(db$)
         .select({
-          triggerSource: agentRuns.triggerSource,
+          triggerSource: activeAgentRuns.triggerSource,
         })
-        .from(agentRuns)
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.userId, auth.userId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.status, "running"),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.userId, auth.userId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.status, "running"),
           ),
         )
         .limit(1);

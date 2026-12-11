@@ -15,6 +15,7 @@ public struct CommandNotificationSubscription: Sendable {
 public enum CommandNotificationEvent: Sendable {
   case ready
   case refresh
+  case accessChanged
   case accessRevoked
   case workspacesChanged
   case unavailable(String, code: Int? = nil)

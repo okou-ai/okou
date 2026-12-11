@@ -1,6 +1,6 @@
 import { vncConnectionObservationSchema } from "@okouai/api-contracts/contracts/vnc-connection-observations";
 import type { RunnerVncObservationRequest } from "@okouai/api-contracts/contracts/runner-vnc";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { sshConnections } from "@okouai/db/runtime/ssh-connection";
 import { vncConnections } from "@okouai/db/schema/vnc-connection";
 import { vncCredentials } from "@okouai/db/schema/vnc-credential";
@@ -159,10 +159,10 @@ function observationWriteSource(
     })
     .from(vncConnections)
     .innerJoin(
-      agentRuns,
+      activeAgentRuns,
       and(
-        eq(agentRuns.orgId, vncConnections.orgId),
-        eq(agentRuns.userId, vncConnections.userId),
+        eq(activeAgentRuns.orgId, vncConnections.orgId),
+        eq(activeAgentRuns.userId, vncConnections.userId),
       ),
     )
     .where(
@@ -175,11 +175,11 @@ function observationWriteSource(
           vncConnections.createdAt,
           sql`${input.expectedCreatedAt}::timestamp`,
         ),
-        eq(agentRuns.id, input.runId),
-        eq(agentRuns.status, "running"),
-        eq(agentRuns.runnerId, input.runnerIdentity.runnerId),
+        eq(activeAgentRuns.runId, input.runId),
+        eq(activeAgentRuns.status, "running"),
+        eq(activeAgentRuns.runnerId, input.runnerIdentity.runnerId),
         eq(
-          agentRuns.runnerHeartbeatGeneration,
+          activeAgentRuns.runnerHeartbeatGeneration,
           input.runnerIdentity.heartbeatGeneration,
         ),
         runThreadVncAccess(),

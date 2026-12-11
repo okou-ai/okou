@@ -1,6 +1,5 @@
 import { command } from "ccstate";
 import { and, eq, like } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { runWssTicketSchema } from "@okouai/api-contracts/contracts/run-wss";
 import { env } from "../../lib/env";
@@ -27,21 +26,18 @@ export const bootstrapRunWss$ = command(
   ) => {
     const [assignment] = await get(db$)
       .select({
-        runnerId: agentRuns.runnerId,
-        hostname: agentRuns.runnerHostname,
-        heartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
+        runnerId: activeAgentRuns.runnerId,
+        hostname: activeAgentRuns.runnerHostname,
+        heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
       })
-      .from(agentRuns)
-      .innerJoin(activeAgentRuns, eq(activeAgentRuns.runId, agentRuns.id))
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, input.runId),
-          eq(agentRuns.orgId, input.orgId),
-          eq(agentRuns.userId, input.userId),
+          eq(activeAgentRuns.runId, input.runId),
           eq(activeAgentRuns.orgId, input.orgId),
           eq(activeAgentRuns.userId, input.userId),
-          eq(agentRuns.status, "running"),
-          like(agentRuns.runnerGroup, "vm0/%"),
+          eq(activeAgentRuns.status, "running"),
+          like(activeAgentRuns.runnerGroup, "vm0/%"),
         ),
       );
     signal.throwIfAborted();

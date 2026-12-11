@@ -22,7 +22,7 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connector-auth-method";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
   gmailSendQueue,
@@ -513,14 +513,14 @@ const loadOwnedMailThreadContext$ = command(
             ? undefined
             : exists(
                 db
-                  .select({ id: agentRuns.id })
-                  .from(agentRuns)
+                  .select({ id: activeAgentRuns.runId })
+                  .from(activeAgentRuns)
                   .where(
                     and(
-                      eq(agentRuns.id, args.runId),
-                      eq(agentRuns.chatThreadId, chatThreads.id),
-                      eq(agentRuns.orgId, args.orgId),
-                      eq(agentRuns.userId, args.userId),
+                      eq(activeAgentRuns.runId, args.runId),
+                      eq(activeAgentRuns.chatThreadId, chatThreads.id),
+                      eq(activeAgentRuns.orgId, args.orgId),
+                      eq(activeAgentRuns.userId, args.userId),
                     ),
                   ),
               ),

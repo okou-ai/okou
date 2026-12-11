@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { sshConnections } from "@okouai/db/runtime/ssh-connection";
 import { vncConnections } from "@okouai/db/schema/vnc-connection";
 import { writeDb$ } from "../external/db";
@@ -25,21 +25,21 @@ export const isRunnerRemoteConnectionCurrent$ = command(
       .select({
         id: connection.id,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         connection,
         and(
           eq(connection.id, input.connectionId),
-          eq(connection.orgId, agentRuns.orgId),
-          eq(connection.userId, agentRuns.userId),
+          eq(connection.orgId, activeAgentRuns.orgId),
+          eq(connection.userId, activeAgentRuns.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, input.runId),
-          eq(agentRuns.runnerId, input.runnerIdentity.runnerId),
+          eq(activeAgentRuns.runId, input.runId),
+          eq(activeAgentRuns.runnerId, input.runnerIdentity.runnerId),
           eq(
-            agentRuns.runnerHeartbeatGeneration,
+            activeAgentRuns.runnerHeartbeatGeneration,
             input.runnerIdentity.heartbeatGeneration,
           ),
         ),

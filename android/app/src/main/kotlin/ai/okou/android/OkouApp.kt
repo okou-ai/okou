@@ -812,7 +812,7 @@ internal fun OkouApp(
         LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
     }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
-    var connectorFeedbackInSheet by remember(chats, target) { mutableStateOf(false) }
+    var connectorSheetVisible by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
     val renderContext = LocalContext.current.applicationContext
     val codeReading =
@@ -2644,7 +2644,7 @@ internal fun OkouApp(
             firstSendFailure = firstSendFailure,
             dismissFirstSendFailure = { composer?.dismissFirstSendFailure(it) },
             connectorOptions = composerConnectorOptions,
-            connectorFeedbackInSheet = connectorFeedbackInSheet,
+            connectorFeedbackInSheet = connectorSheetVisible,
             navigationError =
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
@@ -3323,6 +3323,12 @@ internal fun OkouApp(
                 !managingChatConnectors &&
                 !workflowGuardActive ->
                 WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::closeHubWorkflowDetail)
+            phonePage &&
+                searchActive &&
+                managingChatConnectors &&
+                selectedHubDetail == null &&
+                !workflowGuardActive ->
+                WorkspacePredictiveBackSpec(WorkspacePhonePane.Detail, ::closeSearch)
             phoneDetailReturnsToStart ->
                 WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::back)
             else -> null
@@ -3450,6 +3456,14 @@ internal fun OkouApp(
                 contextualHub = managingChatConnectors,
                 hubDetail = phoneHubDetailVisible,
                 hubImagePreview = activeHubDetailKind == HubDetailKind.Artifact && openingHubImage,
+                composerKey =
+                    if (managingChatConnectors) chatConnectorVisit?.composerKey
+                    else activeComposerKey,
+                captureDetailBackPreview =
+                    connectorSheetVisible &&
+                        newChat != null &&
+                        detailConversationId == null &&
+                        detailPage == mainDetailPage,
                 animateNavigation = animateNavigation,
                 predictiveBack = phonePredictiveBack,
                 startPreview = phoneStartPreview,
@@ -4728,7 +4742,7 @@ internal fun OkouApp(
                                                 conversationFeedbackInOptions = it
                                             },
                                             onConnectorFeedbackInSheet = {
-                                                connectorFeedbackInSheet = it
+                                                connectorSheetVisible = it
                                             },
                                             attachmentPicker = attachmentPicker,
                                             openUploadedAttachment = openComposerAttachment,

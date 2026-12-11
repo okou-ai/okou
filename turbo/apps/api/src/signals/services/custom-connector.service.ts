@@ -41,7 +41,7 @@ import {
   type PreparedCustomConnectorNetworkBinding,
 } from "./custom-connector-network-publication";
 import { orgCustomConnectorDcrRegistrations } from "@okouai/db/schema/org-custom-connector-dcr-registration";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   orgCustomConnectorOauthConfigs,
   type OrgCustomConnectorOAuthPkceMethod,
@@ -3096,7 +3096,7 @@ export const deleteCustomConnector$ = command(
               }
               const rows = await writeDb
                 .select(connectorRuntimeWakeupRunColumns())
-                .from(agentRuns)
+                .from(activeAgentRuns)
                 .where(connectorRuntimeWakeupCondition(wakeup.scope));
               await publishConnectorRuntimeWakeupRows({
                 scope: wakeup.scope,
@@ -3785,7 +3785,7 @@ export const setCustomConnectorValues$ = command(
               }
               const rows = await writeDb
                 .select(connectorRuntimeWakeupRunColumns())
-                .from(agentRuns)
+                .from(activeAgentRuns)
                 .where(connectorRuntimeWakeupCondition(wakeup.scope));
               await publishConnectorRuntimeWakeupRows({
                 scope: wakeup.scope,
@@ -3922,7 +3922,7 @@ export const deleteCustomConnectorAccountAndPublish$ = command(
               }
               const rows = await writeDb
                 .select(connectorRuntimeWakeupRunColumns())
-                .from(agentRuns)
+                .from(activeAgentRuns)
                 .where(connectorRuntimeWakeupCondition(wakeup.scope));
               await publishConnectorRuntimeWakeupRows({
                 scope: wakeup.scope,

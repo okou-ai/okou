@@ -66,7 +66,7 @@ import {
   type ModelSettingsPatch,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   chatEvents,
@@ -388,26 +388,26 @@ const resolveChatRunSourceById$ = command(
     const db = get(db$);
     const statement = db
       .select({
-        runId: agentRuns.id,
+        runId: activeAgentRuns.runId,
         threadId: chatThreads.id,
         title: chatThreads.title,
-        autonomyBudget: agentRuns.autonomyBudget,
+        autonomyBudget: activeAgentRuns.autonomyBudget,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .leftJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
           eq(chatThreads.orgId, auth.orgId),
           eq(chatThreads.userId, auth.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, sourceRunId),
-          eq(agentRuns.userId, auth.userId),
-          eq(agentRuns.orgId, auth.orgId),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.runId, sourceRunId),
+          eq(activeAgentRuns.userId, auth.userId),
+          eq(activeAgentRuns.orgId, auth.orgId),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);
@@ -3552,14 +3552,14 @@ export const appendInterruptUserMessage$ = command(
       };
     }
     const [targetRun] = await db
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, params.interruptsRunId),
-          eq(agentRuns.chatThreadId, params.threadId),
-          inArray(agentRuns.status, ["pending", "running"]),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.runId, params.interruptsRunId),
+          eq(activeAgentRuns.chatThreadId, params.threadId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);

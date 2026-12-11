@@ -8,7 +8,7 @@ import {
   or,
   type InferSelectModel,
 } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   bankingAccessAuditEvents,
   bankingAccounts,
@@ -92,16 +92,16 @@ export const recordBankingAudit$ = command(
 
 function bankingRunColumns() {
   return {
-    runId: agentRuns.id,
-    triggerSource: agentRuns.triggerSource,
+    runId: activeAgentRuns.runId,
+    triggerSource: activeAgentRuns.triggerSource,
   };
 }
 
 function bankingRunPredicate(auth: BankingAuth) {
   return and(
-    eq(agentRuns.id, auth.runId),
-    eq(agentRuns.orgId, auth.orgId),
-    eq(agentRuns.userId, auth.userId),
+    eq(activeAgentRuns.runId, auth.runId),
+    eq(activeAgentRuns.orgId, auth.orgId),
+    eq(activeAgentRuns.userId, auth.userId),
   );
 }
 
@@ -190,7 +190,7 @@ export const authorizeBankingAccess$ = command(
     const db = get(db$);
     const [run] = await db
       .select(bankingRunColumns())
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(bankingRunPredicate(auth))
       .limit(1);
     if (!run) {

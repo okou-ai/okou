@@ -13,7 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   chatEventRunlessInputPredicate,
   chatEvents,
@@ -216,13 +216,13 @@ const classify$ = command(
         return new Set();
       }
       const rows = await db
-        .select({ id: agentRuns.id, status: agentRuns.status })
-        .from(agentRuns)
-        .where(inArray(agentRuns.id, runIds));
+        .select({ id: activeAgentRuns.runId, status: activeAgentRuns.status })
+        .from(activeAgentRuns)
+        .where(inArray(activeAgentRuns.runId, runIds));
       return new Set(
         rows
           .filter((row) => {
-            return !isTerminalRunStatus(row.status);
+            return row.status === null || !isTerminalRunStatus(row.status);
           })
           .map((row) => {
             return row.id;

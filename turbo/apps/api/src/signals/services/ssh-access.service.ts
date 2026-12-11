@@ -1,6 +1,6 @@
 import { sshHostSchema } from "@okouai/api-contracts/contracts/ssh-access";
 import { remoteHostIdentitySchema } from "@okouai/api-contracts/contracts/remote-host-identity";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   sshConnectionNeedsRebind,
   sshConnections,
@@ -51,13 +51,13 @@ const loadRunSshHostRows$ = command(
         ),
         accessConfigId: cloudflareAccessConfigs.id,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
 
       .leftJoin(
         sshConnections,
         and(
-          eq(sshConnections.orgId, agentRuns.orgId),
-          eq(sshConnections.userId, agentRuns.userId),
+          eq(sshConnections.orgId, activeAgentRuns.orgId),
+          eq(sshConnections.userId, activeAgentRuns.userId),
           runThreadSshAccess(),
         ),
       )
@@ -85,10 +85,10 @@ const loadRunSshHostRows$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, owner.runId),
-          eq(agentRuns.orgId, owner.orgId),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.status, "running"),
+          eq(activeAgentRuns.runId, owner.runId),
+          eq(activeAgentRuns.orgId, owner.orgId),
+          eq(activeAgentRuns.userId, owner.userId),
+          eq(activeAgentRuns.status, "running"),
           runThreadExists(),
         ),
       )

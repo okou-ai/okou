@@ -865,6 +865,194 @@ public struct EnabledFeatureSwitches: Codable, Equatable, Sendable {
   }
 }
 
+/// `GET /api/remote-devices/directory` success body.
+public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
+  public struct DevicesElement: Codable, Equatable, Sendable {
+    public struct ConnectionsElement: Codable, Equatable, Sendable {
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct Kind: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let desktop = Self(rawValue: "desktop")
+        public static let ios = Self(rawValue: "ios")
+        public static let ssh = Self(rawValue: "ssh")
+        public static let vnc = Self(rawValue: "vnc")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [Kind] = [
+          .desktop,
+          .ios,
+          .ssh,
+          .vnc,
+        ]
+      }
+
+      public let id: String
+      public let kind: Kind
+      public let displayName: String
+      public let lastSeenAt: String?
+      public let sshDependencyIds: [String]
+
+      public init(
+        id: String,
+        kind: Kind,
+        displayName: String,
+        lastSeenAt: String?,
+        sshDependencyIds: [String]
+      ) {
+        self.id = id
+        self.kind = kind
+        self.displayName = displayName
+        self.lastSeenAt = lastSeenAt
+        self.sshDependencyIds = sshDependencyIds
+      }
+
+      private enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case kind = "kind"
+        case displayName = "displayName"
+        case lastSeenAt = "lastSeenAt"
+        case sshDependencyIds = "sshDependencyIds"
+      }
+
+      public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        guard container.contains(.lastSeenAt) else {
+          throw DecodingError.keyNotFound(
+            CodingKeys.lastSeenAt,
+            DecodingError.Context(
+              codingPath: container.codingPath,
+              debugDescription: "lastSeenAt is required"))
+        }
+        lastSeenAt = try container.decodeIfPresent(String.self, forKey: .lastSeenAt)
+        sshDependencyIds = try container.decode([String].self, forKey: .sshDependencyIds)
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(displayName, forKey: .displayName)
+        try container.encode(lastSeenAt, forKey: .lastSeenAt)
+        try container.encode(sshDependencyIds, forKey: .sshDependencyIds)
+      }
+    }
+
+    public let id: String
+    public let displayName: String
+    public let accessAllowed: Bool
+    public let accessExpiresAt: String?
+    public let connections: [ConnectionsElement]
+
+    public init(
+      id: String,
+      displayName: String,
+      accessAllowed: Bool,
+      accessExpiresAt: String?,
+      connections: [ConnectionsElement]
+    ) {
+      self.id = id
+      self.displayName = displayName
+      self.accessAllowed = accessAllowed
+      self.accessExpiresAt = accessExpiresAt
+      self.connections = connections
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case id = "id"
+      case displayName = "displayName"
+      case accessAllowed = "accessAllowed"
+      case accessExpiresAt = "accessExpiresAt"
+      case connections = "connections"
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      id = try container.decode(String.self, forKey: .id)
+      displayName = try container.decode(String.self, forKey: .displayName)
+      accessAllowed = try container.decode(Bool.self, forKey: .accessAllowed)
+      guard container.contains(.accessExpiresAt) else {
+        throw DecodingError.keyNotFound(
+          CodingKeys.accessExpiresAt,
+          DecodingError.Context(
+            codingPath: container.codingPath,
+            debugDescription: "accessExpiresAt is required"))
+      }
+      accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
+      connections = try container.decode([ConnectionsElement].self, forKey: .connections)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(id, forKey: .id)
+      try container.encode(displayName, forKey: .displayName)
+      try container.encode(accessAllowed, forKey: .accessAllowed)
+      try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
+      try container.encode(connections, forKey: .connections)
+    }
+  }
+
+  public let devices: [DevicesElement]
+
+  public init(devices: [DevicesElement]) {
+    self.devices = devices
+  }
+}
+
+/// `PUT /api/remote-devices/:deviceId/access` success body.
+public struct RemoteDevice: Codable, Equatable, Sendable {
+  public let id: String
+  public let displayName: String
+  public let accessAllowed: Bool
+  public let accessExpiresAt: String?
+
+  public init(
+    id: String, displayName: String, accessAllowed: Bool, accessExpiresAt: String?
+  ) {
+    self.id = id
+    self.displayName = displayName
+    self.accessAllowed = accessAllowed
+    self.accessExpiresAt = accessExpiresAt
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id = "id"
+    case displayName = "displayName"
+    case accessAllowed = "accessAllowed"
+    case accessExpiresAt = "accessExpiresAt"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    displayName = try container.decode(String.self, forKey: .displayName)
+    accessAllowed = try container.decode(Bool.self, forKey: .accessAllowed)
+    guard container.contains(.accessExpiresAt) else {
+      throw DecodingError.keyNotFound(
+        CodingKeys.accessExpiresAt,
+        DecodingError.Context(
+          codingPath: container.codingPath,
+          debugDescription: "accessExpiresAt is required"))
+    }
+    accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(displayName, forKey: .displayName)
+    try container.encode(accessAllowed, forKey: .accessAllowed)
+    try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
+  }
+}
+
 /// Error envelope shared by every API error response.
 public struct ApiError: Codable, Equatable, Sendable {
   public struct ErrorValue: Codable, Equatable, Sendable {

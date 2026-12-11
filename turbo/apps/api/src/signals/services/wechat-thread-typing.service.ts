@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { and, eq, exists, inArray, isNull, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import {
@@ -35,14 +35,14 @@ const wechatThreadHasOutstandingWork$ = command(
   async ({ set }, args: WechatThreadTypingTarget, signal: AbortSignal) => {
     const db = set(writeDb$);
     const activeRun = db
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, chatEvents.runId),
-          eq(agentRuns.chatThreadId, args.chatThreadId),
-          eq(agentRuns.triggerSource, "wechat"),
-          inArray(agentRuns.status, ACTIVE_RUN_STATUSES),
+          eq(activeAgentRuns.runId, chatEvents.runId),
+          eq(activeAgentRuns.chatThreadId, args.chatThreadId),
+          eq(activeAgentRuns.triggerSource, "wechat"),
+          inArray(activeAgentRuns.status, ACTIVE_RUN_STATUSES),
         ),
       );
     const [work] = await db

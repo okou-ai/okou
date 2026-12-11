@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { agentRuns } from "./agent-run";
 
 /**
  * Canonical per-run output projection consumed by terminal callbacks.
@@ -11,14 +10,7 @@ import { agentRuns } from "./agent-run";
 export const runOutputMaterializations = pgTable(
   "chat_output_materializations",
   {
-    runId: uuid("run_id")
-      .primaryKey()
-      .references(
-        () => {
-          return agentRuns.id;
-        },
-        { onDelete: "cascade" },
-      ),
+    runId: uuid("run_id").primaryKey(),
     processedThroughSequence: integer("processed_through_sequence")
       .default(-1)
       .notNull(),
