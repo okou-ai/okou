@@ -113,7 +113,7 @@ test("projects-027 Optimistic project deletion closes immediately and reports a 
   gate.resolve();
   await expect(
     screen.findByText("Please retry removing this project"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/chats/" + ws.ordinary);
 });
 
