@@ -1,4 +1,4 @@
-import { presentationTemplates } from "@okouai/db/schema/presentation-template";
+import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 import { userTemplates } from "@okouai/db/schema/user-template";
 import { computed, type Computed } from "ccstate";
 import { and, eq, inArray, or, sql } from "drizzle-orm";

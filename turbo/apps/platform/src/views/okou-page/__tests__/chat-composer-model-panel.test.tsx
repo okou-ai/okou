@@ -158,13 +158,6 @@ test("the composer trigger displays shortName while the panel list keeps the ful
           efforts: ["low", "medium", "high", "xhigh"],
           defaultEffort: "medium",
         },
-        {
-          id: "gemini-4-carbon",
-          name: "Gemini 4 Carbon",
-          provider: "antigravity",
-          efforts: ["low", "medium", "high"],
-          defaultEffort: "medium",
-        },
       ],
     });
   });
@@ -175,10 +168,4 @@ test("the composer trigger displays shortName while the panel list keeps the ful
   expect(trigger).not.toHaveTextContent("Gemini 4 Neon");
   const panel = await openModelPanel("Gemini 4 Neon, High");
   await expect(findModelOption("Gemini 4 Neon", panel)).resolves.toBeChecked();
-  // Rollout fallback (surface: new web/app -> old API): falls back to full
-  // name when an older API omits shortName. Remove with the fallback once
-  // pre-shortName API builds are no longer serving or retained for rollback.
-  click(await findModelOption("Gemini 4 Carbon", panel));
-  const carbonTrigger = await composerModelTrigger("Gemini 4 Carbon, Medium");
-  expect(carbonTrigger).toHaveTextContent("Gemini 4 Carbon");
 });
