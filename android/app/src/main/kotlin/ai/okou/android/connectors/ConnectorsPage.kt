@@ -24,6 +24,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.activity.compose.BackHandler
@@ -91,8 +92,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlin.time.Instant
@@ -130,6 +131,36 @@ internal fun connectorReturnRowPosition(
 }
 
 @Composable
+internal fun ConnectorVisibilityLifecycle(model: ConnectorModel?, open: Boolean) {
+    if (!open || model == null) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.pause()
+        var leftResumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!model.isForeground) model.resume()
+                Lifecycle.Event.ON_PAUSE -> leftResumed = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (leftResumed) model.resume()
+                    leftResumed = false
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    leftResumed = false
+                    model.pause()
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            model.pause()
+        }
+    }
+}
+
+@Composable
 internal fun DirectConnectorDetailScreen(
     model: ConnectorModel?,
     slug: String,
@@ -149,17 +180,13 @@ internal fun DirectConnectorDetailScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     if (ownsVisibility) {
+        ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
             model?.setFilter(null)
             model?.setOpen(true, loadBrowse = false)
             onDispose { model?.setOpen(false) }
         }
-        LifecycleStartEffect(model) {
-            model?.resume()
-            onStopOrDispose { model?.pause() }
-        }
         LaunchedEffect(model, slug) { model?.select(slug) }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
     }
 
     fun closeDetail() {
@@ -523,7 +550,9 @@ internal fun ConnectorCatalogBody(
             return@directoryContent
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val bodyHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+            val bottomPadding =
+                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding else 16.dp
+            val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             @Composable
             fun rowModifier(slug: String): Modifier {
                 val rowKey = "connector-$slug"
@@ -550,7 +579,7 @@ internal fun ConnectorCatalogBody(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("connector-directory"),
                 state = position,
-                contentPadding = PaddingValues(bottom = 16.dp),
+                contentPadding = PaddingValues(bottom = bottomPadding),
             ) {
                 if (sections == null || sections.isEmpty) {
                     item {

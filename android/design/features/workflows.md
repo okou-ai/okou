@@ -34,6 +34,10 @@ readiness. Catalog rows and their loading placeholders use 16dp-inset Material
 trailing edges align with the expanded search field and row content sits at a 32dp
 inset.
 
+When a committed keyword has no matching workflows, replace the catalog header
+and rows with the search empty state and its clear-query action. Clearing the
+query restores the catalog header and `New` action.
+
 Tapping a workflow row from `Workflows` or from an `All` keyword result opens
 workflow detail directly with no intermediate summary sheet. Open a full detail
 page on phones or the right detail pane alongside the omnibox hub on wide
@@ -56,8 +60,10 @@ partial opacity, leaving the tabs, detail header and Use in chat bar at
 full opacity. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
-Send. Returning restores the original tab. The editor uses its own
-fixed primary and secondary actions.
+Send. An in-progress handoff survives rotation while the workspace is active.
+Leaving the workflow or its search cancels an unfinished handoff. Returning from
+the draft restores the original tab. The editor uses its own fixed primary and
+secondary actions.
 
 Opening or leaving a direct workflow, following its `Use in chat` action
 and returning to it, and entering or leaving the editor use

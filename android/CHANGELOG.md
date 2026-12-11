@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.1](https://github.com/okou-ai/okou/compare/android-v0.130.0...android-v0.130.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** keep the pinned separator stable during archive swipes ([#55725](https://github.com/okou-ai/okou/issues/55725)) ([a2b98a8](https://github.com/okou-ai/okou/commit/a2b98a842ab2380588acf57cc04679903027fd4e))
+
 ## [0.130.0](https://github.com/okou-ai/okou/compare/android-v0.129.7...android-v0.130.0) (2026-12-11)
 
 

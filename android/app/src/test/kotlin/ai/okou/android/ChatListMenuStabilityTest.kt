@@ -87,6 +87,7 @@ import org.robolectric.shadows.ShadowDialog
 private const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
 private const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
 private const val MENU_CHAT_B = "22222222-2222-4222-8222-222222222222"
+private const val MENU_CHAT_C = "44444444-4444-4444-8444-444444444444"
 private const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
 
 @RunWith(RobolectricTestRunner::class)
@@ -129,6 +130,74 @@ class ChatListMenuStabilityTest {
             assertTrue(during < original)
             compose.mainClock.advanceTimeBy(200)
             assertTrue(neighbor.getUnclippedBoundsInRoot().top < during)
+            outgoing.assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun archivingTheBottomPinKeepsTheSeparatorAtFullHeight() {
+        assertPinnedArchiveMotion(remainingPin = chat(MENU_CHAT_C, "Remaining pin", MENU_TEST_DATE))
+    }
+
+    @Test
+    fun archivingTheOnlyPinClosesTheSeparatorWithTheRow() {
+        assertPinnedArchiveMotion(remainingPin = null)
+    }
+
+    private fun assertPinnedArchiveMotion(remainingPin: ConfirmedChat?) {
+        val pinned = chat(MENU_CHAT_A, "Outgoing pin", MENU_TEST_DATE)
+        val ordinary = chat(MENU_CHAT_B, "Ordinary chat")
+        val initial =
+            ChatListUiState(
+                threads = listOfNotNull(remainingPin, pinned, ordinary),
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+            )
+        val uiState = mutableStateOf(initial)
+        setChatListContent(
+            uiState,
+            performRowAction = { id, action ->
+                assertEquals(MENU_CHAT_A to ChatRowAction.Archive, id to action)
+                uiState.value =
+                    initial.copy(
+                        threads =
+                            listOfNotNull(remainingPin, pinned.copy(archived = true), ordinary),
+                    )
+                true
+            },
+        )
+        val outgoing = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val neighbor = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        val outgoingBounds = outgoing.getUnclippedBoundsInRoot()
+        val originalTop = neighbor.getUnclippedBoundsInRoot().top
+        assertTrue(originalTop > outgoingBounds.bottom)
+        val outgoingHeight = outgoingBounds.bottom - outgoingBounds.top
+        val expectedTop =
+            if (remainingPin == null) outgoingBounds.top else originalTop - outgoingHeight
+
+        compose.mainClock.autoAdvance = false
+        try {
+            outgoing.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
+            val positions =
+                List(20) {
+                    compose.mainClock.advanceTimeByFrame()
+                    neighbor.getUnclippedBoundsInRoot().top
+                }
+            assertTrue(
+                "Expected a visible transition: $positions",
+                positions.any {
+                    it > expectedTop && it < originalTop
+                },
+            )
+            assertTrue(
+                "The ordinary row moved down: $positions",
+                positions.zipWithNext().all { (before, after) ->
+                    after <= before
+                },
+            )
+            assertEquals(expectedTop.value, positions.last().value, 0.1f)
             outgoing.assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true

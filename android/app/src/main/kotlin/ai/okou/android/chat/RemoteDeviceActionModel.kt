@@ -110,6 +110,7 @@ internal constructor(
     private var grantRevision = 0L
     private var expiry: Job? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
+    private val recent = RecentConversationEntries<Pair<String, String>>()
     internal val state = mutable.asStateFlow()
 
     internal fun recoveryEntries(): List<Entry> =
@@ -126,9 +127,10 @@ internal constructor(
         }
 
     init {
+        for (entry in recoveredEntries) pruneInactive(entry.request.key)
         viewModelScope.launch {
             directoryChanges.collect {
-                if (visible.keys.isNotEmpty()) {
+                if (hasVisibleRequest()) {
                     invalidateDirectory()
                     for (request in visible.keys) {
                         when (mutable.value.requestPhase(request)) {
@@ -143,10 +145,10 @@ internal constructor(
     }
 
     internal fun activate(request: RemoteDeviceRequest) {
-        if (mutable.value.requestPhase(request) == Phase.Unavailable) return
-        val firstVisibleCard =
-            visible.keys.none { mutable.value.requestPhase(it) != Phase.Unavailable }
+        val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
+        recent.remove(request.key)
+        if (mutable.value.requestPhase(request) == Phase.Unavailable) return
         if (firstVisibleCard) invalidateDirectory()
         updateExpiry()
         prepare(request)
@@ -155,6 +157,12 @@ internal constructor(
     internal fun deactivate(request: RemoteDeviceRequest) {
         visible.leave(request)
         updateExpiry()
+        pruneInactive(request.key)
+    }
+
+    private fun hasVisibleRequest(): Boolean {
+        val snapshot = mutable.value
+        return visible.keys.any { snapshot.requestPhase(it) != Phase.Unavailable }
     }
 
     private fun prepare(request: RemoteDeviceRequest) {
@@ -209,7 +217,7 @@ internal constructor(
                         reportSessionFailure(failure)
                         null
                     }
-                val readAgain = directoryInvalidated && visible.keys.isNotEmpty()
+                val readAgain = directoryInvalidated && hasVisibleRequest()
                 directoryInvalidated = false
                 val status =
                     when {
@@ -234,23 +242,24 @@ internal constructor(
         status: DirectoryStatus,
     ) {
         val now = clock.now()
-        mutable.update { snapshot ->
-            val resolved = buildMap {
-                for ((key, entry) in snapshot.entries) {
-                    if (
-                        entry.phase == Phase.ApprovalUnconfirmed &&
-                            devices[entry.request.deviceId]?.hasActiveAccess(now) == true
-                    ) {
-                        put(key, entry.copy(phase = Phase.Ready))
-                    }
+        val snapshot = mutable.value
+        val resolved = buildMap {
+            for ((key, entry) in snapshot.entries) {
+                if (
+                    entry.phase == Phase.ApprovalUnconfirmed &&
+                        devices[entry.request.deviceId]?.hasActiveAccess(now) == true
+                ) {
+                    put(key, entry.copy(phase = Phase.Ready))
                 }
             }
+        }
+        mutable.value =
             snapshot.copy(
                 devices = devices,
                 directoryStatus = status,
                 entries = if (resolved.isEmpty()) snapshot.entries else snapshot.entries + resolved,
             )
-        }
+        for (key in resolved.keys) pruneInactive(key)
         updateExpiry()
     }
 
@@ -361,7 +370,7 @@ internal constructor(
                     )
                 }
                 if (
-                    visible.keys.isNotEmpty() &&
+                    hasVisibleRequest() &&
                         (directory.directoryStatus == DirectoryStatus.Loading ||
                             directory.devices !== beforeGrant.devices)
                 )
@@ -436,6 +445,35 @@ internal constructor(
 
     private fun setPhase(request: RemoteDeviceRequest, phase: Phase) {
         mutable.update { it.copy(entries = it.entries + (request.key to Entry(request, phase))) }
+        pruneInactive(request.key)
+    }
+
+    private fun pruneInactive(key: Pair<String, String>) {
+        val snapshot = mutable.value
+        val entry = snapshot.entries[key] ?: return
+        if (visible.keys.any { it.key == key }) return
+        val retain =
+            when (entry.phase) {
+                Phase.Checking,
+                Phase.CheckingBeforeApproval,
+                Phase.Approving,
+                Phase.Continuing,
+                Phase.ApprovalUnconfirmed,
+                Phase.FollowupUnconfirmed -> {
+                    recent.remove(key)
+                    return
+                }
+                Phase.Allowed,
+                Phase.Continued,
+                Phase.Cancelled,
+                Phase.Unavailable -> true
+                Phase.Initial,
+                Phase.CheckFailed,
+                Phase.Ready,
+                Phase.ApprovalFailed -> false
+            }
+        val evicted = recent.keyToEvict(key, retain) ?: return
+        mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
     }
 
     private fun reportSessionFailure(failure: ApiFailure) {
