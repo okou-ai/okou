@@ -152,6 +152,14 @@ pub async fn run_relay_tunnel(
         tokio::select! {
             () = cancel.cancelled() => break ctx.cancel_reason().to_string(),
             finished = &mut session => {
+                // Deliver the session's last frames, such as a handshake error,
+                // before closing the link.
+                while let Ok(encoded) = to_link_rx.try_recv() {
+                    let sequenced = l2.sequence(encoded);
+                    if live {
+                        let _ = ws.send(Message::Binary(sequenced.into())).await;
+                    }
+                }
                 break finished.unwrap_or_else(|_| "session failed".to_string());
             }
             _ = heartbeat.tick() => {
