@@ -3889,7 +3889,6 @@ function pendingLaunchActivePublication(
       orgId: args.commit.createArgs.orgId,
       userId: args.commit.createArgs.userId,
       chatThreadId: args.commit.createArgs.chatThreadId,
-      debugRun: args.commit.launch.facts.debugRun,
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
       lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,

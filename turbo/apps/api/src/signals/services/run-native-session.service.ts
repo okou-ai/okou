@@ -1,6 +1,6 @@
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-binding";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { command } from "ccstate";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import type { RunEventBatch } from "../../lib/run-events";
@@ -13,7 +13,6 @@ function resolveNativeSessionIdentity(
   run: {
     readonly id: string;
     readonly chatThreadId: string | null;
-    readonly frameworkSessionId: string | null;
     readonly triggerSource: string | null;
     readonly launchSnapshot: {
       readonly framework: string;
@@ -41,8 +40,7 @@ function resolveNativeSessionIdentity(
     return undefined;
   }
   const piSessionId =
-    run.frameworkSessionId ??
-    (run.triggerSource === "proactive" ? run.id : (run.chatThreadId ?? run.id));
+    run.triggerSource === "proactive" ? run.id : (run.chatThreadId ?? run.id);
   if (
     run.launchSnapshot?.schemaVersion === 5 &&
     framework === "pi" &&
@@ -78,7 +76,6 @@ export const captureRunNativeSession$ = command(
       .select({
         id: activeAgentRuns.runId,
         chatThreadId: activeAgentRuns.chatThreadId,
-        frameworkSessionId: activeAgentRuns.frameworkSessionId,
         triggerSource: activeAgentRuns.triggerSource,
         launchSnapshot: activeAgentRuns.launchSnapshot,
       })
@@ -98,38 +95,10 @@ export const captureRunNativeSession$ = command(
     if (!resolved) {
       return;
     }
-    const { framework, sessionId } = resolved;
-    // The active row is the identity authority.
-    const [captured] = await db
-      .update(activeAgentRuns)
-      .set({
-        framework,
-        frameworkSessionId: sessionId,
-      })
-      .where(
-        and(
-          eq(activeAgentRuns.runId, run.id),
-          eq(activeAgentRuns.userId, payload.owner.userId),
-          eq(activeAgentRuns.orgId, payload.owner.orgId),
-          or(
-            isNull(activeAgentRuns.framework),
-            eq(activeAgentRuns.framework, framework),
-          ),
-          or(
-            isNull(activeAgentRuns.frameworkSessionId),
-            eq(activeAgentRuns.frameworkSessionId, sessionId),
-          ),
-        ),
-      )
-      .returning({ id: activeAgentRuns.runId });
-    if (!captured) {
-      throw new Error("Run native session identity changed");
-    }
     const binding = nativeThreadBindingSql({
       run,
       owner: payload.owner,
-      framework,
-      sessionId,
+      ...resolved,
     });
     if (binding) {
       await db.execute(binding);

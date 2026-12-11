@@ -1183,6 +1183,24 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         prompt: "Long task to cancel",
         model: CLAUDE_MODEL,
       });
+      const cliSessionId = `init-session-${launched.runId}`;
+      await accept(
+        webhooksAgentEventsApi.send({
+          headers: sandboxHeaders(launched.execution.sandboxToken),
+          body: {
+            runId: launched.runId,
+            events: [
+              {
+                type: "system",
+                subtype: "init",
+                session_id: cliSessionId,
+                sequenceNumber: 0,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
 
       expect(
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
@@ -1227,6 +1245,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
+          sessionId: cliSessionId,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,

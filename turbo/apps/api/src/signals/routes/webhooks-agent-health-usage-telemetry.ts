@@ -1083,7 +1083,6 @@ function networkTelemetryEvents(
 
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
 const runOperationAttributionColumns = Object.freeze({
-  framework: activeAgentRuns.framework,
   launchFramework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`.mapWith(
     nullableDriverValueDecoder(pgTextDecoder),
   ),
@@ -1132,7 +1131,6 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
       .limit(1);
     signal.throwIfAborted();
     attribution = run?.attribution ?? {
-      framework: null,
       launchFramework: null,
       modelProvider: null,
     };

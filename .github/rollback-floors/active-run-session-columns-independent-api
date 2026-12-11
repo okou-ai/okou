@@ -1,0 +1,5 @@
+The first-parent main commit adding this marker is the minimum API rollback
+target once active_agent_runs.framework, framework_session_id and debug_run are
+dropped. Earlier APIs write debug_run on launch, record the native session
+identity on the active row and read it back during completion, so they fail
+against the contracted table. The Thread binding remains the session authority.
