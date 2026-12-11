@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -53,11 +54,13 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -73,6 +76,7 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -146,6 +150,37 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
+    fun launchedWhenInteractiveDefersUnfinishedWorkUntilInteractiveAgain() {
+        var interactive by mutableStateOf(true)
+        var starts = 0
+        var finishes = 0
+        val layoutReady = CompletableDeferred<Unit>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                LaunchedWhenInteractive(Unit) {
+                    starts++
+                    layoutReady.await()
+                    finishes++
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            interactive = false
+        }
+        compose.runOnIdle { layoutReady.complete(Unit) }
+        compose.runOnIdle {
+            assertEquals(0, finishes)
+            interactive = true
+        }
+        compose.runOnIdle {
+            assertEquals(2, starts)
+            assertEquals(1, finishes)
+        }
+    }
+
+    @Test
     fun launchedWhileInteractiveCancelsWhenInactiveAndRestartsWhenInteractiveReturns() {
         var interactive by mutableStateOf(true)
         var starts = 0
@@ -183,6 +218,47 @@ internal class OkouLiveTransitionEffectsTest {
             assertEquals(2, starts)
             assertTrue(active)
         }
+    }
+
+    @Test
+    fun outgoingPageDoesNotHandleReleaseOfAnExistingPress() {
+        showingDetail = false
+        var clicks = 0
+        var mounted = false
+        renderUnderlay {
+            DisposableEffect(Unit) {
+                mounted = true
+                onDispose { mounted = false }
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Button(onClick = { clicks++ }, modifier = Modifier.testTag("home-action")) {
+                    Text("Home action")
+                }
+            }
+        }
+
+        val homeAction = compose.onNodeWithTag("home-action")
+        compose.mainClock.autoAdvance = false
+        try {
+            homeAction.performTouchInput { down(center) }
+            compose.runOnIdle { showingDetail = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
+            compose.onNodeWithTag("detail").assertExists()
+            homeAction.assertDoesNotExist()
+            compose.runOnIdle { assertTrue(mounted) }
+
+            compose.onNodeWithTag("viewport").performTouchInput { up() }
+            compose.runOnIdle { assertEquals(0, clicks) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        compose.runOnIdle { showingDetail = false }
+        homeAction.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, clicks) }
     }
 
     @Test

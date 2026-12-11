@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -49,7 +48,6 @@ import androidx.lifecycle.compose.LifecycleStartStopEffectScope
 import androidx.lifecycle.compose.LifecycleStopOrDisposeEffectResult
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 
 internal val LocalDestinationInteractive = compositionLocalOf { true }
 
@@ -58,25 +56,24 @@ internal fun LiveDestinationBackHandler(enabled: Boolean = true, onBack: () -> U
     BackHandler(enabled && LocalDestinationInteractive.current, onBack)
 }
 
+private class InteractiveEffectCompletion {
+    var completed = false
+}
+
 /**
- * Runs [block] once per [keys] once this destination is interactive.
- *
- * When mounted inactive (for example, as a predictive-back underlay), execution suspends until
- * interactivity is granted and cancels if the layer disposes first. Once launched, toggling
- * interactivity off and back on does not restart [block].
+ * Runs [block] while this destination is interactive until it completes once per [keys]. Losing
+ * interactivity cancels unfinished work and lets it retry when the destination becomes active.
  */
 @Composable
-internal fun LaunchedWhenInteractive(
-    vararg keys: Any?,
-    block: suspend CoroutineScope.() -> Unit,
-) {
-    val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
-    val latestBlock by rememberUpdatedState(block)
-    LaunchedEffect(*keys) {
-        if (!interactive) {
-            snapshotFlow { interactive }.first { it }
+internal fun LaunchedWhenInteractive(vararg keys: Any?, block: suspend () -> Unit) {
+    val completion = remember(*keys) { InteractiveEffectCompletion() }
+    if (LocalDestinationInteractive.current) {
+        LaunchedEffect(completion) {
+            if (!completion.completed) {
+                block()
+                completion.completed = true
+            }
         }
-        latestBlock(this)
     }
 }
 
@@ -166,22 +163,26 @@ private fun LiveTransitionLayer(
     LaunchedEffect(interactive) {
         if (!interactive && focusPresence.hasFocus) focus.clearFocus(force = true)
     }
-    val inactive =
-        if (interactive) Modifier
-        else
-            Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
-                                it.consume()
-                            }
-                        }
-                    }
-                }
+    val semantics =
+        if (interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+    val inputOwner = remember(interactive) { if (interactive) Any() else null }
+    val currentInputOwner by rememberUpdatedState(inputOwner)
     Box(
         modifier
-            .then(inactive)
+            // The pointer hit path is fixed on down. Keep this node attached so a press
+            // that began before navigation cannot finish on a departing or restored page.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var pressOwner: Any? = null
+                    while (true) {
+                        val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                        val owner = currentInputOwner
+                        if (changes.none { it.previousPressed }) pressOwner = owner
+                        if (owner == null || pressOwner !== owner) changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .then(semantics)
             .onFocusChanged { focusPresence.hasFocus = it.hasFocus }
             .focusProperties {
                 canFocus = false
