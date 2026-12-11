@@ -8,8 +8,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.resolvePalette
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -68,6 +70,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +81,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -235,7 +240,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         try {
             content(fixture)
             compose.waitUntil(10_000) {
-                fixture.model.batches.value[mailBatchId]?.unavailable == true
+                fixture.model.isBatchUnavailable(mailBatchId)
             }
             compose.onAllNodesWithTag("mail-review-card").assertCountEquals(1)
             compose.onNodeWithText("Release campaign").performFirstLinkClick()
@@ -243,6 +248,16 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             compose.runOnIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReads)
                 assertEquals(listOf(firstMailId), fixture.reads)
+                fixture.showConversation = false
+            }
+            compose.waitUntilDoesNotExist(hasTestTag("mail-review-card"), 5_000)
+            compose.runOnIdle { fixture.showConversation = true }
+            compose.waitUntilAtLeastOneExists(hasText("Release campaign"), 5_000)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.runOnIdle { fixture.resync() }
+            compose.runOnIdle {
+                assertEquals(listOf(mailBatchId), fixture.batchReads)
             }
         } finally {
             compose.runOnIdle { fixture.close() }
@@ -838,6 +853,133 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 
     @Test
+    fun standaloneBatchRetriesAnUnknownCapabilityWhenTapped() {
+        val fixture = Fixture(batchEnabled = true)
+        fixture.switchFailure = ApiFailure.IncompatibleResponse()
+        try {
+            content(fixture)
+            val failedCard = hasTestTag("mail-review-card") and hasText("Couldn’t load")
+            compose.waitUntilExactlyOneExists(failedCard, 5_000)
+            compose.runOnIdle {
+                assertTrue(fixture.batchReads.isEmpty())
+                fixture.switchFailure = null
+            }
+            compose.onNode(failedCard).assertHasClickAction().performClick()
+            openBatch()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun mailReconnectKeepsItsReceiptAcrossStopAndReviewTeardown() {
+        ConnectorApiFixture().use { connectors ->
+            val repaired = mailDraft()
+            val draft =
+                repaired.copy(accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT)
+            val authorization = ConnectorModel(connectors.service, { true }) { throw it }
+            val fixture =
+                Fixture(batchEnabled = false, draft = draft, authorization = authorization)
+            val holdAccountRead = CountDownLatch(1)
+            try {
+                content(fixture)
+                compose.onNodeWithTag("mail-review-card").performClick()
+                compose.onNodeWithText("Reconnect").performClick()
+                compose.waitUntilExactlyOneExists(hasTestTag("connector-sheet"), 5_000)
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { authorization.uiState.value.canChangeAccounts }
+                }
+                compose.runOnIdle { authorization.startAuthorization(null, "oauth", emptyMap()) }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        val action = authorization.uiState.value.action
+                        action?.authorization is ConnectorAuthorization.Browser && !action.busy
+                    }
+                }
+                compose.runOnIdle {
+                    connectors.authorizeGmail()
+                    connectors.accountsReplyGate = holdAccountRead
+                    authorization.openBrowser { true }
+                    authorization.checkAuthorization()
+                }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { authorization.uiState.value.action?.reconciling == true }
+                }
+
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.CREATED)
+                connectors.failAccountReads = true
+                holdAccountRead.countDown()
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { authorization.uiState.value.action?.busy == false }
+                }
+                connectors.failAccountReads = false
+                shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+                val pending = checkNotNull(authorization.uiState.value.action)
+                assertTrue(pending.reconciling)
+                assertFalse(pending.busy)
+                compose.runOnIdle { assertFalse(fixture.model.closeReconnect(firstMailId)) }
+
+                val finalRead = CountDownLatch(1)
+                connectors.accountsReplyGate = finalRead
+                try {
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                    val cancel = hasText("Cancel") and hasAnyAncestor(hasTestTag("connector-sheet"))
+                    compose.onNode(cancel).assertIsNotEnabled()
+                    compose.runOnIdle {
+                        fixture.setFirstDraft(repaired)
+                        fixture.showReview = false
+                    }
+                    compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 5_000)
+                    assertEquals(false, fixture.model.reconnect.value?.presented)
+                } finally {
+                    finalRead.countDown()
+                }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { fixture.model.reconnect.value == null }
+                }
+                compose.runOnIdle { fixture.showReview = true }
+                compose.waitUntilAtLeastOneExists(hasText("Send") and hasClickAction(), 5_000)
+                compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+            } finally {
+                holdAccountRead.countDown()
+                compose.runOnIdle { fixture.close() }
+            }
+        }
+    }
+
+    @Test
+    fun genericPngMailAttachmentOpensTheInlineImagePreview() {
+        val draft =
+            mailDraft()
+                .copy(
+                    attachments =
+                        listOf(
+                            MailDraftAttachment("Chart.PNG", "application/octet-stream", 16, "1"),
+                        ),
+                )
+        val fixture = Fixture(batchEnabled = false, draft = draft)
+        fixture.partBytes =
+            Base64.getDecoder()
+                .decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAAAAAD3vSCjAAAAOUlEQVR4nO3OIQEAAAACIP972hkWWEB6FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYF3YIvEYQCZrA6yAAAAAElFTkSuQmCC",
+                )
+        try {
+            content(fixture)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("Chart.PNG").performScrollTo().performClick()
+            val image = hasContentDescription("Chart.PNG")
+            compose.waitUntilExactlyOneExists(image, 5_000)
+            compose.onNode(image).assertIsDisplayed()
+            compose.onNodeWithText("Open").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun aLargeBatchReadsOnlyItsCurrentPage() {
         val additional =
@@ -950,6 +1092,8 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                 <blockquote><p>Quoted line</p><ul><li>A bullet</li></ul></blockquote>
                 <p><strong>Bold</strong> <a href="https://example.com/path?a=1&amp;b=2">Safe link</a>
                 <a href="javascript:void(0)">Unsupported link</a>
+                <a href="https://accounts.google.com@evil.example/">Credential link</a>
+                <a href="https://:%70ass@evil.example/">Password-only link</a>
                 <img src="cid:known"><img src="cid:unknown"><img src="https://example.com/pixel"></p>
                 </body></html>
                 """
@@ -963,6 +1107,8 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         assertTrue(rendered.text.text.contains("• A bullet"))
         assertTrue(rendered.text.spanStyles.any { it.start == 0 && it.item.fontSize.value > 1f })
         val link = rendered.text.getLinkAnnotations(0, rendered.text.length).single()
+        assertTrue(rendered.text.text.contains("Credential link"))
+        assertTrue(rendered.text.text.contains("Password-only link"))
         assertEquals("Safe link", rendered.text.text.substring(link.start, link.end))
         assertEquals("https://example.com/path?a=1&b=2", (link.item as LinkAnnotation.Url).url)
         assertEquals(listOf(known), rendered.images.values.toList())
@@ -1088,9 +1234,10 @@ abstract class MailReviewPanelFixture {
                     else arrayOf(LocalMailDrafts provides fixture.model)
                 CompositionLocalProvider(*providers) {
                     Column {
-                        HistoryMarkdown(
-                            source =
-                                """
+                        if (fixture.showConversation)
+                            HistoryMarkdown(
+                                source =
+                                    """
                                 /mail/drafts/$firstMailId
 
                                 Read the [inline draft](/mail/drafts/$firstMailId) here.
@@ -1099,42 +1246,44 @@ abstract class MailReviewPanelFixture {
 
                                 ${if (inlineBatch) "Read the [inline batch](/mail/drafts/batch?batch=$mailBatchId) here." else "[Release campaign](/mail/drafts/batch?batch=$mailBatchId)"}
                             """
-                                    .trimIndent(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "reply-1",
-                            artifactTurnKey = "reply-1",
-                            links =
-                                ConversationLinkActions(
-                                    open = { link, focusKey ->
-                                        val url = (link as ConversationLink.Web).url.toString()
-                                        val review = fixture.model.reviewLink(url)
-                                        if (review != null) open = Triple(review, focusKey, url)
-                                        else fixture.externalLinks += url
-                                    },
-                                    restoreKey = restoreKey,
-                                    restored = { restoreKey = null },
-                                ),
-                            actionContext =
-                                ConversationActionContext(
-                                    "thread",
-                                    mail = MailLinkPresentation(capability.enabled),
-                                ),
-                        )
+                                        .trimIndent(),
+                                style = MaterialTheme.typography.bodyLarge,
+                                artifacts = null,
+                                messageId = "reply-1",
+                                artifactTurnKey = "reply-1",
+                                links =
+                                    ConversationLinkActions(
+                                        open = { link, focusKey ->
+                                            val url = (link as ConversationLink.Web).url.toString()
+                                            val review = fixture.model.reviewLink(url)
+                                            if (review != null) open = Triple(review, focusKey, url)
+                                            else fixture.externalLinks += url
+                                        },
+                                        restoreKey = restoreKey,
+                                        restored = { restoreKey = null },
+                                    ),
+                                actionContext =
+                                    ConversationActionContext(
+                                        "thread",
+                                        mail = MailLinkPresentation(capability.enabled),
+                                    ),
+                            )
                         open?.let { (review, focusKey, url) ->
-                            MailReviewPanel(
-                                fixture.model,
-                                review,
-                                onUnavailable = {
-                                    fixture.externalLinks += url
+                            if (fixture.showReview)
+                                MailReviewPanel(
+                                    fixture.model,
+                                    review,
+                                    onUnavailable = {
+                                        fixture.externalLinks += url
+                                        open = null
+                                    },
+                                ) {
                                     open = null
-                                },
-                            ) {
-                                open = null
-                                restoreKey = focusKey
-                            }
+                                    restoreKey = focusKey
+                                }
                         }
                     }
+                    MailReconnectAuthorizationHost(fixture.model)
                 }
             }
         }
@@ -1173,6 +1322,9 @@ abstract class MailReviewPanelFixture {
         var switchGate: CompletableDeferred<Unit>? = null
         var switchFailure: ApiFailure? = null
         var switchReads = 0
+        var showConversation by mutableStateOf(true)
+        var showReview by mutableStateOf(true)
+        var partBytes: ByteArray? = null
         val reads = mutableListOf<String>()
         val batchReads = mutableListOf<String>()
         val externalLinks = mutableListOf<String>()
@@ -1219,6 +1371,10 @@ abstract class MailReviewPanelFixture {
             changes.tryEmit(ChatChanges(mailDraftIds = setOf(firstMailId)))
         }
 
+        fun resync() {
+            changes.tryEmit(ChatChanges(resync = true))
+        }
+
         override suspend fun get(id: String): MailDraft {
             reads += id
             if (id == firstMailId) firstDraftReadGate?.await()
@@ -1252,7 +1408,9 @@ abstract class MailReviewPanelFixture {
         }
 
         override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
-            file.writeText(checkNotNull(partText) { "Unexpected part download" })
+            val bytes = partBytes
+            if (bytes != null) file.writeBytes(bytes)
+            else file.writeText(checkNotNull(partText) { "Unexpected part download" })
         }
 
         override fun close() = owners.clear()

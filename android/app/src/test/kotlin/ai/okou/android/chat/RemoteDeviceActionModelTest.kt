@@ -243,6 +243,37 @@ class RemoteDeviceActionModelTest {
     }
 
     @Test
+    fun confirmedGrantClearsAnOffscreenUnconfirmedApprovalBeforeExpiry() = runTest {
+        withFixture { fixture ->
+            fixture.beforeGrant = { throw ApiFailure.Network(IOException("grant receipt lost")) }
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.ApprovalUnconfirmed, fixture.phase(request))
+
+            val sibling = request.copy(actionId = "44444444-4444-4444-8444-444444444444")
+            fixture.model.activate(sibling)
+            fixture.model.deactivate(request)
+            val expiry = fixture.clock.now() + 1.seconds
+            fixture.readDirectory = {
+                fixture.directory("Desktop", granted = true, expiry = expiry)
+            }
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(sibling))
+
+            advanceTimeBy(1_000)
+            runCurrent()
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.Ready, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
+
+    @Test
     fun allowWaitsForTheRefreshingDirectoryAndUsesItsGrantDecision() = runTest {
         for (alreadyGranted in listOf(false, true)) {
             withFixture { fixture ->

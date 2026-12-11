@@ -152,6 +152,7 @@ internal fun HistoryMessage.replyPreviewPages(
     interactiveLinks: Boolean,
     showCode: Boolean,
     actionContext: ConversationActionContext? = null,
+    canOpenLink: (ConversationLink) -> Boolean = { interactiveLinks },
 ): List<Pair<String, ArtifactPreviewEntry>> = blocks.flatMapIndexed { index, block ->
     block
         .artifactMarkdownBlocks(
@@ -178,7 +179,7 @@ internal fun HistoryMessage.replyPreviewPages(
                     val source = insert.source ?: return@mapNotNull null
                     val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
                     if (
-                        (interactiveLinks && insert.outerLink?.let(::conversationLink) != null) ||
+                        insert.outerLink?.let(::conversationLink)?.let(canOpenLink) == true ||
                             outerArtifact
                     )
                         return@mapNotNull null

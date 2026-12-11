@@ -101,7 +101,9 @@ internal fun BrowserSessionCard(
                     Icon(painterResource(R.drawable.ic_language), null, Modifier.size(20.dp))
                 },
                 trailing = {
-                    ConversationResourceCardTrailingIcon(R.drawable.ic_open_in_new, 20.dp)
+                    if (!waitingForModel) {
+                        ConversationResourceCardTrailingIcon(R.drawable.ic_open_in_new, 20.dp)
+                    }
                 },
             ) {
                 ConversationResourceCardTitle(

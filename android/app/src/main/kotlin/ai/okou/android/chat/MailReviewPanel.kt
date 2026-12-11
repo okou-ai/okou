@@ -6,12 +6,10 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
-import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
-import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.openWebLink
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
@@ -62,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
@@ -182,7 +179,10 @@ internal fun MailReviewCard(
     val batchLink = block.review as? MailReviewLink.Batch
     val batchSwitch =
         if (batchLink != null) model?.batchSwitch?.collectAsStateWithLifecycle()?.value else null
-    if (batchSwitch?.enabled == false) {
+    if (
+        batchLink != null &&
+            (batchSwitch?.enabled == false || model?.isBatchUnavailable(batchLink.id) == true)
+    ) {
         unavailable()
         return
     }
@@ -190,7 +190,7 @@ internal fun MailReviewCard(
         if (model != null && batchLink != null && batchSwitch?.enabled == true) {
             observeMailBatch(model, batchLink.id)
         } else null
-    if (batchLink != null && model?.isBatchUnavailable(batchLink.id) == true) {
+    if (batchEntry?.unavailable == true) {
         unavailable()
         return
     }
@@ -225,9 +225,11 @@ internal fun MailReviewCard(
         modifier,
         contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
         onClick =
-            if (enabled) {
-                { checkNotNull(links).open(checkNotNull(action), focusKey) }
-            } else null,
+            when {
+                switchFailed && model != null -> model::retryBatchSwitch
+                enabled -> ({ checkNotNull(links).open(checkNotNull(action), focusKey) })
+                else -> null
+            },
     ) { cardContent ->
         ConversationResourceCardHeader(
             modifier = cardContent,
@@ -363,7 +365,11 @@ internal fun MailReviewPanel(
     val draftStatusAllowsWrite = effectiveStatus == MailDraftStatus.DRAFT
     var deleteConfirmation by remember(id) { mutableStateOf<MailDraft?>(null) }
     var attachment by remember(id) { mutableStateOf<MailDraftAttachment?>(null) }
-    var reconnect by remember(id) { mutableStateOf<MailDraft?>(null) }
+    val reconnect by model.reconnect.collectAsStateWithLifecycle()
+    val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
+    DisposableEffect(model, reconnectDraftId) {
+        onDispose { reconnectDraftId?.let(model::hideReconnect) }
+    }
     val title =
         when {
             id == null -> batch?.title ?: stringResource(R.string.mail_review_batch)
@@ -383,8 +389,10 @@ internal fun MailReviewPanel(
     val detailBack =
         if (batchLink != null && id != null) {
             {
-                returnRow = id
-                selected = null
+                if (model.closeReconnect(id)) {
+                    returnRow = id
+                    selected = null
+                }
             }
         } else null
     val writeActions: (@Composable () -> Unit)? =
@@ -410,7 +418,7 @@ internal fun MailReviewPanel(
 
     SettingsSheet(
         title = title,
-        onDismiss = dismiss,
+        onDismiss = { if (id == null || model.closeReconnect(id)) dismiss() },
         modifier = Modifier.testTag("mail-review-panel"),
         actions = writeActions,
         pinActions = true,
@@ -438,10 +446,8 @@ internal fun MailReviewPanel(
                 id,
                 entry,
                 member,
-                reconnect = {
-                    model.authorization?.dismissAction()
-                    reconnect = it
-                },
+                reconnect = { model.openReconnect(id, it) },
+                reconnectEnabled = reconnect?.let { it.draftId == id && !it.presented } != false,
                 openAttachment = { attachment = it },
                 openLink = openLink,
             )
@@ -578,39 +584,22 @@ internal fun MailReviewPanel(
             MailPartPreview(model, id, previewAttachment) { attachment = null }
         }
     }
-    LaunchedEffect(reconnect, entry?.unavailable) {
-        if (reconnect != null && entry?.unavailable == true) reconnect = null
-    }
-    val repair = reconnect
-    val authorization = model.authorization
-    if (id != null && repair != null && authorization != null && entry?.unavailable != true) {
-        val slug = repair.provider.connectorSlug
-        val connectionId = repair.reconnectConnectionId
-        DisposableEffect(authorization, slug, connectionId) {
-            authorization.dismissAction()
-            authorization.setOpen(true, loadBrowse = false)
-            authorization.select(slug)
-            onDispose {
-                authorization.dismissAction()
-                authorization.setOpen(false)
-            }
-        }
-        val auth by authorization.uiState.collectAsStateWithLifecycle()
-        val result = auth.action
-        val close = {
-            reconnect = null
-            model.refresh(id)
-        }
-        LaunchedEffect(result, slug, connectionId) {
-            if (
-                result?.result == ConnectorResult.Authorized &&
-                    result.target.slug == slug &&
-                    (connectionId == null || result.target.connectionId == connectionId)
-            )
-                close()
-        }
-        ConnectorAccountAuthorizationHost(authorization, slug, connectionId, close)
-    }
+}
+
+@Composable
+internal fun MailReconnectAuthorizationHost(model: MailDraftModel) {
+    val authorization = model.authorization ?: return
+    val reconnect by model.reconnect.collectAsStateWithLifecycle()
+    val request = reconnect ?: return
+    ConnectorAccountAuthorizationHost(
+        authorization,
+        request.slug,
+        request.connectionId,
+        close = {
+            if (model.closeReconnect(request.draftId)) model.refresh(request.draftId)
+        },
+        presented = request.presented,
+    )
 }
 
 @Composable
@@ -620,6 +609,7 @@ private fun MailDraftDetails(
     entry: Entry?,
     member: MailDraftBatchDraftsItem?,
     reconnect: (MailDraft) -> Unit,
+    reconnectEnabled: Boolean,
     openAttachment: (MailDraftAttachment) -> Unit,
     openLink: (HttpUrl) -> Unit,
 ) {
@@ -664,7 +654,7 @@ private fun MailDraftDetails(
     }
     if (draft == null || effectiveStatus == MailDraftStatus.DELETED) return
     if (reconnectRequired && model.authorization != null) {
-        Button(onClick = { reconnect(draft) }) {
+        Button(onClick = { reconnect(draft) }, enabled = reconnectEnabled) {
             Text(stringResource(R.string.mail_review_reconnect))
         }
     }
@@ -699,11 +689,7 @@ private fun MailDraftDetails(
     MailDraftBody(model, id, draft, openLink)
     for (part in draft.attachments) {
         val clickable = part.partId != null
-        val type =
-            artifactFileType(
-                part.contentType,
-                part.filename.substringAfterLast('.', "").lowercase(Locale.ROOT),
-            )
+        val type = part.resolvedContentType()
         SettingsRow(
             title = part.filename,
             leading = { Icon(painterResource(attachmentIcon(type)), null) },

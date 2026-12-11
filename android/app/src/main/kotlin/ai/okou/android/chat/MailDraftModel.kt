@@ -8,6 +8,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
@@ -94,6 +95,15 @@ internal constructor(
 
     internal data class BatchSwitch(val enabled: Boolean? = null, val failed: Boolean = false)
 
+    internal data class Reconnect(
+        val draftId: String,
+        val slug: String,
+        val connectionId: String?,
+        val presented: Boolean = true,
+    )
+
+    private val reconnecting = MutableStateFlow<Reconnect?>(null)
+    internal val reconnect = reconnecting.asStateFlow()
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
     private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
@@ -127,6 +137,24 @@ internal constructor(
     private var pendingSwitchRead = false
 
     init {
+        if (authorization != null) {
+            viewModelScope.launch {
+                authorization.uiState.collect { state ->
+                    val pending = reconnecting.value ?: return@collect
+                    val action = state.action
+                    val verified =
+                        action?.result == ConnectorResult.Authorized &&
+                            action.target.slug == pending.slug &&
+                            (pending.connectionId == null ||
+                                action.target.connectionId == pending.connectionId)
+                    if (verified && closeReconnect(pending.draftId)) {
+                        refresh(pending.draftId)
+                    } else if (!pending.presented) {
+                        closeReconnect(pending.draftId)
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             changes.collect { change ->
                 if (change.resync && batchObservers > 0) refreshBatchSwitch()
@@ -155,6 +183,37 @@ internal constructor(
                 }
             }
         }
+    }
+
+    internal fun openReconnect(draftId: String, reviewed: MailDraft) {
+        val connector = authorization ?: return
+        if (mutable.value[draftId]?.draft != reviewed) return
+        val request =
+            Reconnect(draftId, reviewed.provider.connectorSlug, reviewed.reconnectConnectionId)
+        val current = reconnecting.value
+        if (current != null) {
+            if (current.copy(presented = true) == request) reconnecting.value = request
+            return
+        }
+        connector.setOpen(true, loadBrowse = false)
+        connector.select(request.slug)
+        reconnecting.value = request
+    }
+
+    internal fun closeReconnect(draftId: String): Boolean {
+        if (reconnecting.value?.draftId != draftId) return true
+        val connector = checkNotNull(authorization)
+        if (connector.uiState.value.action?.canDismissConversationPanel == false) return false
+        reconnecting.value = null
+        connector.dismissAction()
+        connector.setOpen(false)
+        return true
+    }
+
+    internal fun hideReconnect(draftId: String? = null) {
+        val current = reconnecting.value ?: return
+        if (draftId != null && draftId != current.draftId) return
+        if (!closeReconnect(current.draftId)) reconnecting.value = current.copy(presented = false)
     }
 
     internal fun recoverWrites(): Map<String, PendingWrite> = unconfirmedWrites.toMap()
@@ -256,6 +315,7 @@ internal constructor(
     }
 
     private fun refreshBatch(id: String) {
+        if (isBatchUnavailable(id)) return
         if (id in batchReads) {
             pendingBatches.add(id)
             return

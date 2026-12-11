@@ -53,7 +53,8 @@ internal fun BrowserUserActionCard(
     val editor = current?.editor?.takeIf { it.source == source }
     val focus = remember(model, request) { FocusRequester() }
     val inputMode = LocalInputModeManager.current
-    var returnFocus by remember(model, request) { mutableStateOf(false) }
+    var returnFocus by
+        remember(model, request, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
     LaunchedEffect(editor != null, current?.operation) {
         if (editor == null && current?.operation == null && returnFocus) {
             if (

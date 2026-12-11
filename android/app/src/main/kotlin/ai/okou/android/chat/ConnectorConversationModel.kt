@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
@@ -19,6 +20,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -125,7 +127,13 @@ internal constructor(
         val authorizing: AuthorizationPanel? = null,
     )
 
-    internal data class AuthorizationPanel(val entryId: String, val connectionId: String?)
+    internal data class AuthorizationPanel(
+        val entryId: String,
+        val connectionId: String?,
+        val presented: Boolean = true,
+    ) {
+        fun canReopen(id: String): Boolean = !presented && entryId == id
+    }
 
     private val mutable = MutableStateFlow(Snapshot(entries = recoveredEntries))
     internal val state = mutable.asStateFlow()
@@ -135,6 +143,7 @@ internal constructor(
     private val refreshAgain = mutableSetOf<String>()
     private val followups = mutableMapOf<String, Job>()
     private val permissionExpiries = mutableMapOf<String, Job>()
+    private var authorizationNavigationEpoch = 0
 
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
         for ((id, entry) in mutable.value.entries) {
@@ -202,10 +211,11 @@ internal constructor(
                 val id = panel.entryId
                 val entry = mutable.value.entries[id] ?: return@collect
                 val requested = entry.request.action as? Authorize ?: return@collect
-                val verified = snapshot.action ?: return@collect
-                val connectionId = verified.target.connectionId ?: return@collect
+                val verified = snapshot.action
+                val connectionId = verified?.target?.connectionId
                 if (
-                    verified.result == ConnectorResult.Authorized &&
+                    connectionId != null &&
+                        verified.result == ConnectorResult.Authorized &&
                         verified.target.slug == requested.slug &&
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
@@ -217,6 +227,8 @@ internal constructor(
                     } else {
                         complete(id, confirmed)
                     }
+                } else if (!panel.presented) {
+                    closeAuthorization()
                 }
             }
         }
@@ -284,6 +296,8 @@ internal constructor(
                                         label = detail.entry.name,
                                         icon = detail.entry.icon,
                                         account = account,
+                                        defaultAccountMismatch =
+                                            entry.defaultAccountMismatch && account != null,
                                     )
                                 }
                                 is MemberApproval,
@@ -311,7 +325,12 @@ internal constructor(
                     id,
                     entry.copy(
                         phase =
-                            if (error.targetUnavailable()) Phase.Unavailable else Phase.ReadFailed,
+                            when {
+                                error.targetUnavailable() -> Phase.Unavailable
+                                entry.phase == Phase.ApplyFailed && error.isTransientApiFailure() ->
+                                    Phase.ApplyFailed
+                                else -> Phase.ReadFailed
+                            },
                     ),
                 )
                 report(error)
@@ -383,12 +402,18 @@ internal constructor(
         if (
             entry.phase != Phase.Ready ||
                 entry.account != reviewedAccount ||
-                mutable.value.authorizing != null ||
                 action.connectionId == null &&
                     reviewedAccount?.connected == true &&
                     entry.request.prompt == null
         )
             return
+        val panel = mutable.value.authorizing
+        if (panel != null) {
+            if (panel.canReopen(id))
+                mutable.update { it.copy(authorizing = panel.copy(presented = true)) }
+            return
+        }
+        val navigationEpoch = authorizationNavigationEpoch
         put(id, entry.copy(phase = Phase.Reading))
         viewModelScope.launch {
             try {
@@ -410,7 +435,11 @@ internal constructor(
                     return@launch
                 }
                 put(id, updated)
-                if (mutable.value.authorizing != null) return@launch
+                if (
+                    navigationEpoch != authorizationNavigationEpoch ||
+                        mutable.value.authorizing != null
+                )
+                    return@launch
                 authorization.dismissAction()
                 authorization.setOpen(true, loadBrowse = false)
                 authorization.select(action.slug)
@@ -437,10 +466,24 @@ internal constructor(
         authorization.setOpen(false)
     }
 
+    internal fun hideAuthorizationForNavigation() {
+        authorizationNavigationEpoch++
+        val panel = mutable.value.authorizing ?: return
+        if (authorization.uiState.value.action?.canDismissConversationPanel == false) {
+            if (panel.presented)
+                mutable.update { it.copy(authorizing = panel.copy(presented = false)) }
+        } else {
+            closeAuthorization()
+        }
+    }
+
     private suspend fun readPolicyReview(entry: Entry): Entry? =
         when (val action = entry.request.action) {
             is MemberApproval -> entry.copy(member = actions.memberApproval(action))
-            is Permissions -> loadPermissions(action.items)?.let { entry.copy(permissions = it) }
+            is Permissions ->
+                loadPermissions(action.items)?.let {
+                    entry.copy(permissions = it.withActiveGrants(clock.now()))
+                }
             else -> null
         }
 
@@ -541,7 +584,13 @@ internal constructor(
             val permissions = items.map { it.name }
             val rules = actions.patch(slug, permissions, allow, duration)
             onPermissionsChanged(id)
-            if (!permissions.all { rules[it]?.allowed == allow }) {
+            val now = clock.now()
+            if (
+                !permissions.all {
+                    rules[it]?.let { grant -> grant.isActive(now) && grant.allowed == allow } ==
+                        true
+                }
+            ) {
                 throw ApiFailure.IncompatibleResponse()
             }
             val current = mutable.value.entries.getValue(id)
@@ -566,20 +615,25 @@ internal constructor(
             return when {
                 account?.connected == true && account.id == entry.connectedAccountId ->
                     entry.copy(phase = Phase.Continuing, account = account)
-                action.connectionId == null ->
+                action.connectionId == null || account?.connected == false ->
                     entry.copy(
                         phase = Phase.Ready,
                         account = account,
                         connectedAccountId = null,
-                        defaultAccountMismatch = account?.id != entry.connectedAccountId,
+                        defaultAccountMismatch =
+                            action.connectionId == null &&
+                                account != null &&
+                                account.id != entry.connectedAccountId,
                     )
                 else -> entry.copy(phase = Phase.Unavailable)
             }
         }
         val review = readPolicyReview(entry)
-        return if (review != null && !review.needsPolicyChange)
-            review.copy(phase = Phase.Continuing)
-        else entry.copy(phase = Phase.Unavailable)
+        return when {
+            review == null -> entry.copy(phase = Phase.Unavailable)
+            review.needsPolicyChange -> review.copy(phase = Phase.Ready, selectedDuration = null)
+            else -> review.copy(phase = Phase.Continuing)
+        }
     }
 
     private fun complete(id: String, entry: Entry, recheck: Boolean = false) {
@@ -643,40 +697,41 @@ internal constructor(
     private fun put(id: String, entry: Entry) {
         // Reconcile again when an in-flight action publishes a result. The history collector may
         // have received the receipt while the card was still busy.
+        val now = if (entry.request.action is Permissions) clock.now() else null
+        val current =
+            if (now != null) entry.copy(permissions = entry.permissions.withActiveGrants(now))
+            else entry
         val settled =
             when (entry.phase) {
                 Phase.Sent,
                 Phase.CheckingPolicy,
                 Phase.Applying,
-                Phase.Continuing -> entry
+                Phase.Continuing -> current
                 else ->
-                    if (memberFollowupRecorded(id, entry.request)) entry.copy(phase = Phase.Sent)
-                    else entry
+                    if (memberFollowupRecorded(id, entry.request)) current.copy(phase = Phase.Sent)
+                    else current
             }
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))
         }
-        if (settled.request.action is Permissions) schedulePermissionExpiry(id, settled)
+        if (now != null) schedulePermissionExpiry(id, settled, now)
     }
 
-    private fun schedulePermissionExpiry(id: String, entry: Entry) {
+    private fun List<PermissionRow>.withActiveGrants(now: Instant): List<PermissionRow> {
+        if (none { it.grant?.isActive(now) == false }) return this
+        return map { row ->
+            if (row.grant?.isActive(now) == false) row.copy(grant = null) else row
+        }
+    }
+
+    private fun schedulePermissionExpiry(id: String, entry: Entry, now: Instant) {
         permissionExpiries.remove(id)?.cancel()
         if (id !in visible.keys || entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed)) return
-        val now = clock.now()
-        val deadline =
-            entry.permissions.mapNotNull { it.grant?.expiresAt }.filter { it > now }.minOrNull()
-                ?: return
+        val deadline = entry.permissions.mapNotNull { it.grant?.expiresAt }.minOrNull() ?: return
         permissionExpiries[id] = viewModelScope.launch {
             delay(deadline - now)
             permissionExpiries.remove(id)
-            val elapsed = clock.now()
-            val rows =
-                entry.permissions.map { row ->
-                    val expiresAt = row.grant?.expiresAt
-                    if (expiresAt != null && expiresAt in deadline..elapsed) row.copy(grant = null)
-                    else row
-                }
-            put(id, entry.copy(permissions = rows))
+            put(id, entry)
         }
     }
 
