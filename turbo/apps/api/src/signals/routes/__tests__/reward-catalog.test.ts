@@ -46,20 +46,27 @@ test("shows cached Stripe reward amounts before any invoice exists, including da
     }),
   ).toHaveLength(1);
 });
-test("does not advertise a fabricated reward when the configured Stripe catalog is invalid", async () => {
-  const w = await workspace();
-  const p = product();
-  context.mocks.stripe.products.retrieve.mockResolvedValue({
-    ...p,
-    metadata: { ...p.metadata, checkin_credits: "not-a-number" },
-  });
-  createRouteMocks(context).clerk.session(
-    w.admin.userId,
-    w.admin.orgId,
-    w.admin.orgRole,
-  );
-  const response = await setupApp({ context, routes: getStartedRoutes })(
-    getStartedContract,
-  ).status({ headers: { authorization: "Bearer clerk-session" } });
-  expect(response.status).toBe(503);
-});
+test.each(["missing", "invalid"])(
+  "returns provider unavailable when the reward catalog is %s",
+  async (configuration) => {
+    const w = await workspace();
+    const p = product();
+    if (configuration === "missing") {
+      mockEnv("OKOU_REWARD_CATALOG_PRODUCT_ID", undefined);
+    } else {
+      context.mocks.stripe.products.retrieve.mockResolvedValue({
+        ...p,
+        metadata: { ...p.metadata, checkin_credits: "not-a-number" },
+      });
+    }
+    createRouteMocks(context).clerk.session(
+      w.admin.userId,
+      w.admin.orgId,
+      w.admin.orgRole,
+    );
+    const response = await setupApp({ context, routes: getStartedRoutes })(
+      getStartedContract,
+    ).status({ headers: { authorization: "Bearer clerk-session" } });
+    expect(response.status).toBe(503);
+  },
+);
