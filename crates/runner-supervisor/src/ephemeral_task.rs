@@ -5,7 +5,7 @@ use std::panic::AssertUnwindSafe;
 use std::time::{Duration, SystemTime};
 
 use api_contracts::generated::types::runners::ephemeral_tasks::{
-    Response, ResponseEgress, ResponseEgressRequest, ResponseFile, ResponseStatus, ResponseTimings,
+    Response, ResponseEgress, ResponseEgressRequest, ResponseFile, ResponseStatus,
 };
 use futures_util::FutureExt;
 use guest_contracts::ephemeral_exec::{EPHEMERAL_EXEC_COMMAND, EphemeralExecResponse};
@@ -19,8 +19,6 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use uuid::Uuid;
-
-use crate::duration::duration_ms;
 
 mod request;
 pub(crate) use request::{PreflightError, PreparedRequest};
@@ -145,8 +143,7 @@ impl RetainedSandbox {
         control: MitmEphemeralControl,
         restore_guest_state: bool,
         cancel: &CancellationToken,
-        started: Instant,
-    ) -> Result<GuestOutcome, Failure> {
+    ) -> Result<EphemeralExecResponse, Failure> {
         check_cancel(cancel)?;
         self.sandbox.start().await.map_err(|_| Failure::Start)?;
         check_cancel(cancel)?;
@@ -206,7 +203,6 @@ impl RetainedSandbox {
                 64 * 1024,
             ),
         };
-        let exec_started = Instant::now();
         let result = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(Failure::Cancelled),
@@ -219,12 +215,7 @@ impl RetainedSandbox {
         {
             return Err(Failure::Execute);
         }
-        let output = serde_json::from_slice(&result.stdout).map_err(|_| Failure::Execute)?;
-        Ok(GuestOutcome {
-            output,
-            sandbox_ready_ms: duration_ms(exec_started.duration_since(started)),
-            exec_ms: duration_ms(exec_started.elapsed()),
-        })
+        serde_json::from_slice(&result.stdout).map_err(|_| Failure::Execute)
     }
 
     async fn stop(&mut self) -> bool {
@@ -281,12 +272,6 @@ async fn restore_state(sandbox: &dyn Sandbox) -> Result<(), Failure> {
     Ok(())
 }
 
-struct GuestOutcome {
-    output: EphemeralExecResponse,
-    sandbox_ready_ms: u64,
-    exec_ms: u64,
-}
-
 pub(crate) async fn run(
     factory: &dyn SandboxFactory,
     config: SandboxConfig,
@@ -295,7 +280,6 @@ pub(crate) async fn run(
     control: MitmEphemeralControl,
     cancel: CancellationToken,
 ) -> (TaskOutcome, Teardown) {
-    let started = Instant::now();
     let task_id = request.task_id;
     let sandbox_id = config.id;
     if cancel.is_cancelled() {
@@ -316,10 +300,9 @@ pub(crate) async fn run(
         }
         Err(_) => return (TaskOutcome::Failed, Teardown::Uncertain(None)),
     };
-    let outcome =
-        AssertUnwindSafe(sandbox.execute(request, control, restore_guest_state, &cancel, started))
-            .catch_unwind()
-            .await;
+    let outcome = AssertUnwindSafe(sandbox.execute(request, control, restore_guest_state, &cancel))
+        .catch_unwind()
+        .await;
     if !sandbox.stop().await {
         return (TaskOutcome::Failed, Teardown::Uncertain(Some(sandbox)));
     }
@@ -331,7 +314,7 @@ pub(crate) async fn run(
         Ok(Ok(guest))
             if !cancel.is_cancelled() && !matches!(teardown, Teardown::Uncertain(None)) =>
         {
-            TaskOutcome::Completed(guest.into_response(task_id, summary, started))
+            TaskOutcome::Completed(task_response(guest, task_id, summary))
         }
         Ok(Err(failure)) => {
             if !matches!(failure, Failure::Cancelled) {
@@ -344,54 +327,45 @@ pub(crate) async fn run(
     (outcome, teardown)
 }
 
-impl GuestOutcome {
-    fn into_response(
-        self,
-        task_id: Uuid,
-        summary: Option<EphemeralEgressSummary>,
-        started: Instant,
-    ) -> Response {
-        let output = self.output;
-        Response {
-            task_id: task_id.to_string(),
-            status: if output.timed_out {
-                ResponseStatus::TimedOut
-            } else {
-                ResponseStatus::Completed
-            },
-            exit_code: output.exit_code.map(i64::from),
-            stdout: output.stdout,
-            stderr: output.stderr,
-            stdout_truncated: output.stdout_truncated,
-            stderr_truncated: output.stderr_truncated,
-            files: output
-                .files
+fn task_response(
+    output: EphemeralExecResponse,
+    task_id: Uuid,
+    summary: Option<EphemeralEgressSummary>,
+) -> Response {
+    Response {
+        task_id: task_id.to_string(),
+        status: if output.timed_out {
+            ResponseStatus::TimedOut
+        } else {
+            ResponseStatus::Completed
+        },
+        exit_code: output.exit_code.map(i64::from),
+        stdout: output.stdout,
+        stderr: output.stderr,
+        stdout_truncated: output.stdout_truncated,
+        stderr_truncated: output.stderr_truncated,
+        files: output
+            .files
+            .into_iter()
+            .map(|file| ResponseFile {
+                path: file.path,
+                content_base64: file.content_base64,
+                truncated: file.truncated,
+            })
+            .collect(),
+        egress: summary.map(|summary| ResponseEgress {
+            requests: summary
+                .requests
                 .into_iter()
-                .map(|file| ResponseFile {
-                    path: file.path,
-                    content_base64: file.content_base64,
-                    truncated: file.truncated,
+                .map(|request| ResponseEgressRequest {
+                    host: request.host,
+                    method: request.method,
+                    path: request.path,
+                    status: request.status.map(u64::from),
                 })
                 .collect(),
-            egress: summary.map(|summary| ResponseEgress {
-                requests: summary
-                    .requests
-                    .into_iter()
-                    .map(|request| ResponseEgressRequest {
-                        host: request.host,
-                        method: request.method,
-                        path: request.path,
-                        status: request.status.map(u64::from),
-                    })
-                    .collect(),
-                requests_truncated: summary.requests_truncated,
-                denied_count: u64::from(summary.denied_count),
-            }),
-            timings: ResponseTimings {
-                total_ms: duration_ms(started.elapsed()),
-                sandbox_ready_ms: self.sandbox_ready_ms,
-                exec_ms: self.exec_ms,
-            },
-        }
+            requests_truncated: summary.requests_truncated,
+            denied_count: u64::from(summary.denied_count),
+        }),
     }
 }

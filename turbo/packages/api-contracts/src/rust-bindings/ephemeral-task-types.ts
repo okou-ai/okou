@@ -125,7 +125,6 @@ export const ephemeralTaskTypeBindings = [
           egress: [
             "Observed proxy traffic, or null without a cleanup receipt.",
           ],
-          timings: ["Elapsed durations in milliseconds."],
         },
       },
       {
@@ -166,15 +165,6 @@ export const ephemeralTaskTypeBindings = [
           method: ["Matched HTTP method."],
           path: ["Request path, without query."],
           status: ["Observed HTTP status, or null without a response."],
-        },
-      },
-      {
-        rustTypeName: "ResponseTimings",
-        rustDoc: ["Host-side timings for one admitted workload."],
-        fields: {
-          totalMs: ["Elapsed time through the teardown attempt."],
-          sandboxReadyMs: ["Elapsed setup before Guest execution."],
-          execMs: ["Elapsed Guest execution including output capture."],
         },
       },
     ],

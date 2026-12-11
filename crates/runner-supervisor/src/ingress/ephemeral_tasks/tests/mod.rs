@@ -171,7 +171,7 @@ async fn reports_task_outcomes_with_no_store_for_results() {
     let completed = json!({
         "taskId": TASK_ID, "status": "timed_out", "exitCode": null,
         "stdout": "result", "stderr": "", "stdoutTruncated": false, "stderrTruncated": true,
-        "files": [], "egress": null, "timings": {"totalMs": 12, "sandboxReadyMs": 2, "execMs": 10}
+        "files": [], "egress": null
     });
     for (outcome, expected_status) in [
         (

@@ -88,7 +88,6 @@ describe("Runner ephemeral task contracts", () => {
       stderrTruncated: false,
       files: [],
       egress: null,
-      timings: { totalMs: 2, sandboxReadyMs: 1, execMs: 1 },
     };
     expect(ephemeralTaskResponseSchema.parse(response).egress).toBeNull();
     const observation = {

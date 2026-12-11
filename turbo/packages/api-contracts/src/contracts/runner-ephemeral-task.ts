@@ -103,9 +103,4 @@ export const ephemeralTaskResponseSchema = object({
   })
     .strict()
     .nullable(),
-  timings: object({
-    totalMs: number().int().nonnegative(),
-    sandboxReadyMs: number().int().nonnegative(),
-    execMs: number().int().nonnegative(),
-  }).strict(),
 }).strict();

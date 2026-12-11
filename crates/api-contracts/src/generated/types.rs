@@ -343,18 +343,6 @@ pub mod runners {
             pub denied_count: u64,
         }
 
-        /// Host-side timings for one admitted workload.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        pub struct ResponseTimings {
-            /// Elapsed time through the teardown attempt.
-            pub total_ms: u64,
-            /// Elapsed setup before Guest execution.
-            pub sandbox_ready_ms: u64,
-            /// Elapsed Guest execution including output capture.
-            pub exec_ms: u64,
-        }
-
         /// Bounded outcome after a disposable workload has stopped.
         #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -377,8 +365,6 @@ pub mod runners {
             pub files: Vec<ResponseFile>,
             /// Observed proxy traffic, or null without a cleanup receipt.
             pub egress: Option<ResponseEgress>,
-            /// Elapsed durations in milliseconds.
-            pub timings: ResponseTimings,
         }
     }
 
