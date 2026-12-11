@@ -1,3 +1,4 @@
+import { HttpStatusError } from "@okouai/connectors/accept";
 import { command, computed } from "ccstate";
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import {
@@ -31,13 +32,16 @@ import {
   parseImageOptions,
   settleGeneratedImageUsage$,
   storeGeneratedImage$,
+  type ParsedImageGeneration,
 } from "./image-generation.service";
 import {
   MAINLINE_MODEL,
+  OpenAiImageResponseStatusError,
   deleteOpenAiImageResponse,
   parseOpenAiImageResponse,
   retrieveOpenAiImageResponse,
   submitOpenAiImageResponse,
+  type OpenAiImageMainModelUsage,
 } from "./openai-image-response";
 import { resolveProviderReferenceUrls$ } from "./provider-reference-url.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
@@ -54,6 +58,85 @@ const MAINLINE_CATEGORIES = [
   "tokens.cache_read",
   "tokens.output",
 ] as const;
+const OPENAI_IMAGE_RECOVERY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const OPENAI_IMAGE_RECOVERY_EXPIRED_ERROR = Object.freeze({
+  code: "OPENAI_IMAGE_RECOVERY_EXPIRED",
+  message:
+    "Image generation timed out and could not be recovered. Please try again.",
+});
+
+type OpenAiImageRecoveryCaller = "cron" | "owned";
+type OpenAiImageRecoveryPhase =
+  | "submit"
+  | "missing_provider_job_id"
+  | "load_result"
+  | "settle_stored_result"
+  | "parse_request"
+  | "config"
+  | "retrieve_response"
+  | "verify_response"
+  | "parse_response"
+  | "load_pricing"
+  | "store_image"
+  | "persist_result";
+
+class OpenAiImageRecoveryCodedError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "OpenAiImageRecoveryCodedError";
+    this.code = code;
+  }
+}
+
+interface OpenAiImageRecoveryTracker {
+  phase: OpenAiImageRecoveryPhase;
+  hasStoredResult: boolean;
+}
+
+type AdvanceOpenAiImageJobOutcome =
+  | { readonly kind: "advanced" }
+  | {
+      readonly kind: "in_progress";
+      readonly phase: "missing_provider_job_id" | "retrieve_response";
+      readonly providerStatus?: "queued" | "in_progress";
+    };
+
+function jobAgeMs(
+  job: Pick<BuiltInGenerationWebhookJob, "createdAt" | "startedAt">,
+  referenceTime: Date,
+): number {
+  const anchor = job.startedAt ?? job.createdAt;
+  return Math.max(0, referenceTime.getTime() - anchor.getTime());
+}
+
+function recoveryFailureDiagnostics(
+  generationId: string,
+  caller: OpenAiImageRecoveryCaller,
+  tracker: OpenAiImageRecoveryTracker,
+  error: unknown,
+) {
+  let errorCode: string | undefined;
+  let httpStatus: number | undefined;
+  if (error instanceof OpenAiImageRecoveryCodedError) {
+    errorCode = error.code;
+  } else if (error instanceof OpenAiImageResponseStatusError) {
+    errorCode = error.code;
+    httpStatus = error.httpStatus;
+  } else if (error instanceof HttpStatusError) {
+    errorCode = `HTTP_${error.status}`;
+    httpStatus = error.status;
+  }
+  return {
+    generationId,
+    caller,
+    phase: tracker.phase,
+    errorName: error instanceof Error ? error.name : "NonError",
+    ...(errorCode ? { errorCode } : {}),
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+  };
+}
 
 export const openAiImageOrchestrationPricing$ = computed(async (get) => {
   const rows = await get(db$)
@@ -323,74 +406,22 @@ const settleStoredOpenAiImageJob$ = command(
   },
 );
 
-const advanceOpenAiImageJob$ = command(
+const storeAndPersistOpenAiImageResult$ = command(
   async (
     { get, set },
-    job: BuiltInGenerationWebhookJob,
+    args: {
+      readonly job: BuiltInGenerationWebhookJob;
+      readonly generation: ParsedImageGeneration;
+      readonly mainModelUsage: OpenAiImageMainModelUsage | undefined;
+      readonly tracker: OpenAiImageRecoveryTracker;
+    },
     signal: AbortSignal,
   ) => {
-    const internal = readBuiltInGenerationRequestInternal(job.request);
-    if (job.status === "queued") {
-      await set(submitOpenAiImageJob$, job.id, signal);
-      return;
-    }
-    if (!internal.providerJobId) {
-      return;
-    }
-    const writeDb = set(writeDb$);
-    const [row] = await writeDb
-      .select({ result: builtInGenerationJobs.result })
-      .from(builtInGenerationJobs)
-      .where(eq(builtInGenerationJobs.id, job.id))
-      .limit(1);
-    signal.throwIfAborted();
-    if (row?.result) {
-      await set(
-        settleStoredOpenAiImageJob$,
-        { job, result: row.result },
-        signal,
-      );
-      return;
-    }
-    const options = parseImageOptions(job.request);
-    if ("status" in options) {
-      throw new Error("Invalid persisted image request");
-    }
-    const apiKey = env("OPENAI_API_KEY");
-    if (!apiKey) {
-      throw new Error("OpenAI image generation is not configured");
-    }
-    const response = await retrieveOpenAiImageResponse(
-      internal.providerJobId,
-      apiKey,
-      signal,
-    );
-    signal.throwIfAborted();
-    if ("body" in response) {
-      // Retain the provider identity on an unavailable/expired result. Never POST again.
-      throw new Error(response.body.error.code);
-    }
-    if (
-      response.id !== internal.providerJobId ||
-      response.metadata.generation_id !== job.id
-    ) {
-      throw new Error("OpenAI image response identity mismatch");
-    }
-    if (response.status === "queued" || response.status === "in_progress") {
-      return;
-    }
-    const generation = parseOpenAiImageResponse(response, options);
-    if ("status" in generation) {
-      if (generation.body.error.code === "OPENAI_IMAGE_USAGE_UNAVAILABLE") {
-        // Preserve the same stored provider response for accounting repair. A
-        // missing tool-usage contract must not discard a successfully paid image.
-        throw new Error("OpenAI image-tool accounting is not available");
-      }
-      await set(failJob$, { job, error: generation.body.error }, signal);
-      return;
-    }
+    const { job, generation, mainModelUsage, tracker } = args;
+    tracker.phase = "load_pricing";
     const pricing = await get(imagePricing$);
     signal.throwIfAborted();
+    tracker.phase = "store_image";
     const result = await set(
       storeGeneratedImage$,
       {
@@ -410,8 +441,10 @@ const advanceOpenAiImageJob$ = command(
     const settlement = {
       usageKeys: builtInGenerationImageUsageKeys(job.id),
       billing: generation.billing,
-      mainModelUsage: response.mainModelUsage,
+      mainModelUsage,
     };
+    tracker.phase = "persist_result";
+    const writeDb = set(writeDb$);
     await writeDb
       .update(builtInGenerationJobs)
       .set({
@@ -427,6 +460,175 @@ const advanceOpenAiImageJob$ = command(
         ),
       );
     signal.throwIfAborted();
+  },
+);
+
+const advanceOpenAiImageJob$ = command(
+  async (
+    { set },
+    args: {
+      readonly job: BuiltInGenerationWebhookJob;
+      readonly tracker: OpenAiImageRecoveryTracker;
+    },
+    signal: AbortSignal,
+  ): Promise<AdvanceOpenAiImageJobOutcome> => {
+    const { job, tracker } = args;
+    const internal = readBuiltInGenerationRequestInternal(job.request);
+    if (job.status === "queued") {
+      tracker.phase = "submit";
+      await set(submitOpenAiImageJob$, job.id, signal);
+      return { kind: "advanced" };
+    }
+    if (!internal.providerJobId) {
+      return { kind: "in_progress", phase: "missing_provider_job_id" };
+    }
+    tracker.phase = "load_result";
+    const writeDb = set(writeDb$);
+    const [row] = await writeDb
+      .select({ result: builtInGenerationJobs.result })
+      .from(builtInGenerationJobs)
+      .where(eq(builtInGenerationJobs.id, job.id))
+      .limit(1);
+    signal.throwIfAborted();
+    if (row?.result) {
+      tracker.hasStoredResult = true;
+      tracker.phase = "settle_stored_result";
+      await set(
+        settleStoredOpenAiImageJob$,
+        { job, result: row.result },
+        signal,
+      );
+      return { kind: "advanced" };
+    }
+    tracker.phase = "parse_request";
+    const options = parseImageOptions(job.request);
+    if ("status" in options) {
+      throw new OpenAiImageRecoveryCodedError(
+        "INVALID_PERSISTED_IMAGE_REQUEST",
+        "Invalid persisted image request",
+      );
+    }
+    tracker.phase = "config";
+    const apiKey = env("OPENAI_API_KEY");
+    if (!apiKey) {
+      throw new OpenAiImageRecoveryCodedError(
+        "OPENAI_IMAGE_NOT_CONFIGURED",
+        "OpenAI image generation is not configured",
+      );
+    }
+    tracker.phase = "retrieve_response";
+    const response = await retrieveOpenAiImageResponse(
+      internal.providerJobId,
+      apiKey,
+      signal,
+    );
+    signal.throwIfAborted();
+    if ("body" in response) {
+      // Retain the provider identity on an unavailable/expired result. Never POST again.
+      throw new OpenAiImageRecoveryCodedError(
+        response.body.error.code,
+        response.body.error.code,
+      );
+    }
+    tracker.phase = "verify_response";
+    if (
+      response.id !== internal.providerJobId ||
+      response.metadata.generation_id !== job.id
+    ) {
+      throw new OpenAiImageRecoveryCodedError(
+        "OPENAI_IMAGE_RESPONSE_IDENTITY_MISMATCH",
+        "OpenAI image response identity mismatch",
+      );
+    }
+    if (response.status === "queued" || response.status === "in_progress") {
+      return {
+        kind: "in_progress",
+        phase: "retrieve_response",
+        providerStatus: response.status,
+      };
+    }
+    tracker.phase = "parse_response";
+    const generation = parseOpenAiImageResponse(response, options);
+    if ("status" in generation) {
+      if (generation.body.error.code === "OPENAI_IMAGE_USAGE_UNAVAILABLE") {
+        // Preserve the same stored provider response for accounting repair. A
+        // missing tool-usage contract must not discard a successfully paid image.
+        throw new OpenAiImageRecoveryCodedError(
+          "OPENAI_IMAGE_USAGE_UNAVAILABLE",
+          "OpenAI image-tool accounting is not available",
+        );
+      }
+      await set(failJob$, { job, error: generation.body.error }, signal);
+      return { kind: "advanced" };
+    }
+    await set(
+      storeAndPersistOpenAiImageResult$,
+      { job, generation, mainModelUsage: response.mainModelUsage, tracker },
+      signal,
+    );
+    return { kind: "advanced" };
+  },
+);
+
+const reconcileOpenAiImageJob$ = command(
+  async (
+    { set },
+    args: {
+      readonly job: BuiltInGenerationWebhookJob;
+      readonly caller: OpenAiImageRecoveryCaller;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const { job, caller } = args;
+    const tracker: OpenAiImageRecoveryTracker = {
+      phase: "load_result",
+      hasStoredResult: false,
+    };
+    const advanced = await settle(
+      set(advanceOpenAiImageJob$, { job, tracker }, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    const ageMs = jobAgeMs(job, nowDate());
+    if (advanced.ok) {
+      if (
+        advanced.value.kind === "in_progress" &&
+        ageMs >= OPENAI_IMAGE_RECOVERY_MAX_AGE_MS
+      ) {
+        await set(
+          failJob$,
+          { job, error: OPENAI_IMAGE_RECOVERY_EXPIRED_ERROR },
+          signal,
+        );
+        L.warn("OpenAI image recovery expired", {
+          generationId: job.id,
+          caller,
+          phase: advanced.value.phase,
+          ...(advanced.value.providerStatus
+            ? { providerStatus: advanced.value.providerStatus }
+            : {}),
+          ageMs,
+        });
+      }
+      return;
+    }
+
+    const diagnostics = recoveryFailureDiagnostics(
+      job.id,
+      caller,
+      tracker,
+      advanced.error,
+    );
+    if (!tracker.hasStoredResult && ageMs >= OPENAI_IMAGE_RECOVERY_MAX_AGE_MS) {
+      await set(
+        failJob$,
+        { job, error: OPENAI_IMAGE_RECOVERY_EXPIRED_ERROR },
+        signal,
+      );
+      L.warn("OpenAI image recovery expired", { ...diagnostics, ageMs });
+      return;
+    }
+    L.warn("OpenAI image recovery deferred", diagnostics);
   },
 );
 
@@ -458,14 +660,7 @@ export const reconcileOwnedOpenAiImageJob$ = command(
       internal.providerTask === "image-response" &&
       (job.status === "queued" || job.status === "running")
     ) {
-      const advanced = await settle(
-        set(advanceOpenAiImageJob$, job, signal),
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!advanced.ok) {
-        L.warn("OpenAI image recovery deferred", { generationId: job.id });
-      }
+      await set(reconcileOpenAiImageJob$, { job, caller: "owned" }, signal);
     }
     return true;
   },
@@ -494,20 +689,18 @@ export const reconcileOpenAiImageJobs$ = command(
       if (!job) {
         continue;
       }
-      const advanced = await settle(
-        set(advanceOpenAiImageJob$, job, signal),
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!advanced.ok) {
-        L.warn("OpenAI image recovery deferred", { generationId: id });
-      }
-      // Rotate candidates even while the provider is still running or temporarily
-      // unavailable, so one slow job cannot starve the rest of the fixed batch.
+      await set(reconcileOpenAiImageJob$, { job, caller: "cron" }, signal);
+      // Rotate active candidates even while the provider is still running or
+      // temporarily unavailable, so one slow job cannot starve the fixed batch.
       await writeDb
         .update(builtInGenerationJobs)
         .set({ updatedAt: nowDate() })
-        .where(eq(builtInGenerationJobs.id, id));
+        .where(
+          and(
+            eq(builtInGenerationJobs.id, id),
+            inArray(builtInGenerationJobs.status, ["queued", "running"]),
+          ),
+        );
       signal.throwIfAborted();
     }
     const [terminal] = await writeDb
@@ -542,6 +735,11 @@ export const reconcileOpenAiImageJobs$ = command(
       if (!cleanup.ok) {
         L.warn("OpenAI image response cleanup deferred", {
           generationId: terminal.id,
+          errorName:
+            cleanup.error instanceof Error ? cleanup.error.name : "NonError",
+          ...(cleanup.error instanceof HttpStatusError
+            ? { httpStatus: cleanup.error.status }
+            : {}),
         });
         await writeDb
           .update(builtInGenerationJobs)

@@ -57,6 +57,8 @@ export interface BuiltInGenerationWebhookJob {
   readonly billingRunId: string | null;
   readonly billingContext: string;
   readonly request: Record<string, unknown>;
+  readonly createdAt: Date;
+  readonly startedAt: Date | null;
 }
 
 interface BuiltInGenerationJobRow {
@@ -493,6 +495,8 @@ export const getBuiltInGenerationWebhookJob$ = command(
         billingRunId: builtInGenerationJobs.billingRunId,
         billingContext: builtInGenerationJobs.billingContext,
         request: builtInGenerationJobs.request,
+        createdAt: builtInGenerationJobs.createdAt,
+        startedAt: builtInGenerationJobs.startedAt,
       })
       .from(builtInGenerationJobs)
       .where(
