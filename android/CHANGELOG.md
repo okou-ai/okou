@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.5](https://github.com/okou-ai/okou/compare/android-v0.129.4...android-v0.129.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** dismiss conversation sharing on notification taps ([#55675](https://github.com/okou-ai/okou/issues/55675)) ([883f8f9](https://github.com/okou-ai/okou/commit/883f8f996b897e7847fce87238109661aed1cc02))
+
 ## [0.129.4](https://github.com/okou-ai/okou/compare/android-v0.129.3...android-v0.129.4) (2026-12-11)
 
 

@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1260.1](https://github.com/okou-ai/okou/compare/app-v0.1260.0...app-v0.1260.1) (2026-12-11)
+
+
+### Performance Improvements
+
+* **projects:** make project deletion optimistic and index thread detach ([#55662](https://github.com/okou-ai/okou/issues/55662)) ([a5767b1](https://github.com/okou-ai/okou/commit/a5767b109cc405b6d1d8afc1aac25180bd8d83cd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.941.0
+    * @okouai/ui bumped to 1.28.13
+
 ## [0.1260.0](https://github.com/okou-ai/okou/compare/app-v0.1259.0...app-v0.1260.0) (2026-12-11)
 
 
