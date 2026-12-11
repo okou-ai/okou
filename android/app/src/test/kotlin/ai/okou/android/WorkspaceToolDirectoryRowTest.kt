@@ -312,14 +312,15 @@ class WorkspaceToolDirectoryRowTest {
     }
 
     @Test
-    fun forwardedResourceCardKeepsTwelveDpClearanceAboveRelatedReadFailure() {
+    fun conversationResourcesKeepLeadingAndInterGroupHeadingSpacing() {
         ChatListApiFixture().use { api ->
             val artifacts = ArtifactApiFixture(api)
+            artifacts.removedCatalogIds =
+                artifacts.allItems.filterNot { it == artifacts.checklist }.map { it.id }.toSet()
             artifacts.install()
             val respond = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/api/artifacts/catalog" -> jsonResponse("""{"items":[],"nextCursor":null}""")
                     "/api/chat-threads/$CHAT_PERSONAL/relations/children",
                     "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
                         MockResponse().setResponseCode(400)
@@ -385,9 +386,29 @@ class WorkspaceToolDirectoryRowTest {
 
                 val failureLabel = "Couldn’t load related chats"
                 compose.waitUntilExactlyOneExists(hasText(failureLabel), 8_000)
-                compose
-                    .onNodeWithTag("chat_resources_list")
-                    .performScrollToNode(hasText(failureLabel))
+                compose.waitUntilExactlyOneExists(hasText(artifacts.checklist.title), 8_000)
+
+                val list = compose.onNodeWithTag("chat_resources_list")
+                val leadingHeading =
+                    compose
+                        .onNodeWithText("Artifacts")
+                        .assertIsDisplayed()
+                        .getUnclippedBoundsInRoot()
+                val artifactRow =
+                    compose
+                        .onNode(hasText(artifacts.checklist.title) and hasClickAction())
+                        .assertIsDisplayed()
+                        .getUnclippedBoundsInRoot()
+                val relatedHeading =
+                    compose
+                        .onNodeWithText("Related chats")
+                        .assertIsDisplayed()
+                        .getUnclippedBoundsInRoot()
+                assertEquals(8.dp, leadingHeading.top - list.getUnclippedBoundsInRoot().top)
+                assertEquals(8.dp, artifactRow.top - leadingHeading.bottom)
+                assertEquals(12.dp, relatedHeading.top - artifactRow.bottom)
+
+                list.performScrollToNode(hasText(failureLabel))
                 val forwardedBounds =
                     compose
                         .onNode(hasText("Origin chat") and hasClickAction())

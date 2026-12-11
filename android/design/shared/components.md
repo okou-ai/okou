@@ -58,7 +58,7 @@ account being disconnected, the plain preview failure title, and
 `Currently in use` on active Model account headers. These use their existing
 type role and line height.
 
-Three deliberate text-size exceptions apply beyond the 15 default roles: the
+Deliberate text-size exceptions beyond the 15 default roles include the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
 keep dynamic chat titles compact beside the optional Project subtitle while
 other small `TopAppBar` screens remain on `titleLarge`; see
@@ -71,6 +71,10 @@ circular [workspace avatar monogram](../features/workspace.md#workspace-identity
 (44% of diameter for wide glyphs and 50% otherwise, converted to sp at the
 current font scale, with a 16sp cap for the neutral failed-upload fallback).
 Use `SemiBold` and `0sp` tracking for both monogram variants.
+
+Inline Markdown `<sup>` and `<sub>` in the
+[conversation transcript](../features/conversation.md#transcript-and-app-bar)
+use 75% of the surrounding text size with a raised or lowered baseline.
 
 Common compact gaps are 4, 6, and 8dp. Content and group spacing use 12, 16,
 24, and 32dp. Use 1dp for separators and thin borders, and 2dp for an independent
@@ -650,6 +654,8 @@ visible label or parent semantics.
 | Compact draft attachment count, Rename/Edit, Delete, Pager/Disclosure chevrons | `folder_open`, `edit`, `delete`, `chevron_left`, `chevron_right`, `expand_more`              |
 | Draft, New Project, closed/open Project                                        | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
 | Artifact actions, Copy, Share                                                  | `more_vert`, `content_copy`, `share`                                                         |
+| Completed and incomplete Markdown tasks                                        | `check_box`, `check_box_outline_blank`                                                       |
+| Show and hide passwords in Cloud Browser input                                 | `visibility`, `visibility_off`                                                               |
 | Stop, Stopped, Follow-up, Selected choice                                      | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |
 | Queued, Replying, Completed, Rejected send or failed reply                     | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
 | Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |

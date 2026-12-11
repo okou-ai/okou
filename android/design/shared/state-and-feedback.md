@@ -111,6 +111,8 @@ canonical banking status and the original follow-up receipt in
 [Personal banking access](../features/conversation.md#personal-banking-access).
 It also reads the original [Cloud Browser input request](../features/conversation.md#cloud-browser-input-requests)
 or [MCP form elicitation request](../features/conversation.md#mcp-form-elicitation-requests).
+For [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets),
+`Check status` reads back the original authorization request in its source chat.
 `Check original reset` in
 [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery)
 or an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets)

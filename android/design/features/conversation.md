@@ -1242,8 +1242,9 @@ connector settings. Use a transparent Material 3 `ListItem` with
 `Access duration` as the title, the current duration as supporting text,
 and a 24dp trailing `expand_more`. The whole row opens the anchored 244dp
 `WorkspaceMenu`, which marks the selected duration with a check. Selection
-and dismissal return keyboard focus to the row. Keep the row at least 48dp
-high and allow both row and menu labels to wrap at 320dp and 200% font scale.
+and dismissal return keyboard focus to the row. Use the two-line `ListItem`
+minimum of 72dp and allow both row and menu labels to wrap at 320dp and
+200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
 during retry. Show the local expiration date and time for each active timed
@@ -1271,36 +1272,36 @@ share or notification opens another destination.
 ### Personal banking access
 
 Valid personal banking requests for the current chat use the shared outlined
-action card. Show **Personal banking access**, the requested purpose verbatim,
-and **Read-only access · Automation runs off**. Malformed or cross-chat links
+action card. Show `Personal banking access`, the requested purpose verbatim,
+and `Read-only access · Automation runs off`. Malformed or cross-chat links
 remain unavailable; links in tables remain ordinary links. A first read uses
 the shared 250ms static skeleton. Retain usable content during refresh. Show a
 local load failure and refresh on reopening, foreground return, or an access
 update; a disabled banking feature is unavailable and does not sign out the
 workspace.
 
-Connect bank opens Mastercard Data Connect in Chrome Custom Tabs. Never embed
+`Connect bank` opens Mastercard Data Connect in Chrome Custom Tabs. Never embed
 bank credentials. A returned connection URL is consumed once. On return to the
 foreground or an access update, refresh canonical status. Pending connections
-show **Waiting for bank connection…**. Connect bank remains available to start
+show `Waiting for bank connection…`. `Connect bank` remains available to start
 a new session when the previous browser visit was abandoned. Institution repair
 uses the same browser handoff. Healthy accounts remain usable while other
 institutions need repair.
 
-Select accounts / Manage opens the shared adaptive `SettingsSheet`, with pinned
-form actions and full-screen presentation below 480dp height. Show the purpose,
+`Select accounts` or `Manage` opens the shared adaptive `SettingsSheet`, with
+pinned form actions and full-screen presentation below 480dp height. Show the purpose,
 read-only scope, repair notices and healthy account checkbox rows. Account names
 and institution/type/last four digits wrap. Use the shared policy menu row for
-**1 hour**, **24 hours**, **7 days** (default), and **30 days**. Selection and
+`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Selection and
 duration are ephemeral; live refresh prunes unavailable accounts without losing
-manual choices. Cancel and Back return focus to the originating card action.
+manual choices. `Cancel` and Back return focus to the originating card action.
 
-Allow access waits for confirmation before showing the active account count
-and local expiry. Changing access preserves the draft on failure. Revoke uses
+`Allow access` waits for confirmation before showing the active account count
+and local expiry. Changing access preserves the draft on failure. `Revoke` uses
 the shared destructive confirmation dialog explaining the workspace scope.
-Ambiguous save, connect or revoke results show **Check status** and prevent
+Ambiguous save, connect or revoke results show `Check status` and prevent
 blind write replay. A passive grant read settles an ambiguous save or revoke
-only when it confirms the write. A successful explicit **Check status**
+only when it confirms the write. A successful explicit `Check status`
 restores editing against the current grant even when the grant is unchanged.
 Keep the draft open when the check cannot confirm the save. Authentication
 recovery retains only opaque operation IDs and unresolved
@@ -1308,15 +1309,15 @@ operation flags and irreversible comparison commitments, never account details
 or connection URLs. Reauthorization uses the same before/after proof to settle
 a successful save without replaying it.
 
-After verified matching access, **Continue** explicitly sends the requested
+After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
 the existing event receipt before sending. The same card reuses its event
-identities across reopening and process recreation. Show **Follow-up sent**
-after a receipt and **Check status** for an uncertain send.
+identities across reopening and process recreation. Show `Follow-up sent`
+after a receipt and `Check status` for an uncertain send.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
-repeated Continue, and foreground/realtime updates. Verify light/dark, 320dp at
+repeated `Continue`, and foreground/realtime updates. Verify light/dark, 320dp at
 200% font scale, and a compact-height sheet with every action reachable.
 
 ### Cloud Browser input requests
@@ -1744,10 +1745,12 @@ Background sync retains the search snapshot and focus for the visit.
 ## Conversation resources
 
 Use [horizontal shared-axis motion](../shared/components.md#motion) when
-opening Resources, full code, an inline artifact or a contextual destination
-such as a linked conversation, and reverse on Back. On wide windows use the
-detail pane. Peer selection in the list, same-chat anchor jumps, external deep
-links, first-send promotion and resizing the full-code pane update directly.
+opening Resources, full code, document or video previews, or a contextual
+destination such as a linked conversation, and reverse on Back. Use the
+[200ms centered fade and scale](artifacts-and-sharing.md#gesture-and-component-behavior)
+for image previews. On wide windows use the detail pane. Peer selection in
+the list, same-chat anchor jumps, external deep links, first-send promotion,
+and resizing the full-code pane update directly.
 
 Align section headings at 16dp with the outer start edge of each segmented
 resource group, using 8dp bottom padding before the cards.
@@ -1772,9 +1775,9 @@ Dismiss the displayed notice when the list leaves. Announce a still-current
 failure that arrives while covered when the list returns. Keep first-read
 failures and access-loss feedback in their own sections.
 
-Use up to 768dp width, `titleSmall` (14/20sp, weight 500) headings with 12dp top
-spacing on initial and subsequent groups and 8dp bottom spacing above segmented
-cards, and 16dp-inset Material 3 segmented [list rows](../shared/components.md#list-rows)
+Use up to 768dp width and `titleSmall` (14/20sp, weight 500) headings. Use
+8dp top spacing for the first group, 12dp for subsequent groups, and 8dp below
+each heading. Use 16dp-inset Material 3 segmented [list rows](../shared/components.md#list-rows)
 (and matching segmented loading placeholders) per section (`Artifacts`,
 `Origin`, `Workflows`, and `Related chats` combining an originating forwarded
 chat with related chats), with a 40dp leading area and 24dp end icon. Use
