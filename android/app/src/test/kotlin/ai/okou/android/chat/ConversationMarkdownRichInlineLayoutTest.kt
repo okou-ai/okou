@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -54,7 +55,7 @@ class ConversationMarkdownRichInlineLayoutTest {
     @Test
     fun safeHtmlUsesNativeStylesAndLineBreaks() {
         val source =
-            "Use <kbd>Ctrl</kbd>, <b>bold</b>, <i>italic</i>, x<sup>2</sup>, H<sub>2</sub>O.<br>" +
+            "<br>\n**Use** <kbd>Ctrl</kbd>, <b>bold</b>, <i>italic</i>, x<sup>2</sup>, H<sub>2</sub>O.<br>" +
                 "<s>[Old docs](https://example.org)</s> and <del>old</del>.\n\n" +
                 "| Name |\n| --- |\n| Top<br/>Bottom |"
         compose.setContent {
@@ -64,8 +65,13 @@ class ConversationMarkdownRichInlineLayoutTest {
         }
 
         val text = compose.onNodeWithText("Use Ctrl", substring = true).layout().layoutInput.text
-        assertEquals("Use Ctrl, bold, italic, x2, H2O.\nOld docs and old.", text.text)
-        assertTrue(text.spanStyles.any { it.item.fontWeight == FontWeight.Bold })
+        assertEquals("\nUse Ctrl, bold, italic, x2, H2O.\nOld docs and old.", text.text)
+        assertTrue(
+            text.spanStyles.any {
+                it.item.fontWeight == FontWeight.Bold &&
+                    text.text.substring(it.start, it.end) == "Use"
+            },
+        )
         assertTrue(text.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
         assertTrue(
             text.spanStyles.any {
@@ -86,7 +92,7 @@ class ConversationMarkdownRichInlineLayoutTest {
     fun changingTimeFormatRefreshesEmphasizedLinkLabel() {
         val opened = mutableListOf<ConversationLink>()
         val source =
-            "At [**<time datetime=\"2026-02-02T18:30Z\">Schedule</time>**](https://example.org)"
+            "At [**<time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>**](https://example.org)"
         var format by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
         compose.setContent {
             OkouTheme(dark = false) {
@@ -114,7 +120,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         val setting = Settings.System.TIME_12_24
         val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
         val previousZone = TimeZone.getDefault()
-        val source = "At <time datetime=\"2026-02-02T18:30Z\">Schedule</time>"
+        val source = "At <time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>"
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
             Settings.System.putString(context.contentResolver, setting, "24")
@@ -241,6 +247,93 @@ class ConversationMarkdownRichInlineLayoutTest {
         assertTrue(bareEmail.getLinkAnnotations(0, bareEmail.length).isEmpty())
         val tail = compose.onNodeWithText("Visit www.example.net.").layout().layoutInput.text
         assertTrue(tail.getLinkAnnotations(0, tail.length).isEmpty())
+    }
+
+    @Test
+    fun streamingLinksWaitForCompleteHtmlBoundariesAndClosedTimeFallback() {
+        val opened = mutableListOf<ConversationLink>()
+        val web = "https://example.org"
+        val fallback = "https://example.net"
+        var source by mutableStateOf("Open $web<br")
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Reply(source, links = linkActions { opened += it }, streaming = true)
+            }
+        }
+
+        val partial = compose.onNodeWithText("Open $web<br").layout().layoutInput.text
+        assertTrue(partial.getLinkAnnotations(0, partial.length).isEmpty())
+
+        source =
+            "Open $web<br>Next line.\n\n" +
+                "www.foo. Then www.example.org<b>now</b>.\n\n" +
+                """<time datetime="bad">$fallback."""
+        val promotedWeb = hasText("Open $web\nNext line.")
+        compose.waitUntilExactlyOneExists(promotedWeb, 5_000)
+        compose.onNode(promotedWeb).performFirstLinkClick()
+        val domains =
+            compose.onNodeWithText("www.foo. Then www.example.orgnow.").layout().layoutInput.text
+        val link = domains.getLinkAnnotations(0, domains.length).single()
+        assertEquals("www.example.org", domains.text.substring(link.start, link.end))
+        compose.onNodeWithText(domains.text).performFirstLinkClick()
+        val pending = compose.onNodeWithText(fallback, substring = true).layout().layoutInput.text
+        assertTrue(pending.getLinkAnnotations(0, pending.length).isEmpty())
+
+        source += "</time>"
+        val promotedFallback = hasText("$fallback.")
+        compose.waitUntilExactlyOneExists(promotedFallback, 5_000)
+        compose.onNode(promotedFallback).performFirstLinkClick()
+        assertEquals(
+            listOf("$web/", "https://www.example.org/", "$fallback/"),
+            opened.map { (it as ConversationLink.Web).url.toString() },
+        )
+    }
+
+    @Test
+    fun streamingArtifactAndActionCardsAppearWhenAdjacentTagsComplete() {
+        val artifactName = "ab12cd34ef.pdf"
+        val artifact = "/artifacts/$artifactName"
+        val threadId = "11111111-1111-4111-8111-111111111111"
+        val action = "https://app.okou.ai/connectors/_example/connect?threadId=$threadId"
+        val openedArtifacts = mutableListOf<String>()
+        val openedLinks = mutableListOf<ConversationLink>()
+        var source by mutableStateOf("$artifact<br")
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source,
+                    MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { link, _ -> openedArtifacts += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "reply",
+                    artifactTurnKey = "reply",
+                    links = linkActions { openedLinks += it },
+                    requireUrlTerminator = true,
+                    actionContext = ConversationActionContext(threadId),
+                )
+            }
+        }
+
+        compose.onNodeWithText("$artifact<br").assertIsDisplayed()
+        val artifactCard = hasText(artifactName) and hasClickAction()
+        compose.onNode(artifactCard).assertDoesNotExist()
+        source = "$artifact<br>Summary.\n\n$action<b"
+        compose.waitUntilExactlyOneExists(artifactCard, 5_000)
+        compose.onNode(artifactCard).performClick()
+        compose.onNodeWithText("Summary.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("$action<b").assertIsDisplayed()
+        compose.onNodeWithText("Continue authorization").assertDoesNotExist()
+
+        source += ">Proceed</b>"
+        val actionButton = hasText("Continue authorization")
+        compose.waitUntilExactlyOneExists(actionButton, 5_000)
+        compose.onNode(actionButton).performClick()
+        assertEquals(listOf(artifact), openedArtifacts)
+        assertEquals(action, (openedLinks.single() as ConversationLink.Web).url.toString())
     }
 
     private fun linkActions(onOpen: (ConversationLink) -> Unit) =
