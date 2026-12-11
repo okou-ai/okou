@@ -2,7 +2,7 @@ import type { IDBPDatabase } from "idb";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 
 /** Local cache shape changes bump this base; Chat Event requests add their version. */
-const CHAT_IDB_CACHE_SCHEMA_VERSION_BASE = 33_000;
+const CHAT_IDB_CACHE_SCHEMA_VERSION_BASE = 34_000;
 
 export const CHAT_IDB_VERSION =
   CHAT_IDB_CACHE_SCHEMA_VERSION_BASE + CURRENT_CHAT_EVENT_SCHEMA_VERSION;
@@ -63,16 +63,28 @@ function deleteLocalCacheStores(db: IDBPDatabase): void {
   }
 }
 
+function deleteProjectCacheStores(db: IDBPDatabase): void {
+  for (const storeName of [PROJECT_SNAPSHOT_STORE, PROJECT_EVENTS_STORE]) {
+    if (db.objectStoreNames.contains(storeName)) {
+      db.deleteObjectStore(storeName);
+    }
+  }
+}
+
 export function upgradeChatIdb(db: IDBPDatabase, oldVersion: number): void {
-  // Project stores are additive to this Chat Event generation. Preserve its
-  // existing rows; older row generations still rebuild from the server.
-  const previousChatVersion = 32_000 + CURRENT_CHAT_EVENT_SCHEMA_VERSION;
-  if (
-    oldVersion > 0 &&
-    oldVersion < CHAT_IDB_VERSION &&
-    oldVersion !== previousChatVersion
-  ) {
-    deleteLocalCacheStores(db);
+  // Bumps 33_000 (adding project stores) and 34_000 (rebuilding project cache
+  // after local folder bindings were added to Project snapshots/events) keep
+  // this Chat Event generation's rows intact; older generations rebuild all.
+  const preservedChatVersions = new Set([
+    32_000 + CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+    33_000 + CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+  ]);
+  if (oldVersion > 0 && oldVersion < CHAT_IDB_VERSION) {
+    if (preservedChatVersions.has(oldVersion)) {
+      deleteProjectCacheStores(db);
+    } else {
+      deleteLocalCacheStores(db);
+    }
   }
   if (!db.objectStoreNames.contains(CHAT_EVENT_ROWS_STORE)) {
     createChatEventRowsStore(db);
