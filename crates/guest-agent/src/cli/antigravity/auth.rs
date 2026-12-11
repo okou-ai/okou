@@ -14,9 +14,6 @@ use serde_json::{Map, Value, json};
 use crate::error::AgentError;
 use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
-/// Legacy API field kept during the rollout to older Guests.
-pub(super) const CREDENTIAL_ENV: &str = "OKOU_ANTIGRAVITY_OAUTH_TOKEN";
-
 const SETTINGS_FILE: &str = "settings.json";
 
 const CONFIG_DIR_MODE: u32 = 0o700;

@@ -1,4 +1,3 @@
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../lib/model-provider-firewalls";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
@@ -113,27 +112,11 @@ function antigravityEnvironment(
   if (!facts.modelProvider.id) {
     throw new Error("An Antigravity run requires its member account");
   }
-  // The native CLI reads this local marker before it makes any request.
-  // The firewall owns the real token lifetime. The synthetic refresh value also
-  // satisfies the existing Guest validator during a mixed-version rollout.
-  const antigravityPlaceholderToken = {
-    access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-    refresh_token: "okou-antigravity-local-refresh-placeholder",
-    token_type: "Bearer",
-    expiry: "2099-01-01T00:00:00Z",
-  };
-  const antigravityPlaceholder = JSON.stringify({
-    ...antigravityPlaceholderToken,
-    token: antigravityPlaceholderToken,
-    auth_method: "consumer",
-  });
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
       OKOU_ANTIGRAVITY_MODEL: facts.modelProvider.upstreamModel,
-      OKOU_ANTIGRAVITY_OAUTH_TOKEN: antigravityPlaceholder,
     },
-    reservedSecretAliases: ["OKOU_ANTIGRAVITY_OAUTH_TOKEN"],
   };
 }
 

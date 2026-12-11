@@ -1811,6 +1811,17 @@ runner_tag_commit=$(git rev-list -n 1 "$runner_tag" || true)
 if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
 fi
+# The serving API may already rely on Guest-owned Antigravity auth during
+# Runner-first rollback. Check the Runner tag independently of the API target.
+if ! antigravity_guest_auth_floor=$(git show "origin/main:.github/rollback-floors/antigravity-guest-auth-synthesis"); then
+  fail "Cannot read the Antigravity Guest auth rollback floor from main."
+fi
+if [[ ! "$antigravity_guest_auth_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$antigravity_guest_auth_floor" origin/main; then
+  fail "Invalid Antigravity Guest auth rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$antigravity_guest_auth_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Antigravity Guest auth synthesis: ${antigravity_guest_auth_floor}."
+fi
 if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi

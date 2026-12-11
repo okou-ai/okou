@@ -68,7 +68,6 @@ fn configure_env_enforces_managed_antigravity_settings_and_strips_overrides() {
 
     let mut overridden = vec![
         ("CUSTOM_USER_VAR".into(), "keep".into()),
-        (auth::CREDENTIAL_ENV.into(), "raw-secret".into()),
         ("GEMINI_API_KEY".into(), "caller-key".into()),
         ("GOOGLE_API_KEY".into(), "caller-google-key".into()),
         (

@@ -335,13 +335,10 @@ fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
 }
 
 pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
-    // The API still sends the legacy login document for older Guests. Remove
-    // this filter with API emission in #55688 after those Runners drain.
     values.retain(|(key, _)| {
         // Strip gateway, custom-endpoint, and alternate-auth overrides so
         // model generation stays on the firewall-managed Cloud Code path.
-        key.as_str() != auth::CREDENTIAL_ENV
-            && !key.starts_with("AGY_LLM_GATEWAY_")
+        !key.starts_with("AGY_LLM_GATEWAY_")
             && !key.starts_with("BAICODE_")
             && !matches!(
                 key.as_str(),
