@@ -108,7 +108,7 @@ class RemoteDeviceActionModelTest {
     }
 
     @Test
-    fun readableStatusAfterUnauthorizedSendKeepsTheGrantForForegroundRecovery() = runTest {
+    fun repeatedUnauthorizedSendsKeepTheGrantForForegroundRecovery() = runTest {
         withFixture { fixture ->
             fixture.beforeSend = { throw ApiFailure.Http(401, null, null, null) }
             fixture.model.activate(request)
@@ -118,6 +118,10 @@ class RemoteDeviceActionModelTest {
 
             assertEquals(Phase.FollowupUnconfirmed, fixture.phase(request))
             assertEquals(1, fixture.grants.size)
+            val originalSend = fixture.sends.first()
+            assertEquals(request.actionId, originalSend.clientEventId)
+            assertEquals(listOf(originalSend, originalSend), fixture.sends)
+            assertTrue(fixture.recorded.isEmpty())
 
             fixture.beforeSend = {}
             fixture.model.deactivate(request)
@@ -125,10 +129,8 @@ class RemoteDeviceActionModelTest {
             runCurrent()
             assertEquals(Phase.Continued, fixture.phase(request))
             assertEquals(1, fixture.grants.size)
-            assertEquals(
-                listOf(request.actionId, request.actionId),
-                fixture.sends.map { it.clientEventId },
-            )
+            assertEquals(listOf(originalSend, originalSend, originalSend), fixture.sends)
+            assertEquals(setOf(request.actionId), fixture.recorded)
         }
     }
 
