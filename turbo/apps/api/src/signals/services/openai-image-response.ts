@@ -200,6 +200,23 @@ function classifyFailure(
   return providerError();
 }
 
+export class OpenAiImageResponseStatusError extends Error {
+  readonly code:
+    "OPENAI_IMAGE_UPSTREAM_UNCERTAIN" | "OPENAI_IMAGE_RATE_LIMITED";
+  readonly httpStatus: number;
+
+  constructor(
+    code: "OPENAI_IMAGE_UPSTREAM_UNCERTAIN" | "OPENAI_IMAGE_RATE_LIMITED",
+    httpStatus: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OpenAiImageResponseStatusError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
 async function readFailure(
   response: Response,
   signal: AbortSignal,
@@ -211,7 +228,11 @@ async function readFailure(
     response.status >= 500 ||
     response.status < 400
   ) {
-    throw new Error("OpenAI image response request outcome is uncertain");
+    throw new OpenAiImageResponseStatusError(
+      "OPENAI_IMAGE_UPSTREAM_UNCERTAIN",
+      response.status,
+      "OpenAI image response request outcome is uncertain",
+    );
   }
   const text = await response.text();
   signal.throwIfAborted();
@@ -396,7 +417,9 @@ export async function retrieveOpenAiImageResponse(
       throw fetched.error;
     }
     if (fetched.error.status === 429) {
-      throw new Error(
+      throw new OpenAiImageResponseStatusError(
+        "OPENAI_IMAGE_RATE_LIMITED",
+        429,
         "OpenAI image response retrieval is temporarily unavailable",
       );
     }

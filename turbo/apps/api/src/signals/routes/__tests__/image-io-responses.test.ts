@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
+import { cronReconcileImageGenerationsContract } from "@okouai/api-contracts/contracts/cron";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { HttpResponse, http } from "msw";
@@ -12,11 +13,12 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockEnv } from "../../../lib/env";
-import { now, nowDate } from "../../../lib/time";
+import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
+import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-generations";
 import { imageIoGenerateRoutes } from "../image-io-generate";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
@@ -34,6 +36,7 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
 const PRIVATE_BUCKET = "private-artifacts-test";
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const GENERATED_IMAGE_BASE64 = Buffer.from("generated image bytes").toString(
   "base64",
@@ -616,4 +619,158 @@ test("image-io-responses-010 maps source references and the edit mask to their R
     submitted.body.generationId,
     openAi.submission().id,
   );
+});
+
+test("image-io-responses-014 defers retrieval errors within 24h and expires stale unrecovered jobs in cron", async () => {
+  const startMs = Date.parse("2030-07-01T00:00:00Z");
+  mockNow(startMs);
+  mockEnv("CRON_SECRET", "image-reconcile-cron-secret");
+
+  const isolatedApp = await setupApp({
+    context,
+    routes: [
+      ...billingStatusRoutes,
+      ...builtInGenerationRoutes,
+      ...cronReconcileImageGenerationsRoutes,
+      ...imageIoGenerateRoutes,
+      ...userModelPreferenceRoutes,
+    ],
+    isolatePg: true,
+  });
+  const cronClient = isolatedApp(cronReconcileImageGenerationsContract);
+  const isolatedGenerate = isolatedApp(imageIoGenerateContract);
+  const isolatedGeneration = isolatedApp(builtInGenerationContract);
+  const admin = await createFundedOpenAiAdmin();
+  const openAi = mockOpenAiImageResponses();
+
+  signIn(admin);
+  const submitted = await accept(
+    isolatedGenerate.post({
+      headers: AUTH_HEADERS,
+      body: {
+        prompt: "A private product illustration",
+        size: "1024x1024",
+        quality: "medium",
+        outputFormat: "png",
+      },
+    }),
+    [202],
+  );
+  const generationId = submitted.body.generationId;
+  const responseId = openAi.submission().id;
+
+  // Simulate repeated upstream 500s on response retrieval.
+  server.use(
+    http.get(`${OPENAI_RESPONSES_URL}/${responseId}`, () => {
+      return HttpResponse.json({ error: "server_error" }, { status: 500 });
+    }),
+  );
+
+  // Within the 24h window, cron defers recovery without failing or resubmitting.
+  const cronHeaders = { authorization: "Bearer image-reconcile-cron-secret" };
+  const withinWindow = await accept(
+    cronClient.process({ headers: cronHeaders }),
+    [200],
+  );
+  expect(withinWindow.body).toStrictEqual({ processed: 1 });
+  expect(openAi.submissions).toHaveLength(1);
+
+  signIn(admin);
+  const stillRunning = await accept(
+    isolatedGeneration.get({
+      headers: AUTH_HEADERS,
+      params: { generationId },
+    }),
+    [200],
+  );
+  expect(stillRunning.body.status).toBe("running");
+
+  // Once the unstored job reaches 24h old, cron expires it into a terminal failure.
+  mockNow(startMs + ONE_DAY_MS);
+  const expiredPass = await accept(
+    cronClient.process({ headers: cronHeaders }),
+    [200],
+  );
+  expect(expiredPass.body).toStrictEqual({ processed: 1 });
+  expect(openAi.submissions).toHaveLength(1);
+
+  signIn(admin);
+  const failedRead = await accept(
+    isolatedGeneration.get({
+      headers: AUTH_HEADERS,
+      params: { generationId },
+    }),
+    [200],
+  );
+  expect(failedRead.body).toMatchObject({
+    generationId,
+    status: "failed",
+    error: { code: "OPENAI_IMAGE_RECOVERY_EXPIRED" },
+  });
+
+  // Next cron pass cleans up the provider response and finds no more active jobs.
+  const cleanupPass = await accept(
+    cronClient.process({ headers: cronHeaders }),
+    [200],
+  );
+  expect(cleanupPass.body).toStrictEqual({ processed: 0 });
+  expect(openAi.deletions).toStrictEqual([responseId]);
+});
+
+test("image-io-responses-015 preserves already-stored images past 24h instead of expiring them", async () => {
+  const startMs = Date.parse("2030-07-02T00:00:00Z");
+  mockNow(startMs);
+  const admin = await createFundedOpenAiAdmin();
+  const openAi = mockOpenAiImageResponses();
+
+  signIn(admin);
+  const submitted = await accept(
+    imageIoGenerate.post({
+      headers: AUTH_HEADERS,
+      body: {
+        prompt: "A private product illustration",
+        size: "1024x1024",
+        quality: "medium",
+        outputFormat: "png",
+      },
+    }),
+    [202],
+  );
+  const generationId = submitted.body.generationId;
+  const submission = openAi.submission();
+  openAi.responses.set(
+    submission.id,
+    completedImageResponseWithUsage(submission),
+  );
+
+  // First reconcile persists the generated image and settlement payload.
+  signIn(admin);
+  const storedCheckpoint = await accept(
+    builtInGeneration.reconcile({
+      headers: AUTH_HEADERS,
+      params: { generationId },
+      body: {},
+    }),
+    [200],
+  );
+  expect(storedCheckpoint.body.status).toBe("running");
+
+  // Even after 24h, a job with a stored result settles to completed instead of expiring.
+  mockNow(startMs + ONE_DAY_MS + 60_000);
+  const settled = await accept(
+    builtInGeneration.reconcile({
+      headers: AUTH_HEADERS,
+      params: { generationId },
+      body: {},
+    }),
+    [200],
+  );
+  expect(settled.body).toMatchObject({
+    generationId,
+    status: "completed",
+    result: {
+      model: "gpt-image-2.5-flare",
+      provider: "openai",
+    },
+  });
 });
