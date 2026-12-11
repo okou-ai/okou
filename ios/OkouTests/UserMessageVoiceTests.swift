@@ -18,9 +18,11 @@ final class UserMessageVoiceTests: XCTestCase {
       try FileManager.default.copyItem(at: recording, to: directory.appending(path: id + ".wav"))
     }
     let http = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET", let url = request.url, url.path == "/api/web/file-url",
-        let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-          .first(where: { $0.name == "file_id" })?.value, ["first", "second", "other"].contains(id)
+      guard
+        let id = ["first", "second", "other"].first(where: {
+          matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url", query: ["file_id": $0])
+        })
       else { throw URLError(.unsupportedURL) }
       let source = directory.appending(path: id + ".wav").absoluteString
       return try ChatHTTPResponse(json: ["url": source, "downloadUrl": source])
