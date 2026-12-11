@@ -69,14 +69,21 @@ export interface ExecutionRuntimeResources {
 function executionPlatform({ run, facts }: ExecutionInput) {
   const framework = run.framework;
   const integration = facts.integration;
+  const provider = facts.modelProvider;
+  if (provider.type === "antigravity" && !provider.id) {
+    throw new Error("An Antigravity run requires its member account");
+  }
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
       ...runPlatformEnvironment(run),
+      ...(provider.type === "antigravity"
+        ? { OKOU_ANTIGRAVITY_MODEL: provider.upstreamModel }
+        : {}),
       ...paidToolPlatformEnvironment({
         disabledTools: facts.disabledPaidTools,
         framework,
-        modelProviderType: facts.modelProvider.type,
+        modelProviderType: provider.type,
         piExecution: framework === "pi",
       }),
       ...(facts.limitsPresentationSlides
@@ -103,23 +110,6 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   };
 }
 
-function antigravityEnvironment(
-  facts: ExecutionInput["facts"],
-): ReturnType<typeof emptyEnvironment> {
-  if (facts.modelProvider.type !== "antigravity") {
-    return emptyEnvironment();
-  }
-  if (!facts.modelProvider.id) {
-    throw new Error("An Antigravity run requires its member account");
-  }
-  return {
-    ...emptyEnvironment(),
-    platformEnvironment: {
-      OKOU_ANTIGRAVITY_MODEL: facts.modelProvider.upstreamModel,
-    },
-  };
-}
-
 function executionEnvironment(input: ExecutionInput) {
   const { run, facts } = input;
   const { connectorEnvironment } = facts;
@@ -139,24 +129,9 @@ function executionEnvironment(input: ExecutionInput) {
     platformEnvironment: { OKOU_TOKEN: token },
     reservedSecretAliases: ["OKOU_TOKEN"],
   };
-  const antigravity = antigravityEnvironment(facts);
   const environment = mergeEnvironments(
-    [
-      connectorEnvironment,
-      modelEnvironment,
-      platform,
-      data,
-      tokenEnvironment,
-      antigravity,
-    ],
-    [
-      data,
-      modelEnvironment,
-      connectorEnvironment,
-      platform,
-      tokenEnvironment,
-      antigravity,
-    ],
+    [connectorEnvironment, modelEnvironment, platform, data, tokenEnvironment],
+    [data, modelEnvironment, connectorEnvironment, platform, tokenEnvironment],
   );
   const untrustedEnvironment = Object.fromEntries(
     Object.entries(environment.environment ?? {}).filter(([key]) => {
