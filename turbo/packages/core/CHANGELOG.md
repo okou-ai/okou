@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.944.1](https://github.com/okou-ai/okou/compare/core-v8.944.0...core-v8.944.1) (2026-12-11)
+
+
+### Refactoring
+
+* **api,db:** stop writing agent_runs and drop the active run foreign key ([#55729](https://github.com/okou-ai/okou/issues/55729)) ([14ce147](https://github.com/okou-ai/okou/commit/14ce147305457311c1256ac9d51e6cdf42ed5f1a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.4
+
 ## [8.944.0](https://github.com/okou-ai/okou/compare/core-v8.943.1...core-v8.944.0) (2026-12-11)
 
 

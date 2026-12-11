@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1264.1](https://github.com/okou-ai/okou/compare/app-v0.1264.0...app-v0.1264.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **app:** keep a narrow composer's send in place and its task on one row where it fits ([#55712](https://github.com/okou-ai/okou/issues/55712)) ([4b36961](https://github.com/okou-ai/okou/commit/4b36961c8b0712e5f9a8017f958b386a2703e179))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.4
+    * @okouai/core bumped to 8.944.1
+    * @okouai/ui bumped to 1.28.18
+
 ## [0.1264.0](https://github.com/okou-ai/okou/compare/app-v0.1263.0...app-v0.1264.0) (2026-12-11)
 
 
