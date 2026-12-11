@@ -6,14 +6,20 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetBackPreview
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,11 +64,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl
 
 internal val LocalMailDrafts = staticCompositionLocalOf<MailDraftModel?> { null }
 
@@ -87,8 +94,7 @@ internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss
         onDismiss = dismiss,
         showBack = true,
     ) {
-        if (capability.failed)
-            MailReviewNotice(R.string.chat_list_first_load_failed, isError = true)
+        if (capability.failed) MailReviewNotice(R.string.chat_list_first_load_failed)
         else ConversationActionSkeleton(id, "mail-review-batch-skeleton")
     }
 }
@@ -249,34 +255,12 @@ internal fun MailReviewCard(
                 ConversationResourceCardTitle(title)
                 if (batch != null) {
                     val count = batch.drafts.size
-                    val bounced = batch.drafts.any { it.bounced == true }
                     Text(
                         pluralStringResource(R.plurals.mail_review_email_count, count, count),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!bounced || count > 1) {
-                            val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
-                            Text(
-                                pluralStringResource(
-                                    R.plurals.mail_review_progress,
-                                    sent,
-                                    sent,
-                                    count,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        if (bounced) {
-                            Text(
-                                stringResource(R.string.mail_review_bounced),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.error,
-                            )
-                        }
-                    }
+                    MailBatchProgress(batch, MaterialTheme.typography.bodySmall, showBounce = true)
                 } else if (batchLink != null) {
                     Text(
                         stringResource(R.string.chat_list_first_load_failed),
@@ -297,6 +281,39 @@ internal fun MailReviewCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MailBatchProgress(
+    batch: MailDraftBatch,
+    style: TextStyle,
+    showBounce: Boolean = false,
+) {
+    val count = batch.drafts.size
+    val sent = batch.drafts.count { it.status == MailDraftBatchDraftsItemStatus.SENT }
+    val queued = batch.drafts.count { it.status == MailDraftBatchDraftsItemStatus.QUEUED }
+    val bounced = showBounce && batch.drafts.any { it.bounced == true }
+    val colors = MaterialTheme.colorScheme
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!bounced || count > 1) {
+            Text(
+                pluralStringResource(R.plurals.mail_review_progress, sent, sent, count),
+                style = style,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        if (queued > 0) {
+            Text(
+                if (queued == count) stringResource(R.string.mail_review_queued)
+                else pluralStringResource(R.plurals.mail_review_queued_count, queued, queued),
+                style = style,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        if (bounced) {
+            Text(stringResource(R.string.mail_review_bounced), style = style, color = colors.error)
         }
     }
 }
@@ -399,9 +416,19 @@ internal fun MailReviewPanel(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val cannotOpenBrowser = stringResource(R.string.browser_unavailable)
-    val openLink: (HttpUrl) -> Unit = { url ->
-        if (!openWebLink(context, url)) {
-            scope.launch { snackbar.showFeedbackResult(cannotOpenBrowser) }
+    val cannotOpenMail = stringResource(R.string.mail_app_unavailable)
+    val cannotOpenDialer = stringResource(R.string.mail_review_dialer_unavailable)
+    val openLink: (String) -> Unit = { url ->
+        val failure =
+            when {
+                url.startsWith("mailto:") ->
+                    cannotOpenMail.takeUnless { openMailLink(context, url) }
+                url.startsWith("tel:") ->
+                    cannotOpenDialer.takeUnless { openMailDialer(context, url) }
+                else -> cannotOpenBrowser.takeUnless { openWebLink(context, url) }
+            }
+        if (failure != null) {
+            scope.launch { snackbar.showFeedbackResult(failure) }
         }
     }
     val detailBack =
@@ -480,17 +507,7 @@ internal fun MailReviewPanel(
                 }
             }
             if (batch != null) {
-                val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
-                Text(
-                    pluralStringResource(
-                        R.plurals.mail_review_progress,
-                        sent,
-                        sent,
-                        batch.drafts.size,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                MailBatchProgress(batch, MaterialTheme.typography.bodyMedium)
                 if (pageCount > 1) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { requestedPage = page - 1 }, enabled = page > 0) {
@@ -563,7 +580,6 @@ internal fun MailReviewPanel(
                 MailReviewNotice(
                     if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
                     else R.string.chat_list_first_load_failed,
-                    isError = !batchEntry.unavailable,
                 )
             } else {
                 ConversationActionSkeleton(review, "mail-review-batch-skeleton")
@@ -630,7 +646,7 @@ private fun MailDraftDetails(
     reconnect: (MailDraft) -> Unit,
     reconnectEnabled: Boolean,
     openAttachment: (MailDraftAttachment) -> Unit,
-    openLink: (HttpUrl) -> Unit,
+    openLink: (String) -> Unit,
 ) {
     val draft = entry?.draft
     val unavailable = entry?.unavailable == true
@@ -643,6 +659,7 @@ private fun MailDraftDetails(
         when (problem) {
             Error.ReadFailed -> R.string.mail_review_read_failed
             Error.RateLimited -> R.string.mail_review_rate_limited
+            Error.SendTemporarilyRejected -> R.string.mail_review_send_temporarily_rejected
             Error.ReviewChanged -> R.string.mail_review_changed
             Error.WriteRejected -> R.string.mail_review_write_rejected
             Error.SendUnconfirmed -> R.string.mail_review_send_unconfirmed
@@ -653,7 +670,7 @@ private fun MailDraftDetails(
     val reconnectRequired = member.needsReconnect(draft)
     val unconfirmed = problem == Error.SendUnconfirmed || problem == Error.DeleteUnconfirmed
     if (error != null && (!unavailable || unconfirmed)) {
-        MailReviewNotice(error, isError = !unconfirmed && problem != Error.ReviewChanged)
+        MailReviewNotice(error, isError = problem == Error.WriteRejected)
     }
     if (
         !unavailable &&
@@ -692,7 +709,7 @@ private fun MailDraftDetails(
     MailDetailField(R.string.mail_review_subject, draft.subjectLabel())
     val providerLink = effectiveStatus?.let { draft.providerReviewUrl(it) }
     if (providerLink != null) {
-        TextButton(onClick = { openLink(providerLink) }) {
+        TextButton(onClick = { openLink(providerLink.toString()) }) {
             Text(stringResource(R.string.mail_review_open_provider, stringResource(provider)))
         }
     }
@@ -722,6 +739,16 @@ private fun MailDraftDetails(
         )
     }
 }
+
+private fun openMailDialer(context: Context, url: String): Boolean =
+    try {
+        context.startActivity(Intent(Intent.ACTION_DIAL, url.toUri()))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
 
 private val MailDraftBatchDraftsItem.available: Boolean
     get() = provider != null && status != null

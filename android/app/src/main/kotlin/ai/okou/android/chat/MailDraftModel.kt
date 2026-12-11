@@ -42,6 +42,7 @@ internal constructor(
     internal enum class Error {
         ReadFailed,
         RateLimited,
+        SendTemporarilyRejected,
         ReviewChanged,
         WriteRejected,
         SendUnconfirmed,
@@ -423,6 +424,7 @@ internal constructor(
                 id !in reads &&
                 (entry.error == Error.ReadFailed ||
                     entry.error == Error.RateLimited ||
+                    entry.error == Error.SendTemporarilyRejected ||
                     entry.draft?.status?.isInFlight == true)
         ) {
             refresh(id)
@@ -478,12 +480,12 @@ internal constructor(
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {
+        val pendingWrite = unconfirmedWrites[id]
         val survivingOutlookDraft =
-            unconfirmedWrites[id] == PendingWrite.OutlookDeleteAcknowledged &&
+            pendingWrite == PendingWrite.OutlookDeleteAcknowledged &&
                 draft.status == MailDraftStatus.DRAFT
-        if (draft.status.isTerminal) {
-            unconfirmedWrites.remove(id)
-        } else if (survivingOutlookDraft) {
+        val queuedSend = pendingWrite == PendingWrite.Send && draft.status == MailDraftStatus.QUEUED
+        if (draft.status.isTerminal || survivingOutlookDraft || queuedSend) {
             unconfirmedWrites.remove(id)
         }
         syncBatchMember(id, draft)
@@ -592,10 +594,7 @@ internal constructor(
                 if (sending) {
                     unconfirmedWrites[id] = PendingWrite.Send
                     val result = service.send(id)
-                    if (
-                        result.status == MailDraftStatus.QUEUED ||
-                            result.needsReconnect && result.status == MailDraftStatus.DRAFT
-                    ) {
+                    if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
                         unconfirmedWrites.remove(id)
                     }
                     acceptRead(id, result)
@@ -622,17 +621,24 @@ internal constructor(
                 }
             } catch (error: ApiFailure) {
                 val latest = mutable.value[id] ?: current
-                val rateLimited = error.isMailRateLimited()
-                if (rateLimited || error.isDefinitivelyRejectedMailWrite()) {
+                val temporaryFailure =
+                    when {
+                        error.isMailRateLimited() -> Error.RateLimited
+                        sending && error.isMailSendTemporarilyRejected() ->
+                            Error.SendTemporarilyRejected
+                        else -> null
+                    }
+                if (temporaryFailure != null || error.isDefinitivelyRejectedMailWrite()) {
                     unconfirmedWrites.remove(id)
                 }
                 val message =
                     unconfirmedWrites[id]?.unconfirmedError
-                        ?: if (rateLimited) Error.RateLimited else Error.WriteRejected
+                        ?: temporaryFailure
+                        ?: Error.WriteRejected
                 put(id, latest.copy(error = message))
                 report(error)
-                // Readback after a confirmed rate limit adds pressure to the same provider.
-                if (!rateLimited && !error.isWorkspaceSessionFailure()) pending.add(id)
+                // A confirmed temporary provider failure doesn't need its own readback.
+                if (temporaryFailure == null && !error.isWorkspaceSessionFailure()) pending.add(id)
             } finally {
                 val updated = mutable.value[id]
                 val unconfirmed = unconfirmedWrites[id]
@@ -661,6 +667,9 @@ internal constructor(
 
 private fun ApiFailure.isMailRateLimited(): Boolean =
     this is ApiFailure.Http && code == "MAIL_RATE_LIMITED" && (status == 400 || status == 409)
+
+private fun ApiFailure.isMailSendTemporarilyRejected(): Boolean =
+    this is ApiFailure.Http && status == 400 && code == "MAIL_SEND_TEMPORARILY_REJECTED"
 
 private fun ApiFailure.isDefinitivelyRejectedMailWrite(): Boolean =
     definitivelyRejectedWrite() || this is ApiFailure.Http && status == 409

@@ -183,14 +183,14 @@ class MailDraftModelTest {
     }
 
     @Test
-    fun aCancelledQueuedReadDoesNotBlockReadbackAfterAnUnconfirmedSend() = runTest {
+    fun aCancelledReadDoesNotBlockQueueReadbackAndReturningToDraftRestoresWrites() = runTest {
         withFixture { fixture ->
             val model = fixture.model
             model.activate(listOf(firstMailId))
             runCurrent()
             val reviewed = fixture.drafts.getValue(firstMailId)
             fixture.onSend = {
-                fixture.drafts[firstMailId] = it.copy(status = MailDraftStatus.SENT)
+                fixture.drafts[firstMailId] = it.copy(status = MailDraftStatus.QUEUED)
                 throw ApiFailure.Network(IOException("Lost response"))
             }
 
@@ -200,7 +200,23 @@ class MailDraftModelTest {
 
             assertEquals(listOf(firstMailId), fixture.sends)
             assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
-            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            val queued = model.state.value.getValue(firstMailId)
+            assertEquals(MailDraftStatus.QUEUED, queued.draft?.status)
+            assertNull(queued.error)
+            assertFalse(queued.canSend)
+            assertFalse(queued.canDelete)
+            assertTrue(model.recoverWrites().isEmpty())
+
+            fixture.drafts[firstMailId] = reviewed
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            advanceUntilIdle()
+
+            val editable = model.state.value.getValue(firstMailId)
+            assertEquals(reviewed, editable.draft)
+            assertNull(editable.error)
+            assertTrue(editable.canSend)
+            assertTrue(editable.canDelete)
+            assertEquals(listOf(firstMailId), fixture.sends)
         }
     }
 
@@ -241,22 +257,31 @@ class MailDraftModelTest {
     }
 
     @Test
-    fun confirmedSendRateLimitLeavesTheDraftReadyWithoutFetchingItAgain() = runTest {
-        withFixture { fixture ->
-            val model = fixture.model
-            model.activate(listOf(firstMailId))
-            runCurrent()
-            val reviewed = fixture.drafts.getValue(firstMailId)
-            fixture.onSend = { throw ApiFailure.Http(400, "MAIL_RATE_LIMITED", null, 30) }
+    fun confirmedTemporarySendFailuresLeaveTheDraftReadyWithoutFetchingItAgain() = runTest {
+        val outcomes =
+            listOf(
+                "MAIL_RATE_LIMITED" to MailDraftModel.Error.RateLimited,
+                "MAIL_SEND_TEMPORARILY_REJECTED" to MailDraftModel.Error.SendTemporarilyRejected,
+            )
+        for ((code, expectedError) in outcomes) {
+            withFixture { fixture ->
+                val model = fixture.model
+                model.activate(listOf(firstMailId))
+                runCurrent()
+                val reviewed = fixture.drafts.getValue(firstMailId)
+                fixture.onSend = { throw ApiFailure.Http(400, code, null, null) }
 
-            model.send(firstMailId, reviewed)
-            advanceUntilIdle()
+                model.send(firstMailId, reviewed)
+                advanceUntilIdle()
 
-            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-            assertEquals(listOf(firstMailId), fixture.sends)
-            assertEquals(MailDraftModel.Error.RateLimited, model.state.value[firstMailId]?.error)
-            assertTrue(checkNotNull(model.state.value[firstMailId]).canSend)
-            assertTrue(model.recoverWrites().isEmpty())
+                assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+                assertEquals(listOf(firstMailId), fixture.sends)
+                val result = model.state.value.getValue(firstMailId)
+                assertEquals(expectedError, result.error)
+                assertEquals(reviewed, result.draft)
+                assertTrue(result.canSend)
+                assertTrue(model.recoverWrites().isEmpty())
+            }
         }
     }
 

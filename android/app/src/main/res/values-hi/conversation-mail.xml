@@ -51,4 +51,10 @@
     <string name="mail_review_batch_page">पेज %1$d / %2$d</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">आपका ईमेल सेवा प्रदाता अभी यह ईमेल नहीं भेज सका। बाद में फिर से कोशिश करें।</string>
+    <string name="mail_review_dialer_unavailable">फ़ोन ऐप नहीं खुल सका।</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="one">%d कतार में</item>
+        <item quantity="other">%d कतार में</item>
+    </plurals>
 </resources>
