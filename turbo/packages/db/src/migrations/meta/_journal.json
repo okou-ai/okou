@@ -4684,6 +4684,13 @@
       "when": 1796993077344,
       "tag": "1747_drop_agent_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 1748,
+      "version": "7",
+      "when": 1797009299637,
+      "tag": "1748_drop_retired_active_run_columns",
+      "breakpoints": true
     }
   ]
 }
