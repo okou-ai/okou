@@ -47,11 +47,12 @@ class ScreenshotScenario {
             ScreenshotCapture.capture("light-groups.png")
 
             click(batchMenu())
-            nav.await(label(R.string.connector_access_deny))
+            val batchChoice = label(R.string.connector_access_allow_always)
+            nav.await(batchChoice)
             check(!device.hasObject(label(R.string.connector_permissions_reset)))
             ScreenshotCapture.capture("light-category-menu.png")
             check(device.pressBack())
-            check(device.wait(Until.gone(label(R.string.connector_access_deny)), 10_000))
+            check(device.wait(Until.gone(batchChoice), 10_000))
 
             click(description(R.string.chat_more_actions))
             nav.await(label(R.string.connector_permissions_reset))
