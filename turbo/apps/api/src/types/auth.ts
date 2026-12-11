@@ -94,12 +94,9 @@ interface RunIdentity {
 
 export interface SandboxAuth extends RunIdentity {
   readonly scope: "sandbox";
-  /** Present on Release 1+ sandbox JWTs; undefined on legacy JWTs issued before Release 1. */
-  readonly threadId?: string | null;
-  /** Present on Release 1+ sandbox JWTs; undefined on legacy JWTs issued before Release 1. */
-  readonly modelBillable?: boolean;
-  /** Present on Release 1+ sandbox JWTs; undefined on legacy JWTs issued before Release 1. */
-  readonly modelUsageProvider?: string | null;
+  readonly threadId: string | null;
+  readonly modelBillable: boolean;
+  readonly modelUsageProvider: string | null;
 }
 
 export interface FirewallAuth extends RunIdentity {

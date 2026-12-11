@@ -44,10 +44,6 @@
       "import": "./src/operations/native-thread-binding.ts",
       "types": "./src/operations/native-thread-binding.ts"
     },
-    "./operations/billing-run-lifecycle": {
-      "import": "./src/operations/billing-run-lifecycle.ts",
-      "types": "./src/operations/billing-run-lifecycle.ts"
-    },
     "./operations/last-thread-run-meta": {
       "import": "./src/operations/last-thread-run-meta.ts",
       "types": "./src/operations/last-thread-run-meta.ts"
@@ -68,9 +64,6 @@
     "test:migration-runner": "tsx scripts/test-migration-runner-timeouts.ts",
     "test:project-sort-order-migration": "tsx scripts/test-project-sort-order-migration.ts",
     "lint:jsonb-contracts": "tsx scripts/check-jsonb-contracts.ts",
-    "billing:attribution": "tsx scripts/billing-attribution.ts",
-    "billing:pi-memory-stage1": "tsx scripts/pi-memory-stage1-cost.ts",
-    "test:pi-memory-stage1-cost": "tsx scripts/test-pi-memory-stage1-cost.ts",
     "test:migration-smoke-diagnostics": "tsx scripts/test-migration-smoke-diagnostics.ts",
     "test:thread-predecessor-backfill": "tsx scripts/test-thread-predecessor-backfill.ts",
     "test:pi-memory-retirement": "tsx scripts/test-pi-memory-retirement.ts",

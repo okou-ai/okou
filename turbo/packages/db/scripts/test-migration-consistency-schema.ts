@@ -6,7 +6,6 @@ import { validateUserNotificationStorage } from "./test-user-notification-storag
 
 import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
 
-import { validatePiMemoryStage1Cost } from "./test-pi-memory-stage1-cost";
 import { validatePiMemoryRetirement } from "./test-pi-memory-retirement";
 import { validatePiResourceIndexRetirement } from "./test-pi-resource-index-retirement";
 import { validateRunOutputMemoryCitationRetirement } from "./test-run-output-memory-citation-retirement";
@@ -72,7 +71,6 @@ import {
 } from "./test-chat-connector-access-schema";
 import { validatePermanentArtifactThreadCatalog } from "./test-artifact-thread-catalog-permanent";
 import { validatePermanentFilesAndArtifactAccess } from "./test-files-and-artifact-access-permanent";
-import { validateBillingRunLifecycle } from "./test-billing-run-lifecycle-permanent";
 import { validatePermanentBuiltInModelKeyState } from "./test-built-in-model-keys-permanent";
 import { validateCanonicalModelSelections } from "./test-canonical-model-selections-permanent";
 import { validateChatRelations } from "./test-chat-relations-permanent";
@@ -259,12 +257,6 @@ async function validateCanonicalBillingSources(dbUrl: string): Promise<void> {
   await client.connect();
 
   try {
-    const sourceConstraint = await client.query<{ validated: boolean }>(`
-      SELECT convalidated AS validated FROM pg_constraint
-      WHERE conrelid = 'public.billing_run_attribution'::regclass
-        AND conname = 'billing_run_attribution_source_check'
-    `);
-    assert.deepEqual(sourceConstraint.rows, [{ validated: true }]);
     const insertCredit = (source: string) => {
       return client.query(
         `INSERT INTO credit_expires_record (org_id, source, amount, remaining, expires_at)
@@ -290,7 +282,6 @@ async function validateCanonicalBillingSources(dbUrl: string): Promise<void> {
     console.log(
       "   ✅ Slack rewards remain unique after consumption and expiry; purchases remain repeatable\n",
     );
-    console.log("   ✅ Billing attribution source constraint is validated\n");
   } finally {
     await client.query("DELETE FROM credit_expires_record WHERE org_id = $1", [
       rewardOrgId,
@@ -3073,9 +3064,7 @@ async function main(): Promise<void> {
     await validateCanonicalIntegrationIdentitySchema(dbUrl1);
     await validatePermanentTriggerAndFunctionInventory(dbUrl1);
     await validateCanonicalBillingSources(dbUrl1);
-    await validateBillingRunLifecycle(dbUrl1);
     await validatePermanentArtifactThreadCatalog(dbUrl1);
-    await validatePiMemoryStage1Cost(dbUrl1);
     await validatePiMemoryRetirement(dbUrl1);
     await validateRunOutputMemoryCitationRetirement(dbUrl1);
     await validateStripeInvoicePaidRetirement(dbUrl1);
@@ -3149,7 +3138,6 @@ async function main(): Promise<void> {
     await validateUserNotificationStorage(dbUrl2);
     await validateFeedItemStorage(dbUrl2);
     await validateRetiredStorageSchema(dbUrl2);
-    await validateBillingRunLifecycle(dbUrl2);
     await validatePermanentArtifactThreadCatalog(dbUrl2);
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);

@@ -26,7 +26,6 @@ import {
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
-import { isForeignKeyViolation } from "../../lib/pg-errors";
 import {
   sandboxOperationSourceDimensions,
   type SandboxOperationAttribution,
@@ -49,16 +48,12 @@ import {
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
 import { onRejection, settle, tapError } from "../utils";
-import {
-  recordRunnerUsageBatch$,
-  RunnerUsageRunMissingError,
-} from "../services/provider-usage-publication.service";
+import { recordRunnerUsageBatch$ } from "../services/provider-usage-publication.service";
 import {
   getSandboxAuthForRun,
   resolveSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
-import { usageUnderbillingFields } from "../usage-underbilling";
 import { readUsageEventBody } from "./webhooks-usage-body";
 import { ingestXResourceUsage$ } from "../services/x-resource-usage.service";
 import { XResourceUsageError } from "../services/x-resource-usage-values";
@@ -599,29 +594,12 @@ const usageEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
     return { status: 200 as const, body: { success: true } };
   }
 
-  const insertResult = await settle(
-    set(
-      recordRunnerUsageBatch$,
-      { ...auth, runId: body.runId, events: body.events },
-      signal,
-    ),
+  await set(
+    recordRunnerUsageBatch$,
+    { ...auth, runId: body.runId, events: body.events },
+    signal,
   );
   signal.throwIfAborted();
-  if (!insertResult.ok) {
-    if (
-      insertResult.error instanceof RunnerUsageRunMissingError ||
-      isForeignKeyViolation(insertResult.error)
-    ) {
-      L.error("Run not found for usage event, dropping", {
-        ...usageUnderbillingFields("run_not_found", "confirmed"),
-        runId: body.runId,
-        orgId: auth.orgId,
-        eventCount: body.events.length,
-      });
-      return notFound("Run not found");
-    }
-    throw insertResult.error;
-  }
 
   return {
     status: 200 as const,
