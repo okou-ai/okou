@@ -8,6 +8,7 @@ import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
 import {
   DEFAULT_IMAGE_MODEL,
+  IMAGE_MODEL_ALIASES,
   isExpandedImageModel,
 } from "@okouai/core/image-model-catalog";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -313,11 +314,12 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       ? await get(userModelPreference({ orgId, userId }))
       : null;
   signal.throwIfAborted();
-  let model =
-    runImageModel ??
-    preference?.selectedExpandedImageModel ??
-    preference?.selectedImageModel ??
-    DEFAULT_IMAGE_MODEL;
+  let model = bodyResult.data.batch
+    ? IMAGE_MODEL_ALIASES.seedream4
+    : (runImageModel ??
+      preference?.selectedExpandedImageModel ??
+      preference?.selectedImageModel ??
+      DEFAULT_IMAGE_MODEL);
   if (isImageModelRestrictedForPlan(model, null)) {
     const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
     if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {

@@ -723,6 +723,89 @@ describe("POST /api/image-io/generate", () => {
     },
   );
 
+  it.each(["post", "postPrivate"] as const)(
+    "%s pins batch assets to Seedream 4 without changing the Run or member model",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async (route) => {
+      const imageRun = await createImageRun(context, "gpt-image-2", 0);
+      await imageRun.run(async () => {
+        configureImageProviderEnv();
+        installStorageTracker();
+        const imageUrl = "https://fal.media/batch-seedream.png";
+        const fal = installFalSuccessFixture({
+          endpointPath: "fal-ai/bytedance/seedream/v4/text-to-image",
+          imageUrl,
+          contentType: "image/png",
+        });
+        const client = setupApp({ context, routes: imageIoGenerateRoutes })(
+          imageIoGenerateContract,
+        );
+        const runHeaders = { authorization: `Bearer ${imageRun.token}` };
+        const response = await accept(
+          client[route]({
+            headers: runHeaders,
+            body: {
+              prompt: "A wide landscape for a presentation",
+              batch: true,
+              size: "2560x1440",
+              model: "gpt-image-2",
+            },
+          }),
+          [202],
+        );
+        expect(fal.requests).toHaveLength(1);
+        expect(fal.requests[0]?.body).toMatchObject({
+          image_size: { width: 2560, height: 1440 },
+        });
+        await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
+          request_id: fal.requestId,
+          status: "OK",
+          payload: { images: [{ url: imageUrl, content_type: "image/png" }] },
+        });
+        expect(
+          parseCompletedResult(
+            await readGeneration(imageRun.actor, response.body.generationId),
+          ),
+        ).toMatchObject({
+          model: "fal-ai/bytedance/seedream/v4/text-to-image",
+          provider: "fal",
+          creditsCharged: 30,
+          privateArtifacts: true,
+        });
+        await expect(readBalance(imageRun.actor)).resolves.toBe(
+          imageRun.initialCredits - 30,
+        );
+
+        const preference = await accept(
+          setupApp({ context, routes: userModelPreferenceRoutes })(
+            userModelPreferenceContract,
+          ).get({ headers }),
+          [200],
+        );
+        expect(preference.body.selectedImageModel).toBe("gpt-image-2");
+        expect(
+          imageRun.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL,
+        ).toBe("gpt-image-2");
+
+        const single = await accept(
+          client.post({
+            headers: runHeaders,
+            body: {
+              prompt: "A single image",
+              model: "seedream4",
+              quality: "xhigh",
+            },
+          }),
+          [400],
+        );
+        expect(single.body.error.message).toBe(
+          "Unsupported image quality: xhigh",
+        );
+        expect(fal.requests).toHaveLength(1);
+      });
+    },
+  );
+
   it("image-io-generate-007 returns 402 when the org has no spendable credits", async () => {
     const admin = await setupAdmin({ credits: 0, model: "gpt-image-2" });
 

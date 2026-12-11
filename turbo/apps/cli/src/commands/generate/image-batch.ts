@@ -186,6 +186,7 @@ async function generateOne(
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       const result = await generateWebImage({
+        batch: true,
         prompt: job.prompt,
         size: job.size,
         quality: "low",
@@ -580,12 +581,12 @@ const runCommand = new Command("__run")
 
 export const imageBatchCommand = new Command("image-batch")
   .description(
-    "Run image jobs with at most three concurrent requests and one transient retry",
+    "Run Seedream 4 image jobs with at most three concurrent requests and one transient retry",
   )
   .addCommand(startCommand)
   .addCommand(waitCommand)
   .addCommand(runCommand, { hidden: true })
   .addHelpText(
     "after",
-    `\nManifest format:\n  asset-id<TAB>raw prompt[<TAB>size]\n  Size is optional per image; when omitted, the image API applies the default size for the image model selected in Settings › Built-in tools. The image API validates any size given.\n\nResult format:\n  asset-id<TAB>image URL or relative asset path\n  results.tsv retains the asset index; artifacts.json adds stable chat references and Markdown forms.\n  Use wait --json for the presentation metadata as one JSON object.\n  When some images fail, wait still lists the images that succeeded, then reports the failures and exits non-zero.\n  Private images are downloaded to <state-dir>/assets/ and optimized as WebP without resizing. Requires ffmpeg with libwebp on PATH. Resolve relative paths against <state-dir>, then copy assets into the authored bundle. Never embed preview signatures in HTML.\n\nExamples:\n  okou generate image-batch start images.tsv .image-batch\n  okou generate image-batch wait .image-batch`,
+    `\nManifest format:\n  asset-id<TAB>raw prompt[<TAB>size]\n  Batches always use seedream4, independently of member settings and the Run image model. Size is optional per image; when omitted, the image API applies the Seedream 4 default size. The image API validates any size given.\n\nResult format:\n  asset-id<TAB>image URL or relative asset path\n  results.tsv retains the asset index; artifacts.json adds stable chat references and Markdown forms.\n  Use wait --json for the presentation metadata as one JSON object.\n  When some images fail, wait still lists the images that succeeded, then reports the failures and exits non-zero.\n  Private images are downloaded to <state-dir>/assets/ and optimized as WebP without resizing. Requires ffmpeg with libwebp on PATH. Resolve relative paths against <state-dir>, then copy assets into the authored bundle. Never embed preview signatures in HTML.\n\nExamples:\n  okou generate image-batch start images.tsv .image-batch\n  okou generate image-batch wait .image-batch`,
   );

@@ -288,6 +288,7 @@ interface UploadWebFileResult {
 
 interface GenerateWebImageOptions {
   requirePrivateArtifact?: boolean;
+  batch?: boolean;
   prompt: string;
   size?: string;
   quality?: string;
@@ -812,6 +813,7 @@ export async function submitWebImage(
       body: JSON.stringify({
         prompt: options.prompt,
         requirePrivateArtifact: options.requirePrivateArtifact,
+        ...(options.batch ? { batch: true } : {}),
         ...(options.size ? { size: options.size } : {}),
         ...(options.quality ? { quality: options.quality } : {}),
         ...(options.background ? { background: options.background } : {}),

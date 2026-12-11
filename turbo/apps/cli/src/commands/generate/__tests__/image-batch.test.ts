@@ -84,6 +84,7 @@ function completedImage(
 }
 
 interface CapturedImageRequest {
+  readonly batch: boolean;
   readonly prompt: string;
   readonly size?: string;
   readonly quality: string;
@@ -275,6 +276,7 @@ if (args[0] === "stop") {
     expect(maximumActiveRequests).toBe(3);
     expect(attempts.get("Dog running through grass")).toBe(2);
     expect(requests.get("Dog collar detail")).toEqual({
+      batch: true,
       prompt: "Dog collar detail",
       size: "1024x1024",
       quality: "low",
@@ -284,6 +286,7 @@ if (args[0] === "stop") {
       safetyTolerance: "4",
     });
     expect(requests.get("Four dogs together")).toEqual({
+      batch: true,
       prompt: "Four dogs together",
       quality: "low",
       background: "auto",
@@ -292,6 +295,7 @@ if (args[0] === "stop") {
       safetyTolerance: "4",
     });
     expect(requests.get("Dog asleep by a window")).toEqual({
+      batch: true,
       prompt: "Dog asleep by a window",
       size: "2048x1024",
       quality: "low",

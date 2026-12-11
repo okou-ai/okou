@@ -19,6 +19,8 @@ const numberOrStringSchema = union([number(), string()]);
 export const imageIoGenerateRequestSchema = object({
   /** Fail before creating bytes when private artifact creation is unavailable. */
   requirePrivateArtifact: boolean().optional(),
+  /** Batch assets always use Seedream 4, independently of member/Run choices. */
+  batch: boolean().optional(),
   prompt: string().optional(),
   size: string().optional(),
   quality: string().optional(),
