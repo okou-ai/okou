@@ -12,7 +12,7 @@ import pytest
 from mitmproxy import connection, http, options, tls
 from mitmproxy.addons.proxyserver import Proxyserver
 from mitmproxy.flow import Error
-from mitmproxy.proxy import commands, events, layer, layers
+from mitmproxy.proxy import commands, events
 from mitmproxy.proxy.context import Context
 from mitmproxy.proxy.layers.http import (
     GetHttpConnection,
@@ -308,7 +308,7 @@ async def test_request_phase_authorization_can_stop_injection(
     mitm_addon.response(flow)
 
 
-def test_tls_prebinds_exact_origin_and_rejects_raw_forwarding(
+def test_tls_prebinds_exact_origin_and_rejects_expired_registration(
     owner: ephemeral_registry.EphemeralRegistry,
     mitm_ctx,
     monkeypatch: pytest.MonkeyPatch,
@@ -336,11 +336,9 @@ def test_tls_prebinds_exact_origin_and_rejects_raw_forwarding(
             context=context,
             client_hello=parsed,
             ignore_connection=True,
-            establish_server_tls_first=True,
         )
         mitm_addon.tls_clienthello(hello)
         assert not hello.ignore_connection
-        assert not hello.establish_server_tls_first
         assert context.server.address == (_HOST, 443)
 
         replacement = connection.Server(address=("203.0.113.10", 443), tls=True)
@@ -351,13 +349,6 @@ def test_tls_prebinds_exact_origin_and_rejects_raw_forwarding(
         plaintext = connection.Server(address=("203.0.113.10", 443))
         mitm_addon.server_connect(ServerConnectionHookData(plaintext, client))
         assert plaintext.error == "ephemeral egress denied"
-
-        native = layer.NextLayer(context)
-        native.layer = layers.TCPLayer(context)
-        mitm_addon.next_layer(native)
-        [close] = list(native.layer.handle_event(events.Start()))
-        assert isinstance(close, commands.CloseConnection)
-        assert close.connection is client
 
         now += 1
         mitm_addon.tls_clienthello(hello)

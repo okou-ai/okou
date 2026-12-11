@@ -245,12 +245,33 @@ def configure(updated: set[str]) -> None:
         )
 
 
+class _EphemeralTransportAdmission:
+    @staticmethod
+    def next_layer(data: layer.NextLayer) -> None:
+        upstream_admission.handle_next_layer(data)
+
+    @staticmethod
+    def tls_clienthello(data: tls.ClientHelloData) -> None:
+        admission = upstream_admission.tls_admission_for_client(data.context.client)
+        if admission is not None and admission.ephemeral_registration is not None:
+            # Let the HTTP policy authorize the method and path before dialing.
+            data.establish_server_tls_first = False
+
+
+_ephemeral_transport_admission: _EphemeralTransportAdmission | None = None
 _runner_control: runner_control.ControlServer | None = None
 _registry_control: registry_control.RegistryControl | None = None
 
 
 def running() -> None:
-    global _runner_control, _registry_control
+    global _ephemeral_transport_admission, _runner_control, _registry_control
+
+    # The default ScriptLoader runs before NextLayer and TlsConfig. The
+    # transport policy needs the decisions from both native addons.
+    if _ephemeral_transport_admission is None:
+        admission = _EphemeralTransportAdmission()
+        ctx.master.addons.add(admission)
+        _ephemeral_transport_admission = admission
 
     control_dir = ctx.options.okou_control_socket_dir
     usage_state_id = ctx.options.okou_usage_state_id
@@ -641,10 +662,6 @@ def tls_clienthello(data: tls.ClientHelloData) -> None:
         registry_path=get_registry_path(),
         api_url=get_api_url(),
     )
-
-
-def next_layer(data: layer.NextLayer) -> None:
-    upstream_admission.handle_next_layer(data)
 
 
 def client_disconnected(client: connection.Client) -> None:
@@ -2448,9 +2465,12 @@ def done():
     Catalog validation and SigV4 hashing close admission and join their bounded
     off-loop work.
     """
-    global _runner_control, _registry_control
+    global _ephemeral_transport_admission, _runner_control, _registry_control
 
     try:
+        if _ephemeral_transport_admission is not None:
+            ctx.master.addons.remove(_ephemeral_transport_admission)
+            _ephemeral_transport_admission = None
         if _registry_control is not None:
             _registry_control.close()
             _registry_control = None
@@ -2528,7 +2548,6 @@ addons = [
     server_disconnected,
     server_connect_error,
     tls_clienthello,
-    next_layer,
     client_disconnected,
     http_connect,
     request,
