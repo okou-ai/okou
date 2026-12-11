@@ -1,5 +1,6 @@
 """Ephemeral policy through native request hooks and private control."""
 
+import json
 import ssl
 from collections import deque
 from collections.abc import Iterable
@@ -54,6 +55,11 @@ _RULE = {
     "injectHeaders": {"Authorization": "Bearer host-fixture"},
     "stripHeaders": ["X-Guest-Key"],
 }
+_HOSTNAME_CASES: dict[str, dict[str, str]] = json.loads(
+    (Path(__file__).parent / "fixtures" / "ephemeral_egress_hostnames.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def _registration(**rule_overrides: object) -> dict[str, object]:
@@ -71,11 +77,6 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> ephemeral_registry.EphemeralRegist
     "updates",
     [
         {"scheme": "http"},
-        {"host": "*.example.com"},
-        {"host": "API.example.com"},
-        {"host": "127.0.0.1"},
-        {"host": "0x7f.0.0.1"},
-        {"host": "::1"},
         {"port": True},
         {"methods": ["TRACE"]},
         {"methods": ["TRACK"]},
@@ -101,6 +102,32 @@ def test_invalid_rules_are_rejected_on_the_real_control_socket(
         )
     assert actual["code"] == "invalid_request"
     assert owner.lookup(CLIENT_IP) is None
+
+
+@pytest.mark.parametrize(
+    ("host", "accepted"),
+    [
+        pytest.param(host, result == "accepted", id=name)
+        for result, hosts in _HOSTNAME_CASES.items()
+        for name, host in hosts.items()
+    ],
+)
+def test_hostname_contract_on_the_real_control_socket(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry, host: str, accepted: bool
+) -> None:
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        actual = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": _registration(host=host)},
+        )
+    if accepted:
+        assert actual["type"] == "result"
+        assert actual["data"] == {"registered": True, **_IDENTITY}
+    else:
+        assert actual["code"] == "invalid_request"
+        assert owner.lookup(CLIENT_IP) is None
 
 
 def test_expiry_never_releases_ip_ownership(
