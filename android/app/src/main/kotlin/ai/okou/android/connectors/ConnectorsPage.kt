@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
@@ -307,30 +308,27 @@ internal fun ConnectorDetailHost(
             val detailResolved =
                 matchingState?.detail?.data != null || matchingState?.detail?.failure != null
             val showsEntry = matchingState?.detail?.data?.hasPermissions == true
-            LaunchedEffect(
-                interactive,
+            LaunchedWhenInteractive(
                 model,
                 selected,
                 showPermissions,
                 matchingState?.permissionSave,
             ) {
                 if (
-                    interactive &&
-                        !showPermissions &&
+                    !showPermissions &&
                         matchingState != null &&
                         matchingState.permissionSave != ConnectorPermissionSave.Saving
                 ) {
                     model?.hidePermissions(selected)
                 }
             }
-            LaunchedEffect(
-                interactive,
+            LaunchedWhenInteractive(
                 showPermissions,
                 showsEntry,
                 detailResolved,
                 restorePermissionsFocus,
             ) {
-                if (interactive && !showPermissions && restorePermissionsFocus && detailResolved) {
+                if (!showPermissions && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}
                         permissionsFocus.requestFocus()

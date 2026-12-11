@@ -186,6 +186,55 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
+    fun interactiveLifecycleStartEffectDefersOnStartedUnderlayAndRunsOnCommit() {
+        var starts = 0
+        var stops = 0
+        var active = false
+        renderUnderlay {
+            InteractiveLifecycleStartEffect(Unit) {
+                starts++
+                active = true
+                onStopOrDispose {
+                    stops++
+                    active = false
+                }
+            }
+        }
+
+        drag()
+        compose.runOnIdle {
+            assertEquals(0, starts)
+            assertEquals(0, stops)
+            assertFalse(active)
+        }
+
+        compose.runOnIdle { input.backCancelled() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(0, starts)
+            assertEquals(0, stops)
+            assertFalse(active)
+        }
+
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertEquals(0, stops)
+            assertTrue(active)
+        }
+
+        compose.runOnIdle { showingDetail = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertEquals(1, stops)
+            assertFalse(active)
+        }
+    }
+
+    @Test
     fun scopedEntryLifecycleOwnerExposesInitialStateOnFirstCompositionFrame() {
         val observedResumed = mutableListOf<Lifecycle.State>()
         val observedStarted = mutableListOf<Lifecycle.State>()

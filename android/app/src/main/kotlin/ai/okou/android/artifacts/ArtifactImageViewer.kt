@@ -373,10 +373,8 @@ internal fun ImageViewerPage(
                     if (focus.requestFocus()) onFailureFocusRestored()
                 }
             }
-            if (unavailable && focusOnEntry == null) {
-                LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onFailureFocusRestored?.invoke()
-                }
+            if (unavailable) {
+                LaunchedWhenInteractive(focus) { focus.requestFocus() }
             }
             Modifier.focusRequester(focus).focusable().semantics {
                 if (label != null) contentDescription = label

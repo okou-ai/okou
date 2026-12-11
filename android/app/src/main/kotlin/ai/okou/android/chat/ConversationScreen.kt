@@ -921,17 +921,16 @@ internal fun ConversationRoute(
                     waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
                     lastReply = newestReply
                 }
-                LaunchedEffect(
+                LaunchedWhileInteractive(
                     model,
                     thread?.id,
                     position,
                     readingReady,
-                    interactive,
                     density,
                     shareVisit,
                 ) {
-                    if (!readingReady || !interactive || thread == null || shareVisit != null)
-                        return@LaunchedEffect
+                    if (!readingReady || thread == null || shareVisit != null)
+                        return@LaunchedWhileInteractive
                     snapshotFlow {
                         when {
                             position.isScrollInProgress -> null
