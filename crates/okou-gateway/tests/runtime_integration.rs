@@ -192,6 +192,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             accessibility: false,
             screen_recording: false,
         },
+        local_port: None,
     };
     let enrolled = unauth_client
         .enroll_host(&issued.access_token, &enroll_body)
@@ -531,6 +532,8 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     let api_server = MockServer::start_async().await;
     let advertised_caps = Arc::new(Mutex::new(Vec::<String>::new()));
     let advertised_caps_clone = advertised_caps.clone();
+    let advertised_port = Arc::new(Mutex::new(None::<u64>));
+    let advertised_port_clone = advertised_port.clone();
     let stop_called = Arc::new(Mutex::new(false));
     let host_id_reg = host_id.clone();
     let channel_reg = channel_name.clone();
@@ -539,6 +542,8 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
             when.method(POST).path("/api/computer-use/hosts/register");
             then.respond_with(move |req: &HttpMockRequest| {
                 let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                *advertised_port_clone.lock().unwrap() =
+                    req_json.get("localPort").and_then(Value::as_u64);
                 if let Some(caps) = req_json
                     .get("supportedCapabilities")
                     .and_then(Value::as_array)
@@ -626,6 +631,7 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                 enable_shell: false,
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
+                node_port: 0,
             },
             shutdown,
         ),
@@ -650,5 +656,9 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     assert!(*stop_called.lock().unwrap());
 
     let caps = advertised_caps.lock().unwrap();
-    assert_eq!(caps.as_slice(), ["directories.pipe"]);
+    assert_eq!(caps.as_slice(), ["directories.pipe", "node.tunnel.v1"]);
+    assert!(
+        advertised_port.lock().unwrap().is_some_and(|port| port > 0),
+        "registration reports the bound node port"
+    );
 }

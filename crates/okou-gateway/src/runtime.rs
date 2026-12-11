@@ -13,6 +13,9 @@ use crate::api::{
 };
 use crate::config::{GATEWAY_VERSION, os_version_string};
 use crate::directories::{DIRECTORIES_PIPE_CAPABILITY, DirectoryBrowser};
+use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
+use crate::node::ticket::TicketKeys;
+use crate::node::{NODE_TUNNEL_CAPABILITY, link_relay, server};
 use crate::pipe_host::{
     PIPE_DIRECT_CAPABILITY, PipeHostConfig, PipeHostMode, parse_pipe_wake_payload,
     run_pipe_host_with_config, terminate_active_pipe_hosts,
@@ -76,6 +79,8 @@ pub struct GatewayRuntimeOptions {
     pub enable_shell: bool,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
+    /// Preferred loopback node port (`node::server::PREFERRED_PORT` in production).
+    pub node_port: u16,
 }
 
 pub async fn run_gateway(
@@ -93,8 +98,23 @@ pub async fn run_gateway(
         .or_else(|| (!options.enable_shell).then(|| options.home_dir.clone()));
     let directories = Arc::new(DirectoryBrowser::new(
         options.home_dir.clone(),
-        dir_boundary,
+        dir_boundary.clone(),
     ));
+
+    let node = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Gateway,
+        desktop_version: None,
+        shell_enabled: options.enable_shell,
+        fs_root: dir_boundary,
+        keys: TicketKeys::from_api(&options.api_url),
+        directories: directories.clone(),
+        node_id: None,
+    });
+    let node_listener = server::bind(options.node_port)
+        .await
+        .map_err(|err| format!("Could not bind the node port: {err}"))?;
+    let local_port = node_listener.local_addr().ok().map(|addr| addr.port());
+    let node_server = tokio::spawn(server::serve(node_listener, node.clone()));
 
     let capabilities = supported_capabilities(options.enable_shell);
     let os_version = os_version_string();
@@ -112,10 +132,21 @@ pub async fn run_gateway(
         os_version: os_version.clone(),
         supported_capabilities: capabilities.clone(),
         permissions: permissions.clone(),
+        local_port,
     };
 
-    let registration = register_with_retry(&api, &register_body, &shutdown).await?;
+    let registration = register_with_retry(&api, &register_body, &shutdown).await;
+    let registration = match registration {
+        Ok(registration) => registration,
+        Err(err) => {
+            node.shutdown_token().cancel();
+            node_server.abort();
+            return Err(err);
+        }
+    };
     let Some(registration) = registration else {
+        node.shutdown_token().cancel();
+        node_server.abort();
         if let Some(ref pids_dir) = options.pipe_pids_dir {
             terminate_active_pipe_hosts(pids_dir);
         }
@@ -123,6 +154,7 @@ pub async fn run_gateway(
     };
 
     let host_id = registration.host_id.clone();
+    node.update_state(|state| state.node_id = Some(host_id.clone()));
     let generation = registration.connection_generation;
     let uses_presence = registration.liveness_mode.as_deref() == Some("presence");
     let channel_name = registration.command_notifications.channel_name.clone();
@@ -174,6 +206,8 @@ pub async fn run_gateway(
     };
 
     if shutdown.is_cancelled() {
+        node.shutdown_token().cancel();
+        node_server.abort();
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
         }
@@ -210,6 +244,7 @@ pub async fn run_gateway(
                             os_version: os_version_hb.clone(),
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),
+                            local_port,
                         };
                         match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
                             Ok(_) => {}
@@ -248,13 +283,16 @@ pub async fn run_gateway(
                             if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
                                 tracing::warn!("Access revoked by server; terminating active pipes");
                                 direct_pipes.lock().await.revoke_all(&runtime_cancel);
+                                node.revoke_all();
                                 if let Some(ref pids_dir) = options.pipe_pids_dir {
                                     terminate_active_pipe_hosts(pids_dir);
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
                                     Ok(req) => {
-                                        if req.mode != PipeHostMode::Directories && !options.enable_shell {
+                                        if matches!(req.mode, PipeHostMode::Forward | PipeHostMode::Remote)
+                                            && !options.enable_shell
+                                        {
                                             tracing::warn!(
                                                 mode = ?req.mode,
                                                 "Rejecting pipeWake because shell execution is disabled"
@@ -266,6 +304,18 @@ pub async fn run_gateway(
                                         else {
                                             continue;
                                         };
+                                        if req.mode == PipeHostMode::Tunnel {
+                                            let pipes_ref = direct_pipes.clone();
+                                            let node_ref = node.clone();
+                                            let pipe_id = req.pipe_id.clone();
+                                            tokio::spawn(async move {
+                                                let reason = link_relay::run_relay_tunnel(&req.host_url, node_ref, pipe_cancel).await;
+                                                tracing::info!(%reason, "Relay tunnel session closed");
+                                                pipes_ref.lock().await.finish(&pipe_id);
+                                            });
+                                            continue;
+                                        }
+                                        // N2: remove — legacy forward/remote/directories pipe modes.
                                         let pipes_ref = direct_pipes.clone();
                                         let dirs_ref = directories.clone();
                                         let pipe_id = req.pipe_id.clone();
@@ -324,6 +374,9 @@ pub async fn run_gateway(
 
     // Graceful shutdown: stop active pipes and report host stop.
     direct_pipes.lock().await.revoke_all(&runtime_cancel);
+    node.send_goaway("shutdown");
+    node.shutdown_token().cancel();
+    node_server.abort();
     if let Some(ref pids_dir) = options.pipe_pids_dir {
         terminate_active_pipe_hosts(pids_dir);
     }
@@ -343,7 +396,10 @@ pub async fn run_gateway(
 }
 
 pub fn supported_capabilities(enable_shell: bool) -> Vec<String> {
-    let mut caps = vec![DIRECTORIES_PIPE_CAPABILITY.to_string()];
+    let mut caps = vec![
+        DIRECTORIES_PIPE_CAPABILITY.to_string(),
+        NODE_TUNNEL_CAPABILITY.to_string(),
+    ];
     if enable_shell {
         caps.push(PIPE_DIRECT_CAPABILITY.to_string());
     }

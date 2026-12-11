@@ -118,6 +118,9 @@ pub struct HostRegisterBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
+    /// Loopback node port (`docs/node-tunnel-protocol.md`); `None` when the node is not running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,6 +133,8 @@ pub struct HostRuntimeBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

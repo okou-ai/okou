@@ -98,6 +98,24 @@ enum Command {
         #[arg(long)]
         allow_dir: Option<PathBuf>,
     },
+    /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
+    Node {
+        /// Okou API base URL used to fetch node ticket public keys
+        #[arg(long)]
+        api_url: Option<String>,
+        /// Okou Desktop version reported by `/v1/meta` and the legacy `/ping`
+        #[arg(long)]
+        app_version: String,
+        /// Preferred loopback port; an ephemeral port is used when it is taken
+        #[arg(long, default_value_t = okou_gateway::node::server::PREFERRED_PORT)]
+        port: u16,
+        /// Development and interop tests only: fixed node ID
+        #[arg(long, hide = true)]
+        dev_node_id: Option<String>,
+        /// Development and interop tests only: `{"keys":[{"kid","publicKey"}]}` file
+        #[arg(long, hide = true)]
+        dev_ticket_keys: Option<PathBuf>,
+    },
     /// Install a user background service (systemd on Linux, launchd on macOS)
     Install {
         /// Optional friendly name shown for this host in Okou
@@ -235,6 +253,25 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             tracing::info!(%reason, "Pipe host exited");
             Ok(())
         }
+        Command::Node {
+            api_url,
+            app_version,
+            port,
+            dev_node_id,
+            dev_ticket_keys,
+        } => {
+            okou_gateway::node::control::run_desktop_node(
+                okou_gateway::node::control::NodeCommandOptions {
+                    api_url,
+                    app_version,
+                    port,
+                    home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
+                    dev_node_id,
+                    dev_ticket_keys,
+                },
+            )
+            .await
+        }
         Command::Install {
             name,
             no_shell,
@@ -328,6 +365,7 @@ async fn run_login(
                         accessibility: false,
                         screen_recording: false,
                     },
+                    local_port: None,
                 };
                 let enrolled = api
                     .enroll_host(&issued.access_token, &enroll_body)
@@ -392,6 +430,7 @@ async fn run_foreground(
             enable_shell: !no_shell,
             ably_host: None,
             ably_rest_host: None,
+            node_port: okou_gateway::node::server::PREFERRED_PORT,
         },
         shutdown,
     )

@@ -1,0 +1,53 @@
+{
+  "maxPayload": 65536,
+  "messages": [
+    {
+      "name": "stdin",
+      "type": 1,
+      "payloadHex": "68656c6c6f0a",
+      "bytesHex": "010000000668656c6c6f0a"
+    },
+    {
+      "name": "stdin eof",
+      "type": 2,
+      "payloadHex": "",
+      "bytesHex": "0200000000"
+    },
+    {
+      "name": "signal",
+      "type": 3,
+      "payloadHex": "5445524d",
+      "bytesHex": "03000000045445524d"
+    },
+    {
+      "name": "stdout",
+      "type": 17,
+      "payloadHex": "6f75740a",
+      "bytesHex": "11000000046f75740a"
+    },
+    {
+      "name": "stderr",
+      "type": 18,
+      "payloadHex": "ff00",
+      "bytesHex": "1200000002ff00"
+    },
+    {
+      "name": "exit",
+      "type": 19,
+      "payloadHex": "7b22636f6465223a302c227369676e616c223a6e756c6c2c2274696d65644f7574223a66616c73657d",
+      "bytesHex": "13000000297b22636f6465223a302c227369676e616c223a6e756c6c2c2274696d65644f7574223a66616c73657d"
+    },
+    {
+      "name": "exit by signal",
+      "type": 19,
+      "payloadHex": "7b22636f6465223a6e756c6c2c227369676e616c223a225445524d222c2274696d65644f7574223a747275657d",
+      "bytesHex": "130000002d7b22636f6465223a6e756c6c2c227369676e616c223a225445524d222c2274696d65644f7574223a747275657d"
+    },
+    {
+      "name": "error",
+      "type": 20,
+      "payloadHex": "7b22636f6465223a22737061776e5f6661696c6564222c226d657373616765223a224e6f20737563682066696c65206f72206469726563746f7279227d",
+      "bytesHex": "140000003d7b22636f6465223a22737061776e5f6661696c6564222c226d657373616765223a224e6f20737563682066696c65206f72206469726563746f7279227d"
+    }
+  ]
+}
