@@ -1,4 +1,7 @@
 import {
+  CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES,
+  CUSTOM_CONNECTOR_ICON_MAX_DIMENSION,
+  CUSTOM_CONNECTOR_ICON_MIN_DIMENSION,
   CUSTOM_CONNECTOR_ICON_SIZE,
   customConnectorIconDataUrlSchema,
 } from "@okouai/api-contracts/validators/custom-connector-icon";
@@ -9,10 +12,10 @@ type IconResult = { dataUrl: string } | { error: ConnectorIconError };
 
 function renderIcon(image: HTMLImageElement): IconResult {
   if (
-    image.naturalWidth < 32 ||
-    image.naturalHeight < 32 ||
-    image.naturalWidth > 4096 ||
-    image.naturalHeight > 4096
+    image.naturalWidth < CUSTOM_CONNECTOR_ICON_MIN_DIMENSION ||
+    image.naturalHeight < CUSTOM_CONNECTOR_ICON_MIN_DIMENSION ||
+    image.naturalWidth > CUSTOM_CONNECTOR_ICON_MAX_DIMENSION ||
+    image.naturalHeight > CUSTOM_CONNECTOR_ICON_MAX_DIMENSION
   ) {
     return { error: "dimensions" };
   }
@@ -49,7 +52,7 @@ export async function normalizeConnectorIcon(
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
     return { error: "type" };
   }
-  if (file.size > 2 * 1024 * 1024) {
+  if (file.size > CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES) {
     return { error: "size" };
   }
   const decoded = createDeferredPromise<boolean>(signal);

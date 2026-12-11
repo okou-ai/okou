@@ -14,6 +14,11 @@ import {
 } from "../../../__tests__/helpers/custom-connectors";
 import { customConnectorCommand } from "../index";
 import { updateCustomConnectorCommand } from "../update";
+import {
+  decodeIcon,
+  iconFixture,
+} from "../../../__tests__/helpers/custom-connector-icons";
+import { customConnectorIconDataUrlSchema } from "@okouai/api-contracts/validators/custom-connector-icon";
 
 const CONNECTOR_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -119,6 +124,9 @@ describe("okou connector custom update", () => {
 
   beforeEach(() => {
     chalk.level = 0;
+    updateCustomConnectorCommand.setOptionValue("json", false);
+    updateCustomConnectorCommand.setOptionValue("icon", undefined);
+    updateCustomConnectorCommand.setOptionValue("removeIcon", undefined);
     tempDir = mkdtempSync(join(tmpdir(), "custom-connector-update-"));
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", buildOkouToken());
@@ -135,6 +143,83 @@ describe("okou connector custom update", () => {
     writeFileSync(path, JSON.stringify(value));
     return path;
   }
+
+  it.each(["replace", "remove", "preserve"] as const)(
+    "%s the icon without changing the rest of the definition",
+    async (operation) => {
+      const definition = manualMcpDefinition();
+      const iconPath = join(tempDir, "replacement.png");
+      writeFileSync(iconPath, iconFixture({ width: 32, height: 64 }));
+      let received: unknown;
+      server.use(
+        http.put(
+          `http://localhost:3000/api/custom-connectors/${CONNECTOR_ID}`,
+          async ({ request }) => {
+            received = await request.json();
+            return HttpResponse.json(mcpResponse(definition));
+          },
+        ),
+      );
+      const jsonDefinition =
+        operation === "preserve"
+          ? definition
+          : {
+              ...definition,
+              iconDataUrl: `data:image/png;base64,${iconFixture({ width: 256, height: 256 }).toString("base64")}`,
+            };
+      const options =
+        operation === "replace"
+          ? ["--icon", iconPath]
+          : operation === "remove"
+            ? ["--remove-icon"]
+            : [];
+      await customConnectorCommand.parseAsync([
+        "node",
+        "okou",
+        "update",
+        CONNECTOR_ID,
+        "--file",
+        writeDefinition(jsonDefinition),
+        ...options,
+      ]);
+      expect(received).toMatchObject(definition);
+      if (operation === "preserve") {
+        expect(received).not.toHaveProperty("iconDataUrl");
+      } else if (operation === "remove") {
+        expect(received).toHaveProperty("iconDataUrl", null);
+      } else {
+        const { iconDataUrl } = received as { iconDataUrl: string };
+        expect(
+          customConnectorIconDataUrlSchema.safeParse(iconDataUrl).success,
+        ).toBe(true);
+        const decoded = decodeIcon(iconDataUrl);
+        expect([decoded.width, decoded.height]).toEqual([256, 256]);
+        expect(decoded.pixels[3]).toBe(0);
+      }
+    },
+  );
+
+  it("rejects conflicting upload and removal options before any request", async () => {
+    const writeError = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    updateCustomConnectorCommand.exitOverride();
+    try {
+      await expect(
+        customConnectorCommand.parseAsync([
+          "node",
+          "okou",
+          "update",
+          CONNECTOR_ID,
+          "--file",
+          writeDefinition(manualMcpDefinition()),
+          "--icon",
+          join(tempDir, "logo.png"),
+          "--remove-icon",
+        ]),
+      ).rejects.toMatchObject({ code: "commander.conflictingOption" });
+    } finally {
+      writeError.mockRestore();
+    }
+  });
 
   it.each(["preserve", "remove", "replace"] as const)(
     "updates a network requirement with explicit %s semantics",

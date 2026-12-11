@@ -1,4 +1,5 @@
 import { readManagementInput } from "../../../lib/management-input";
+import { readCustomConnectorIcon } from "../../../lib/custom-connector-icon";
 import { customConnectorMetadata } from "../management";
 
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -21,6 +22,7 @@ import { createCustomConnectorDefinitionFileSchema } from "./definition";
 
 interface CreateOptions {
   readonly file: string;
+  readonly icon?: string;
   readonly json?: boolean;
   readonly callbackPrompt?: string;
 }
@@ -73,6 +75,7 @@ export const createCustomConnectorCommand = new Command()
     "-f, --file <path|->",
     "JSON connector definition file, or '-' for stdin",
   )
+  .option("--icon <path>", "Upload a PNG, JPG or WebP connector icon")
   .option("--json", "Print the created connector and connectUrl as JSON")
   .option(
     "--callback-prompt <prompt>",
@@ -104,6 +107,11 @@ Cloudflare Access:
   Cloudflare Access owns CF-Access-Client-Id and CF-Access-Client-Secret; do not
   add those headers as application injections or copy the service token into JSON.
   Omit networkBinding for no Cloudflare requirement when creating a connector.
+
+Icon:
+  --icon reads a local PNG, JPG or WebP image up to 2 MiB and 32–4096 px per
+  side. It fits the complete image into a transparent 256 × 256 PNG, capped
+  at 128 KiB. It overrides iconDataUrl in the definition JSON.
 
 Definition file:
   Describe only the connector metadata, Header/Query injection templates, and
@@ -234,6 +242,7 @@ the MCP example. Set authMode: "oauth".
 
 Examples:
   okou connector custom create --file ./connector.json
+  okou connector custom create --file ./connector.json --icon ./logo.png
   okou connector custom create --file ./connector.json --json
   okou connector custom create --file ./connector.json --json --callback-prompt "Verify the newly connected MCP tools"
 
@@ -255,6 +264,10 @@ Notes
         options.file,
         createCustomConnectorDefinitionFileSchema,
       );
+      const iconDataUrl =
+        options.icon !== undefined
+          ? await readCustomConnectorIcon(options.icon)
+          : definition.iconDataUrl;
       const actionUrl = new URL(
         connectorActionUrl({
           origin: await getPlatformOrigin(),
@@ -265,7 +278,10 @@ Notes
       const connectUrl = new URL(
         finalizeActionUrl(actionUrl, options.callbackPrompt),
       );
-      const connector = await createCustomConnector(definition);
+      const connector = await createCustomConnector({
+        ...definition,
+        iconDataUrl,
+      });
       connectUrl.pathname = `/connectors/${connector.slug}/connect`;
       printCreateResult(connector, options, connectUrl.toString());
     }),

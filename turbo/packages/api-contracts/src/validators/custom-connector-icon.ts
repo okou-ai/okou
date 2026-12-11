@@ -1,6 +1,9 @@
 import { string } from "zod";
 
 export const CUSTOM_CONNECTOR_ICON_SIZE = 256;
+export const CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES = 2 * 1024 * 1024;
+export const CUSTOM_CONNECTOR_ICON_MIN_DIMENSION = 32;
+export const CUSTOM_CONNECTOR_ICON_MAX_DIMENSION = 4096;
 const CUSTOM_CONNECTOR_ICON_MAX_BYTES = 128 * 1024;
 const PNG_PREFIX = "data:image/png;base64,";
 const PNG_DATA_URL =
