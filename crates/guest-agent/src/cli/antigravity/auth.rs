@@ -4,9 +4,6 @@
 //! writes its placeholder fields, and the trusted firewall supplies a real
 //! Google access token on admitted upstream requests.
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-
 use api_contracts::generated::constants::model_provider_env::placeholders::ANTIGRAVITY_ACCESS_TOKEN;
 use guest_contracts::runtime_paths::{PrivateFileReplacementTarget, replace_private_atomic};
 use serde_json::{Map, Value, json};
@@ -15,35 +12,6 @@ use crate::error::AgentError;
 use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
 const SETTINGS_FILE: &str = "settings.json";
-
-const CONFIG_DIR_MODE: u32 = 0o700;
-
-/// Create (or validate) the `agy` config directory as a private `0700` real
-/// directory, refusing to follow a symlink planted by a reused sandbox.
-fn prepare_config_dir(config_dir: &Path) -> Result<(), AgentError> {
-    let metadata = match std::fs::symlink_metadata(config_dir) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir_all(config_dir)?;
-            std::fs::symlink_metadata(config_dir)?
-        }
-        Err(error) => return Err(error.into()),
-    };
-    if metadata.file_type().is_symlink() {
-        return Err(AgentError::Execution(format!(
-            "refusing to write antigravity credential through symlinked directory {}",
-            config_dir.display()
-        )));
-    }
-    if !metadata.is_dir() {
-        return Err(AgentError::Execution(format!(
-            "antigravity config path is not a directory: {}",
-            config_dir.display()
-        )));
-    }
-    std::fs::set_permissions(config_dir, std::fs::Permissions::from_mode(CONFIG_DIR_MODE))?;
-    Ok(())
-}
 
 /// Install the native login document before `agy` starts, replacing any stale file.
 pub(super) fn write_placeholder_credential(home_dir: &str) -> Result<(), AgentError> {
@@ -78,9 +46,7 @@ pub(super) fn write_placeholder_credential(home_dir: &str) -> Result<(), AgentEr
 /// Write `settings.json` inside `~/.gemini/antigravity-cli` atomically before
 /// launching `agy acp` (which does not accept a `--settings` CLI flag).
 pub(super) fn write_settings(home_dir: &str, settings: &Value) -> Result<(), AgentError> {
-    let config_dir = antigravity_config_dir(home_dir);
-    prepare_config_dir(&config_dir)?;
-    let settings_path = config_dir.join(SETTINGS_FILE);
+    let settings_path = antigravity_config_dir(home_dir).join(SETTINGS_FILE);
     let bytes = serde_json::to_vec(settings)?;
     replace_private_atomic(
         &settings_path,
@@ -97,6 +63,9 @@ pub(super) fn write_settings(home_dir: &str, settings: &Value) -> Result<(), Age
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
     use super::*;
 
     fn token_path(home: &Path) -> std::path::PathBuf {
