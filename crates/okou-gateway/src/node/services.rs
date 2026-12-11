@@ -82,7 +82,7 @@ where
         ("GET", "/v1/fs/read") => fs_read(&mut io, &ctx, &request).await,
         ("PUT", "/v1/fs/write") => fs_write(&mut io, &ctx, &request, rest, reason).await,
         ("POST", "/v1/exec") => {
-            if !ctx.shell_enabled {
+            if !ctx.shell_enabled() {
                 return http::write_error(
                     &mut io,
                     403,

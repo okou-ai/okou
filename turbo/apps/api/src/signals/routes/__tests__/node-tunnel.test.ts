@@ -1,0 +1,192 @@
+import { createPublicKey, randomUUID, verify } from "node:crypto";
+import {
+  nodeTunnelContract,
+  type NodeTunnelService,
+} from "@okouai/api-contracts/contracts/node-tunnel";
+import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { describe, expect, it } from "vitest";
+import { number, object } from "zod";
+
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { now } from "../../../lib/time";
+import { nodeTunnelRoutes } from "../node-tunnel";
+import { remoteDevicesRoutes } from "../remote-devices";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
+import { createRouteMocks } from "./helpers/route-test";
+
+const context = testContext();
+const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+const app = setupApp({
+  context,
+  routes: [...nodeTunnelRoutes, ...remoteDevicesRoutes],
+});
+const nodeTunnelApi = app(nodeTunnelContract);
+const remoteDevicesApi = app(remoteDevicesContract);
+
+function member(): ApiTestUser & { readonly orgId: string } {
+  const userId = `user_${randomUUID()}`;
+  return {
+    userId,
+    orgId: `org_${randomUUID()}`,
+    orgRole: "org:admin",
+    email: `${userId}@example.test`,
+  };
+}
+
+function decodeSegment(segment: string | undefined): unknown {
+  return JSON.parse(Buffer.from(segment ?? "", "base64url").toString("utf8"));
+}
+
+describe("node tunnel routes", () => {
+  it("issues Ed25519 node tickets and tunnel pipes only for approved hosts that run the node tunnel", async () => {
+    const desktops = createComputerUseBddApi(context);
+    const owner = member();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+    const nodeHost = await desktops.startComputerUseHost(owner, {
+      hostName: "Node Mac",
+      supportedCapabilities: [
+        "pipe.direct",
+        "directories.pipe",
+        "node.tunnel.v1",
+      ],
+      localPort: 43_127,
+    });
+    const legacyHost = await desktops.startComputerUseHost(owner, {
+      hostName: "Legacy Mac",
+    });
+
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const ticketBody: {
+      readonly connectionId: string;
+      readonly services: NodeTunnelService[];
+    } = {
+      connectionId: nodeHost.hostId,
+      services: ["svc:meta", "svc:fs"],
+    };
+
+    // Without Remote Device approval, tickets and pipes fail closed.
+    const unapproved = await accept(
+      nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
+      [403],
+    );
+    expect(unapproved.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    await Promise.all(
+      directory.body.devices.map((device) => {
+        return accept(
+          remoteDevicesApi.setAccess({
+            headers,
+            params: { deviceId: device.id },
+            body: { mode: "always" },
+          }),
+          [200],
+        );
+      }),
+    );
+
+    // Older Desktop/Gateway builds tell the client to keep its legacy path.
+    const unsupported = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { ...ticketBody, connectionId: legacyHost.hostId },
+      }),
+      [409],
+    );
+    expect(unsupported.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
+
+    // Browsers never receive exec or TCP forwarding scopes.
+    const browserTcp = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { ...ticketBody, services: ["svc:fs", "tcp"] },
+      }),
+      [403],
+    );
+    expect(browserTcp.body.error.code).toBe("FORBIDDEN");
+
+    const issued = await accept(
+      nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
+      [200],
+    );
+    expect(issued.body).toMatchObject({
+      nodeId: nodeHost.hostId,
+      localPort: 43_127,
+    });
+
+    const keys = await accept(nodeTunnelApi.keys({}), [200]);
+    const [header, payload, signature] = issued.body.ticket.split(".");
+    const key = keys.body.keys.find((candidate) => {
+      const parsedHeader = decodeSegment(header);
+      return (
+        typeof parsedHeader === "object" &&
+        parsedHeader !== null &&
+        "kid" in parsedHeader &&
+        parsedHeader.kid === candidate.kid
+      );
+    });
+    expect(key).toBeDefined();
+    expect(
+      verify(
+        null,
+        Buffer.from(`${header}.${payload}`, "utf8"),
+        createPublicKey({
+          key: { kty: "OKP", crv: "Ed25519", x: key?.publicKey ?? "" },
+          format: "jwk",
+        }),
+        Buffer.from(signature ?? "", "base64url"),
+      ),
+    ).toBeTruthy();
+    expect(decodeSegment(header)).toStrictEqual({
+      alg: "EdDSA",
+      typ: "okou-node-ticket",
+      kid: key?.kid,
+    });
+    const claims = decodeSegment(payload);
+    expect(claims).toStrictEqual({
+      iss: "okou-api",
+      aud: nodeHost.hostId,
+      sub: `${owner.orgId}:${owner.userId}`,
+      scope: ["svc:meta", "svc:fs"],
+      iat: expect.any(Number),
+      exp: issued.body.ticketExp,
+      jti: expect.any(String),
+    });
+    // Tickets live five minutes from issuance.
+    const { iat } = object({ iat: number() }).parse(claims);
+    expect(issued.body.ticketExp - iat).toBe(300);
+    expect(issued.body.ticketExp).toBeGreaterThan(Math.floor(now() / 1000));
+
+    // The relay pipe wakes the node in tunnel mode on the node's port.
+    const pipe = await accept(
+      nodeTunnelApi.createPipe({
+        headers,
+        body: { connectionId: nodeHost.hostId },
+      }),
+      [200],
+    );
+    expect(pipe.body).toMatchObject({ mode: "tunnel", port: 43_127 });
+    expect("hostSig" in pipe.body).toBeFalsy();
+    const wakes = publishedChannelMessages(
+      context.mocks,
+      computerUsePipeWakeEvent,
+    );
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.payload).toMatchObject({
+      pipeId: pipe.body.pipeId,
+      sub: pipe.body.sub,
+      port: 43_127,
+      exp: pipe.body.exp,
+      mode: "tunnel",
+      relayUrl: pipe.body.relayUrl,
+    });
+  });
+});

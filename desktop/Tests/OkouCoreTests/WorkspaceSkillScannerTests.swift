@@ -2,8 +2,8 @@ import Foundation
 import OkouCore
 import Testing
 
-@Suite("Workspace Skill Scanner & File Index")
-struct WorkspaceScannerAndIndexTests {
+@Suite("Workspace Skill Scanner")
+struct WorkspaceSkillScannerTests {
   @Test("Scans workspace skills across Claude Code, Codex, and Antigravity conventions")
   func scansWorkspaceSkills() throws {
     let tempDir = FileManager.default.temporaryDirectory
@@ -63,28 +63,5 @@ struct WorkspaceScannerAndIndexTests {
     #expect(cardSkill?.argumentHint == "[Feishu PRD URL]")
     #expect(cardSkill?.path == ".claude/skills/add-card-type/SKILL.md")
     #expect(!result.hash.isEmpty)
-  }
-
-  @Test("File index returns both files and derived parent directories")
-  func indexesFilesAndDirectories() async throws {
-    let tempDir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("okou-file-index-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: tempDir) }
-
-    let fm = FileManager.default
-    let nested = tempDir.appendingPathComponent("src/components")
-    try fm.createDirectory(at: nested, withIntermediateDirectories: true)
-    try "export const a = 1;\n".write(
-      to: nested.appendingPathComponent("CardEditor.tsx"),
-      atomically: true,
-      encoding: .utf8
-    )
-
-    let index = WorkspaceFileIndex(maxFiles: 100, maxCachedWorkspaces: 2)
-    let result = await index.search(workspacePath: tempDir.path, query: "components", limit: 10)
-    #expect(result.truncated == false)
-    #expect(result.items.contains(where: { $0.path == "src/components" && $0.kind == "directory" }))
-    #expect(result.items.contains(where: { $0.path == "src/components/CardEditor.tsx" && $0.kind == "file" }))
-    await index.stopAll()
   }
 }

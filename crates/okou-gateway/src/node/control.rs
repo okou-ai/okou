@@ -45,6 +45,9 @@ enum ControlMessage {
         local_token: String,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
+        /// Desktop's Shell setting; `svc:exec` and `tcp` stay closed without it.
+        #[serde(default)]
+        shell_enabled: bool,
     },
     PipeWake {
         payload: serde_json::Value,
@@ -64,7 +67,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some(options.app_version.clone()),
-        shell_enabled: true,
+        // Production Desktop nodes stay closed until `configure` reports the
+        // Shell setting; dev nodes (interop tests) start open.
+        shell_enabled: options.dev_node_id.is_some(),
         fs_root: None,
         keys,
         directories: Arc::new(DirectoryBrowser::new(options.home.clone(), None)),
@@ -110,14 +115,18 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 local_token,
                 workspaces,
                 permissions,
-            } => ctx.update_state(|state| {
-                if options.dev_node_id.is_none() {
-                    state.node_id = host_id;
-                }
-                state.local_token = Some(local_token);
-                state.workspaces = workspaces;
-                state.permissions = Some(permissions);
-            }),
+                shell_enabled,
+            } => {
+                ctx.set_shell_enabled(shell_enabled);
+                ctx.update_state(|state| {
+                    if options.dev_node_id.is_none() {
+                        state.node_id = host_id;
+                    }
+                    state.local_token = Some(local_token);
+                    state.workspaces = workspaces;
+                    state.permissions = Some(permissions);
+                });
+            }
             ControlMessage::PipeWake { payload } => {
                 start_pipe(&ctx, &payload, &legacy_cancel, &mut seen_pipes);
             }
@@ -172,6 +181,13 @@ pub fn start_pipe(
         return;
     }
     // N2: remove — legacy forward/remote/directories pipe modes.
+    if matches!(mode, PipeHostMode::Forward | PipeHostMode::Remote) && !ctx.shell_enabled() {
+        tracing::warn!(
+            ?mode,
+            "Rejecting pipeWake because shell execution is disabled"
+        );
+        return;
+    }
     let config = PipeHostConfig {
         mode,
         directories: Some(ctx.directories.clone()),
@@ -183,4 +199,39 @@ pub fn start_pipe(
             tracing::warn!(?mode, error = %err, "Pipe host exited with error");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ControlMessage;
+
+    #[test]
+    fn configure_without_shell_setting_keeps_shell_closed() {
+        let message: ControlMessage = serde_json::from_str(
+            r#"{"type":"configure","hostId":"h","localToken":"t","workspaces":[],"permissions":{"accessibility":false,"screenRecording":false}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            message,
+            ControlMessage::Configure {
+                shell_enabled: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn configure_carries_shell_setting() {
+        let message: ControlMessage = serde_json::from_str(
+            r#"{"type":"configure","hostId":"h","localToken":"t","workspaces":[],"permissions":{"accessibility":true,"screenRecording":true},"shellEnabled":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            message,
+            ControlMessage::Configure {
+                shell_enabled: true,
+                ..
+            }
+        ));
+    }
 }

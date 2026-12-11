@@ -47,6 +47,7 @@ interface ComputerUseHostStartOptions {
   readonly appVersion?: string;
   readonly osVersion?: string;
   readonly supportedCapabilities?: readonly string[];
+  readonly localPort?: number;
 }
 
 const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = [
@@ -70,6 +71,9 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
       accessibility: true,
       screenRecording: true,
     },
+    ...(options.localPort === undefined
+      ? {}
+      : { localPort: options.localPort }),
   };
 }
 

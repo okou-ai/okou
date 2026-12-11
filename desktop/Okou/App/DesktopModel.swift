@@ -136,7 +136,9 @@ final class DesktopModel: ObservableObject {
       preferences: preferences, agentDesktopURL: Self.agentDesktopURL)
     floatingPreview = preview
     executor = CommandExecutor(
-      pipeHosts: PipeHostManager(helpersDirectory: Self.helpersDirectoryURL))
+      node: NodeProcessManager(
+        helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
+        appVersion: version))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     host = HostRuntime(
@@ -145,7 +147,6 @@ final class DesktopModel: ObservableObject {
       notifications: AblyCommandNotifications(),
       enableWorkspaceIndexing: true,
       enableRemoteAccessSync: true,
-      helpersDirectory: Self.helpersDirectoryURL,
       tokenProvider: { [weak self] forceRefresh in
         guard let self else { throw CancellationError() }
         return try await self.sessionToken(forceRefresh: forceRefresh)

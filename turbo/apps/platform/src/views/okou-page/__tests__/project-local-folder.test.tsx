@@ -1,3 +1,4 @@
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -94,6 +95,25 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
       path: "/Users/ethan/dev/okou-app",
     });
   });
+});
+
+test("reports an offline computer from the node tunnel instead of falling back to the directory pipe", async () => {
+  installDesktopDevice();
+  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "The computer is offline" },
+    });
+  });
+  await projectEditor(context, [], { path: "chat" });
+
+  click(await findFastControl("button", "Create Project"));
+  const dialog = await screen.findByRole("dialog", { name: "Create Project" });
+  click(await findFastControl("button", "Attach local folder", dialog));
+  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+
+  await expect(
+    within(dialog).findByText("Computer is offline."),
+  ).resolves.toBeInTheDocument();
 });
 
 test("warns and disables Save when selecting a folder already linked to an existing Project", async () => {

@@ -138,7 +138,7 @@ fn target_policy(
     if shell_target && client.kind == "web" {
         return Err("Browser clients cannot open this target".to_string());
     }
-    if shell_target && !ctx.shell_enabled {
+    if shell_target && !ctx.shell_enabled() {
         return Err("Shell execution is disabled on this node".to_string());
     }
     Ok(())

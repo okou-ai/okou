@@ -54,6 +54,7 @@ import { cliAuthRoutes } from "./routes/cli-auth";
 import { cloudflareAccessRoutes } from "./routes/cloudflare-access";
 import { codexDeviceAuthRoutes } from "./routes/codex-device-auth";
 import { computerUseRoutes } from "./routes/computer-use";
+import { nodeTunnelRoutes } from "./routes/node-tunnel";
 import { computerUseAuthorizationRoutes } from "./routes/computer-use-authorization";
 import { vncAuthorizationRoutes } from "./routes/vnc-authorization";
 import { sshAuthorizationRoutes } from "./routes/ssh-authorization";
@@ -379,6 +380,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...sshAuthorizationRoutes,
   ...vncAuthorizationRoutes,
   ...computerUseRoutes,
+  ...nodeTunnelRoutes,
   ...phoneUseRoutes,
   ...codexDeviceAuthRoutes,
   ...connectorCatalogRoutes,

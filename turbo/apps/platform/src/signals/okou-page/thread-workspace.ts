@@ -17,6 +17,10 @@ import {
 import { apiClient$ } from "../api-client.ts";
 import { browseLocalDirectories$ } from "../desktop-local-transport.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
+import {
+  browseNodeDirectories$,
+  type NodeTunnelOutcome,
+} from "../node-tunnel-transport.ts";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
 import { resetSignal } from "../utils.ts";
 
@@ -94,6 +98,33 @@ function mapStartBrowseErrorCode(
     return "unsupported";
   }
   return "failed";
+}
+
+function mapNodeTunnelBrowseErrorCode(
+  outcome: Exclude<
+    NodeTunnelOutcome<WorkspaceDirectoryListing>,
+    { readonly kind: "ok" | "unsupported" }
+  >,
+): WorkspaceDirectoryBrowseErrorCode {
+  switch (outcome.kind) {
+    case "api-error": {
+      return outcome.status === 400
+        ? "failed"
+        : mapStartBrowseErrorCode(outcome.status, outcome.code);
+    }
+    case "node-error": {
+      if (outcome.code === "permission_denied") {
+        return "permission-denied";
+      }
+      return outcome.code === "invalid_arguments" ||
+        outcome.code === "not_found"
+        ? "not-found"
+        : "failed";
+    }
+    case "transport-error": {
+      return "failed";
+    }
+  }
 }
 
 function previousListingForConnection(
@@ -277,6 +308,34 @@ function createBrowseDirectoryCommand(
         previous,
       });
 
+      const tunneled = await set(
+        browseNodeDirectories$,
+        connectionId,
+        path,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (tunneled.kind === "ok") {
+        set(browseState$, {
+          status: "loaded",
+          connectionId,
+          listing: tunneled.value,
+        });
+        return;
+      }
+      if (tunneled.kind !== "unsupported") {
+        set(browseState$, {
+          status: "error",
+          connectionId,
+          requestedPath: path,
+          code: mapNodeTunnelBrowseErrorCode(tunneled),
+          previous,
+        });
+        return;
+      }
+
+      // N2: remove. Hosts without the node tunnel use the Desktop loopback
+      // server and the directories pipe.
       const localListing = await set(
         browseLocalDirectories$,
         connectionId,

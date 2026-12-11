@@ -387,7 +387,7 @@ export interface ComputerUsePipeWakePayload {
   readonly port: number;
   readonly exp: number;
   readonly hostSig: string;
-  readonly mode: "forward" | "remote" | "directories";
+  readonly mode: "forward" | "remote" | "directories" | "tunnel";
   readonly relayUrl: string;
 }
 

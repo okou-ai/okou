@@ -901,6 +901,11 @@ export const resolvePipeGrantAccess$ = command(
       readonly runId: string;
       readonly deviceMode: boolean;
       readonly targetHostId: string;
+      /**
+       * Host capability the grant requires in addition to `pipe.direct`, which
+       * the host advertises only while Shell is enabled.
+       */
+      readonly additionalCapability?: string;
     },
     signal: AbortSignal,
   ): Promise<
@@ -908,6 +913,7 @@ export const resolvePipeGrantAccess$ = command(
         readonly status: "allowed";
         readonly hostId: string;
         readonly connectionGeneration: number;
+        readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
       }
     | { readonly status: "not_authorized" }
@@ -937,13 +943,18 @@ export const resolvePipeGrantAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (!host.supportedCapabilities.includes(PIPE_DIRECT_CAPABILITY)) {
+    if (
+      !host.supportedCapabilities.includes(PIPE_DIRECT_CAPABILITY) ||
+      (params.additionalCapability !== undefined &&
+        !host.supportedCapabilities.includes(params.additionalCapability))
+    ) {
       return { status: "host_unsupported" };
     }
     const allowedBase = {
       status: "allowed" as const,
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
+      localPort: host.localPort,
     };
     if (params.deviceMode) {
       const [device] = await get(db$)
@@ -1021,6 +1032,8 @@ export const resolveDirectoryPipeAccess$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly targetHostId: string;
+      /** Host capability the pipe requires in addition to `directories.pipe`. */
+      readonly additionalCapability?: string;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1028,6 +1041,7 @@ export const resolveDirectoryPipeAccess$ = command(
         readonly status: "allowed";
         readonly hostId: string;
         readonly connectionGeneration: number;
+        readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
       }
     | { readonly status: "not_found" }
@@ -1080,7 +1094,11 @@ export const resolveDirectoryPipeAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (!host.supportedCapabilities.includes(DIRECTORIES_PIPE_CAPABILITY)) {
+    if (
+      !host.supportedCapabilities.includes(DIRECTORIES_PIPE_CAPABILITY) ||
+      (params.additionalCapability !== undefined &&
+        !host.supportedCapabilities.includes(params.additionalCapability))
+    ) {
       return { status: "host_unsupported" };
     }
     const [device] = await get(db$)
@@ -1112,6 +1130,7 @@ export const resolveDirectoryPipeAccess$ = command(
         status: "allowed",
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
+        localPort: host.localPort,
         maxTtlSeconds: remainingSeconds,
       };
     }
@@ -1119,6 +1138,7 @@ export const resolveDirectoryPipeAccess$ = command(
       status: "allowed",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
+      localPort: host.localPort,
     };
   },
 );

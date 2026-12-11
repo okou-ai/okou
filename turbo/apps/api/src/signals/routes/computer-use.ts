@@ -71,7 +71,11 @@ const hostsListInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body };
 });
 
-const commandTarget$ = command(
+/**
+ * Resolves the host an agent token may target: the run-bound host, or the
+ * requested host in Remote Device mode.
+ */
+export const commandTarget$ = command(
   async (
     { get, set },
     requestedHostId: string | undefined,

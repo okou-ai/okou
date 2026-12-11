@@ -20,6 +20,7 @@ import {
   chatThreadEventsContract,
   chatThreadUsageContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { mockApi } from "../msw-contract.ts";
 
@@ -263,6 +264,17 @@ export const chatThreadHandlers = [
   // POST /api/chat-threads/workspaces/directories/pipe/wake
   mockApi(chatThreadWorkspaceContract.wakeDirectoryPipe, ({ respond }) => {
     return respond(200, { ok: true });
+  }),
+
+  // POST /api/node-tunnel/tickets — mocked hosts predate the node tunnel by
+  // default; tests override this to exercise the tunnel path.
+  mockApi(nodeTunnelContract.createTicket, ({ respond }) => {
+    return respond(409, {
+      error: {
+        code: "NODE_TUNNEL_UNSUPPORTED",
+        message: "This computer does not support the node tunnel yet",
+      },
+    });
   }),
 
   // POST /api/chat-thread-unreads/mark-read
