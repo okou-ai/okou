@@ -1,15 +1,35 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreview
+import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ImageViewerSurface
+import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerSuggestionPopup
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.SearchMessageHit
+import ai.okou.android.chat.SearchRead
+import ai.okou.android.chat.WorkspaceSearchDirectory
+import ai.okou.android.chat.WorkspaceSearchDirectoryEntries
+import ai.okou.android.chat.WorkspaceSearchResults
+import ai.okou.android.chat.WorkspaceSearchScreen
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.SearchResultAnchor
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,8 +43,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDialog
@@ -42,6 +66,8 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -282,6 +308,212 @@ internal class OkouLiveTransitionTest {
         compose.onNodeWithTag("expanded_inline_body").assertExists()
         compose.onNodeWithTag("draft_modal_body").assertDoesNotExist()
         compose.onNodeWithTag("suggestion_popup").assertDoesNotExist()
+    }
+
+    @Test
+    fun inactiveSearchLayerDefersInputCommitsChatResolutionAnchorAndFailureRound() {
+        val observedInput = TextFieldState("initial")
+        val commits = mutableListOf<String>()
+        val resolved = mutableListOf<Set<String>>()
+        val date = "2026-11-13T00:00:00Z"
+        val chat =
+            ConfirmedChat(
+                id = "chat-1",
+                title = "Alpha chat",
+                sortAt = date,
+                createdAt = date,
+                updatedAt = date,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val search =
+            ChatSearchState(
+                initialQuery = "alpha",
+                anchor = SearchResultAnchor("chat-chat-1", 0, 0),
+            )
+        val remote =
+            WorkspaceSearchResults(
+                keyword = "alpha",
+                messages =
+                    SearchRead.Ready(
+                        listOf(
+                            SearchMessageHit(
+                                threadId = "missing-chat",
+                                seqId = 1L,
+                                content = "alpha message",
+                                ranges = listOf(0..4),
+                            ),
+                        ),
+                    ),
+                artifacts = SearchRead.Failed,
+            )
+        renderUnderlay {
+            ObserveCommittedSearchInput(observedInput) { commits += it }
+            WorkspaceSearchScreen(
+                state =
+                    ChatListUiState(
+                        confirmedAt = 1L,
+                        threads = listOf(chat),
+                        threadsByRecency = listOf(chat),
+                    ),
+                search = search,
+                focusOnEntry = false,
+                onFocused = {},
+                onOpen = {},
+                resolveMessageChats = { ids ->
+                    resolved += ids
+                    ids
+                },
+                remote = remote,
+                onOpenArtifact = { _, _ -> },
+            )
+        }
+
+        drag()
+        compose.runOnIdle { observedInput.setTextAndPlaceCursorAtEnd("updated") }
+        compose.runOnIdle {
+            assertTrue("Inactive input must not commit", commits.isEmpty())
+            assertTrue("Inactive search must not resolve missing chats", resolved.isEmpty())
+            assertNotNull("Inactive search must preserve pending anchor", search.pendingAnchor)
+            assertNull("Inactive search must not record read failure", search.readFailureRound)
+        }
+
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(listOf("updated"), commits)
+            assertEquals(listOf(setOf("missing-chat")), resolved)
+            assertNull(search.pendingAnchor)
+            assertNotNull(search.readFailureRound)
+        }
+    }
+
+    @Test
+    fun inactiveDirectoryCardReturnPreservesKeyboardFocusUntilInteractive() {
+        var returnType by mutableStateOf<WorkspaceSearchType?>(WorkspaceSearchType.Workflows)
+        val keyboardMode =
+            object : InputModeManager {
+                override val inputMode: InputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode): Boolean = true
+            }
+        renderUnderlay {
+            CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
+                WorkspaceSearchDirectoryEntries(
+                    directories = listOf(WorkspaceSearchDirectory.Workflows),
+                    workflowCount = 2,
+                    connectedServiceCount = null,
+                    enabled = true,
+                    returnType = returnType,
+                    onReturnHandled = { returnType = null },
+                    onSelect = {},
+                )
+            }
+        }
+
+        drag()
+        compose.runOnIdle { assertEquals(WorkspaceSearchType.Workflows, returnType) }
+
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertNull(returnType) }
+        compose.onNodeWithTag("search_directory_Workflows").assertIsFocused()
+    }
+
+    @Test
+    fun inactiveArtifactReturnFocusDefersUntilLayerBecomesInteractive() {
+        var toolbarRestored = 0
+        var previewRestored = 0
+        val date = "2026-11-13T00:00:00Z"
+        val source =
+            ConfirmedChat(
+                id = "source-chat",
+                title = "Source chat",
+                sortAt = date,
+                createdAt = date,
+                updatedAt = date,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val preview =
+            ArtifactPreviewState(
+                id = "art-1",
+                item = ArtifactItem("art-1", "Summary", ArtifactKind.File, null),
+            )
+        renderUnderlay {
+            Column(Modifier.fillMaxSize()) {
+                ImageViewerToolbar(
+                    backLabel = R.string.back,
+                    onBack = {},
+                    wide = false,
+                    expanded = false,
+                    onExpand = null,
+                    saveEnabled = true,
+                    onSave = null,
+                    onShare = null,
+                    onSource = {},
+                    links = null,
+                    restoreSourceFocus = toolbarRestored == 0,
+                    onSourceFocusRestored = { toolbarRestored++ },
+                )
+                ArtifactPreview(
+                    preview = preview,
+                    position = rememberScrollState(),
+                    wide = false,
+                    source = source,
+                    restoreSourceFocus = previewRestored == 0,
+                    onSourceFocusRestored = { previewRestored++ },
+                    onSource = {},
+                    saveResult = null,
+                    sharing = false,
+                    shareSnackbar = null,
+                    onBrowserLaunchFailure = null,
+                )
+            }
+        }
+
+        drag()
+        compose.runOnIdle {
+            assertEquals(0, toolbarRestored)
+            assertEquals(0, previewRestored)
+        }
+
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, toolbarRestored)
+            assertEquals(1, previewRestored)
+        }
+    }
+
+    private fun renderUnderlay(underlay: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            MaterialTheme {
+                LivePageHost(
+                    showingDetail,
+                    IntSize(360, 640),
+                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    predictiveBack =
+                        if (showingDetail) {
+                            LivePredictiveBackSpec(false) { showingDetail = false }
+                        } else null,
+                    transition = { _, to ->
+                        WorkspacePageTransition(
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                        )
+                    },
+                ) { detail ->
+                    if (detail) {
+                        Box(Modifier.fillMaxSize().background(Color.Blue).testTag("detail"))
+                    } else {
+                        underlay()
+                    }
+                }
+            }
+        }
     }
 
     private fun render() {

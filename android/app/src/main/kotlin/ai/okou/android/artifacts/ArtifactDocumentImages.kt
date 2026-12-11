@@ -111,7 +111,7 @@ internal fun ArtifactDocumentLayers(
                     openInlineVideo = { _, focus ->
                         if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                     },
-                    restoreKey = open?.openingFocus,
+                    restoreKey = open?.openingFocus.takeIf { interactive },
                     restored = { model.restoreDocumentImageFocus(open) },
                     images = model.inlineImages,
                     threadId = artifactDocumentImageScope(id),

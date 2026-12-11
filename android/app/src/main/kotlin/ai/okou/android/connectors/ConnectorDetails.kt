@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -225,8 +226,9 @@ internal fun ConnectorDetails(
 
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
-    LaunchedEffect(action?.result, action?.busy, confirmedAccountLabel) {
-        if (action == null || action.busy) return@LaunchedEffect
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(interactive, action?.result, action?.busy, confirmedAccountLabel) {
+        if (!interactive || action == null || action.busy) return@LaunchedEffect
         when (action.result) {
             ConnectorResult.Disconnected -> {
                 if (panel == ConnectorPanel.Account && accountId == action.target.connectionId) {
@@ -318,8 +320,8 @@ internal fun ConnectorDetails(
                         panel = ConnectorPanel.Account
                     }
                 }
-                LaunchedEffect(restoreAccountFocus, account?.id) {
-                    if (restoreAccountFocus && account != null) {
+                LaunchedEffect(interactive, restoreAccountFocus, account?.id) {
+                    if (interactive && restoreAccountFocus && account != null) {
                         restoreAccountFocus = false
                         accountFocus.requestFocus()
                     }
@@ -496,7 +498,13 @@ internal fun ConnectorDetails(
                                     model.prepareDisconnect(displayedAccount.id)
                                 },
                             )
-                            LaunchedEffect(restoreActionFocus, confirmingDisconnect, canModify) {
+                            LaunchedEffect(
+                                interactive,
+                                restoreActionFocus,
+                                confirmingDisconnect,
+                                canModify,
+                            ) {
+                                if (!interactive) return@LaunchedEffect
                                 val target = restoreActionFocus ?: return@LaunchedEffect
                                 if (confirmingDisconnect || !canModify) return@LaunchedEffect
                                 restoreActionFocus = null

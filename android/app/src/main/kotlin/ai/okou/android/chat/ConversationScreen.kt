@@ -923,7 +923,7 @@ internal fun ConversationRoute(
                                 )
                         } else onLink?.invoke(link, source)
                     },
-                    restoringLink.takeIf { readingReady },
+                    restoringLink.takeIf { interactive && readingReady },
                     linkRestored,
                     canOpenTriggerLink,
                     isNativeMail = { nativeMail(it) != null },
@@ -963,8 +963,9 @@ internal fun ConversationRoute(
             }
         }
         val visibleArtifacts =
-            if (returnMessage != null && !readingReady) artifactActions?.copy(restoreKey = null)
-            else artifactActions
+            if (!interactive || (returnMessage != null && !readingReady)) {
+                artifactActions?.copy(restoreKey = null)
+            } else artifactActions
         if (interactive && codeReading != null && returningCode != null && readingReady) {
             LaunchedEffect(returningCode, timeline) {
                 val index = timeline.indexOfFirst {
@@ -991,7 +992,7 @@ internal fun ConversationRoute(
                     codeKeyboard?.hide()
                     reading.open(threadId, target, anchor, previewOffsetPx)
                 },
-                returning = returningCode.takeIf { readingReady },
+                returning = returningCode.takeIf { interactive && readingReady },
                 restored = reading::restored,
                 feedback = { onCopyFeedback?.invoke(it) },
                 mermaid = reading.mermaid,

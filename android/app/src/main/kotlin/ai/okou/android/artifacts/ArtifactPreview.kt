@@ -147,19 +147,20 @@ internal fun ArtifactPreview(
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
-    LaunchedEffect(active, source?.id, restoreSourceFocus) {
-        if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+    val focusActive = active && LocalDestinationInteractive.current
+    LaunchedEffect(focusActive, source?.id, restoreSourceFocus) {
+        if (focusActive && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    if (active && (browserUrl != null || restoreBrowserFocus)) {
+    if (focusActive && (browserUrl != null || restoreBrowserFocus)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
     }
     val returnToTitle =
         website && preview.problem.isImageUnavailable && (browserReturned || browserFocused)
-    LaunchedEffect(active, browserUrl, browserReturned, returnToTitle) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(focusActive, browserUrl, browserReturned, returnToTitle) {
+        if (!focusActive) return@LaunchedEffect
         val restored =
             when {
                 returnToTitle -> titleFocus.requestFocus()

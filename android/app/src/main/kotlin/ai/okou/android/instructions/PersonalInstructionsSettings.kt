@@ -3,6 +3,7 @@ package ai.okou.android.instructions
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
@@ -136,6 +137,7 @@ internal fun PersonalInstructionsSettings(
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { PersonalInstructionsState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle

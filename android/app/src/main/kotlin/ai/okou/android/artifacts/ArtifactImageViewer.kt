@@ -363,9 +363,15 @@ internal fun ImageViewerPage(
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
             val restoreFocus = unavailable || onFailureFocusRestored != null
-            if (focusOnEntry != null || restoreFocus) {
-                LaunchedEffect(focus) {
-                    if ((restoreFocus || focusOnEntry?.invoke() == true) && focus.requestFocus()) {
+            var entryFocusHandled by remember(focus) { mutableStateOf(false) }
+            val needsEntryFocus = focusOnEntry != null && !entryFocusHandled
+            if (LocalDestinationInteractive.current && (needsEntryFocus || restoreFocus)) {
+                LaunchedEffect(focus, restoreFocus, needsEntryFocus) {
+                    if (
+                        (restoreFocus || (needsEntryFocus && focusOnEntry())) &&
+                            focus.requestFocus()
+                    ) {
+                        entryFocusHandled = true
                         onFailureFocusRestored?.invoke()
                     }
                 }
@@ -480,8 +486,9 @@ internal fun ImageViewerToolbar(
     val hasActions = onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
-    LaunchedEffect(restoreSourceFocus, hasActions) {
-        if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(interactive, restoreSourceFocus, hasActions) {
+        if (interactive && restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
@@ -850,12 +857,17 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry != null || onViewportFocusRestored != null) {
-        LaunchedEffect(focus) {
+    var entryFocusHandled by remember(focus) { mutableStateOf(false) }
+    val needsEntryFocus = focusOnEntry != null && !entryFocusHandled
+    if (
+        LocalDestinationInteractive.current && (needsEntryFocus || onViewportFocusRestored != null)
+    ) {
+        LaunchedEffect(focus, onViewportFocusRestored != null, needsEntryFocus) {
             if (
-                (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
+                (onViewportFocusRestored != null || (needsEntryFocus && focusOnEntry())) &&
                     focus.requestFocus()
             ) {
+                entryFocusHandled = true
                 onViewportFocusRestored?.invoke()
             }
         }

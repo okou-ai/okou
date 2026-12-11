@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -323,7 +324,7 @@ private fun ForYouCardPages(
         modifier = Modifier.fillMaxSize().testTag("for_you_card_pager"),
     ) { page ->
         val card = cards[page]
-        val active = card.id == selected.id
+        val active = card.id == selected.id && LocalDestinationInteractive.current
         val semantics =
             if (active) Modifier
             else

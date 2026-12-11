@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsIcon
@@ -248,8 +249,9 @@ internal fun ModelPickerContent(
     // Capture focus before Compose detaches a hidden control.
     val restoreFocus =
         (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
-    LaunchedEffect(showEffortSlider, fastMultiplier != null) {
-        if (restoreFocus) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(interactive, showEffortSlider, fastMultiplier != null) {
+        if (interactive && restoreFocus) {
             effortFocused = false
             fastFocused = false
             val selectedAvailable =

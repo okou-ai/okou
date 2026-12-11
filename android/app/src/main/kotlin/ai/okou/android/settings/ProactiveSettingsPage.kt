@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -98,13 +99,15 @@ internal fun ProactiveSettingsPage(
         model?.show()
         onPauseOrDispose { model?.hidePage() }
     }
-    LaunchedEffect(preferences, model) {
-        val preferences = preferences ?: return@LaunchedEffect
-        preferences.uiState
-            .map { it.timezoneConfirmation }
-            .distinctUntilChanged()
-            .drop(1)
-            .collect { model?.refresh() }
+    if (LocalDestinationInteractive.current) {
+        LaunchedEffect(preferences, model) {
+            val preferences = preferences ?: return@LaunchedEffect
+            preferences.uiState
+                .map { it.timezoneConfirmation }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { model?.refresh() }
+        }
     }
 
     val pending = remember { ProactiveSettingState() }

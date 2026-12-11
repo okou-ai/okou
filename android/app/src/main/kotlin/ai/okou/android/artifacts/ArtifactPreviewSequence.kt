@@ -242,7 +242,8 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    if (LocalDestinationInteractive.current) {
+    val interactive = LocalDestinationInteractive.current
+    if (interactive) {
         LaunchedEffect(model, visit, selectedEntry, settledPage) {
             if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
             visit.selectedIndex = settledPage
@@ -425,18 +426,22 @@ internal fun ArtifactPreviewSequence(
                             val paging =
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
-                                    val focusOnEntry = remember { !restoreSourceFocus }
+                                    var focusOnEntry by remember {
+                                        mutableStateOf(!restoreSourceFocus)
+                                    }
                                     val focusForMissingSource =
                                         source == null &&
                                             (preview?.problem.isImageUnavailable ||
                                                 (restoreSourceFocus && preview?.info != null))
-                                    if (focusOnEntry || focusForMissingSource) {
-                                        LaunchedEffect(viewportFocus) {
-                                            if (
-                                                viewportFocus.requestFocus() &&
-                                                    focusForMissingSource
-                                            ) {
-                                                finishSourceReturn()
+                                    if (interactive && (focusOnEntry || focusForMissingSource)) {
+                                        LaunchedEffect(
+                                            viewportFocus,
+                                            focusForMissingSource,
+                                            focusOnEntry,
+                                        ) {
+                                            if (viewportFocus.requestFocus()) {
+                                                focusOnEntry = false
+                                                if (focusForMissingSource) finishSourceReturn()
                                             }
                                         }
                                     }
