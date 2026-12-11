@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestOkouApplication
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -22,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -96,9 +98,16 @@ internal class ConnectorVisibilityLifecycleTest {
                 }
                 exercise(fixture, model, owner, open)
             } finally {
-                compose.activityRule.scenario.close()
-                compose.runOnUiThread { model.viewModelScope.cancel() }
-                compose.waitUntil(10_000) { modelJob.isCompleted }
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    compose.runOnUiThread { model.viewModelScope.cancel() }
+                    compose.waitUntil("connector model cancellation to complete", 10_000) {
+                        // Cancellation continuations can reach the main looper after close.
+                        shadowOf(Looper.getMainLooper()).idle()
+                        modelJob.isCompleted
+                    }
+                }
             }
         }
     }
