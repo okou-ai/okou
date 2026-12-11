@@ -4520,16 +4520,20 @@
       "columns_other": "{{formattedCount}} Spalten",
       "drive": "In Google Drive speichern",
       "excel": "Als Excel exportieren",
+      "expand": "Tabelle erweitern",
       "export": "Exportieren",
       "filename": "Tabelle",
       "googleUnavailable": "Öffne diese Tabelle in deinem Chat oder überprüfe deine Google-Drive-Verbindung.",
+      "listView": "Aufzählungsliste",
       "rows_one": "{{formattedCount}} Zeile",
       "rows_other": "{{formattedCount}} Zeilen",
       "savedDrive": "In Google Drive gespeichert",
       "savedSheets": "In Google Sheets gespeichert",
       "saving": "Wird gespeichert…",
       "sheets": "In Google Sheets speichern",
-      "uploadFailed": "Die Tabelle konnte nicht hochgeladen werden. Versuche es erneut."
+      "tableView": "Tabelle",
+      "uploadFailed": "Die Tabelle konnte nicht hochgeladen werden. Versuche es erneut.",
+      "viewMode": "Tabellenansicht"
     }
   },
   "myOkou": {

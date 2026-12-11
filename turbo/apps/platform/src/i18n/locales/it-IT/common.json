@@ -4590,9 +4590,11 @@
       "columns_other": "{{formattedCount}} colonne",
       "drive": "Salva su Google Drive",
       "excel": "Esporta in Excel",
+      "expand": "Espandi tabella",
       "export": "Esporta",
       "filename": "Tabella",
       "googleUnavailable": "Apri questa tabella nella tua chat o controlla la connessione a Google Drive.",
+      "listView": "Elenco puntato",
       "rows_one": "{{formattedCount}} riga",
       "rows_many": "{{formattedCount}} righe",
       "rows_other": "{{formattedCount}} righe",
@@ -4600,7 +4602,9 @@
       "savedSheets": "Salvato in Google Sheets",
       "saving": "Salvataggio…",
       "sheets": "Salva in Google Sheets",
-      "uploadFailed": "Impossibile caricare la tabella. Riprova."
+      "tableView": "Tabella",
+      "uploadFailed": "Impossibile caricare la tabella. Riprova.",
+      "viewMode": "Vista tabella"
     }
   },
   "myOkou": {
