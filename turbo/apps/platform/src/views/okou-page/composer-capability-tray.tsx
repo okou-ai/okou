@@ -646,7 +646,7 @@ function HomeActionCard({
       onClick={onClick}
     >
       <Icon strokeWidth={1.8} className="text-muted-foreground" aria-hidden />
-      <span className="min-w-0 text-sm font-medium leading-6">{title}</span>
+      <span className="min-w-0 text-sm font-medium">{title}</span>
     </Button>
   );
 }
