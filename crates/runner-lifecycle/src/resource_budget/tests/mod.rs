@@ -1,24 +1,6 @@
 use super::*;
 
 #[tokio::test]
-async fn ephemeral_reservation_preserves_foreground_capacity_without_rejection_wakes() {
-    let budget = Arc::new(ResourceBudget::new(8, 8192, 1.0, 2));
-    assert!(ResourceBudget::try_reserve_lease_with_headroom(&budget, 2, 4096, 2, 4097).is_none());
-    assert!(futures_util::FutureExt::now_or_never(budget.changed()).is_none());
-    assert_eq!(budget.allocated(), (0, 0, 0));
-
-    let ephemeral =
-        ResourceBudget::try_reserve_lease_with_headroom(&budget, 2, 4096, 2, 4096).unwrap();
-    budget.changed().await;
-    assert!(ResourceBudget::try_reserve_lease_with_headroom(&budget, 1, 1, 1, 1).is_none());
-    assert!(futures_util::FutureExt::now_or_never(budget.changed()).is_none());
-    let foreground = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();
-    assert_eq!(budget.allocated(), (4, 8192, 2));
-    drop((ephemeral, foreground));
-    assert_eq!(budget.allocated(), (0, 0, 0));
-}
-
-#[tokio::test]
 async fn reporting_observes_reserved_substituted_and_released_capacity() {
     let budget = Arc::new(ResourceBudget::new(8, 32768, 1.0, 4));
     let lease = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();

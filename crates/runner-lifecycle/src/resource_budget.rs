@@ -237,28 +237,6 @@ impl ResourceBudget {
         }
     }
 
-    /// Reserve capacity only if a foreground reservation still fits.
-    pub fn try_reserve_lease_with_headroom(
-        budget: &Arc<Self>,
-        vcpu: u32,
-        memory_mb: u32,
-        headroom_vcpu: u32,
-        headroom_memory_mb: u32,
-    ) -> Option<BudgetLease> {
-        let mut state = budget.lock();
-        let (_, reservation) = budget.reservation_with_headroom(
-            &state,
-            vcpu,
-            memory_mb,
-            headroom_vcpu,
-            headroom_memory_mb,
-        );
-        *state = reservation?;
-        drop(state);
-        budget.changes.notify_one();
-        Some(BudgetLease::new(Arc::clone(budget), vcpu, memory_mb))
-    }
-
     /// Atomically substitute existing leases for one incoming reservation.
     ///
     /// The supplied leases remain intact when the virtual post-release state
@@ -431,37 +409,21 @@ impl ResourceBudget {
             state.running_memory_mb,
             state.running_count,
         );
-        let (status, _) = self.reservation_with_headroom(
-            &state,
-            vcpu,
-            memory_mb,
-            headroom_vcpu,
-            headroom_memory_mb,
-        );
-        (status, allocated)
-    }
-
-    fn reservation_with_headroom(
-        &self,
-        state: &BudgetState,
-        vcpu: u32,
-        memory_mb: u32,
-        headroom_vcpu: u32,
-        headroom_memory_mb: u32,
-    ) -> (ReservationWithHeadroomStatus, Option<BudgetState>) {
-        if !self.can_admit_locked(state, vcpu, memory_mb) {
-            return (ReservationWithHeadroomStatus::ResourceUnavailable, None);
+        if !self.can_admit_locked(&state, vcpu, memory_mb) {
+            return (
+                ReservationWithHeadroomStatus::ResourceUnavailable,
+                allocated,
+            );
         }
         let mut after_reservation = *state;
         Self::reserve_locked(&mut after_reservation, vcpu, memory_mb);
-        if self.can_admit_locked(&after_reservation, headroom_vcpu, headroom_memory_mb) {
-            (
-                ReservationWithHeadroomStatus::Available,
-                Some(after_reservation),
-            )
+        let status = if self.can_admit_locked(&after_reservation, headroom_vcpu, headroom_memory_mb)
+        {
+            ReservationWithHeadroomStatus::Available
         } else {
-            (ReservationWithHeadroomStatus::HeadroomReserved, None)
-        }
+            ReservationWithHeadroomStatus::HeadroomReserved
+        };
+        (status, allocated)
     }
 
     fn can_admit_locked(&self, state: &BudgetState, vcpu: u32, memory_mb: u32) -> bool {
