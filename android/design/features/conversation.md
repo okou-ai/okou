@@ -92,6 +92,17 @@ received, and show quota or model state in its own UI.
   as Material 3 `HorizontalDivider` (`OutlineVariant`, shifting to
   `OnSecondaryContainer` when highlighted) while retaining a readable separator
   in copied reply text.
+- **LaTeX math** uses native typesetting in replies and read-only Share rows
+  for single-line inline `\(…\)` and standalone display `\[…\]`, `$$…$$`,
+  and closed `math` fences. Keep single-dollar currency,
+  escaped openings, code examples, tag attributes, and link destinations
+  literal. Inline formulas follow the surrounding text's baseline and font
+  scale, including inside lists, quotes, and tables. Center display formulas
+  and let wide ones scroll horizontally within the reply. Use surrounding
+  text colors, including `OnSecondaryContainer` in Find and selected Share
+  rows. Preserve readable LaTeX while a formula is incomplete or unavailable,
+  and keep its source in TalkBack, Copy, and search. Retain the reading
+  position when source is replaced by a rendered formula.
 
 New chat uses a 68dp welcome avatar with a 22dp gap before the welcome
 title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
@@ -225,9 +236,10 @@ Render each quote inside a `2dp` `OutlineVariant` start-bordered container
 (RTL-aware) with `12dp` start padding and selectable `bodyMedium` (14/20sp)
 `OnSurfaceVariant` text, separating multiple items in a group with a `1dp`
 `OutlineVariant` divider. When paired with a valid suggestion context, display
-`titleSnapshot` (and `rationaleSnapshot` on the next line when non-blank) rather
-than raw agent-facing `quote` text; fall back to verbatim `quote` whenever
-suggestion context is absent or invalid. Render `feedback.note` below its quote
+`titleSnapshot` (and `rationaleSnapshot` on the next line when non-blank) as
+literal text. Without a valid suggestion context, show the original `quote`
+with the same LaTeX delimiters and native formula layout as a reply. Leave the
+rest of the quote as plain text. Render `feedback.note` below its quote
 in original order using ordinary `bodyLarge` (16/24sp) `OnSurface` text and
 inline references, silently skipping unknown future note discriminants while
 keeping malformed note items on the unsupported fallback path and preserving
@@ -2005,6 +2017,15 @@ are reached through Find.
   and verify that `www.foo` stays plain text.
   Tap a Markdown email link and verify the conversation Snackbar on a device
   without an email handler.
+- In light and dark appearance, verify inline fractions and scripts alongside
+  prose, lists, quotes, and table cells. At 320dp and 200% font scale, scroll a
+  wide display equation independently, then continue scrolling the transcript
+  vertically. Stream an opening delimiter or math fence through its closing
+  token while reading higher in the transcript. Verify that source remains
+  readable until rendering succeeds, malformed formulas retain their source,
+  and Find and Workspace Search locate the original LaTeX. Check Copy, TalkBack,
+  and selection colors in Share. Include a feedback quote with math and a
+  Suggestion snapshot containing the same literal delimiters.
 - Fail refreshes with cached workflows and confirmed empty or partial
   Related Chats. Verify the Snackbar order and retained content.
   Cover the list with a preview, fail another section, and verify that

@@ -708,7 +708,10 @@ private fun MessageBody(
             message.role == HistoryRole.User &&
                 message.blocks.count { it.kind == HistoryBlockKind.Feedback } > 1
         ) {
-            if (fillBubbleWidth) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
+            // Inline math needs the actual viewport to cap its placeholder width.
+            if (fillBubbleWidth || message.blocks.any { it.feedback?.mayRenderMath() == true })
+                Modifier.fillMaxWidth()
+            else Modifier.width(IntrinsicSize.Max)
         } else Modifier
     SelectionContainer {
         Column(
@@ -916,7 +919,11 @@ private fun UserFeedbackGroup(
                     }
                     .padding(start = 12.dp),
             ) {
-                Text(item.displayQuote, style = quoteStyle, color = mutedForeground)
+                if (item.mayRenderMath()) {
+                    QuotedMathText(item.displayQuote, quoteStyle.copy(color = mutedForeground))
+                } else {
+                    Text(item.displayQuote, style = quoteStyle, color = mutedForeground)
+                }
             }
             if (item.note.any { it.kind != HistoryBlockKind.Text || it.text.isNotEmpty() }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -933,6 +940,9 @@ private fun UserFeedbackGroup(
         }
     }
 }
+
+private fun HistoryFeedback.mayRenderMath(): Boolean =
+    source !is HistoryFeedbackSource.Suggestion && displayQuote.mayContainMarkdownMath()
 
 @Composable
 private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {

@@ -1,0 +1,269 @@
+package ai.okou.android.chat
+
+import ai.okou.android.TestOkouApplication
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
+class ConversationMarkdownMathLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun inlineFormulaKeepsItsTextAndShrinksToTheNarrowColumn() {
+        val renderer = FakeMath()
+        val raw = "\\(wide\\)"
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    Box(Modifier.width(110.dp).testTag("column")) {
+                        HistoryMarkdown(
+                            raw,
+                            MaterialTheme.typography.bodyLarge,
+                            null,
+                            "reply",
+                            "reply",
+                        )
+                    }
+                }
+            }
+        }
+        val inline = compose.onNodeWithTag("conversation_math_inline", useUnmergedTree = true)
+        inline.assertIsDisplayed()
+        compose.onNodeWithText(raw, useUnmergedTree = true).assertIsDisplayed()
+        val bounds = inline.getUnclippedBoundsInRoot()
+        assertTrue(bounds.right - bounds.left <= 110.dp)
+    }
+
+    @Test
+    fun wideDisplayScrollsHorizontallyAtLargeFontScale() {
+        val renderer = FakeMath()
+        val raw = "\\[wide\\]"
+        compose.setContent {
+            MaterialTheme {
+                val density = LocalDensity.current.density
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density, fontScale = 2f),
+                    LocalConversationMathRenderer provides renderer,
+                ) {
+                    Box(Modifier.width(260.dp)) {
+                        HistoryMarkdown(
+                            raw,
+                            MaterialTheme.typography.bodyLarge,
+                            null,
+                            "reply",
+                            "reply",
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription(raw).assertIsDisplayed()
+        val scroller =
+            compose.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
+                useUnmergedTree = true,
+            )
+        val range =
+            scroller.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(range.maxValue() > 0f)
+        scroller.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertTrue(scroll(90f, 0f))
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { range.value() > 0f }
+    }
+
+    @Test
+    fun streamingFenceKeepsSourceUntilRenderAndSignalsBeforeResizing() {
+        val source = mutableStateOf("```math\n\\sqrt{x}")
+        val release = CompletableDeferred<Unit>()
+        val renderer = FakeMath(release)
+        var resized = 0
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalConversationMathRenderer provides renderer,
+                    LocalBeforeMathResize provides { resized++ },
+                ) {
+                    HistoryMarkdown(
+                        source.value,
+                        MaterialTheme.typography.bodyLarge,
+                        null,
+                        "reply",
+                        "reply",
+                    )
+                }
+            }
+        }
+        val fallback = compose.onNodeWithTag("conversation_math_fallback")
+        fallback.assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(renderer.requests.isEmpty())
+            source.value += "\n```"
+        }
+        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 5_000) { renderer.entered.isCompleted }
+        fallback.assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, resized)
+            release.complete(Unit)
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_math_block"), 5_000)
+        fallback.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, resized) }
+    }
+
+    @Test
+    fun selectedShareUsesSelectionInkAndRendersFencesWithoutCodeActions() {
+        val renderer = FakeMath()
+        var ink = 0
+        compose.setContent {
+            MaterialTheme {
+                ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    ConversationShareChoice(
+                        reply("```math\nx^2\n```"),
+                        selected = true,
+                        onClick = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("conversation_math_block", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests)
+        }
+    }
+
+    @Test
+    fun findCanHighlightABlockWithInvalidMathAndKeepsTheSourceReadable() {
+        val renderer = FakeMath()
+        val source = "Intro\n\n> \\[invalid\\]"
+        val target = ConversationFindTarget("reply", "1/0")
+        var ink = 0
+        compose.setContent {
+            MaterialTheme {
+                ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    HistoryMarkdown(
+                        source,
+                        MaterialTheme.typography.bodyLarge,
+                        null,
+                        "reply",
+                        "reply",
+                        highlight = ConversationFindHighlight(target, reveal = null),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+        compose.onNodeWithText("\\[invalid\\]").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests)
+        }
+    }
+
+    @Test
+    fun multipleFeedbackQuotesRenderOrdinaryMathAndKeepSuggestionSnapshotsLiteral() {
+        val renderer = FakeMath()
+        val raw = "\\(x^2\\)"
+        val suggestion = "Review $raw"
+        val message =
+            HistoryMessage(
+                "prompt",
+                null,
+                HistoryRole.User,
+                listOf(
+                    HistoryBlock(
+                        HistoryBlockKind.Feedback,
+                        "",
+                        feedback = HistoryFeedback("Quoted: $raw"),
+                    ),
+                    HistoryBlock(
+                        HistoryBlockKind.Feedback,
+                        "",
+                        feedback =
+                            HistoryFeedback(
+                                "agent description",
+                                HistoryFeedbackSource.Suggestion("suggestion"),
+                                suggestionTitle = suggestion,
+                            ),
+                    ),
+                ),
+            )
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    ConversationMessageRow(ConversationMessage(message))
+                }
+            }
+        }
+        compose
+            .onNodeWithTag("conversation_math_inline", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText(suggestion).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
+    }
+
+    private fun reply(source: String) =
+        HistoryMessage(
+            "reply",
+            null,
+            HistoryRole.Assistant,
+            listOf(HistoryBlock(HistoryBlockKind.Text, source)),
+        )
+
+    private class FakeMath(private val release: CompletableDeferred<Unit>? = null) :
+        ConversationMathRenderer {
+        val requests = mutableListOf<MathRenderRequest>()
+        val entered = CompletableDeferred<MathRenderRequest>()
+
+        override fun cached(request: MathRenderRequest): MathRenderOutput? = null
+
+        override suspend fun render(request: MathRenderRequest): MathRenderOutput {
+            requests += request
+            entered.complete(request)
+            release?.await()
+            if (request.source == "invalid") return MathRenderOutput.Unavailable
+            return MathRenderOutput.Ready(
+                MathDisplayMetrics(if (request.source == "wide") 30f else 1.2f, 0.8f, 0.2f),
+            ) { size ->
+                val paint = Paint().apply { color = request.ink }
+                val draw: (Canvas) -> Unit = { canvas ->
+                    canvas.drawRect(0f, 0f, size, size, paint)
+                }
+                draw
+            }
+        }
+    }
+}
