@@ -179,6 +179,7 @@ readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/ru
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
 readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-remote-toggles-independent-api
+readonly CHAT_THREAD_LEGACY_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-legacy-columns-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1188,6 +1189,23 @@ if ! git merge-base --is-ancestor "$chat_thread_remote_toggles_floor" origin/mai
 fi
 if ! git merge-base --is-ancestor "$chat_thread_remote_toggles_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the chat-thread remote toggles retirement: ${chat_thread_remote_toggles_floor}."
+fi
+
+# #55354 removed all remaining SQL writers of chat_thread_events.{computer_use_host_id,
+# cloud_browser_enabled} and omitted chat_threads.{cloud_browser_enabled,
+# workspace_connection_id, workspace_path} from runtime/chat-thread.ts. Earlier
+# APIs still name those dropped columns in SQL.
+if ! chat_thread_legacy_columns_floor=$(git show "origin/main:${CHAT_THREAD_LEGACY_COLUMNS_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the chat-thread legacy columns rollback floor from main."
+fi
+if [[ ! "$chat_thread_legacy_columns_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid chat-thread legacy columns rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" origin/main; then
+  fail "Chat-thread legacy columns rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the chat-thread legacy columns retirement: ${chat_thread_legacy_columns_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

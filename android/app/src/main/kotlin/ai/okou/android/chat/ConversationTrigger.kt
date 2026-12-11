@@ -55,7 +55,9 @@ internal fun ConversationTriggerSource(
 ) {
     val key = TriggerFocusPrefix + messageId
     val candidate = remember(origin) { origin.destination() }
-    val destination = candidate?.takeIf { links?.canOpenTrigger?.invoke(it) == true }
+    val destination = candidate?.takeIf {
+        links != null && links.canOpen(it) && links.canOpenTrigger(it)
+    }
     val (label, icon) =
         when (origin) {
             is HistoryTriggerOrigin.Workflow -> {

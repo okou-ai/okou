@@ -37,7 +37,7 @@ internal fun BankingActionCard(
 ) {
     val model = LocalBankingActions.current
     if (model == null) {
-        ConversationUnavailableActionCard(modifier)
+        ConversationActionWithoutModel(modifier)
         return
     }
     val key =

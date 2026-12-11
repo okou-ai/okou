@@ -1168,6 +1168,22 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
 )
 class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
     @Test
+    fun contextualHubKeepsItsPositionAndReturnsToChatOptionsOnRelease() {
+        openNewChat()
+        openOverview()
+        compose.onNodeWithTag("chat-connector-manage").performClick()
+        waitTag("connector_filter")
+        val search = compose.onNodeWithTag("chat_search_query")
+        val bounds = search.getUnclippedBoundsInRoot()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(bounds, search.getUnclippedBoundsInRoot())
+        back.commit()
+        waitTag("connector-sheet")
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+    }
+
+    @Test
     fun closingDirectConnectorAccountDismissesAccountSheetDuringExit() {
         openNewChat()
         openPicker()

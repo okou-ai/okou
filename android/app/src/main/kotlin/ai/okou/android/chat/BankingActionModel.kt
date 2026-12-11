@@ -148,6 +148,12 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     recovered: Map<String, BankingRecovery> = emptyMap(),
 ) : ViewModel() {
+    private enum class StatusCheck {
+        Passive,
+        Activation,
+        Explicit,
+    }
+
     private val continuation = ChatActionContinuation(composer)
     private val mutable =
         MutableStateFlow(
@@ -163,14 +169,13 @@ internal constructor(
     private val visible = VisibleConversationCards<BankingCardKey>()
     private val requests = mutableMapOf<BankingCardKey, BankingAccessRequest>()
     private var read: Job? = null
-    private var invalidated = false
-    private var settleUnconfirmedFollowups = false
+    private var queuedCheck: StatusCheck? = null
     private var preserveWriteFailedOnNextRead = false
     private var pending: BankingPendingWrite? = recovered.values.firstNotNullOfOrNull { it.write }
     private var writeCard: String? = recovered.entries.firstOrNull { it.value.write != null }?.key
 
     init {
-        viewModelScope.launch { changes.collect { refresh(settleUnconfirmed = false) } }
+        viewModelScope.launch { changes.collect { refresh(StatusCheck.Passive) } }
     }
 
     internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
@@ -187,7 +192,7 @@ internal constructor(
                         },
                 )
             }
-            refresh(settleUnconfirmed = true)
+            refresh(StatusCheck.Activation)
         }
     }
 
@@ -203,33 +208,31 @@ internal constructor(
             }
         }
         if (visible.keys.isEmpty()) {
-            invalidated = false
-            settleUnconfirmedFollowups = false
+            queuedCheck = null
             preserveWriteFailedOnNextRead = false
             read?.cancel()
             read = null
         }
     }
 
-    internal fun refresh() = refresh(settleUnconfirmed = true)
+    internal fun refresh() = refresh(StatusCheck.Explicit)
 
     private fun refresh(
-        settleUnconfirmed: Boolean,
+        check: StatusCheck,
         preserveWriteFailed: Boolean = false,
     ) {
         if (visible.keys.isEmpty()) return
-        invalidated = true
-        if (settleUnconfirmed) settleUnconfirmedFollowups = true
+        // Keep the strongest trigger when another refresh is already in progress.
+        queuedCheck = maxOf(queuedCheck ?: StatusCheck.Passive, check)
         if (preserveWriteFailed) preserveWriteFailedOnNextRead = true
         if (mutable.value.busy || read?.isActive == true) return
         lateinit var job: Job
         job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    while (isActive && visible.keys.isNotEmpty() && invalidated) {
-                        invalidated = false
-                        val settle = settleUnconfirmedFollowups
-                        settleUnconfirmedFollowups = false
+                    while (isActive && visible.keys.isNotEmpty()) {
+                        val requestedCheck = queuedCheck ?: break
+                        queuedCheck = null
                         val keepWriteFailed = preserveWriteFailedOnNextRead
                         preserveWriteFailedOnNextRead = false
                         mutable.update { it.copy(reading = true, failed = false) }
@@ -243,7 +246,7 @@ internal constructor(
                                 result,
                                 finishRead = false,
                                 clearWriteFailed = !keepWriteFailed,
-                                settleConnect = settle,
+                                check = requestedCheck,
                             )
                             var receiptSessionFailed = false
                             var receiptFailed = false
@@ -274,8 +277,11 @@ internal constructor(
                                     if (previous == BankingContinuation.Unconfirmed) {
                                         onAccepted(threadId)
                                     }
-                                } else if (settle && previous == BankingContinuation.Unconfirmed) {
-                                    // An explicit check settles an unrecorded send back to Ready so
+                                } else if (
+                                    requestedCheck != StatusCheck.Passive &&
+                                        previous == BankingContinuation.Unconfirmed
+                                ) {
+                                    // Checking on entry or on demand settles an unrecorded send so
                                     // the next Continue reuses the original idempotent input IDs.
                                     setContinuation(key, BankingContinuation.Ready)
                                 }
@@ -306,7 +312,7 @@ internal constructor(
         finishRead: Boolean = true,
         clearWriteFailed: Boolean = true,
         saveConfirmed: Boolean = false,
-        settleConnect: Boolean = false,
+        check: StatusCheck = StatusCheck.Passive,
     ) {
         val operation = pending
         val confirmed =
@@ -320,13 +326,20 @@ internal constructor(
                 BankingWrite.Revoke ->
                     status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
                 BankingWrite.Connect ->
-                    settleConnect ||
-                        status.session != null &&
-                            bankingCommitment(status.session.id) != operation.before
+                    status.session != null &&
+                        bankingCommitment(status.session.id) != operation.before
                 null -> false
             }
+        val settled =
+            confirmed ||
+                when (operation?.kind) {
+                    BankingWrite.Save,
+                    BankingWrite.Revoke -> check == StatusCheck.Explicit
+                    BankingWrite.Connect -> check != StatusCheck.Passive
+                    null -> false
+                }
         val didSave = saveConfirmed || confirmed && operation?.kind == BankingWrite.Save
-        if (confirmed) {
+        if (settled) {
             pending = null
             writeCard = null
         }
@@ -337,7 +350,7 @@ internal constructor(
                 failed = false,
                 writeFailed = if (clearWriteFailed) false else it.writeFailed,
                 disabled = false,
-                unconfirmed = if (confirmed) null else it.unconfirmed,
+                unconfirmed = if (settled) null else it.unconfirmed,
                 saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
             )
         }
@@ -352,8 +365,7 @@ internal constructor(
                 current.status == null
         )
             return false
-        invalidated = false
-        settleUnconfirmedFollowups = false
+        queuedCheck = null
         preserveWriteFailedOnNextRead = false
         read?.cancel()
         read = null
@@ -571,9 +583,9 @@ internal constructor(
     private fun finish(needsRefresh: Boolean, preserveWriteFailed: Boolean = false) {
         mutable.update { it.copy(busy = false) }
         if (!viewModelScope.isActive || mutable.value.disabled) return
-        if (needsRefresh || invalidated) {
+        if (needsRefresh || queuedCheck != null) {
             refresh(
-                settleUnconfirmed = settleUnconfirmedFollowups,
+                queuedCheck ?: StatusCheck.Passive,
                 preserveWriteFailed = preserveWriteFailed,
             )
         }
@@ -605,8 +617,7 @@ internal constructor(
             )
         }
         if (sessionFailure || disabled) {
-            invalidated = false
-            settleUnconfirmedFollowups = false
+            queuedCheck = null
             preserveWriteFailedOnNextRead = false
         }
         if (sessionFailure) {

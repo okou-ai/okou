@@ -98,7 +98,10 @@ class ConnectorConversationServiceTest {
             )
             ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
                 assertEquals(
-                    mapOf("repo:write" to ConnectorPermissionGrant(false, null)),
+                    mapOf(
+                        "repo:write" to
+                            ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
+                    ),
                     ConnectorService(api)
                         .conversation
                         .patch("github", listOf("repo:write"), false, PermissionDuration.Day),
@@ -132,7 +135,10 @@ class ConnectorConversationServiceTest {
                 val expected =
                     mapOf(
                         "repo:read" to
-                            ConnectorPermissionGrant(true, Instant.parse("2000-01-01T01:00:00Z")),
+                            ConnectorPermissionGrant(
+                                ConnectorFirewallPolicy.Allow,
+                                Instant.parse("2000-01-01T01:00:00Z"),
+                            ),
                     )
                 assertEquals(listOf(expected, expected), listOf(observed, saved))
             }

@@ -13,21 +13,29 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -36,6 +44,155 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
+    @Test
+    fun visiblePermissionCardRefreshesAfterTheEditorSaves() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+                val id = "30000000-0000-4000-8000-000000000004"
+                val permission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                val request =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(permission),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = false,
+                        ),
+                    )
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = TestModels()
+                try {
+                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    store.put("authorization", authorization)
+                    val model =
+                        ConnectorConversationModel(
+                            fixture.service,
+                            TestChatComposerService(),
+                            authorization,
+                            {},
+                            { throw it },
+                            permissionInvalidations = changes,
+                        )
+                    store.put("conversation", model)
+                    model.activate(id, request)
+                    val first = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                    assertTrue(first.entries.getValue(id).needsPolicyChange)
+
+                    fixture.setFirewallGrant(CONNECTOR_CALENDAR, permission.name, "allow")
+                    changes.emit(ConnectorPermissionInvalidation.EditorSaved)
+                    val updated =
+                        model.state.first {
+                            it.entries[id]?.let { entry ->
+                                entry.phase == Phase.Ready && !entry.needsPolicyChange
+                            } == true
+                        }
+                    assertEquals(true, updated.entries.getValue(id).permissions.single().allowed)
+                } finally {
+                    store.close()
+                }
+            }
+        }
+
+    @Test
+    fun partialBatchApplyFailureIsNotClearedByOwnPermissionInvalidation() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                fixture.authorizeGmail()
+                fixture.firewallWriteStatusForSlug = { if (it == "gmail") 503 else null }
+                val changes =
+                    MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 4)
+                val realtime = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+                val firstId = "30000000-0000-4000-8000-000000000005"
+                val siblingId = "30000000-0000-4000-8000-000000000006"
+                val calendarPermission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                val gmailPermission = Permission("gmail", "读取邮件")
+                val batchRequest =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(calendarPermission, gmailPermission),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    )
+                val siblingRequest =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(calendarPermission),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = false,
+                        ),
+                    )
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = TestModels()
+                try {
+                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    store.put("authorization", authorization)
+                    val model =
+                        ConnectorConversationModel(
+                            fixture.service,
+                            TestChatComposerService(),
+                            authorization,
+                            {},
+                            { if (it !is ApiFailure.Http || it.status != 503) throw it },
+                            invalidations = realtime,
+                            permissionInvalidations = changes,
+                            onPermissionsChanged = {
+                                changes.tryEmit(ConnectorPermissionInvalidation.CardApplied(it))
+                                realtime.tryEmit(ChatChanges(connectorPermissions = true))
+                            },
+                        )
+                    store.put("conversation", model)
+                    model.activate(firstId, batchRequest)
+                    model.activate(siblingId, siblingRequest)
+                    val ready =
+                        model.state.first {
+                            it.entries[firstId]?.phase == Phase.Ready &&
+                                it.entries[siblingId]?.phase == Phase.Ready
+                        }
+                    model.confirmPolicy(
+                        firstId,
+                        ready.entries.getValue(firstId),
+                        PermissionDuration.Hour,
+                    )
+                    val settled =
+                        model.state.first {
+                            it.entries[firstId]?.phase == Phase.ApplyFailed &&
+                                it.entries[siblingId]?.let { sibling ->
+                                    sibling.phase == Phase.Ready && !sibling.needsPolicyChange
+                                } == true
+                        }
+                    runCurrent()
+                    assertEquals(Phase.ApplyFailed, model.state.value.entries[firstId]?.phase)
+                    assertEquals(
+                        true,
+                        settled.entries.getValue(siblingId).permissions.single().allowed,
+                    )
+                    fixture.setFirewallGrant("gmail", gmailPermission.name, "allow")
+                    realtime.emit(ChatChanges(connectorPermissions = true))
+                    val recovered =
+                        model.state.first {
+                            it.entries[firstId]?.let { entry ->
+                                entry.phase == Phase.Ready && !entry.needsPolicyChange
+                            } == true
+                        }
+                    assertTrue(
+                        recovered.entries.getValue(firstId).permissions.all { it.allowed == true },
+                    )
+                } finally {
+                    store.close()
+                }
+            }
+        }
+
     @Test
     fun visibleTimedGrantFallsBackToTheDefaultAtExpiryWithoutSendingOrPolling() =
         runTest(timeout = 5.seconds) {
@@ -217,7 +374,7 @@ class ConnectorConversationModelTest {
                 )
 
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-                val store = ViewModelStore()
+                val store = TestModels()
                 try {
                     val auth =
                         ConnectorModel(
@@ -225,6 +382,7 @@ class ConnectorConversationModelTest {
                             authorized = { true },
                             sessionFailure = { throw it },
                         )
+                    store.put("auth", auth)
                     val model =
                         ConnectorConversationModel(
                             fixture.service,
@@ -234,7 +392,6 @@ class ConnectorConversationModelTest {
                             { throw it },
                             history = history,
                         )
-                    store.put("auth", auth)
                     store.put("conversation", model)
                     model.activate(requestId, request)
                     val review =
@@ -283,9 +440,7 @@ class ConnectorConversationModelTest {
                     assertEquals(listOf(requestId), sentInputs)
                     assertEquals(listOf(account), fixture.memberApprovals.toList())
                 } finally {
-                    store.clear()
-                    runCurrent()
-                    Dispatchers.resetMain()
+                    store.close()
                 }
             }
         }
@@ -300,18 +455,36 @@ class ConnectorConversationModelTest {
         verify: suspend (ConnectorConversationModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
+        val store = TestModels()
         try {
             val auth = ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            store.put("auth", auth)
             val model =
                 ConnectorConversationModel(service, composer, auth, {}, { throw it }, clock = clock)
-            store.put("auth", auth)
             store.put("conversation", model)
             verify(model)
         } finally {
-            store.clear()
-            runCurrent()
-            Dispatchers.resetMain()
+            store.close()
+        }
+    }
+
+    private class TestModels {
+        private val store = ViewModelStore()
+        private val jobs = mutableListOf<Job>()
+
+        fun put(key: String, model: ViewModel) {
+            store.put(key, model)
+            jobs += model.viewModelScope.coroutineContext.job
+        }
+
+        suspend fun close() {
+            try {
+                store.clear()
+                // HTTP continuations can still return from IO after the store cancels the scopes.
+                withContext(NonCancellable) { jobs.joinAll() }
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 }

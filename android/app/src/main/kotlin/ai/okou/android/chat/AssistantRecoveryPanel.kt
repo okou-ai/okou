@@ -420,7 +420,7 @@ internal fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun FailureFeedbackCard(
-    @StringRes title: Int,
+    @StringRes title: Int?,
     modifier: Modifier = Modifier,
     @StringRes description: Int? = null,
     testTag: String = "conversation_failure_card",
@@ -435,10 +435,8 @@ internal fun FailureFeedbackCard(
     ) {
         ProvideDetailsCardWidth {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    titleText ?: stringResource(title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                val heading = titleText ?: title?.let { stringResource(it) }
+                if (heading != null) Text(heading, style = MaterialTheme.typography.titleMedium)
                 if (description != null)
                     Text(
                         stringResource(description),

@@ -858,7 +858,7 @@ outline, and native text link interaction. Recognize both Markdown links
 (`[label](url)`, `<url>`) and bare `http(s)://` URLs or trusted platform
 relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/connectors/`, `/mail/drafts/`, `/subscriptions/`, `/browser/actions/`,
-`/browser/authorize/`, `/browsers/`, `/banking/access`, `/computer-use/`,
+`/browser/authorize/`, `/browsers/`, `/banking/access`, `/elicitation/`, `/computer-use/`,
 `/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
 `/?settings=billing&billingView=`) outside fenced code blocks,
 indented code blocks, and inline code spans. In Markdown tables, keep bare
@@ -899,6 +899,9 @@ routing so device approval URLs preserve their query parameters.
 
 External URLs and valid trusted platform action URLs without an interactive
 native card follow the [external link rule](../shared/layout-and-navigation.md#external-links).
+During a new chat's first-send confirmation, render links as plain text
+when the conversation cannot open their destinations yet. Links with a
+working native Mail review or independent preview action remain available.
 
 Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
 cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
@@ -939,6 +942,12 @@ Use `OnSurfaceVariant` for supporting text, stopped states and temporary
 read failures, `Primary` for live status, and `Error` for actionable account
 or authorization problems. Describe the status in text.
 
+When cached history opens while workspace access is being checked, keep
+valid standalone Mail links and Browser Session previews in their resource
+card slots. Use the delayed static skeleton without an open action until
+the workspace can supply card state. The normal batch availability rule
+applies once the Mail owner attaches.
+
 ### Conversation action cards
 
 Use the [failure feedback card](#failed-replies-and-recovery) container
@@ -966,6 +975,11 @@ and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
 `ChatSkeletonBlock` with a localized accessibility label for the pending read.
 The slot stays blank until the delay elapses. The block stays static at every
 animation scale. Keep usable details visible while refreshing.
+
+While workspace access is being checked for cached history, use the same
+outlined container with a reserved skeleton slot for valid cards that
+need workspace data. Keep their actions unavailable until the workspace
+can supply card state. Invalid links still show Action unavailable.
 
 When Android cannot open an external action URL, use the originating
 conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
@@ -1208,6 +1222,8 @@ reconcile and resend with shared automatic backoff while active. Recheck the
 original receipt and verify the same connection or current policy on retry
 and after reopening or returning to the foreground.
 Keep ordinary links inside Markdown tables.
+Dismiss the conversation's connector authorization sheet when a system
+share or notification opens another destination.
 
 ### Personal banking access
 
@@ -1240,8 +1256,11 @@ Allow access waits for confirmation before showing the active account count
 and local expiry. Changing access preserves the draft on failure. Revoke uses
 the shared destructive confirmation dialog explaining the workspace scope.
 Ambiguous save, connect or revoke results show **Check status** and prevent
-blind write replay. A canonical read must establish the result before another
-write. Authentication recovery retains only opaque operation IDs and unresolved
+blind write replay. A passive grant read settles an ambiguous save or revoke
+only when it confirms the write. A successful explicit **Check status**
+restores editing against the current grant even when the grant is unchanged.
+Keep the draft open when the check cannot confirm the save. Authentication
+recovery retains only opaque operation IDs and unresolved
 operation flags and irreversible comparison commitments, never account details
 or connection URLs. Reauthorization uses the same before/after proof to settle
 a successful save without replaying it.
@@ -1275,8 +1294,10 @@ respect disabled choices. Range and color use the current website value as
 context and require explicit confirmation or an edit when required. File
 controls show the current selection and offer Keep, Choose files and Clear as
 applicable. Use the system document picker and indicate the allowed number and
-combined size. Values are applied to the page without submitting the website
-form.
+combined size. Use the accepted MIME types, including types Android can resolve
+from the site's file extensions. For a number that starts with a decimal point,
+submit the equivalent value with a leading zero. Values are applied to the
+page without submitting the website form.
 
 After a website validation rejection, keep editable values and offer to check
 the website again before applying. Keep values whose controls still match and
@@ -1313,7 +1334,9 @@ Compact-height windows use the full-screen dialog. Show field labels,
 descriptions, required indicators and defaults. Use native choice rows or a
 menu for a single choice, checkboxes for multiple choices and booleans, and
 editable text for numbers and strings. Date and date-time fields also offer
-native pickers. Date-time values include a time-zone offset.
+native pickers. Picker edits use the device time-zone offset at the selected
+date and time. A local time skipped by a clock change advances by the gap.
+Manually typed date-time values include an explicit offset.
 
 Show validation beside the affected field after the first submit attempt.
 Keep the draft in memory while the sheet is open. Cancel closes the sheet and
@@ -1398,7 +1421,7 @@ again. Keep the original follow-up text when retrying the same input.
 
 ### Action card acceptance
 
-- In light and dark themes, compare all four groups. The containers, body
+- In light and dark themes, compare all action card groups. The containers, body
   text, and primary and secondary action styles match. A failed confirmation
   uses the error role and is announced. A browser launch failure shows the
   Snackbar without replacing the card's status or changing its height.
@@ -1413,6 +1436,12 @@ again. Keep the original follow-up text when retrying the same input.
 - Hold a first read. The placeholder stays hidden for the first 250ms and
   then shows one static, accessibly labeled bar in the reserved slot. Repeat
   with reduced motion enabled. A refresh with usable data retains the data.
+- Open cached history with workspace authorization pending. Verify that
+  valid action, Mail, and Browser Session cards show the delayed placeholders.
+  Finish authorization and verify that the real card state takes over. Open a
+  system share or a notification with connector authorization open and verify
+  that the sheet dismisses. While a new chat's first send is unconfirmed,
+  verify that links without an available destination handler are plain text.
 - Open a queued draft from a conversation card and from a batch. Verify
   `Queued`, the queued explanation in the detail, `Check status`, and
   unavailable write actions. Verify `Sent` after a manual check or a
@@ -1601,6 +1630,11 @@ ordering, and line breaks. Inline code stays with body text.
 Use the [250ms fade-through](../shared/components.md#motion) when opening
 Find, jumping to a match, returning to results and closing Find. Keep the
 query, result position and existing keyboard behavior across these changes.
+Predictive Back from Find results uses the fixed-position fade in
+[Motion](../shared/components.md#motion). Cancelling keeps the query, selection
+and result position. Back from an open match returns to Find results on release.
+When Workspace Search and Find are both open in a wide layout, system Back
+closes Workspace Search first. Find's toolbar Back still acts within Find.
 
 Search the loaded snapshot at entry, covering current chat user and
 Okou text (including displayed feedback quotes, suggestion summaries, feedback

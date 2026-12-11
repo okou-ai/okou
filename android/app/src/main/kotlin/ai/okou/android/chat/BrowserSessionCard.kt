@@ -61,6 +61,7 @@ internal fun BrowserSessionCard(
     modifier: Modifier = Modifier,
 ) {
     val model = LocalBrowserSessions.current
+    val waitingForModel = model == null && LocalConversationCardModelsPending.current
     var resumeToken by remember(model, block.threadId) { mutableStateOf<Int?>(null) }
     var nextResumeToken by remember(model, block.threadId) { mutableIntStateOf(0) }
     if (model != null) {
@@ -74,7 +75,9 @@ internal fun BrowserSessionCard(
         }
     }
     val entries = model?.state?.collectAsStateWithLifecycle()?.value
-    val entry = entries?.get(block.threadId) ?: BrowserSessionModel.Entry(reading = model != null)
+    val entry =
+        entries?.get(block.threadId)
+            ?: BrowserSessionModel.Entry(reading = model != null || waitingForModel)
     val summary = entry.summary
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -82,10 +85,14 @@ internal fun BrowserSessionCard(
     ConversationResourceCard(
         modifier.widthIn(max = ConversationResourceCardMediaMaxWidth).fillMaxWidth(),
         contentModifier = Modifier.testTag("browser-session-card"),
-        onClick = {
-            val url = TrustedPlatformUrls.parseTrustedPlatformUrl(block.originalUrl)
-            if (url == null || !openWebLink(context, url)) unavailable?.invoke()
-        },
+        onClick =
+            if (waitingForModel) null
+            else {
+                {
+                    val url = TrustedPlatformUrls.parseTrustedPlatformUrl(block.originalUrl)
+                    if (url == null || !openWebLink(context, url)) unavailable?.invoke()
+                }
+            },
     ) { cardContent ->
         Column(cardContent) {
             ConversationResourceCardHeader(

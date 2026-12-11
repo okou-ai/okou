@@ -147,7 +147,10 @@ internal data class ConversationLinkActions(
     val restored: () -> Unit,
     val canOpenTrigger: (ConversationLink) -> Boolean = { true },
     val isNativeMail: (ConversationLink) -> Boolean = { false },
-)
+    val canOpenNonMail: Boolean = true,
+) {
+    fun canOpen(link: ConversationLink): Boolean = canOpenNonMail || isNativeMail(link)
+}
 
 private val whatsappMessage = Regex("https://wa\\.me/[0-9]+")
 private val discordMessage = Regex("https://discord\\.com/channels/(?:[0-9]+|@me)/[0-9]+/[0-9]+")
@@ -191,7 +194,7 @@ internal fun ConversationLinkText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
 ) {
-    val links =
+    val parsedLinks =
         remember(text, actions != null) {
             if (actions == null) emptyList()
             else
@@ -200,6 +203,9 @@ internal fun ConversationLinkText(
                     conversationLink(range.item)?.let { range to it }
                 }
         }
+    val links =
+        if (actions?.canOpenNonMail == false) parsedLinks.filter { actions.canOpen(it.second) }
+        else parsedLinks
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
     if (links.isEmpty() && colors.isEmpty()) {
@@ -251,12 +257,14 @@ internal fun ConversationLinkText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            latestActions.value?.let { current ->
-                                if (opensInApp || current.isNativeMail(link)) {
-                                    focus?.saveFocusedChild()
+                            latestActions.value
+                                ?.takeIf { it.canOpen(link) }
+                                ?.let { current ->
+                                    if (opensInApp || current.isNativeMail(link)) {
+                                        focus?.saveFocusedChild()
+                                    }
+                                    current.open(link, key)
                                 }
-                                current.open(link, key)
-                            }
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")

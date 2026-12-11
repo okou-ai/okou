@@ -398,6 +398,11 @@ impl MitmProxy {
         MitmJsonlFlushHandle::new(self.control.clone())
     }
 
+    /// Capture the current addon launch for one ephemeral task's lifecycle.
+    pub fn ephemeral_control(&self) -> Option<super::MitmEphemeralControl> {
+        super::MitmEphemeralControl::capture(&self.control)
+    }
+
     /// Complete catalog initialization after the provider publishes its source.
     /// Process startup runs earlier, when the catalog may not exist yet.
     pub async fn prepare_catalog(&self) -> RunnerResult<()> {

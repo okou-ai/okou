@@ -175,34 +175,36 @@ internal fun MailReviewCard(
     unavailable: @Composable () -> Unit,
 ) {
     val model = LocalMailDrafts.current
-    if (model == null) {
+    if (model == null && !LocalConversationCardModelsPending.current) {
         unavailable()
         return
     }
     val batchLink = block.review as? MailReviewLink.Batch
     val batchSwitch =
-        if (batchLink != null) model.batchSwitch.collectAsStateWithLifecycle().value else null
+        if (batchLink != null) model?.batchSwitch?.collectAsStateWithLifecycle()?.value else null
     if (batchSwitch?.enabled == false) {
         unavailable()
         return
     }
     val batchEntry =
-        if (batchLink != null && batchSwitch?.enabled == true) observeMailBatch(model, batchLink.id)
-        else null
-    if (batchLink != null && model.isBatchUnavailable(batchLink.id)) {
+        if (model != null && batchLink != null && batchSwitch?.enabled == true) {
+            observeMailBatch(model, batchLink.id)
+        } else null
+    if (batchLink != null && model?.isBatchUnavailable(batchLink.id) == true) {
         unavailable()
         return
     }
+    val single = block.review as? MailReviewLink.Single
     val entry =
-        (block.review as? MailReviewLink.Single)?.let {
-            observeMailDrafts(model, listOf(it.id))[it.id]
-        }
+        if (model != null && single != null) observeMailDrafts(model, listOf(single.id))[single.id]
+        else null
     val batch = batchEntry?.batch
     val switchFailed = batchSwitch?.enabled == null && batchSwitch?.failed == true
     val action = conversationLink(block.originalUrl)
     val enabled =
-        action != null &&
-            links != null &&
+        model != null &&
+            action != null &&
+            links?.canOpen(action) == true &&
             if (batchLink != null) batchSwitch?.enabled == true
             else entry?.unavailable != true && entry?.draft?.status != MailDraftStatus.DELETED
     val focus = remember { FocusRequester() }
@@ -215,8 +217,7 @@ internal fun MailReviewCard(
     }
     val colors = MaterialTheme.colorScheme
     val provider = if (batchLink == null) entry?.draft?.provider else batch?.commonProvider
-    val icons by model.icons.collectAsStateWithLifecycle()
-    val icon = icons[provider]
+    val icon = model?.icons?.collectAsStateWithLifecycle()?.value?.get(provider)
     val title =
         if (batchLink != null) batch?.title ?: stringResource(R.string.mail_review_batch)
         else entry?.draft?.subjectLabel() ?: stringResource(R.string.mail_review_draft)

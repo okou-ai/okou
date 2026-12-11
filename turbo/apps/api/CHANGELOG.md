@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.19.1](https://github.com/okou-ai/okou/compare/api-v3.19.0...api-v3.19.1) (2026-12-10)
+
+
+### Refactoring
+
+* **api:** decouple billing ledger from agent_runs ([#55487](https://github.com/okou-ai/okou/issues/55487)) ([8d559c7](https://github.com/okou-ai/okou/commit/8d559c769943306c4fd46ce61b5ee11f3e097e90))
+* **remote:** remove legacy okou pipe and dead computer-use cli paths ([#55548](https://github.com/okou-ai/okou/issues/55548)) ([ec0ce81](https://github.com/okou-ai/okou/commit/ec0ce812b34956da4dad5e995a788af49885eda6))
+
+
+### Performance Improvements
+
+* **api:** move per-turn prompt context out of system prompt ([#55444](https://github.com/okou-ai/okou/issues/55444)) ([02dcb5a](https://github.com/okou-ai/okou/commit/02dcb5afc54f6b8fa3e207fbf687a531b5cdf2a5))
+* **api:** sign bundle urls locally and reuse runner candidate snapshots ([#55563](https://github.com/okou-ai/okou/issues/55563)) ([26d0d7d](https://github.com/okou-ai/okou/commit/26d0d7dfd0e6a84f867f3d75be4349b14eafbd89))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.15.1
+    * @okouai/core bumped to 8.938.2
+    * @okouai/db bumped to 3.9.1
+    * @okouai/pi-agent-runtime bumped to 1.54.20
+
 ## [3.19.0](https://github.com/okou-ai/okou/compare/api-v3.18.0...api-v3.19.0) (2026-12-10)
 
 

@@ -92,7 +92,7 @@ internal class WorkspacePagePredictiveBackTest {
         navigate(1)
         compose.mainClock.autoAdvance = false
         drag()
-        awaitPreviewAt(0.02f)
+        awaitPixel(0.02f, ::isRed)
         compose.runOnIdle { back.backCompleted() }
         awaitLivePage(0)
         compose.onNodeWithTag("page-1").assertDoesNotExist()
@@ -112,7 +112,7 @@ internal class WorkspacePagePredictiveBackTest {
         navigate(1)
         compose.mainClock.autoAdvance = false
         drag()
-        awaitPreviewAt(0.02f)
+        awaitPixel(0.02f, ::isRed)
         compose.runOnIdle { back.backCompleted() }
         compose.mainClock.advanceTimeByFrame()
         assertRed(pixel(0.02f))
@@ -205,6 +205,44 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
+    fun fadeKeepsPageBoundsAndFinishesFromTheReleaseOpacity() {
+        render(fadeOnly = true)
+        navigate(1)
+        val page = compose.onNodeWithTag("page-1")
+        val bounds = page.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        drag()
+        val released = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
+        assertEquals(released, pixel(0.02f))
+        assertEquals(bounds, page.fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle { back.backCancelled() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(256)
+        awaitPixel(0.5f) { it == Color.Blue }
+
+        drag()
+        val secondRelease = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
+        compose.runOnIdle { back.backCompleted() }
+        awaitLivePage(0)
+        val finishing = awaitPixel(0.5f) { it.blue in 0.15f..(secondRelease.blue + 0.03f) }
+        assertEquals(finishing, pixel(0.02f))
+        compose.mainClock.advanceTimeBy(256)
+        awaitPixel(0.5f) { it == Color.Red }
+    }
+
+    @Test
+    fun fadeWithZeroMotionScalePopsWithoutPreview() {
+        render(fadeOnly = true)
+        navigate(1)
+        compose.runOnIdle { scale.floatValue = 0f }
+        drag()
+        assertEquals(Color.Blue, pixel(0.5f))
+        compose.runOnIdle { back.backCompleted() }
+        assertEquals(Color.Red, pixel(0.5f))
+    }
+
+    @Test
     fun staleImeInsetsSuppressPreviewAndDeliveredBackPops() {
         render()
         navigate(1)
@@ -226,6 +264,7 @@ internal class WorkspacePagePredictiveBackTest {
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         allowPop: Boolean = true,
+        fadeOnly: Boolean = false,
         previous: (Int) -> Int = { it - 1 },
     ) {
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
@@ -248,7 +287,11 @@ internal class WorkspacePagePredictiveBackTest {
                         predictiveBack =
                             if (page > 0) {
                                 val parent = previous(page)
-                                WorkspacePredictiveBackSpec(parent) { if (allowPop) page = parent }
+                                WorkspacePredictiveBackSpec(
+                                    parent,
+                                    onBack = { if (allowPop) page = parent },
+                                    fadeOnly = fadeOnly,
+                                )
                             } else null,
                     ) {
                         val text = remember { TextFieldState() }
@@ -307,13 +350,16 @@ internal class WorkspacePagePredictiveBackTest {
     private fun isRed(color: Color): Boolean =
         color.red > 0.75f && color.green < 0.1f && color.blue < 0.1f
 
-    private fun awaitPreviewAt(x: Float) {
+    private fun awaitPixel(x: Float, matches: (Color) -> Boolean): Color {
         repeat(5) {
-            if (isRed(pixel(x))) return
+            val color = pixel(x)
+            if (matches(color)) return color
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
         }
-        assertRed(pixel(x))
+        val color = pixel(x)
+        assertTrue("Expected the transition at $x, saw $color", matches(color))
+        return color
     }
 
     private fun assertBackdrop() {

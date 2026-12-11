@@ -135,6 +135,7 @@ enum ErrorCode {
     InvalidRequest,
     StaleGeneration,
     UnknownMethod,
+    Conflict,
     Busy,
     NotReady,
     Deadline,

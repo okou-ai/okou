@@ -4,7 +4,12 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.GregorianCalendar
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -294,14 +299,28 @@ internal fun composeElicitationDateTime(
     pickedDate: String?,
     pickedTime: String?,
     defaultDate: String,
-    defaultOffset: String,
+    zone: TimeZone,
 ): String {
     val existing = isoDateTime.matchEntire(current)
     val date =
         pickedDate ?: current.substringBefore('T').takeIf(::validElicitationDate) ?: defaultDate
     val time = pickedTime ?: existing?.groupValues?.get(2) ?: "00:00:00"
-    val offset = existing?.groupValues?.get(3) ?: defaultOffset
-    return "$date" + "T$time$offset"
+    val wallClock =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).apply {
+            calendar =
+                GregorianCalendar(zone, Locale.ROOT).apply {
+                    gregorianChange = Date(Long.MIN_VALUE)
+                }
+        }
+    // A skipped wall time moves forward by the gap. Use the resolved time with its offset.
+    val instant = checkNotNull(wallClock.parse("${date}T${time.take(8)}"))
+    val local = wallClock.format(instant)
+    val resolved =
+        if (wallClock.calendar.get(Calendar.ERA) == GregorianCalendar.BC) {
+            "0000" + local.drop(4)
+        } else local
+    wallClock.applyPattern("XXX")
+    return "$resolved${time.drop(8)}${wallClock.format(instant)}"
 }
 
 private val decimal = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")

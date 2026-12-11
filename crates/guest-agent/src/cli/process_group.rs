@@ -6,12 +6,12 @@
 //! own child lifecycle, wait, drain, or termination policy.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ChildProcessGroup {
+pub(crate) struct ChildProcessGroup {
     pgid: i32,
 }
 
 impl ChildProcessGroup {
-    pub(super) fn from_group_leader_child(child: &tokio::process::Child) -> Option<Self> {
+    pub(crate) fn from_group_leader_child(child: &tokio::process::Child) -> Option<Self> {
         Self::from_group_leader_child_id(child.id())
     }
 
@@ -36,7 +36,7 @@ impl ChildProcessGroup {
         self.signal(libc::SIGTERM);
     }
 
-    pub(super) fn sigkill(self) {
+    pub(crate) fn sigkill(self) {
         self.signal(libc::SIGKILL);
     }
 

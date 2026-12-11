@@ -18,6 +18,7 @@ import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorConversationModel
+import ai.okou.android.chat.ConnectorPermissionInvalidation
 import ai.okou.android.chat.ElicitationActionModel
 import ai.okou.android.chat.ElicitationReceiptKey
 import ai.okou.android.chat.HistoryPhase
@@ -967,6 +968,12 @@ class SessionModel(
                                 recoveredEntries = recoveredActions?.connectors.orEmpty(),
                                 invalidations = chats.actionCardInvalidations,
                                 history = chats.history.uiState,
+                                permissionInvalidations = chats.connectorPermissionInvalidations,
+                                onPermissionsChanged = { cardId ->
+                                    chats.notifyConnectorPermissionsChanged(
+                                        ConnectorPermissionInvalidation.CardApplied(cardId),
+                                    )
+                                },
                                 onConnectorChanged = { slug, connectionId ->
                                     entries.connectors?.chatOptions?.invalidate(slug, connectionId)
                                 },
@@ -1417,6 +1424,12 @@ class SessionModel(
                     ConnectorModel(
                         service,
                         authorized = { current(ticket, snapshot) },
+                        permissionInvalidations = chats.connectorPermissionInvalidations,
+                        onPermissionsSaved = {
+                            chats.notifyConnectorPermissionsChanged(
+                                ConnectorPermissionInvalidation.EditorSaved,
+                            )
+                        },
                         sessionFailure = { error -> workspaceFailure(ticket, snapshot, error) },
                     )
                 }

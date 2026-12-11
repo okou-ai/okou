@@ -171,9 +171,10 @@ internal fun ConversationRoute(
     val state = model.uiState.collectAsStateWithLifecycle().value
     val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
     val mailBatchSwitch = mailModel?.batchSwitch?.collectAsStateWithLifecycle()?.value
+    val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
     val mailLinkPresentation =
-        remember(mailModel, mailBatchSwitch?.enabled) {
-            mailModel?.let { MailLinkPresentation(mailBatchSwitch?.enabled) }
+        remember(showMailCards, mailBatchSwitch?.enabled) {
+            if (showMailCards) MailLinkPresentation(mailBatchSwitch?.enabled) else null
         }
     var mailReview by
         remember(threadId, mailModel) {
@@ -918,6 +919,7 @@ internal fun ConversationRoute(
                     linkRestored,
                     canOpenTriggerLink,
                     isNativeMail = { nativeMail(it) != null },
+                    canOpenNonMail = onLink != null,
                 )
             } else null
         val browserUnavailable =

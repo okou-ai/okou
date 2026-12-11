@@ -27,6 +27,8 @@
 //!   load without file I/O. Neither replaces request-time file enforcement.
 //! - `usage.snapshot` reads cumulative per-run inference observations independently
 //!   of billing, using a frozen generation/run and bounded read admission.
+//! - `ephemeral.register` and `ephemeral.unregister` manage launch-local egress
+//!   policy and observations without touching the persisted Run registry.
 //!
 //! On supported Unix runner hosts, registry writes are target-path atomic so
 //! the addon never consumes partial JSON. Control replies must match the active
@@ -62,6 +64,7 @@
 
 mod control;
 mod delivery;
+mod ephemeral;
 mod log_flush;
 mod managed_process;
 mod process;
@@ -73,6 +76,10 @@ mod runtime;
 mod stderr;
 mod subscription_usage;
 
+pub use ephemeral::{
+    EphemeralEgressObservation, EphemeralEgressRule, EphemeralEgressScheme, EphemeralEgressSummary,
+    MitmEphemeralControl,
+};
 pub use log_flush::{MitmJsonlFlushHandle, MitmRunLogFlush};
 pub use managed_process::ManagedMitmdump;
 pub use process::MitmRestartError;

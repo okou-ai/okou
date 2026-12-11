@@ -28,9 +28,10 @@ import {
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
+import { compileContentBundleUrlSigner } from "../../lib/content-bundle-url-signing";
 import { env } from "../../lib/env";
 import { createLazyS3Client } from "../../lib/s3-client";
-import { detach, Mechanism, settle } from "../utils";
+import { detach, joinAll, Mechanism, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
 
 export interface S3Object {
@@ -1454,6 +1455,57 @@ function signPresignedGetUrl(
     ...(options?.signingDate ? { signingDate: options.signingDate } : {}),
   });
 }
+
+export const signContentBundleGetUrls$ = command(
+  async (
+    { get },
+    bucket: string,
+    keys: readonly string[],
+    signingDate: Date,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    const [firstKey, ...remaining] = keys;
+    if (firstKey === undefined) {
+      return [];
+    }
+    const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+    const client = get(
+      privateBucket
+        ? privateArtifactsS3Client$
+        : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
+          ? userArtifactsS3Client$
+          : s3Client$,
+    );
+    const sign = (key: string) => {
+      return signPresignedGetUrl(client, bucket, key, {
+        signingDate,
+        responseCacheControl: privateBucket
+          ? PRIVATE_ARTIFACT_CACHE_CONTROL
+          : undefined,
+      });
+    };
+    const firstUrl = await sign(firstKey);
+    signal.throwIfAborted();
+    if (remaining.length === 0) {
+      return [firstUrl];
+    }
+    const batchSign = await compileContentBundleUrlSigner(
+      firstUrl,
+      firstKey,
+      async () => {
+        return (await client.config.credentials()).secretAccessKey;
+      },
+    );
+    signal.throwIfAborted();
+    return [
+      firstUrl,
+      ...(batchSign
+        ? remaining.map(batchSign)
+        : await joinAll(remaining.map(sign))),
+    ];
+  },
+);
 
 /** Sign from plain request data through a preconstructed bucket client. */
 export const signPresignedGetUrl$ = command(

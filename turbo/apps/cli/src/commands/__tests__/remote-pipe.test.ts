@@ -4,12 +4,15 @@ import { Command } from "commander";
 import { http, HttpResponse, ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
-import { server } from "../../../mocks/server";
-import { registerCommands } from "../../../okou";
-import { runPipeHost } from "../../../lib/pipe/host";
-import { createPipeCommand } from "../index";
+import { server } from "../../mocks/server";
+import { registerCommands } from "../../okou";
+import { runPipeHost } from "../../lib/pipe/host";
+import { createRemoteCommand } from "../remote";
 
 const API_BASE = "http://localhost:3000/api/computer-use";
+const DIRECTORY_URL = "http://localhost:3000/api/run/remote-devices/directory";
+const CHAT_THREAD_ID = "a0000000-0000-4000-8000-000000000001";
+const DEVICE_ID = "b0000000-0000-4000-8000-000000000001";
 const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
 const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
 const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
@@ -145,6 +148,28 @@ let relay: Awaited<ReturnType<typeof startLocalRelay>>;
 beforeEach(async () => {
   relay = await startLocalRelay();
   server.use(
+    http.get(DIRECTORY_URL, () => {
+      return HttpResponse.json({
+        chatThreadId: CHAT_THREAD_ID,
+        devices: [
+          {
+            id: DEVICE_ID,
+            displayName: "Test Mac",
+            accessAllowed: true,
+            accessExpiresAt: null,
+            connections: [
+              {
+                kind: "desktop",
+                id: DESKTOP_CONNECTION_ID,
+                displayName: "Test Mac Desktop",
+                lastSeenAt: null,
+                sshDependencyIds: [],
+              },
+            ],
+          },
+        ],
+      });
+    }),
     http.post(`${API_BASE}/shell/pipes`, async ({ request }) => {
       const body = (await request.json()) as {
         port?: number;
@@ -175,21 +200,21 @@ afterEach(async () => {
   await relay.close();
 });
 
-describe("okou pipe command", () => {
-  it("shows pipe in okou help only when the run token grants computer-use:shell:write", () => {
+describe("okou remote pipe command", () => {
+  it("shows remote in okou help only when the run token grants a remote capability", () => {
     const allowedCli = new Command();
     registerCommands(allowedCli);
-    expect(allowedCli.helpInformation()).toMatch(/\bpipe\b/);
+    expect(allowedCli.helpInformation()).toMatch(/\bremote\b/);
 
     vi.stubEnv("OKOU_TOKEN", createSandboxToken(["computer-use:write"]));
     const deniedCli = new Command();
     registerCommands(deniedCli);
-    expect(deniedCli.helpInformation()).not.toMatch(/\bpipe\b/);
+    expect(deniedCli.helpInformation()).not.toMatch(/\bremote\b/);
   });
 
-  it("rejects invalid ports and invalid connection IDs at argument parsing", async () => {
+  it("rejects invalid ports at argument parsing", async () => {
     const parse = async (args: string[]) => {
-      const command = createPipeCommand({ hostScript: "" });
+      const command = createRemoteCommand({ hostScript: "" });
       command.exitOverride();
       command.configureOutput({ writeErr: () => {} });
       for (const sub of command.commands) {
@@ -199,18 +224,38 @@ describe("okou pipe command", () => {
       await command.parseAsync(["node", "okou", ...args]);
     };
 
-    await expect(parse(["forward", "0"])).rejects.toThrow(
-      "Expected a TCP port from 1 to 65535",
-    );
-    await expect(parse(["forward", "65536"])).rejects.toThrow(
-      "Expected a TCP port from 1 to 65535",
-    );
     await expect(
-      parse(["forward", "3000", "--remote-port", "not-a-port"]),
+      parse([
+        "pipe",
+        "0",
+        "--connection-id",
+        DESKTOP_CONNECTION_ID,
+        "--reason",
+        "Forward port",
+      ]),
     ).rejects.toThrow("Expected a TCP port from 1 to 65535");
     await expect(
-      parse(["forward", "3000", "--connection-id", "not-a-uuid"]),
-    ).rejects.toThrow("Expected a UUID for the Desktop connection");
+      parse([
+        "pipe",
+        "65536",
+        "--connection-id",
+        DESKTOP_CONNECTION_ID,
+        "--reason",
+        "Forward port",
+      ]),
+    ).rejects.toThrow("Expected a TCP port from 1 to 65535");
+    await expect(
+      parse([
+        "pipe",
+        "3000",
+        "--remote-port",
+        "not-a-port",
+        "--connection-id",
+        DESKTOP_CONNECTION_ID,
+        "--reason",
+        "Forward port",
+      ]),
+    ).rejects.toThrow("Expected a TCP port from 1 to 65535");
   });
 
   it("wakes the host via a self-exiting Desktop Shell session, forwards TCP, and cleans up signal listeners", async () => {
@@ -284,17 +329,19 @@ describe("okou pipe command", () => {
     const sigintBefore = process.listenerCount("SIGINT");
     const sigtermBefore = process.listenerCount("SIGTERM");
 
-    const commandPromise = createPipeCommand({
+    const commandPromise = createRemoteCommand({
       hostScript: 'console.log("stub");',
     }).parseAsync([
       "node",
       "okou",
-      "forward",
+      "pipe",
       String(localPort),
       "--remote-port",
       String(remotePort),
       "--connection-id",
       DESKTOP_CONNECTION_ID,
+      "--reason",
+      "Forward local echo server",
     ]);
 
     await vi.waitFor(() => {
@@ -314,10 +361,10 @@ describe("okou pipe command", () => {
         resolve(Buffer.concat(chunks).toString("utf8"));
       });
       socket.on("error", reject);
-      socket.end("hello through okou pipe");
+      socket.end("hello through okou remote pipe");
     });
 
-    expect(echoed).toBe("hello through okou pipe");
+    expect(echoed).toBe("hello through okou remote pipe");
     expect(shellRequests).toHaveLength(1);
     expect(shellRequests[0]).toMatchObject({
       kind: "shell.cmd",
@@ -392,13 +439,15 @@ describe("okou pipe command", () => {
 
     const localPort = await allocateFreePort();
     await expect(
-      createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+      createRemoteCommand({ hostScript: 'console.log("stub");' }).parseAsync([
         "node",
         "okou",
-        "forward",
+        "pipe",
         String(localPort),
         "--connection-id",
         DESKTOP_CONNECTION_ID,
+        "--reason",
+        "Forward port",
       ]),
     ).rejects.toThrow("process.exit called");
 
@@ -466,13 +515,15 @@ describe("okou pipe command", () => {
 
     try {
       await expect(
-        createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+        createRemoteCommand({ hostScript: 'console.log("stub");' }).parseAsync([
           "node",
           "okou",
-          "forward",
+          "pipe",
           String(busyPort),
           "--connection-id",
           DESKTOP_CONNECTION_ID,
+          "--reason",
+          "Forward busy port",
         ]),
       ).rejects.toThrow("process.exit called");
 
@@ -507,13 +558,15 @@ describe("okou pipe command", () => {
 
     const localPort = await allocateFreePort();
     await expect(
-      createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+      createRemoteCommand({ hostScript: 'console.log("stub");' }).parseAsync([
         "node",
         "okou",
-        "forward",
+        "pipe",
         String(localPort),
         "--connection-id",
         DESKTOP_CONNECTION_ID,
+        "--reason",
+        "Forward port",
       ]),
     ).rejects.toThrow("process.exit called");
 

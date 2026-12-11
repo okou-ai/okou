@@ -23,7 +23,7 @@ internal val LocalRemoteDeviceActions = staticCompositionLocalOf<RemoteDeviceAct
 internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Modifier = Modifier) {
     val model = LocalRemoteDeviceActions.current
     if (model == null) {
-        ConversationUnavailableActionCard(modifier)
+        ConversationActionWithoutModel(modifier)
         return
     }
 
@@ -149,7 +149,7 @@ internal fun RemoteAuthorizationCard(
         testTag = "remote_authorization_card",
     ) {
         ConversationActionText(stringResource(R.string.chat_remote_browser_handoff, product))
-        if (links != null && link != null) {
+        if (link != null && links?.canOpen(link) == true) {
             ConversationActionButtons {
                 Button(onClick = { links.open(link, focusKey) }) {
                     Text(stringResource(R.string.chat_continue_authorization))

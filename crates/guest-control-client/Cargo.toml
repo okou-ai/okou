@@ -1,6 +1,6 @@
 [package]
 name = "guest-control-client"
-version = "0.24.35"
+version = "0.24.36"
 edition.workspace = true
 description = "Runner-side client for controlling guest operations"
 

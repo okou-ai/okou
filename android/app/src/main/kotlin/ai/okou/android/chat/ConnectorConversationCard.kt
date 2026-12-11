@@ -61,7 +61,7 @@ internal fun ConnectorConversationCard(
                     stringResource(R.string.chat_connector_service),
                 ),
             )
-            if (target != null && links != null) {
+            if (target != null && links?.canOpen(target) == true) {
                 ConversationActionButtons {
                     Button(onClick = { links.open(target, focusKey) }) {
                         Text(stringResource(R.string.chat_continue_authorization))
@@ -73,7 +73,7 @@ internal fun ConnectorConversationCard(
     }
     val model = LocalConnectorConversation.current
     if (model == null) {
-        ConversationUnavailableActionCard(modifier)
+        ConversationActionWithoutModel(modifier)
         return
     }
     val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }

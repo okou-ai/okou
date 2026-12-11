@@ -49,7 +49,7 @@ __all__ = (
 
 # `api_allow` authorizes Okou API traffic. `connector_auth` authorizes ordinary
 # upstream credential injection for connector firewalls.
-BindingKind = Literal["api_allow", "connector_auth"]
+BindingKind = Literal["api_allow", "connector_auth", "ephemeral"]
 
 
 @dataclass(frozen=True)

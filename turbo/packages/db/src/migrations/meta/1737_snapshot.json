@@ -1,5 +1,5 @@
 {
-  "id": "56a9a108-8395-4052-b466-059b48476795",
+  "id": "1219ab21-140e-4371-9548-29f256aa4eec",
   "prevId": "c465f6ff-92aa-4018-9628-d410224e1ce0",
   "version": "7",
   "dialect": "postgresql",
@@ -372,7 +372,21 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "agent_run_connector_diagnostic_registrations_run_id_agent_runs_id_fk": {
+          "name": "agent_run_connector_diagnostic_registrations_run_id_agent_runs_id_fk",
+          "tableFrom": "agent_run_connector_diagnostic_registrations",
+          "tableTo": "agent_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -5617,7 +5631,21 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "built_in_generation_jobs_run_id_agent_runs_id_fk": {
+          "name": "built_in_generation_jobs_run_id_agent_runs_id_fk",
+          "tableFrom": "built_in_generation_jobs",
+          "tableTo": "agent_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -8511,19 +8539,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "computer_use_host_id": {
-          "name": "computer_use_host_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cloud_browser_enabled": {
-          "name": "cloud_browser_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -8652,10 +8667,6 @@
         "chat_thread_events_workspace_check": {
           "name": "chat_thread_events_workspace_check",
           "value": "\"chat_thread_events\".\"workspace\" IS NULL OR (jsonb_typeof(\"chat_thread_events\".\"workspace\") = 'object' AND jsonb_typeof(\"chat_thread_events\".\"workspace\" -> 'connectionId') = 'string' AND jsonb_typeof(\"chat_thread_events\".\"workspace\" -> 'path') = 'string' AND char_length(\"chat_thread_events\".\"workspace\" ->> 'path') > 0)"
-        },
-        "chat_thread_events_computer_access_check": {
-          "name": "chat_thread_events_computer_access_check",
-          "value": "NOT (\"chat_thread_events\".\"cloud_browser_enabled\" AND \"chat_thread_events\".\"computer_use_host_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -9273,25 +9284,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "cloud_browser_enabled": {
-          "name": "cloud_browser_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "workspace_connection_id": {
-          "name": "workspace_connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workspace_path": {
-          "name": "workspace_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -9433,34 +9425,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "chat_threads_user_workspace_idx": {
-          "name": "chat_threads_user_workspace_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "updated_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"chat_threads\".\"workspace_connection_id\" IS NOT NULL AND \"chat_threads\".\"workspace_path\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -9483,19 +9447,6 @@
           "tableTo": "workspaces",
           "columnsFrom": [
             "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "chat_threads_workspace_connection_id_computer_use_hosts_id_fk": {
-          "name": "chat_threads_workspace_connection_id_computer_use_hosts_id_fk",
-          "tableFrom": "chat_threads",
-          "tableTo": "computer_use_hosts",
-          "columnsFrom": [
-            "workspace_connection_id"
           ],
           "columnsTo": [
             "id"
@@ -9547,10 +9498,6 @@
         "chk_chat_threads_codex_service_tier": {
           "name": "chk_chat_threads_codex_service_tier",
           "value": "\"chat_threads\".\"codex_service_tier\" IS NULL OR \"chat_threads\".\"codex_service_tier\" IN ('fast', 'ultrafast')"
-        },
-        "chat_threads_computer_access_check": {
-          "name": "chat_threads_computer_access_check",
-          "value": "NOT (\"chat_threads\".\"cloud_browser_enabled\" AND \"chat_threads\".\"computer_use_host_id\" IS NOT NULL)"
         },
         "chat_threads_workspace_check": {
           "name": "chat_threads_workspace_check",
@@ -28501,7 +28448,21 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "chat_output_materializations_run_id_agent_runs_id_fk": {
+          "name": "chat_output_materializations_run_id_agent_runs_id_fk",
+          "tableFrom": "chat_output_materializations",
+          "tableTo": "agent_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

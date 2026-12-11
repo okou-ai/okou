@@ -144,7 +144,7 @@ internal fun ConversationInlineImage(
                 )
         }
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
-        val outer = outerLink?.let(::conversationLink)
+        val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
         val action: (() -> Unit)? =
             when {
                 grant == null -> null

@@ -72,6 +72,30 @@ class BrowserUserActionFormStateTest {
     }
 
     @Test
+    fun numberSubmissionAddsALeadingZeroWithoutChangingTheEditOrItsConstraints() {
+        val number =
+            browserInputField("number", FieldKind.NUMBER, InputType.NUMBER) {
+                it.copy(min = "-10", max = "10", step = "0.5")
+            }
+        val action = browserInputResponse(fields = listOf(number))
+        for ((edit, wire) in
+            mapOf(".5" to "0.5", "-.5" to "-0.5", ".5e1" to "0.5e1", "2e0" to "2e0")) {
+            val form = BrowserInputForm(action, mapOf("number" to BrowserFieldEdit.Text(edit)))
+            val result = form.submission()
+            assertTrue(result.invalid.isEmpty())
+            assertEquals(
+                listOf(BrowserUserActionApplyRequestValuesItemVariant1("number", wire)),
+                result.body.values,
+            )
+        }
+        for (edit in listOf(".25", ".5e2", "." + "0".repeat(BrowserInputLengthLimit - 1))) {
+            val form = BrowserInputForm(action, mapOf("number" to BrowserFieldEdit.Text(edit)))
+            assertEquals(setOf("number"), form.submission().invalid)
+            assertTrue(form.submission().body.values.isEmpty())
+        }
+    }
+
+    @Test
     fun browserTemporalFormatsBoundsAndStepsHandleGregorianAndIsoWeekDates() {
         fun constraints(type: InputType) =
             browserInputField("when", FieldKind.DATE_TIME, type).control

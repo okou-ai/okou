@@ -2405,17 +2405,28 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun findWaitsForTheInitialHistoryAndUsesTheEnteredQueryWhenItArrives() {
         val app = compose.activity.application as ChatListApplication
-        val requests = CountDownLatch(1)
+        val fixture = app.fixture
+        val historyRequested = CountDownLatch(1)
         val release = CountDownLatch(1)
-        app.fixture.beforeHistoryResponse = {
-            requests.countDown()
+        // Batch catch-up can populate the transcript before the conversation opens.
+        val catchUpResponse = fixture.historyCatchUp
+        fixture.historyCatchUp = { request ->
             release.await()
+            catchUpResponse(request)
+        }
+        val rowsResponse = fixture.historyRows
+        fixture.historyRows = { request ->
+            if (request.requestUrl?.pathSegments?.getOrNull(2) == CHAT_PERSONAL) {
+                historyRequested.countDown()
+                release.await()
+            }
+            rowsResponse(request)
         }
         try {
             app.responseGate.countDown()
             awaitListAndNames()
             compose.onNodeWithText("Personal chat").performClick()
-            compose.waitUntil(10_000) { requests.count == 0L }
+            compose.waitUntil(10_000) { compose.runOnIdle { historyRequested.count == 0L } }
             compose.onNodeWithContentDescription("Chat actions").performClick()
             compose.onNodeWithText("Find messages").performClick()
             val query = compose.onNodeWithTag("conversation_find_query")

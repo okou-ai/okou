@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.938.2](https://github.com/okou-ai/okou/compare/core-v8.938.1...core-v8.938.2) (2026-12-10)
+
+
+### Refactoring
+
+* **api:** decouple billing ledger from agent_runs ([#55487](https://github.com/okou-ai/okou/issues/55487)) ([8d559c7](https://github.com/okou-ai/okou/commit/8d559c769943306c4fd46ce61b5ee11f3e097e90))
+
+
+### Performance Improvements
+
+* **api:** move per-turn prompt context out of system prompt ([#55444](https://github.com/okou-ai/okou/issues/55444)) ([02dcb5a](https://github.com/okou-ai/okou/commit/02dcb5afc54f6b8fa3e207fbf687a531b5cdf2a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.15.1
+
 ## [8.938.1](https://github.com/okou-ai/okou/compare/core-v8.938.0...core-v8.938.1) (2026-12-10)
 
 
