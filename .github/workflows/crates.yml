@@ -40,6 +40,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       any-changed: ${{ steps.detect.outputs.any-changed }}
+      workspace-checks-needed: ${{ steps.detect.outputs.workspace-checks-needed }}
       ci-changed: ${{ steps.detect.outputs.ci-changed }}
       coverage-needed: ${{ steps.detect.outputs.coverage-needed }}
       native-kerberos-needed: ${{ steps.detect.outputs.native-kerberos-needed }}
@@ -101,14 +102,22 @@ jobs:
           check_crate guest-control-tests
           check_crate xtask
 
-          # Aggregate: true if any crate or CI config changed
+          # Keep the existing crate dependency and CI selection for targeted jobs.
+          any_changed=false
           if grep -q "=true" "$GITHUB_OUTPUT"; then
-            echo "any-changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "any-changed=false" >> "$GITHUB_OUTPUT"
+            any_changed=true
           fi
+          echo "any-changed=$any_changed" >> "$GITHUB_OUTPUT"
 
-          # Coverage has narrower inputs than generic CI/native checks.
+          # Workspace lint and docs also cover crates outside those dependency closures.
+          workspace_checks_needed=$any_changed
+          workspace_changes=$(git diff --no-renames --name-only "$BASE_REF" HEAD -- crates/)
+          if [ -n "$workspace_changes" ]; then
+            workspace_checks_needed=true
+          fi
+          echo "workspace-checks-needed=$workspace_checks_needed" >> "$GITHUB_OUTPUT"
+
+          # Coverage also owns shared Rust test fixtures outside crates.
           coverage_needed=$(bash .github/scripts/checks/crates-coverage-needed.sh "$BASE_REF")
           echo "coverage-needed=$coverage_needed" >> "$GITHUB_OUTPUT"
 
@@ -183,12 +192,10 @@ jobs:
             "native-kerberos-needed=$native_kerberos_needed" \
             "native-gssapi-peer-needed=$native_gssapi_peer_needed" \
             "guest-home-cleanup-needed=$guest_home_cleanup_needed" >> "$GITHUB_OUTPUT"
-          rm -f "$changed_files"
-
           # Shared contract fixtures are stored under turbo but are read by
           # mitm-addon tests. Keep this separate from any-changed so a turbo-only
           # contract edit runs mitm-addon-test without forcing every crate job.
-          if git diff --name-only "$BASE_REF" HEAD | grep -Eqx "turbo/packages/(connectors/src/__tests__/(firewall-semantics-contract|firewall-base-url-validation-contract|public-destination-policy-contract)|api-contracts/src/contracts/__tests__/fixtures/x-resource-observations)\\.json"; then
+          if grep -Eqx "turbo/packages/(connectors/src/__tests__/(firewall-semantics-contract|firewall-base-url-validation-contract|public-destination-policy-contract)|api-contracts/src/contracts/__tests__/fixtures/x-resource-observations)\\.json" "$changed_files"; then
             echo "mitm-addon-test-inputs-changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "mitm-addon-test-inputs-changed=false" >> "$GITHUB_OUTPUT"
@@ -197,11 +204,12 @@ jobs:
           # The Rust runner independently validates the shared firewall
           # contracts. Run its focused conformance tests when only a
           # TypeScript-owned corpus changes, without selecting runner images.
-          if git diff --name-only "$BASE_REF" HEAD | grep -Eqx "turbo/packages/connectors/src/__tests__/(firewall-base-url-validation-contract|firewall-semantics-contract)\.json"; then
+          if grep -Eqx "turbo/packages/connectors/src/__tests__/(firewall-base-url-validation-contract|firewall-semantics-contract)\.json" "$changed_files"; then
             echo "runner-firewall-contract-inputs-changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "runner-firewall-contract-inputs-changed=false" >> "$GITHUB_OUTPUT"
           fi
+          rm -f "$changed_files"
 
           # test_x_billing.py checks X connector usage buckets against the
           # API pricing seed. Keep this separate from any-changed so a
@@ -344,7 +352,7 @@ jobs:
       # Keep the cache environment identity aligned with the dated image.
       KERBEROS_NATIVE_BUILD_ENV: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
     needs: [detect]
-    if: needs.detect.outputs.any-changed == 'true'
+    if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -408,7 +416,7 @@ jobs:
       # Keep the cache environment identity aligned with the dated image.
       KERBEROS_NATIVE_BUILD_ENV: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
     needs: [detect]
-    if: needs.detect.outputs.any-changed == 'true'
+    if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -435,6 +443,10 @@ jobs:
         run: |
           cd crates
           cargo doc --workspace --all-features --no-deps
+
+      - name: Run workspace doctests
+        working-directory: crates
+        run: cargo test --locked --workspace --all-features --doc
 
       - name: Report peak memory
         if: always()
@@ -1752,7 +1764,7 @@ jobs:
       - name: Validate CI results
         env:
           IS_RELEASE: ${{ needs.detect-release.outputs.skip }}
-          CHECKS_NEEDED: ${{ needs.detect.outputs.any-changed }}
+          CHECKS_NEEDED: ${{ needs.detect.outputs.workspace-checks-needed }}
           CI_CHANGED: ${{ needs.detect.outputs.ci-changed }}
           GUEST_CONTROL_CHANGED: ${{ needs.detect.outputs.guest-control-tests-changed }}
           ABLY_CHANGED: ${{ needs.detect.outputs.ably-subscriber-changed }}
