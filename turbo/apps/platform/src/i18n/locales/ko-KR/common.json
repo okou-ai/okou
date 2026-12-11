@@ -6492,6 +6492,10 @@
       "help": "도움을 드리겠습니다",
       "title": "앗! 문제가 발생했습니다"
     },
+    "htmlPreview": {
+      "label": "HTML 콘텐츠",
+      "loadError": "이 섹션을 표시할 수 없습니다. 원본 내용이 아래에 표시됩니다."
+    },
     "mermaid": {
       "diagramLabel": "다이어그램",
       "expand": "다이어그램 확대",

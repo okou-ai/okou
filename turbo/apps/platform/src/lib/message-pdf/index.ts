@@ -110,6 +110,7 @@ export async function generateMessagePdfBlob(
   resources: {
     readonly imageUrls: ReadonlyMap<string, string>;
     readonly fileCards?: ReadonlyMap<string, string>;
+    readonly htmlPreview?: boolean;
   },
   signal: AbortSignal,
   baseUrl = location.href,
@@ -119,7 +120,7 @@ export async function generateMessagePdfBlob(
   const tree: Root = {
     type: "root",
     children: contents.flatMap((content) => {
-      return parseMessagePdfTree(content).children;
+      return parseMessagePdfTree(content, resources.htmlPreview).children;
     }),
   };
   if (resources.fileCards?.size) {
@@ -145,7 +146,7 @@ export async function generateMessagePdfBlob(
     unicodeItalicFont,
     unicodeBoldItalicFont,
   ] = await Promise.all([
-    preparePdfAssets(tree, resources.imageUrls, signal),
+    preparePdfAssets(tree, resources.imageUrls, signal, baseUrl),
     readFont(fontUrls.regular),
     readFont(fontUrls.bold),
     needed.italic ? readFont(fontUrls.italic) : undefined,

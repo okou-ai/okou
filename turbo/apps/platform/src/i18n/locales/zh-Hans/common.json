@@ -6492,6 +6492,10 @@
       "help": "我们随时为你提供帮助",
       "title": "哎呀，出了点小问题"
     },
+    "htmlPreview": {
+      "label": "HTML 内容",
+      "loadError": "这部分内容无法展示，下面保留了原始内容。"
+    },
     "mermaid": {
       "diagramLabel": "图表",
       "expand": "放大图表",

@@ -75,7 +75,14 @@ export function createSharedArtifactPreview(
             ...base,
             kind,
             text$,
-            markdownTree$: createMarkdownPreviewTree(text$, openDiagram$),
+            markdownTree$: createMarkdownPreviewTree(
+              text$,
+              openDiagram$,
+              undefined,
+              {
+                baseUrl: referenceUrl,
+              },
+            ),
           }
         : { ...base, kind, text$ };
   } else {

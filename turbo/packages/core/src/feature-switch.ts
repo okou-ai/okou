@@ -195,6 +195,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Browse artifacts in a searchable list with type filters, creation-time sorting, sidebar previews, and personal favorites for your own or shared artifacts.",
     enabled: true,
   },
+  [FeatureSwitchKey.MarkdownHtmlPreview]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactLinkHoverCard]: {
     maintainer: "ethan@okou.ai",
     description:

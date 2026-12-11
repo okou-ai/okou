@@ -52,7 +52,12 @@ function storedArtifactPreview(
             ...base,
             kind,
             text$,
-            markdownTree$: createMarkdownPreviewTree(text$, openDiagram$),
+            markdownTree$: createMarkdownPreviewTree(
+              text$,
+              openDiagram$,
+              undefined,
+              { baseUrl: base.url },
+            ),
           }
         : { ...base, kind, text$ },
   };

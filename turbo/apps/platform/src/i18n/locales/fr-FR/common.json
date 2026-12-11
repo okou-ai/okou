@@ -6603,6 +6603,10 @@
       "help": "Nous sommes là pour vous aider",
       "title": "Oups ! Quelque chose a mal tourné"
     },
+    "htmlPreview": {
+      "label": "Contenu HTML",
+      "loadError": "Cette section ne peut pas être affichée. Son code source figure ci-dessous."
+    },
     "mermaid": {
       "diagramLabel": "Diagramme",
       "expand": "Agrandir le diagramme",

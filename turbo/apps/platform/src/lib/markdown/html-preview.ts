@@ -1,0 +1,389 @@
+import DOMPurify from "dompurify";
+import { generate, ident, parse, walk } from "css-tree";
+
+import { fetchResource } from "../resource-fetch.ts";
+import { createDeferredPromise } from "../../signals/utils.ts";
+import { htmlPreviewBridge } from "./html-preview-bridge.ts";
+
+interface HtmlPreviewTemplate {
+  readonly html: string;
+  readonly images: readonly string[];
+}
+
+const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/iu;
+const IMAGE_MIME = /^image\/(?:png|jpeg|gif|webp|avif|svg\+xml)(?:;|$)/iu;
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Network access and executable content belong to the host, never the block. */
+function imageReference(value: string, baseUrl: string): string {
+  if (IMAGE_DATA_URL.test(value)) {
+    return value;
+  }
+  const url = new URL(value, new URL(baseUrl, location.href));
+  if (!/^https?:$/u.test(url.protocol) || url.username || url.password) {
+    throw new Error("HTML preview contains an unsupported image URL");
+  }
+  return url.href;
+}
+
+function rewriteCss(
+  source: string,
+  inline: boolean,
+  image: (value: string) => string,
+): string {
+  const ast = parse(source, {
+    context: inline ? "declarationList" : "stylesheet",
+    parseCustomProperty: true,
+  });
+  walk(ast, (node) => {
+    if (
+      node.type === "Dimension" &&
+      /^(?:[sld]?vh|[sld]?vb|[sld]?vmin|[sld]?vmax)$/iu.test(
+        ident.decode(node.unit),
+      )
+    ) {
+      throw new Error("HTML preview cannot depend on its own viewport height");
+    }
+    if (
+      node.type === "Declaration" &&
+      /^(?:min-|max-)?(?:height|block-size)$/iu.test(
+        ident.decode(node.property),
+      ) &&
+      /%|var\(/iu.test(ident.decode(generate(node.value)))
+    ) {
+      throw new Error(
+        "HTML preview requires content-driven or fixed block heights",
+      );
+    }
+    if (node.type === "Atrule") {
+      const name = ident.decode(node.name).toLowerCase();
+      if (/^(?:import|font-face|namespace)$/u.test(name)) {
+        throw new Error("HTML preview requires self-contained styles");
+      }
+      if (
+        name === "media" &&
+        node.prelude &&
+        /\b(?:height|aspect-ratio|orientation)\b/iu.test(
+          ident.decode(generate(node.prelude)),
+        )
+      ) {
+        throw new Error(
+          "HTML preview cannot depend on its own viewport height",
+        );
+      }
+    }
+    if (node.type === "Url" && !node.value.startsWith("#")) {
+      node.value = image(node.value);
+    }
+  });
+  return generate(ast);
+}
+
+function rewriteLink(element: Element, baseUrl: string): void {
+  if (element.localName !== "a" && element.localName !== "area") {
+    return;
+  }
+  const href =
+    element.getAttribute("href") ?? element.getAttribute("xlink:href");
+  element.removeAttribute("xlink:href");
+  if (!href || href.startsWith("#")) {
+    if (href) {
+      element.setAttribute("href", href);
+    }
+    element.removeAttribute("target");
+    return;
+  }
+  const url = new URL(href, new URL(baseUrl, location.href));
+  if (
+    /^(?:https?:|mailto:|tel:)$/u.test(url.protocol) &&
+    !url.username &&
+    !url.password
+  ) {
+    element.setAttribute("href", url.href);
+    element.setAttribute("target", "_blank");
+    element.setAttribute("rel", "noopener noreferrer");
+  } else {
+    element.removeAttribute("href");
+  }
+}
+
+function rewriteImages(
+  element: Element,
+  image: (value: string) => string,
+): void {
+  if (element.localName === "img") {
+    const src = element.getAttribute("src");
+    if (src) {
+      element.setAttribute("src", image(src));
+    }
+    element.removeAttribute("loading");
+  }
+  if (element.namespaceURI !== "http://www.w3.org/2000/svg") {
+    return;
+  }
+  for (const attribute of ["href", "xlink:href"]) {
+    const value = element.getAttribute(attribute);
+    if (!value || value.startsWith("#")) {
+      continue;
+    }
+    if (element.localName === "image") {
+      element.setAttribute(attribute, image(value));
+    } else if (element.localName !== "a") {
+      element.removeAttribute(attribute);
+    }
+  }
+}
+
+/** Called outside React render, once for each document's source revision. */
+export function createHtmlPreviewTemplate(
+  source: string,
+  baseUrl: string,
+  replacements: ReadonlyMap<string, string> = new Map(),
+): HtmlPreviewTemplate {
+  const clean = DOMPurify.sanitize(source, {
+    FORCE_BODY: true,
+    USE_PROFILES: { html: true, svg: true, svgFilters: true },
+    ADD_TAGS: ["style"],
+    FORBID_TAGS: [
+      "script",
+      "iframe",
+      "frame",
+      "frameset",
+      "object",
+      "embed",
+      "form",
+      "input",
+      "button",
+      "select",
+      "textarea",
+      "link",
+      "meta",
+      "base",
+      "foreignObject",
+      "animate",
+      "animateMotion",
+      "animateTransform",
+      "set",
+      "audio",
+      "video",
+      "source",
+      "track",
+    ],
+    FORBID_ATTR: ["srcset", "ping", "autofocus", "contenteditable", "is"],
+  });
+  const document = new DOMParser().parseFromString(clean, "text/html");
+  // The assembled document gets no author-owned browsing or execution surfaces,
+  // including empty elements left by a parser's HTML error recovery.
+  for (const element of document.querySelectorAll(
+    "script,iframe,frame,frameset,object,embed,form,input,button,select,textarea,link,meta,base,foreignObject,animate,animateMotion,animateTransform,set,audio,video,source,track",
+  )) {
+    element.remove();
+  }
+  const images = new Set<string>();
+  const image = (value: string): string => {
+    const reference = imageReference(value, baseUrl);
+    images.add(reference);
+    return replacements.get(reference) ?? reference;
+  };
+  for (const element of document.querySelectorAll("*")) {
+    // Even data URLs must not introduce a second browsing context.
+    for (const name of element.getAttributeNames()) {
+      if (/^on/iu.test(name)) {
+        element.removeAttribute(name);
+      }
+    }
+    rewriteImages(element, image);
+    rewriteLink(element, baseUrl);
+    const style = element.getAttribute("style");
+    if (style) {
+      element.setAttribute("style", rewriteCss(style, true, image));
+    }
+    // SVG presentation attributes can also load paint servers.
+    for (const attribute of ["fill", "stroke", "filter", "clip-path", "mask"]) {
+      const value = element.getAttribute(attribute);
+      if (value?.includes("url(")) {
+        const rewritten = rewriteCss(`${attribute}:${value}`, true, image);
+        element.setAttribute(
+          attribute,
+          rewritten.slice(rewritten.indexOf(":") + 1),
+        );
+      }
+    }
+  }
+  const styles = Array.from(document.querySelectorAll("style"), (style) => {
+    const css = rewriteCss(style.textContent, false, image);
+    style.remove();
+    // A CSS string must never terminate the application-owned style element.
+    return css.replaceAll("<", String.raw`\3c `);
+  }).join("\n");
+  const body = document.body.innerHTML;
+  const csp =
+    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
+  return {
+    images: [...images],
+    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;color:#202124;background:white}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
+  };
+}
+
+/** Only the host-owned measurement bridge gets a nonce; authored scripts stay forbidden. */
+export function htmlPreviewWithBridge(
+  html: string,
+  session: string,
+  parentOrigin: string,
+): string {
+  const document = new DOMParser().parseFromString(html, "text/html");
+  const csp = document.head.querySelector<HTMLMetaElement>(
+    'meta[http-equiv="Content-Security-Policy"]',
+  );
+  if (!csp) {
+    throw new Error("HTML preview security policy is missing");
+  }
+  csp.content = csp.content.replace(
+    "script-src 'none'",
+    `script-src 'nonce-${session}'`,
+  );
+  const targetOrigin = /^https?:\/\//u.test(parentOrigin) ? parentOrigin : "*";
+  // Serialize the trusted nonce explicitly: DOM nonce hiding can omit a nonce
+  // property when an inert script element is serialized through outerHTML.
+  const scriptSource = htmlPreviewBridge.replace(
+    /<\/script/giu,
+    String.raw`<\/script`,
+  );
+  const bridge = `<script type="module" nonce="${session}" data-session="${session}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
+  return `<!doctype html><html><head>${document.head.innerHTML}</head><body>${document.body.innerHTML}${bridge}</body></html>`;
+}
+
+/** Embed authorized bytes so a sandbox cannot make independent network requests. */
+export async function htmlPreviewImageData(
+  url: string,
+  signal: AbortSignal,
+): Promise<string> {
+  if (IMAGE_DATA_URL.test(url)) {
+    return url;
+  }
+  const response = await fetchResource(
+    url,
+    {
+      mode: "cors",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (
+    !response.ok ||
+    !IMAGE_MIME.test(response.headers.get("content-type") ?? "")
+  ) {
+    throw new Error("HTML preview image could not be loaded");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("HTML preview image is empty");
+  }
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  const read = async () => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) {
+        break;
+      }
+      size += value.byteLength;
+      if (size > IMAGE_MAX_BYTES) {
+        await reader.cancel();
+        throw new Error("HTML preview image is too large");
+      }
+      chunks.push(value);
+    }
+  };
+  const [reading] = await Promise.allSettled([read()]);
+  reader.releaseLock();
+  if (reading.status === "rejected") {
+    throw reading.reason;
+  }
+  const blob = new Blob(chunks, {
+    type: response.headers.get("content-type") ?? "",
+  });
+  const loaded = createDeferredPromise<string>({ rejection: "owner" }, signal);
+  const fileReader = new FileReader();
+  const abort = () => {
+    return fileReader.abort();
+  };
+  signal.addEventListener("abort", abort, { once: true });
+  fileReader.addEventListener(
+    "load",
+    () => {
+      if (!loaded.settled() && typeof fileReader.result === "string") {
+        loaded.resolve(fileReader.result);
+      }
+    },
+    { once: true, signal },
+  );
+  fileReader.addEventListener(
+    "error",
+    () => {
+      if (!loaded.settled()) {
+        loaded.reject(fileReader.error);
+      }
+    },
+    { once: true, signal },
+  );
+  fileReader.readAsDataURL(blob);
+  const [readingFile] = await Promise.allSettled([loaded.promise]);
+  signal.removeEventListener("abort", abort);
+  if (readingFile.status === "rejected") {
+    throw readingFile.reason;
+  }
+  return readingFile.value;
+}
+
+/** Native load events and the caller's cancellation own this finite operation. */
+export async function loadHtmlPreviewFrame(
+  frame: HTMLIFrameElement,
+  html: string,
+  signal: AbortSignal,
+): Promise<HTMLElement> {
+  const loaded = createDeferredPromise<void>({ rejection: "owner" }, signal);
+  const onLoad = () => {
+    // Mounting can also finish the initial about:blank load. Only the owned
+    // srcdoc's wrapper establishes the document needed by the operation.
+    if (frame.contentDocument?.body.firstElementChild?.localName !== "main") {
+      return;
+    }
+    frame.removeEventListener("load", onLoad);
+    if (!loaded.settled()) {
+      loaded.resolve();
+    }
+  };
+  frame.addEventListener("load", onLoad, { signal });
+  frame.srcdoc = html;
+  await loaded.promise;
+  signal.throwIfAborted();
+  const document = frame.contentDocument;
+  const root = document?.body.firstElementChild;
+  if (!document || !root || root.localName !== "main") {
+    throw new Error("HTML preview document is unavailable");
+  }
+  await Promise.all(
+    Array.from(document.querySelectorAll("img"), async (image) => {
+      await image.decode();
+      signal.throwIfAborted();
+    }),
+  );
+  await document.fonts?.ready;
+  signal.throwIfAborted();
+  return root as HTMLElement;
+}
+
+export function measureHtmlPreviewFrame(frame: HTMLIFrameElement): void {
+  const root = frame.contentDocument?.body.firstElementChild;
+  if (root) {
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    const next = String(Math.max(1, height));
+    if (frame.height !== next) {
+      frame.height = next;
+    }
+  }
+}
