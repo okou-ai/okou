@@ -2333,6 +2333,8 @@
         "unknownDescription": "재시도하기 전에 메일 서비스에서 상태를 확인하세요. 이 이메일은 자동으로 다시 발송되지 않습니다."
       },
       "bcc": "숨은 참조",
+      "bounceAll_other": "수신자 {{count}}명 모두 반송됨",
+      "bounceMore_other": "외 {{count}}개 주소 반송됨",
       "bounceReason": {
         "address_not_found": "주소를 찾을 수 없음",
         "domain_not_found": "도메인을 찾을 수 없음",
@@ -2341,6 +2343,8 @@
         "sending_limit": "발송 한도에 도달함",
         "undeliverable": "전달할 수 없음"
       },
+      "bounceShowAddresses": "주소 보기",
+      "bounceShowLess": "접기",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
       "deleted": "이 초안은 삭제되었습니다.",

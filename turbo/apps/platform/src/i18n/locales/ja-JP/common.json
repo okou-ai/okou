@@ -2333,6 +2333,8 @@
         "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
       },
       "bcc": "BCC",
+      "bounceAll_other": "宛先 {{count}} 件すべてが配信失敗",
+      "bounceMore_other": "ほか {{count}} 件のアドレスが配信失敗",
       "bounceReason": {
         "address_not_found": "アドレスが見つかりません",
         "domain_not_found": "ドメインが見つかりません",
@@ -2341,6 +2343,8 @@
         "sending_limit": "送信上限に達しました",
         "undeliverable": "配信できませんでした"
       },
+      "bounceShowAddresses": "アドレスを表示",
+      "bounceShowLess": "折りたたむ",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
       "deleted": "この下書きは削除されました。",

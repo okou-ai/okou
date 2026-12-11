@@ -2397,6 +2397,12 @@
         "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
       },
       "bcc": "cco",
+      "bounceAll_one": "Devolvido por {{count}} destinatário",
+      "bounceAll_many": "Devolvido por todos os {{count}} destinatários",
+      "bounceAll_other": "Devolvido por todos os {{count}} destinatários",
+      "bounceMore_one": "Mais {{count}} endereço devolvido",
+      "bounceMore_many": "Mais {{count}} endereços devolvidos",
+      "bounceMore_other": "Mais {{count}} endereços devolvidos",
       "bounceReason": {
         "address_not_found": "Endereço não encontrado",
         "domain_not_found": "Domínio não encontrado",
@@ -2405,6 +2411,8 @@
         "sending_limit": "Limite de envio atingido",
         "undeliverable": "Não foi possível entregar"
       },
+      "bounceShowAddresses": "Ver endereços",
+      "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
       "deleted": "Este rascunho foi excluído.",

@@ -175,6 +175,72 @@ test("A sent email shows its bounce status when a recipient fails delivery", asy
   expect(providerLink("Gmail")).toBeInTheDocument();
 });
 
+function bounce(
+  recipient: string,
+  reason: "address_not_found" | "mailbox_full",
+) {
+  return { recipient, reason, bouncedAt: TIMESTAMP } as const;
+}
+
+test("A long bounce list keeps two lines and folds the rest", async () => {
+  mockDraft(
+    gmailDraft({
+      status: "sent",
+      sentGmailMessageId: "sent-budget",
+      sentAt: TIMESTAMP,
+      to: ["a@example.com", "b@example.com", "c@example.com"],
+      cc: ["d@example.com", "e@example.com"],
+      bounces: [
+        bounce("a@example.com", "address_not_found"),
+        bounce("b@example.com", "mailbox_full"),
+        bounce("c@example.com", "address_not_found"),
+        bounce("d@example.com", "address_not_found"),
+      ],
+    }),
+  );
+  await openDraftPage();
+
+  await expect(
+    screen.findByText("a@example.com · Address not found"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("b@example.com · Mailbox full")).toBeVisible();
+  expect(screen.getByText("2 more bounced addresses")).toBeVisible();
+  expect(
+    screen.getByText("c@example.com · Address not found"),
+  ).not.toBeVisible();
+  expect(
+    screen.getByText("d@example.com · Address not found"),
+  ).not.toBeVisible();
+});
+
+test("An email every recipient of which bounced shows one summary line", async () => {
+  mockDraft(
+    gmailDraft({
+      status: "sent",
+      sentGmailMessageId: "sent-budget",
+      sentAt: TIMESTAMP,
+      to: ["a@example.com", "b@example.com"],
+      cc: ["c@example.com"],
+      bcc: ["d@example.com"],
+      bounces: [
+        bounce("a@example.com", "address_not_found"),
+        bounce("B@example.com", "address_not_found"),
+        bounce("c@example.com", "address_not_found"),
+        bounce("d@example.com", "address_not_found"),
+      ],
+    }),
+  );
+  await openDraftPage();
+
+  await expect(
+    screen.findByText("All 4 recipients bounced · Address not found"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Show addresses")).toBeVisible();
+  expect(
+    screen.getByText("a@example.com · Address not found"),
+  ).not.toBeVisible();
+});
+
 test("Deleting from the standalone page removes the email without opening a chat", async () => {
   const server = mockDraft(gmailDraft());
   context.mocks.api(mailContract.deleteDraft, ({ respond }) => {

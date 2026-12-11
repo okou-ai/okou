@@ -4,7 +4,7 @@ import type {
   MailDraftStatus,
 } from "@okouai/api-contracts/contracts/mail";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import { Badge, Skeleton, cn } from "@okouai/ui";
+import { Skeleton, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
@@ -95,10 +95,11 @@ function mailDraftRecipients(draft: MailDraft): string {
 }
 
 /**
- * The mail status pill, on the shared badge so its height follows its own text
- * size. As a bare span it took the surrounding line height and measured 33.5px
- * inside chat prose but 24.5px in the mail panel, with more space above and
- * below the label than beside it.
+ * The tinted mail status pill. It is not the shared `Badge`, which is a neutral
+ * outlined chip with no tone, so it owns its geometry, including the line
+ * height an arbitrary font size does not carry. Without it the pill took an
+ * ancestor's line height and measured 33.5px in chat prose but 24.5px in the
+ * mail panel, with more space above and below the label than beside it.
  */
 export function MailDraftStatusBadge({
   status,
@@ -115,10 +116,10 @@ export function MailDraftStatusBadge({
   readonly className?: string;
 }) {
   return (
-    <Badge
+    <span
       title={title}
       className={cn(
-        "min-w-0 max-w-full rounded-full border-transparent text-[11px] font-medium",
+        "inline-flex min-w-0 max-w-full items-center gap-1 rounded-full px-2 py-[3px] text-[11px] font-medium leading-snug [&>svg]:size-3",
         status === "sent" &&
           "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         status === "queued" && "bg-sky-500/10 text-sky-700 dark:text-sky-300",
@@ -135,7 +136,7 @@ export function MailDraftStatusBadge({
     >
       {icon}
       <span className="truncate">{children}</span>
-    </Badge>
+    </span>
   );
 }
 

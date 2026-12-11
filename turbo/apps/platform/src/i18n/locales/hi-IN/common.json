@@ -2351,6 +2351,10 @@
         "unknownDescription": "दोबारा कोशिश करने से पहले ईमेल सेवा में स्थिति जाँचें। यह ईमेल अपने आप दोबारा नहीं भेजा जाएगा।"
       },
       "bcc": "गुप्त प्रतिलिपि",
+      "bounceAll_one": "{{count}} प्राप्तकर्ता का मेल वापस आया",
+      "bounceAll_other": "सभी {{count}} प्राप्तकर्ताओं के मेल वापस आए",
+      "bounceMore_one": "{{count}} और पता वापस आया",
+      "bounceMore_other": "{{count}} और पते वापस आए",
       "bounceReason": {
         "address_not_found": "पता नहीं मिला",
         "domain_not_found": "डोमेन नहीं मिला",
@@ -2359,6 +2363,8 @@
         "sending_limit": "भेजने की सीमा पूरी हो गई",
         "undeliverable": "डिलीवर नहीं हो सका"
       },
+      "bounceShowAddresses": "पते दिखाएँ",
+      "bounceShowLess": "कम दिखाएँ",
       "cc": "प्रतिलिपि",
       "closeDetails": "ईमेल विवरण बंद करें",
       "deleted": "यह ड्राफ्ट हटा दिया गया था.",

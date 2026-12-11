@@ -2333,6 +2333,8 @@
         "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
       },
       "bcc": "bcc",
+      "bounceAll_other": "Semua {{count}} penerima dikembalikan",
+      "bounceMore_other": "{{count}} alamat lain dikembalikan",
       "bounceReason": {
         "address_not_found": "Alamat tidak ditemukan",
         "domain_not_found": "Domain tidak ditemukan",
@@ -2341,6 +2343,8 @@
         "sending_limit": "Batas pengiriman tercapai",
         "undeliverable": "Tidak dapat dikirim"
       },
+      "bounceShowAddresses": "Tampilkan alamat",
+      "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
       "deleted": "Draf ini telah dihapus.",

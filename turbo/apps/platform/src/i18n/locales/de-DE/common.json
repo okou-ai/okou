@@ -2351,6 +2351,10 @@
         "unknownDescription": "Prüfe vor einem erneuten Versuch den Status beim E-Mail-Anbieter. Diese E-Mail wird nicht automatisch erneut gesendet."
       },
       "bcc": "BCC",
+      "bounceAll_one": "{{count}} Empfänger unzustellbar",
+      "bounceAll_other": "Alle {{count}} Empfänger unzustellbar",
+      "bounceMore_one": "{{count}} weitere unzustellbare Adresse",
+      "bounceMore_other": "{{count}} weitere unzustellbare Adressen",
       "bounceReason": {
         "address_not_found": "Adresse nicht gefunden",
         "domain_not_found": "Domain nicht gefunden",
@@ -2359,6 +2363,8 @@
         "sending_limit": "Sendelimit erreicht",
         "undeliverable": "Nicht zustellbar"
       },
+      "bounceShowAddresses": "Adressen anzeigen",
+      "bounceShowLess": "Weniger anzeigen",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",
       "deleted": "Dieser Entwurf wurde gelöscht.",
