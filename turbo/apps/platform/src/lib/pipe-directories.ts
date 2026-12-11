@@ -229,6 +229,11 @@ export class DirectoryPipeSession {
   }
 
   close(): void {
+    if (!this.closed && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(
+        JSON.stringify({ type: "close", reason: "Directory browser closed" }),
+      );
+    }
     this.terminate("failed", true);
   }
 
@@ -393,7 +398,7 @@ export class DirectoryPipeSession {
       }
       return;
     }
-    if (type === "peer_left" || type === "close") {
+    if (type === "peer_left" || type === "close" || type === "closed") {
       this.terminate("failed", true);
     }
   }
@@ -406,10 +411,10 @@ export class DirectoryPipeSession {
     if (frame.type === FRAME.ACK || frame.type === FRAME.RESUME) {
       return;
     }
-    if (frame.seq <= this.recvSeq) {
+    if (frame.seq !== this.recvSeq) {
       return;
     }
-    this.recvSeq = frame.seq;
+    this.recvSeq = (this.recvSeq + 1) >>> 0;
 
     const stream = this.activeStreams.get(frame.streamId);
     if (!stream) {
@@ -500,8 +505,9 @@ export class DirectoryPipeSession {
     if (this.closed || this.socket.readyState !== WebSocket.OPEN) {
       return false;
     }
-    this.sendSeq += 1;
-    this.socket.send(encodeFrame(type, streamId, this.sendSeq, payload));
+    const seq = this.sendSeq;
+    this.sendSeq = (this.sendSeq + 1) >>> 0;
+    this.socket.send(encodeFrame(type, streamId, seq, payload));
     return true;
   }
 
