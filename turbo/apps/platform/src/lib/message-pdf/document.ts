@@ -43,8 +43,17 @@ const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
   "input",
 ]);
 
-export function parseMessagePdfTree(source: string, htmlPreview = false): Root {
-  return parseMarkdownTree(source, { math: true, mermaid: true, htmlPreview });
+export function parseMessagePdfTree(
+  source: string,
+  htmlPreview = false,
+  footnotes = false,
+): Root {
+  return parseMarkdownTree(source, {
+    math: true,
+    mermaid: true,
+    htmlPreview,
+    footnotes,
+  });
 }
 
 function textOf(node: RootContent): string {

@@ -926,6 +926,9 @@ importers:
       marked:
         specifier: 17.0.5
         version: 17.0.5
+      marked-footnote:
+        specifier: ^1.4.0
+        version: 1.4.0(marked@17.0.5)
       mathjax-full:
         specifier: ^3.2.2
         version: 3.2.2
@@ -7713,6 +7716,11 @@ packages:
     engines: {node: '>=18'}
     peerDependencies:
       marked: '>=15.0.0'
+
+  marked-footnote@1.4.0:
+    resolution: {integrity: sha512-fZTxAhI1TcLEs5UOjCfYfTHpyKGaWQevbxaGTEA68B51l7i87SctPFtHETYqPkEN0ka5opvy4Dy1l/yXVC+hmg==}
+    peerDependencies:
+      marked: '>=7.0.0'
 
   marked@17.0.5:
     resolution: {integrity: sha512-6hLvc0/JEbRjRgzI6wnT2P1XuM1/RrrDEX0kPt0N7jGm1133g6X7DlxFasUIx+72aKAr904GTxhSLDrd5DIlZg==}
@@ -15497,6 +15505,10 @@ snapshots:
   marked-cjk-friendly@0.1.2(marked@18.0.11):
     dependencies:
       marked: 18.0.11
+
+  marked-footnote@1.4.0(marked@17.0.5):
+    dependencies:
+      marked: 17.0.5
 
   marked@17.0.5: {}
 

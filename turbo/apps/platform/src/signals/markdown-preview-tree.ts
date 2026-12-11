@@ -44,13 +44,13 @@ export function createMarkdownPreviewTree(
     if (plainTree !== null) {
       return plainTree;
     }
+    const features = await get(featureSwitches$);
     const tree = parseMarkdownTree(source, {
       math: true,
       mermaid: true,
+      footnotes: features[FeatureSwitchKey.MarkdownFootnotes],
       tableExportThreadId: threadId,
-      htmlPreview: (await get(featureSwitches$))[
-        FeatureSwitchKey.MarkdownHtmlPreview
-      ],
+      htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview],
     });
     const baseUrl =
       typeof options.baseUrl === "string"

@@ -1,5 +1,6 @@
 import type { Data, Element, ElementContent, Root, RootContent } from "hast";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
+import markedFootnote from "marked-footnote";
 import { normalizeUri } from "micromark-util-sanitize-uri";
 import rehypeAttrs from "rehype-attr";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
@@ -61,6 +62,7 @@ interface MarkdownParseOptions {
   readonly escapeHtml?: boolean;
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
+  readonly footnotes?: boolean;
   /**
    * Replace closed ```mermaid fences with diagram marker nodes. Only surfaces
    * whose trees are prepared by a command enable this — the command resolves
@@ -685,6 +687,16 @@ export function parseMarkdownTree(
   // Tiptap registers editor-only tokenizers on the global marked instance.
   // Keep display parsing independent of which editors have been opened.
   const parser = math ? new Marked(math.extension) : new Marked();
+  if (options.footnotes) {
+    parser.use(
+      markedFootnote({
+        // Multiple messages and document previews can share the same labels.
+        prefixId: `footnote-${crypto.randomUUID()}-`,
+        // Labels are authored Markdown, not safe HTML attribute content.
+        backRefLabel: "Back to reference",
+      }),
+    );
+  }
   parser.use(createCjkEmphasisExtension({ math: options.math === true }));
   const html = parser.parse(source, {
     async: false,

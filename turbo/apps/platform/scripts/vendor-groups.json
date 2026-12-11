@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "bfc891a1a01dfd358a532d0c8296ef8e0744152c",
+  "sourceCommit": "fb8defc2c2a19cc2b3359c2919d3986ffa1558c8",
   "method": "existing acyclic partition extended from resolved production dependency layers; generated, do not hand-classify packages",
   "packages": {
     "@axiomhq/js": 3,
@@ -105,6 +105,7 @@
     "jsonc-parser": 1,
     "lucide-react": 3,
     "marked": 3,
+    "marked-footnote": 1,
     "micromark-util-character": 1,
     "micromark-util-encode": 1,
     "micromark-util-sanitize-uri": 1,
