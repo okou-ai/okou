@@ -171,12 +171,20 @@ async def test_ephemeral_https_reaches_policy_before_opening_upstream(
         assert peer.read().startswith(b"HTTP/1.1 403")
 
 
-@pytest.mark.usefixtures("registered_task")
+@pytest.mark.parametrize("registration_replaced", [False, True], ids=["current", "replaced"])
 async def test_native_start_rejects_non_http_for_an_ephemeral_task(
     managed_proxy: DumpMaster,
+    registered_task: dict[str, object],
+    registration_replaced: bool,
 ) -> None:
     context, proxy = _transparent_connection(managed_proxy, CLIENT_IP)
     assert not await _dispatch(managed_proxy, proxy, events.Start())
+    owner = ephemeral_registry.registry
+    identity: dict[str, object] = registered_task
+    if registration_replaced:
+        owner.unregister(identity)
+        identity = {"taskId": str(uuid4()), "clientIp": CLIENT_IP}
+        owner.register({**identity, "ttlMs": 60_000, "egress": {"rules": []}})
     history = await _dispatch(
         managed_proxy, proxy, events.DataReceived(context.client, b"SSH-2.0-test-client\r\n")
     )
@@ -185,6 +193,11 @@ async def test_native_start_rejects_non_http_for_an_ephemeral_task(
         isinstance(command, commands.CloseConnection) and command.connection is context.client
         for command in history
     )
+    assert owner.unregister(identity)["egress"] == {
+        "requests": [],
+        "requestsTruncated": False,
+        "deniedCount": 0 if registration_replaced else 1,
+    }
 
 
 @pytest.mark.usefixtures("registered_task")

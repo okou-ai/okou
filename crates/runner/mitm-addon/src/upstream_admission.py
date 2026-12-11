@@ -359,14 +359,15 @@ def handle_next_layer(data: layer.NextLayer) -> None:
     client = data.context.client
     entry = ephemeral_entry_for_client(client)
     admission = tls_admission_for_client(client)
-    if entry is None and (admission is None or admission.ephemeral_registration is None):
+    registration = admission.ephemeral_registration if admission is not None else None
+    if entry is None and registration is None:
         return
     if entry is not None and admission is None:
         record_ephemeral_registration(client, entry)
     if isinstance(
         selected, (layers.TCPLayer, layers.UDPLayer, layers.DNSLayer, layers.RawQuicLayer)
     ):
-        if entry is not None:
+        if entry is not None and (registration is None or registration == entry.registration):
             ephemeral_registry.registry.deny(entry)
         data.context.layers.remove(selected)
         data.layer = _RejectEphemeralTransport(data.context)
