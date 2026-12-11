@@ -1,5 +1,5 @@
 {
-  "android": "0.130.0",
+  "android": "0.130.1",
   "turbo/apps/browser-extension": "0.5.7",
   "turbo/packages/browser-extension-client": "0.4.5",
   "turbo/packages/core": "8.944.1",
