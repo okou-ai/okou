@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.265.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.2...runner-rs-v0.265.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** defer ephemeral transparent upstream connections ([#55654](https://github.com/okou-ai/okou/issues/55654)) ([2cdf5dd](https://github.com/okou-ai/okou/commit/2cdf5ddb0eafdaaea52ab8ed10d37b018b62b541))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.265.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.1...runner-rs-v0.265.2) (2026-12-11)
 
 ### Release Dependencies
