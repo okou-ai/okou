@@ -373,11 +373,13 @@ async fn stale_or_draining_observations_cannot_remove_inventory_after_a_pool_wai
         let overrides = Arc::new(MockSandboxOverrides::new());
         seed(&config, &overrides, None, Duration::ZERO).await;
         let observed = Arc::new(tokio::sync::Notify::new());
-        let mut reclaimer = IdleMemoryReclaimer::new(4096);
-        reclaimer.set_source(Arc::new(ObservedFile {
-            path,
-            observed: observed.clone(),
-        }));
+        let mut reclaimer = IdleMemoryReclaimer::new(
+            4096,
+            Arc::new(ObservedFile {
+                path,
+                observed: observed.clone(),
+            }),
+        );
         let tracker = IdleDestroyTracker::new(config.shared.reuse_state_notify.clone());
         let (mode, receiver) = tokio::sync::watch::channel(RunnerMode::Running);
         let held = config.shared.idle_pool.lock().await;

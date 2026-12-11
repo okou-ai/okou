@@ -66,6 +66,9 @@ use runner_host::paths::HomePaths;
 #[cfg(test)]
 use runner_host::paths::RunnerPaths;
 use runner_host::runner_process_identity::RunnerProcessIdentity;
+use runner_lifecycle::host_memory_operations::{
+    MemoryObservationSource, ProcMemoryObservationSource,
+};
 #[cfg(test)]
 use runner_provider::JobCandidate;
 use runner_provider::{JobProvider, RunCancellationRegistry};
@@ -385,8 +388,7 @@ struct RunTestHooks {
     manual_home_cache_gc_rx: Option<mpsc::UnboundedReceiver<()>>,
     manual_home_cache_pressure_rx: Option<mpsc::UnboundedReceiver<()>>,
     manual_idle_memory_rx: Option<mpsc::UnboundedReceiver<()>>,
-    host_memory_source:
-        Option<Arc<dyn runner_lifecycle::host_memory_operations::MemoryObservationSource>>,
+    host_memory_source: Option<Arc<dyn MemoryObservationSource>>,
 }
 
 pub enum SignalSource {
@@ -1001,7 +1003,6 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
     } = started;
 
     let mut jobs: JoinSet<JobResult> = JoinSet::new();
-    let mut ephemeral = EphemeralTasks::new(&runner, &capacity);
 
     if startup_mode == RunnerMode::Running {
         info!(
@@ -1145,17 +1146,23 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
     );
     home_cache_reconciliation_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut maintenance = MaintenanceTasks::new();
-    let mut idle_memory = IdleMemoryReclaimer::new(
-        runner
-            .profiles
-            .values()
-            .map(|profile| profile.memory_mb)
-            .fold(capacity.min_memory_mb, u32::max),
-    );
+    let memory_headroom_mb = runner
+        .profiles
+        .values()
+        .map(|profile| profile.memory_mb)
+        .fold(capacity.min_memory_mb, u32::max);
+    let memory_source: Arc<dyn MemoryObservationSource> = Arc::new(ProcMemoryObservationSource);
     #[cfg(test)]
-    if let Some(source) = test_hooks.host_memory_source.take() {
-        idle_memory.set_source(source);
-    }
+    let memory_source = test_hooks
+        .host_memory_source
+        .take()
+        .unwrap_or(memory_source);
+    let mut ephemeral = EphemeralTasks::new(
+        capacity.max_concurrent_ephemeral,
+        memory_headroom_mb,
+        Arc::clone(&memory_source),
+    );
+    let mut idle_memory = IdleMemoryReclaimer::new(memory_headroom_mb, memory_source);
     #[cfg(test)]
     let mut idle_memory_tick = match test_hooks.manual_idle_memory_rx.take() {
         Some(receiver) => MaintenanceTrigger::Manual(receiver),
@@ -1295,7 +1302,10 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                 let control = EphemeralTasks::control_for_admission(
                     &mitm, &mitm_recovery, !mitm_crash_rx.is_empty(),
                 );
-                ephemeral.admit(work, *mode_rx.borrow(), control, &runner, &capacity, &factories);
+                ephemeral.admit(
+                    work, *mode_rx.borrow(), control, &runner,
+                    capacity.device_rate_limits.as_ref(), &factories,
+                );
             }
             () = ephemeral.join_one(), if !ephemeral.is_empty() => {}
             result = soft_drain.join(), if soft_drain.is_in_flight() => {

@@ -29,11 +29,10 @@ struct OrphanedActiveRunState {
     retained_budget: Option<crate::resource_budget::BudgetLease>,
 }
 
-/// Capacity stays charged to its physical owner after the request task exits.
+/// The concurrency slot stays with its physical owner after the request task exits.
 pub(crate) struct EphemeralLease {
     pub(crate) sandbox_id: SandboxId,
     pub(crate) task_id: Uuid,
-    pub(crate) _budget: crate::resource_budget::BudgetLease,
     pub(crate) _slot: OwnedSemaphorePermit,
 }
 
