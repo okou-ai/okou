@@ -96,33 +96,31 @@ const cachedIntentSchema = object({
   intentId: uuid(),
 });
 const intentStorage = sessionStorageSignals("marketing_handoff_intent");
-const handoffIntent$ = command(
-  ({ get, set }, hash: string, previousHash?: string): string => {
-    const owner = get(handoffOwner$);
-    if (!owner) {
-      throw new Error("Sign in before importing a Marketing request");
-    }
-    const navigation = performance.getEntriesByType("navigation")[0];
-    const recovering =
-      navigation &&
-      "type" in navigation &&
-      (navigation.type === "reload" || navigation.type === "back_forward");
-    const cached = cachedIntentSchema.safeParse(
-      jsonParseOr(set(intentStorage.readFresh$) ?? "null", null),
-    );
-    const canReuse = get(intentReadOwner$) === owner || recovering;
-    const intentId =
-      canReuse &&
-      cached.success &&
-      cached.data.owner === owner &&
-      (cached.data.hash === hash || cached.data.hash === previousHash)
-        ? cached.data.intentId
-        : crypto.randomUUID();
-    set(intentStorage.set$, JSON.stringify({ owner, hash, intentId }));
-    set(intentReadOwner$, owner);
-    return intentId;
-  },
-);
+const handoffIntent$ = command(({ get, set }, hash: string): string => {
+  const owner = get(handoffOwner$);
+  if (!owner) {
+    throw new Error("Sign in before importing a Marketing request");
+  }
+  const navigation = performance.getEntriesByType("navigation")[0];
+  const recovering =
+    navigation &&
+    "type" in navigation &&
+    (navigation.type === "reload" || navigation.type === "back_forward");
+  const cached = cachedIntentSchema.safeParse(
+    jsonParseOr(set(intentStorage.readFresh$) ?? "null", null),
+  );
+  const canReuse = get(intentReadOwner$) === owner || recovering;
+  const intentId =
+    canReuse &&
+    cached.success &&
+    cached.data.owner === owner &&
+    cached.data.hash === hash
+      ? cached.data.intentId
+      : crypto.randomUUID();
+  set(intentStorage.set$, JSON.stringify({ owner, hash, intentId }));
+  set(intentReadOwner$, owner);
+  return intentId;
+});
 
 const internalHandoff$ = state<{
   owner: string | null;
@@ -185,41 +183,7 @@ export const loadMarketingHandoff$ = command(
   },
 );
 
-export const saveMarketingHandoff$ = command(
-  async (
-    { get, set },
-    manifest: MarketingHandoffManifest,
-    signal: AbortSignal,
-  ) => {
-    const owner = get(handoffOwner$);
-    const result = await accept(
-      get(apiClient$)(marketingHandoffsContract).create({
-        body: manifest,
-        fetchOptions: { signal, credentials: "include" },
-      }),
-      [200],
-    );
-    signal.throwIfAborted();
-    if (owner !== get(handoffOwner$)) {
-      throw new DOMException("Session changed", "AbortError");
-    }
-    const hash = result.body.shortHash;
-    const intentId = set(
-      handoffIntent$,
-      hash,
-      get(searchParams$).get("handoff") ?? undefined,
-    );
-    set(internalHandoff$, {
-      owner,
-      hash,
-      intentId,
-      manifest,
-    });
-    return hash;
-  },
-);
-
-const importMarketingHandoffFiles$ = command(
+export const importMarketingHandoffFiles$ = command(
   async ({ get, set }, hash: string, signal: AbortSignal) => {
     const owner = get(handoffOwner$);
     const imported = await accept(

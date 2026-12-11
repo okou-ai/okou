@@ -160,7 +160,7 @@ function promptRequestContent(
  * workspace already exists: consume the prompt exactly like the
  * onboarding "Try It" action and route into the new optimistic chat thread.
  */
-function promptModelSelectionFromParam(
+export function promptModelSelectionFromParam(
   requestedModel: string | null | undefined,
 ): {
   selectedModel: string | null;
@@ -175,6 +175,17 @@ function promptModelSelectionFromParam(
     modelSettings: {},
   };
 }
+
+export const resolvePromptGenerationTemplate$ = command(
+  async ({ get }, template: string | null, signal: AbortSignal) => {
+    if (!templateIdFromSearchParam(template)) {
+      return undefined;
+    }
+    const catalog = await get(builtinTemplateCatalog$);
+    signal.throwIfAborted();
+    return generationTemplateFromSearchParam(template, catalog);
+  },
+);
 
 export const setupPromptPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -197,15 +208,11 @@ export const setupPromptPage$ = command(
     }
     const { prompt, requestedModel, template, hasContent } =
       promptRequestContent(params, handoff?.manifest);
-    let resolvedGenerationTemplate: ResolvedGenerationTemplate | undefined;
-    if (templateIdFromSearchParam(template)) {
-      const builtinTemplates = await get(builtinTemplateCatalog$);
-      signal.throwIfAborted();
-      resolvedGenerationTemplate = generationTemplateFromSearchParam(
-        template,
-        builtinTemplates,
-      );
-    }
+    const resolvedGenerationTemplate = await set(
+      resolvePromptGenerationTemplate$,
+      template,
+      signal,
+    );
     // A link naming a template the App no longer offers (for example a retired
     // video style) keeps its brief as an editable draft instead of running it.
     const unresolvedTemplate =
