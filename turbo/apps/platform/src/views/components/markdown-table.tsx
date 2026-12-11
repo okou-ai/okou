@@ -70,9 +70,13 @@ const MARKDOWN_TABLE_CLASS = cn(
 // scroll away with the dialog viewport instead of staying pinned. The frozen
 // column's fill and width cap only apply in table view; in bullet-list view
 // they would outrank the list's transparent cells.
+// The pinned cells overlap scrolled cells, so they stack locally: the corner
+// above the header row, the header above the first column, and the first
+// column above body cells. `isolate` keeps that order inside the table, below
+// the dialog's overlay scrollbars that follow it in the same scroll area.
 const EXPANDED_TABLE_CLASS = cn(
   MARKDOWN_TABLE_CLASS,
-  "m-0 min-w-max overflow-visible border-0 rounded-none text-sm leading-relaxed",
+  "isolate m-0 min-w-max overflow-visible border-0 rounded-none text-sm leading-relaxed",
   "[&>thead>tr>th]:sticky [&>thead>tr>th]:top-0 [&>thead>tr>th]:z-20 [&>thead>tr>th]:border-b [&>thead>tr>th]:border-border [&>thead>tr>th]:bg-gray-100",
   "[&>*>tr>:is(th,td):first-child]:sticky [&>*>tr>:is(th,td):first-child]:left-0 not-group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:max-w-64",
   "[&>thead>tr>th:first-child]:z-30 [&>thead>tr>th:first-child]:bg-gray-100",

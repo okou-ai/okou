@@ -91,7 +91,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.MarkdownTableReader]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Read wide Markdown tables as nested bullet lists or in an expanded dialog.",
+      "Expand wide Markdown tables into a dialog that can also show them as nested bullet lists.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
