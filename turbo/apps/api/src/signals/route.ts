@@ -1,4 +1,3 @@
-import { runnerRemoteAuditRoutes } from "./routes/runner-remote-audit";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
 import { larkOfficialReadRoutes } from "./routes/lark-official-read";
@@ -395,7 +394,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...remoteDevicesRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,
-  ...runnerRemoteAuditRoutes,
   ...connectorPermissionsRoutes,
   ...customConnectorsRoutes,
   ...emailInboundRoutes,

@@ -232,7 +232,7 @@ BEGIN
   SET CONSTRAINTS fk_chat_thread_connector_selections_connector_slug,
     fk_chat_thread_connector_selections_custom_connector DEFERRED;
   DELETE FROM public.connectors WHERE id = existing.id RETURNING id INTO removed;
-  IF removed IS NOT NULL AND p_input ? 'auditEvent' THEN
+  IF removed IS NOT NULL THEN
     PERFORM public.append_audit_event((p_input->'auditEvent') || jsonb_build_object(
       'account_id', removed, 'details', jsonb_strip_nulls(jsonb_build_object('displayName', existing.display_name))));
   END IF;
