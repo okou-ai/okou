@@ -56,7 +56,7 @@ import org.robolectric.shadows.ShadowDialog
 internal class ComposerMentionRootTest : ChatComposerRootTestFixture() {
     private val popup = hasTestTag("composer-mention-popup")
     private val search = hasTestTag("composer-mention-search")
-    private val research = hasContentDescription("Research, project")
+    private val research = hasContentDescription("Research, Project")
     private val personal = hasContentDescription("Personal chat, chat")
 
     @Test

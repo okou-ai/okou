@@ -198,7 +198,10 @@ appears, changes or disappears, including a pending input's confirmed delivery.
 In received and optimistically previewed user messages, keep adjacent plain text
 and valid inline references (`chat_thread`, `project`, `artifact`, `template`)
 in one continuous selectable `bodyLarge` (16/24sp) `OnSurface` text paragraph,
-distinguishing inline reference titles with `Medium` weight. Display titles that
+distinguishing inline reference titles with `Medium` weight. Show the
+title itself on the message surface, without an added `@` or token fill.
+The [composer](composer.md#at-sign-mention-suggestions) highlights `@Title`
+while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
 no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback

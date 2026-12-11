@@ -78,6 +78,43 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
+    fun chatMatchesFillAllSixSlotsWhenProjectsDoNotMatch() {
+        val source =
+            ComposerMentionSource(
+                projects = listOf(project.copy(nameSnapshot = "Planning")),
+                chats =
+                    (1..7).map { chat.copy(titleSnapshot = "Prior research $it") } +
+                        chat.copy(titleSnapshot = "Research summary"),
+            )
+
+        assertEquals(
+            listOf("Research summary") + (1..5).map { "Prior research $it" },
+            source.candidates("research").map { it.target.title },
+        )
+    }
+
+    @Test
+    fun emptyQuerySharesSixSlotsAndFillsAnyUnusedSlotsInEitherDirection() {
+        val projects = (1..7).map { project.copy(nameSnapshot = "Project $it") }
+        val chats = (1..7).map { chat.copy(titleSnapshot = "Chat $it") }
+
+        for (fewerMatches in 0..3) {
+            val sparseProjects = ComposerMentionSource(projects.take(fewerMatches), chats)
+            assertEquals(
+                "$fewerMatches available Projects",
+                projects.take(fewerMatches) + chats.take(6 - fewerMatches),
+                sparseProjects.candidates("").map { it.target },
+            )
+            val sparseChats = ComposerMentionSource(projects, chats.take(fewerMatches))
+            assertEquals(
+                "$fewerMatches available Chats",
+                projects.take(6 - fewerMatches) + chats.take(fewerMatches),
+                sparseChats.candidates("").map { it.target },
+            )
+        }
+    }
+
+    @Test
     fun emptyQueryListsLoadedProjectsAndVisibleTitledChats() {
         val confirmed =
             ConfirmedChat(
