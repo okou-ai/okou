@@ -2849,7 +2849,9 @@ function logComputerUseCompletionSanitization(
   if (!row || nulCharacterCount === 0) {
     return;
   }
-  L.warn("Replaced NUL characters in computer-use completion", {
+  const level =
+    row.status === "succeeded" && keyCollisionCount === 0 ? "info" : "warn";
+  L[level]("Replaced NUL characters in computer-use completion", {
     commandId: row.id,
     kind: row.kind,
     status: row.status,
