@@ -1,5 +1,6 @@
+// @vitest-environment-options {"url":"https://app.okou.ai"}
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import type { PresentationInspection } from "@okouai/api-contracts/contracts/presentation-inspection";
@@ -28,6 +29,9 @@ import {
 import { mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
+beforeEach(() => {
+  context.mocks.posthog();
+});
 const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 const { installRunChat } = createChatRunFixtures(context);
 const firstRunId = "fb2e1767-b285-4019-9a5b-a24d88d78c5a";
@@ -111,28 +115,33 @@ test.each([
     notes: true,
     animations: false,
     expected: [labels[1], labels[2]],
+    expectedActions: ["animation", "video"],
   },
   {
     name: "element animations",
     notes: false,
     animations: true,
     expected: [labels[0], labels[2]],
+    expectedActions: ["notes", "video"],
   },
   {
     name: "notes and element animations",
     notes: true,
     animations: true,
     expected: [labels[2]],
+    expectedActions: ["video"],
   },
   {
     name: "neither notes nor element animations",
     notes: false,
     animations: false,
     expected: [...labels],
+    expectedActions: ["notes", "animation", "video"],
   },
 ])(
   "offers only the remaining actions for a PPTX with $name",
-  async ({ notes, animations, expected }) => {
+  async ({ notes, animations, expected, expectedActions }) => {
+    const analytics = context.mocks.posthog();
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: true,
     });
@@ -167,10 +176,40 @@ test.each([
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
       expected[0]!,
     );
+    expect(
+      analytics.events
+        .filter((event) => {
+          return (
+            event.name === "chat_recommended_followups_shown" &&
+            event.properties?.followup_layout === "presentation-actions"
+          );
+        })
+        .map((event) => {
+          return event.properties?.presentation_actions;
+        }),
+    ).toStrictEqual([expectedActions]);
+    expect(
+      analytics.events
+        .filter((event) => {
+          return event.name === "chat_recommended_followup_selected";
+        })
+        .map((event) => {
+          return event.properties;
+        }),
+    ).toStrictEqual([
+      expect.objectContaining({
+        assistant_message_id: "reply",
+        followup_layout: "presentation-actions",
+        followup_index: 0,
+        followup_count: expectedActions.length,
+        presentation_action: expectedActions[0],
+      }),
+    ]);
   },
 );
 
 test("shows only the resolved actions after inspection", async () => {
+  const analytics = context.mocks.posthog();
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,
   });
@@ -202,6 +241,14 @@ test("shows only the resolved actions after inspection", async () => {
     '[aria-hidden="true"]',
   );
   expect(reserved?.textContent).toBe(labels.join(""));
+  expect(
+    analytics.events.filter((event) => {
+      return (
+        event.name === "chat_recommended_followups_shown" &&
+        event.properties?.followup_layout === "presentation-actions"
+      );
+    }),
+  ).toStrictEqual([]);
 
   inspection.resolve();
   const footer = await screen.findByRole("group", { name: "Keep going" });
@@ -212,6 +259,18 @@ test("shows only the resolved actions after inspection", async () => {
   ).toStrictEqual([labels[2]]);
   // The reservation stays mounted, so the row keeps the height it opened with.
   expect(reserved).toBeInTheDocument();
+  expect(
+    analytics.events
+      .filter((event) => {
+        return (
+          event.name === "chat_recommended_followups_shown" &&
+          event.properties?.followup_layout === "presentation-actions"
+        );
+      })
+      .map((event) => {
+        return event.properties?.presentation_actions;
+      }),
+  ).toStrictEqual([["video"]]);
 });
 
 test("keeps advisory requests editable when the inspection read fails", async () => {
@@ -274,6 +333,7 @@ test("retains actions needed by any of the delivered PPTX files", async () => {
 });
 
 test("inserts editable plain requests without submitting or replacing an existing draft", async () => {
+  const analytics = context.mocks.posthog();
   const footer = await openPresentation();
   const composer = screen.getByRole("textbox", { name: "Message" });
   for (const label of labels) {
@@ -290,6 +350,35 @@ test("inserts editable plain requests without submitting or replacing an existin
   expect(composer).toHaveTextContent(labels[0]);
   expect(screen.getAllByText("Make a presentation.")).toHaveLength(1);
   expect(footer).toBeInTheDocument();
+  expect(
+    analytics.events
+      .filter((event) => {
+        return event.name === "chat_recommended_followup_selected";
+      })
+      .map((event) => {
+        return event.properties?.presentation_action;
+      }),
+  ).toStrictEqual([
+    "notes",
+    "notes",
+    "animation",
+    "animation",
+    "video",
+    "video",
+    "notes",
+  ]);
+  expect(
+    analytics.events
+      .filter((event) => {
+        return (
+          event.name === "chat_recommended_followups_shown" &&
+          event.properties?.followup_layout === "presentation-actions"
+        );
+      })
+      .map((event) => {
+        return event.properties?.presentation_actions;
+      }),
+  ).toStrictEqual([["notes", "animation", "video"]]);
 });
 
 test("hides suggestions on an unacknowledged user message and offers them for the next PPTX reply", async () => {
