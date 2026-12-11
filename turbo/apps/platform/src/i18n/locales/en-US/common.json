@@ -2299,6 +2299,8 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} bounced",
+        "bouncedCount_other": "{{count}} bounced",
         "collapseAll": "Collapse all",
         "collapseEmail": "Collapse {{subject}}",
         "discard": "Discard",
@@ -2334,6 +2336,20 @@
         "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
       },
       "bcc": "bcc",
+      "bounceAll_one": "{{count}} recipient bounced",
+      "bounceAll_other": "All {{count}} recipients bounced",
+      "bounceMore_one": "{{count}} more bounced address",
+      "bounceMore_other": "{{count}} more bounced addresses",
+      "bounceReason": {
+        "address_not_found": "Address not found",
+        "domain_not_found": "Domain not found",
+        "mailbox_full": "Mailbox full",
+        "rejected": "Rejected by the recipient's server",
+        "sending_limit": "Sending limit reached",
+        "undeliverable": "Couldn't be delivered"
+      },
+      "bounceShowAddresses": "Show addresses",
+      "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
       "deleted": "This draft was deleted.",

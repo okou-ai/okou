@@ -2336,6 +2336,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} non remis",
+        "bouncedCount_many": "{{count}} non remis",
+        "bouncedCount_other": "{{count}} non remis",
         "collapseAll": "Tout réduire",
         "collapseEmail": "Réduire {{subject}}",
         "discard": "Supprimer",
@@ -2379,6 +2382,22 @@
         "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
       },
       "bcc": "bcc",
+      "bounceAll_one": "Non remis à {{count}} destinataire",
+      "bounceAll_many": "Non remis aux {{count}} destinataires",
+      "bounceAll_other": "Non remis aux {{count}} destinataires",
+      "bounceMore_one": "{{count}} autre adresse non remise",
+      "bounceMore_many": "{{count}} autres adresses non remises",
+      "bounceMore_other": "{{count}} autres adresses non remises",
+      "bounceReason": {
+        "address_not_found": "Adresse introuvable",
+        "domain_not_found": "Domaine introuvable",
+        "mailbox_full": "Boîte de réception pleine",
+        "rejected": "Refusé par le serveur du destinataire",
+        "sending_limit": "Limite d'envoi atteinte",
+        "undeliverable": "Impossible à remettre"
+      },
+      "bounceShowAddresses": "Afficher les adresses",
+      "bounceShowLess": "Afficher moins",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
       "deleted": "Ce brouillon a été supprimé.",

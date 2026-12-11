@@ -2290,6 +2290,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
         "collapseEmail": "收合 {{subject}}",
         "discard": "捨棄",
@@ -2317,6 +2318,18 @@
         "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
       },
       "bcc": "密送",
+      "bounceAll_other": "全部 {{count}} 位收件人退信",
+      "bounceMore_other": "另外 {{count}} 個地址退信",
+      "bounceReason": {
+        "address_not_found": "地址不存在",
+        "domain_not_found": "網域不存在",
+        "mailbox_full": "對方信箱已滿",
+        "rejected": "被對方伺服器拒收",
+        "sending_limit": "已達傳送上限",
+        "undeliverable": "無法投遞"
+      },
+      "bounceShowAddresses": "查看地址",
+      "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",
       "deleted": "這封草稿已刪除。",

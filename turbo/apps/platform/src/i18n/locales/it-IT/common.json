@@ -2336,6 +2336,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} respinta",
+        "bouncedCount_many": "{{count}} respinte",
+        "bouncedCount_other": "{{count}} respinte",
         "collapseAll": "Comprimi tutto",
         "collapseEmail": "Comprimi {{subject}}",
         "discard": "Elimina",
@@ -2379,6 +2382,22 @@
         "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
       },
       "bcc": "bcc",
+      "bounceAll_one": "Respinta per {{count}} destinatario",
+      "bounceAll_many": "Respinta per tutti i {{count}} destinatari",
+      "bounceAll_other": "Respinta per tutti i {{count}} destinatari",
+      "bounceMore_one": "{{count}} altro indirizzo respinto",
+      "bounceMore_many": "{{count}} altri indirizzi respinti",
+      "bounceMore_other": "{{count}} altri indirizzi respinti",
+      "bounceReason": {
+        "address_not_found": "Indirizzo non trovato",
+        "domain_not_found": "Dominio non trovato",
+        "mailbox_full": "Casella di posta piena",
+        "rejected": "Rifiutato dal server del destinatario",
+        "sending_limit": "Limite di invio raggiunto",
+        "undeliverable": "Impossibile consegnare"
+      },
+      "bounceShowAddresses": "Mostra indirizzi",
+      "bounceShowLess": "Mostra meno",
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",
       "deleted": "Questa bozza è stata eliminata.",

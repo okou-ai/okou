@@ -50,6 +50,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
+  MailBounceNotice,
   MailDraftDetails,
   STANDALONE_ACTION_CLASS_NAME,
 } from "./mail-draft-panel.tsx";
@@ -509,19 +510,20 @@ function MailDraftBatchEmailStatus({
       <MailDraftStatusBadge
         key={label}
         status={tone}
-        className="inline-flex max-w-full items-center gap-1 motion-safe:animate-mail-batch-status-in"
+        title={label}
+        className="motion-safe:animate-mail-batch-status-in"
+        icon={
+          busy ? (
+            <Loader2
+              aria-hidden="true"
+              className="shrink-0 motion-safe:animate-spin"
+            />
+          ) : queuedBadge ? (
+            <Clock aria-hidden="true" className="shrink-0" />
+          ) : null
+        }
       >
-        {busy ? (
-          <Loader2
-            aria-hidden="true"
-            className="size-3 shrink-0 motion-safe:animate-spin"
-          />
-        ) : queuedBadge ? (
-          <Clock aria-hidden="true" className="size-3 shrink-0" />
-        ) : null}
-        <span className="truncate" title={label}>
-          {label}
-        </span>
+        {label}
       </MailDraftStatusBadge>
     </span>
   );
@@ -814,6 +816,7 @@ function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
       {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
         <BatchRecipientLines draft={draft} />
       ) : null}
+      <MailBounceNotice draft={draft} className="mt-1" />
     </div>
   );
 }

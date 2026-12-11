@@ -2336,6 +2336,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} devuelto",
+        "bouncedCount_many": "{{count}} devueltos",
+        "bouncedCount_other": "{{count}} devueltos",
         "collapseAll": "Contraer todo",
         "collapseEmail": "Contraer {{subject}}",
         "discard": "Descartar",
@@ -2379,6 +2382,22 @@
         "unknownDescription": "Comprueba el estado en el proveedor antes de volver a intentarlo. Este correo no se reenviará automáticamente."
       },
       "bcc": "BCC",
+      "bounceAll_one": "Devuelto para {{count}} destinatario",
+      "bounceAll_many": "Devuelto para los {{count}} destinatarios",
+      "bounceAll_other": "Devuelto para los {{count}} destinatarios",
+      "bounceMore_one": "{{count}} dirección devuelta más",
+      "bounceMore_many": "{{count}} direcciones devueltas más",
+      "bounceMore_other": "{{count}} direcciones devueltas más",
+      "bounceReason": {
+        "address_not_found": "Dirección no encontrada",
+        "domain_not_found": "Dominio no encontrado",
+        "mailbox_full": "Buzón lleno",
+        "rejected": "Rechazado por el servidor del destinatario",
+        "sending_limit": "Límite de envío alcanzado",
+        "undeliverable": "No se pudo entregar"
+      },
+      "bounceShowAddresses": "Ver direcciones",
+      "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Cerrar detalles del correo",
       "deleted": "Este borrador fue eliminado.",
