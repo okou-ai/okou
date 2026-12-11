@@ -23,7 +23,6 @@ pub(super) struct Authority {
 pub(super) struct Credential {
     pub(super) created_at: chrono::DateTime<chrono::Utc>,
     pub(super) device_policy: bool,
-    pub(super) access_event_id: Option<uuid::Uuid>,
     pub(super) host: String,
     pub(super) port: u16,
     pub(super) username: String,
@@ -81,7 +80,6 @@ impl From<ResolveResponseResolvedAccessAuthentication> for CredentialAuth {
 pub(super) struct PreparedCredential {
     pub(super) created_at: chrono::DateTime<chrono::Utc>,
     pub(super) device_policy: bool,
-    pub(super) access_event_id: Option<uuid::Uuid>,
     pub(super) host: String,
     pub(super) port: u16,
     pub(super) username: String,
@@ -102,10 +100,6 @@ pub(super) struct Trust {
 }
 
 impl Authority {
-    pub(super) async fn audit(&self, operation: crate::audit::Operation) {
-        crate::audit::report(&self.http, &self.token, &self.identity, operation).await;
-    }
-
     pub(super) async fn observe(
         &self,
         run: RunId,
@@ -165,15 +159,7 @@ impl Authority {
         &self,
         route: api_contracts::ResolvedRoute,
         body: &impl Serialize,
-    ) -> Result<
-        (
-            T,
-            Option<chrono::DateTime<chrono::Utc>>,
-            bool,
-            Option<uuid::Uuid>,
-        ),
-        FailureReason,
-    > {
+    ) -> Result<(T, Option<chrono::DateTime<chrono::Utc>>, bool), FailureReason> {
         crate::authority_request::call(
             &self.http,
             &self.transport,
@@ -198,7 +184,7 @@ impl Authority {
                 heartbeat_generation: self.identity.heartbeat_generation() as i64,
             },
         };
-        let (response, created_at, device_policy, access_event_id) = self
+        let (response, created_at, device_policy) = self
             .call::<ResolveResponse>(
                 routes::resolve::route(routes::resolve::Params {
                     run_id: &run.to_string(),
@@ -330,7 +316,6 @@ impl Authority {
         Ok(Credential {
             created_at,
             device_policy,
-            access_event_id,
             host,
             port,
             username,
@@ -357,7 +342,7 @@ impl Authority {
             expected_created_at: created_at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
             expected_generation: generation,
         };
-        let (response, _, _, _) = self
+        let (response, _, _) = self
             .call::<CheckResponse>(
                 routes::check::route(routes::check::Params {
                     run_id: &run.to_string(),

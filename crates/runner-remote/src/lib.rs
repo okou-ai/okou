@@ -1,6 +1,5 @@
 //! Assignment-bound guest RPC, Browser, remote usage, SSH, Tailscale, and VNC services.
 
-mod audit;
 mod authority_invalidation;
 mod authority_request;
 mod authority_response;

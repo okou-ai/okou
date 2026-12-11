@@ -629,8 +629,6 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerRemoteAuditContract as OriginalRunnerRemoteAuditContract } from "../contracts/runner-remote-audit";
-import { runnerRemoteAuditContract } from "./runner-remote-audit";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
 import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
@@ -1305,7 +1303,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerRemoteAuditContract, OriginalRunnerRemoteAuditContract],
   [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],

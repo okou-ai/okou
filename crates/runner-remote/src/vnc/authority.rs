@@ -437,10 +437,6 @@ mod apple_srp_tests;
 mod apple_rsa_srp_tests;
 
 impl Authority {
-    pub(super) async fn audit(&self, operation: crate::audit::Operation) {
-        crate::audit::report(&self.http, &self.token, &self.identity, operation).await;
-    }
-
     pub(super) async fn observe(
         &self,
         run: RunId,
@@ -561,15 +557,7 @@ impl Authority {
         &self,
         route: api_contracts::ResolvedRoute,
         body: &impl Serialize,
-    ) -> Result<
-        (
-            T,
-            Option<chrono::DateTime<chrono::Utc>>,
-            bool,
-            Option<uuid::Uuid>,
-        ),
-        Failure,
-    > {
+    ) -> Result<(T, Option<chrono::DateTime<chrono::Utc>>, bool), Failure> {
         crate::authority_request::call(
             &self.http,
             &self.transport,
@@ -593,7 +581,7 @@ impl Authority {
             tokio::time::Instant,
         )>,
         diagnostic_identity: &mut crate::diagnostics::Identity,
-    ) -> Result<(Credential, bool, Option<uuid::Uuid>), Failure> {
+    ) -> Result<(Credential, bool), Failure> {
         let mut supported_profiles = vec![
             ResolveRequestSupportedProfile {
                 auth_method: ResolveRequestSupportedProfileAuthMethod::None,
@@ -708,7 +696,7 @@ impl Authority {
             },
             supported_profiles,
         };
-        let (mut response, mut created_at, mut device_policy, mut access_event_id) = self
+        let (mut response, mut created_at, mut device_policy) = self
             .call::<ResolveResponse>(
                 routes::resolve::route(routes::resolve::Params {
                     run_id: &run.to_string(),
@@ -731,7 +719,7 @@ impl Authority {
             request
                 .supported_profiles
                 .extend(super::kerberos::profiles(supports_ssh));
-            (response, created_at, device_policy, access_event_id) = self
+            (response, created_at, device_policy) = self
                 .call::<ResolveResponse>(
                     routes::resolve::route(routes::resolve::Params {
                         run_id: &run.to_string(),
@@ -784,7 +772,7 @@ impl Authority {
                         security,
                         supports_ssh,
                     )
-                    .map(|credential| (credential, device_policy, access_event_id));
+                    .map(|credential| (credential, device_policy));
                 }
                 ResolveResponse::ResolvedRsaAes {
                     host,
@@ -804,7 +792,7 @@ impl Authority {
                         security,
                         supports_ssh,
                     )
-                    .map(|credential| (credential, device_policy, access_event_id));
+                    .map(|credential| (credential, device_policy));
                 }
                 apple @ (ResolveResponse::ResolvedAppleVncPassword { .. }
                 | ResolveResponse::ResolvedAppleDh { .. }
@@ -815,7 +803,7 @@ impl Authority {
                         apple,
                         supports_ssh,
                     )
-                    .map(|credential| (credential, device_policy, access_event_id));
+                    .map(|credential| (credential, device_policy));
                 }
                 ResolveResponse::ResolvedTransport {
                     host,
@@ -955,7 +943,6 @@ impl Authority {
                 },
             },
             device_policy,
-            access_event_id,
         ))
     }
 
@@ -1028,7 +1015,7 @@ impl Authority {
                 },
             ),
         };
-        let (response, created_at, _, _) = self
+        let (response, created_at, _) = self
             .call::<CheckResponse>(
                 routes::check::route(routes::check::Params {
                     run_id: &run.to_string(),

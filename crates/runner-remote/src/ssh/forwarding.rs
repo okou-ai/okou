@@ -268,7 +268,6 @@ impl Run {
             };
             attempt.generation = Some(generation);
             attempt.created_at = Some(credential.created_at);
-            attempt.access_event_id = credential.access_event_id;
             if generation != expected_generation {
                 return Err(FailureReason::ConfigurationChanged);
             }
@@ -375,21 +374,8 @@ impl Run {
         };
         let authority = Arc::clone(&self.runtime.authority);
         let run = self.sessions.run;
-        let access_event_id = attempt.access_event_id;
         self.sessions.tasks.spawn(async move {
             let _permit = permit;
-            authority
-                .audit(crate::audit::Operation {
-                    run,
-                    connection,
-                    kind: "ssh",
-                    operation: "ssh.forwarding",
-                    session: None,
-                    access_event_id,
-                    success: failure.is_none(),
-                    exit_code: None,
-                })
-                .await;
             authority.observe(run, connection, observation).await;
         });
     }
