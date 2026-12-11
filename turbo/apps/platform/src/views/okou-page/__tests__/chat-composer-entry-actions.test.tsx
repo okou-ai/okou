@@ -431,6 +431,7 @@ test("The add menu opens each home capability and restores its own trigger only 
     }),
   ).toStrictEqual([
     "Attach",
+    "Upload from Google Drive",
     "Project",
     "Find people",
     "Research",
