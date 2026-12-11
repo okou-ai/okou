@@ -272,7 +272,7 @@ internal constructor(
                     if (batchEntries.value[id] == latest) {
                         acceptBatch(id, batch)
                     } else {
-                        // A member status changed while this batch read was in flight.
+                        // A member changed while this batch read was in flight.
                         pendingBatches.add(id)
                     }
                 } catch (error: ApiFailure) {
@@ -312,11 +312,22 @@ internal constructor(
         var reconciled = false
         val drafts =
             batch.drafts.map { member ->
-                val known = mutable.value[member.mailDraftId]?.draft?.status
-                val stored = member.draftStatus
-                if (known != null && known.isTerminal && stored != null && !stored.isTerminal) {
+                val known = mutable.value[member.mailDraftId]?.draft
+                val knownStatus = known?.status
+                val status =
+                    if (knownStatus?.isTerminal == true && member.status?.isTerminal == false)
+                        MailDraftBatchDraftsItemStatus.valueOf(knownStatus.name)
+                    else member.status
+                val bounced =
+                    if (
+                        status == MailDraftBatchDraftsItemStatus.SENT &&
+                            !known?.bounces.isNullOrEmpty()
+                    )
+                        true
+                    else member.bounced
+                if (status != member.status || bounced != member.bounced) {
                     reconciled = true
-                    member.copy(status = MailDraftBatchDraftsItemStatus.valueOf(known.name))
+                    member.copy(status = status, bounced = bounced)
                 } else {
                     member
                 }
@@ -327,8 +338,8 @@ internal constructor(
         accepted.commonProvider?.let(::readProviderMark)
         for (member in accepted.drafts) {
             val status = member.draftStatus ?: continue
-            val entry = mutable.value[member.mailDraftId] ?: continue
-            if (entry.draft != null && entry.draft.status != status) {
+            val draft = mutable.value[member.mailDraftId]?.draft ?: continue
+            if (draft.status != status || member.bounced == true && draft.bounces.isNullOrEmpty()) {
                 refresh(member.mailDraftId)
             }
         }
@@ -410,7 +421,7 @@ internal constructor(
         } else if (survivingOutlookDraft) {
             unconfirmedWrites.remove(id)
         }
-        syncBatchMember(id, draft.status)
+        syncBatchMember(id, draft)
         val existing = mutable.value[id]
         val error =
             if (survivingOutlookDraft && !draft.needsReconnect) Error.WriteRejected
@@ -426,22 +437,24 @@ internal constructor(
         readProviderMark(draft.provider)
     }
 
-    private fun syncBatchMember(id: String, status: MailDraftStatus) {
-        val target = MailDraftBatchDraftsItemStatus.valueOf(status.name)
+    private fun syncBatchMember(id: String, draft: MailDraft) {
+        val target = MailDraftBatchDraftsItemStatus.valueOf(draft.status.name)
+        val hasBounce = !draft.bounces.isNullOrEmpty()
         batchEntries.value =
             batchEntries.value.mapValues { (_, entry) ->
                 val batch = entry.batch ?: return@mapValues entry
                 var changed = false
                 val drafts =
                     batch.drafts.map { item ->
-                        if (
-                            item.mailDraftId == id &&
-                                item.status != null &&
-                                item.status != target &&
-                                (!item.status.isTerminal || target.isTerminal)
-                        ) {
+                        val stored = item.status
+                        if (item.mailDraftId != id || stored == null) return@map item
+                        val status = if (!stored.isTerminal || target.isTerminal) target else stored
+                        val bounced =
+                            if (status == MailDraftBatchDraftsItemStatus.SENT && hasBounce) true
+                            else item.bounced
+                        if (status != stored || bounced != item.bounced) {
                             changed = true
-                            item.copy(status = target)
+                            item.copy(status = status, bounced = bounced)
                         } else {
                             item
                         }

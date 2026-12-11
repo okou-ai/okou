@@ -1171,6 +1171,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
             reconnectConnectionId: true,
             status: true,
             detailAvailable: true,
+            bounces: true,
             attachments: true,
             gmailDraftId: true,
             gmailThreadId: true,

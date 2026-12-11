@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">In coda per l’invio. Lo stato si aggiornerà automaticamente una volta inviata.</string>
     <string name="mail_review_sending">Invio in corso…</string>
     <string name="mail_review_sent">Inviata</string>
+    <string name="mail_review_bounced">Respinto</string>
     <string name="mail_review_deleted">Eliminata</string>
     <string name="mail_review_unavailable">Bozza non disponibile</string>
     <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>

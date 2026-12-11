@@ -1048,6 +1048,16 @@ first-read delay. Keep known information during a refresh. A deleted or
 unavailable single card stays visible without an open action or trailing
 chevron. Summarize To recipients, or Cc and Bcc when To is empty.
 
+Show `Bounced` when delivery failed for at least one recipient of a sent
+email. Use the existing status text with the Material 3 `Error` color for
+`Bounced` on a single-email card, in its detail panel, and on the affected
+batch row. A one-email batch whose member bounced shows its email count and
+`Bounced` in place of sent progress. A multi-email batch keeps its sent
+progress and adds `Bounced` beside it, wrapping onto a new line when needed.
+Count every sent email in that progress, including bounced emails. When
+opened from a bounced batch row, show `Bounced` while the email details load.
+Keep sent email details read-only and offer the provider link when available.
+
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with a sent count and
 individual statuses. Open and act on one draft at a time. Multi-select and
@@ -1124,6 +1134,17 @@ the user to try again later. Wait for an eligible action or a fresh
 invalidation before requesting the draft again. Show one failure message
 when a read fails. Resume reads on review entry, foreground return, or a
 matching realtime change, following the [shared read rules](../shared/state-and-feedback.md#automatic-retries).
+
+**Bounce acceptance scenarios**
+
+- A sent Gmail or Outlook email receives a delivery failure while its card and
+  detail panel are open. The status changes from `Sent` to `Bounced` after the
+  realtime update. The provider link remains available where supported.
+- With a one-email batch visible, its only sent member bounces. The card
+  switches from sent progress to `Bounced`.
+- With a multi-email batch open, one sent email bounces. The card shows both
+  sent progress and `Bounced`. The affected row and its detail show
+  `Bounced` while another sent row still shows `Sent`.
 
 ### Remote device access
 

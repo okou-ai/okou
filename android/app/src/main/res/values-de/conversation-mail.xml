@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">In der Versandwarteschlange. Der Status wird nach dem Versand automatisch aktualisiert.</string>
     <string name="mail_review_sending">Wird gesendet…</string>
     <string name="mail_review_sent">Gesendet</string>
+    <string name="mail_review_bounced">Unzustellbar</string>
     <string name="mail_review_deleted">Gelöscht</string>
     <string name="mail_review_unavailable">E-Mail-Entwurf nicht verfügbar</string>
     <string name="mail_review_read_failed">Dieser Entwurf konnte nicht geladen werden.</string>

@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">送信キューに追加されました。送信されると状態が自動的に更新されます。</string>
     <string name="mail_review_sending">送信中…</string>
     <string name="mail_review_sent">送信済み</string>
+    <string name="mail_review_bounced">配信失敗</string>
     <string name="mail_review_deleted">削除済み</string>
     <string name="mail_review_unavailable">メールの下書きを利用できません</string>
     <string name="mail_review_read_failed">この下書きを読み込めませんでした。</string>

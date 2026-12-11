@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">발송 대기열에 추가되었습니다. 전송되면 상태가 자동으로 업데이트됩니다.</string>
     <string name="mail_review_sending">보내는 중…</string>
     <string name="mail_review_sent">보냄</string>
+    <string name="mail_review_bounced">반송됨</string>
     <string name="mail_review_deleted">삭제됨</string>
     <string name="mail_review_unavailable">이메일 초안을 사용할 수 없음</string>
     <string name="mail_review_read_failed">이 초안을 불러오지 못했습니다.</string>

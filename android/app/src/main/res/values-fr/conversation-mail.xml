@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">En file d’attente pour envoi prochain. Le statut se mettra à jour automatiquement une fois envoyé.</string>
     <string name="mail_review_sending">Envoi en cours…</string>
     <string name="mail_review_sent">Envoyé</string>
+    <string name="mail_review_bounced">Non remis</string>
     <string name="mail_review_deleted">Supprimé</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>

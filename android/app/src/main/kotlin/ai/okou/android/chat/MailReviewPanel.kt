@@ -246,17 +246,34 @@ internal fun MailReviewCard(
                 ConversationResourceCardTitle(title)
                 if (batch != null) {
                     val count = batch.drafts.size
-                    val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
+                    val bounced = batch.drafts.any { it.bounced == true }
                     Text(
                         pluralStringResource(R.plurals.mail_review_email_count, count, count),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
-                    Text(
-                        pluralStringResource(R.plurals.mail_review_progress, sent, sent, count),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!bounced || count > 1) {
+                            val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
+                            Text(
+                                pluralStringResource(
+                                    R.plurals.mail_review_progress,
+                                    sent,
+                                    sent,
+                                    count,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        if (bounced) {
+                            Text(
+                                stringResource(R.string.mail_review_bounced),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+                    }
                 } else if (batchLink != null) {
                     Text(
                         stringResource(R.string.chat_list_first_load_failed),
@@ -272,7 +289,7 @@ internal fun MailReviewCard(
                         stringResource(status),
                         style = MaterialTheme.typography.bodySmall,
                         color =
-                            if (status == R.string.mail_review_reconnect_required) colors.error
+                            if (mailDraftStatusIsError(status)) colors.error
                             else colors.onSurfaceVariant,
                     )
                 }
@@ -506,7 +523,7 @@ internal fun MailReviewPanel(
                             leading = {},
                             supportingText = stringResource(rowStatus),
                             supportingTextColor =
-                                if (rowStatus == R.string.mail_review_reconnect_required)
+                                if (mailDraftStatusIsError(rowStatus))
                                     MaterialTheme.colorScheme.error
                                 else Color.Unspecified,
                             modifier =
@@ -627,7 +644,7 @@ private fun MailDraftDetails(
     val unavailable = entry?.unavailable == true
     if (draft != null || unavailable || member != null) {
         val status = mailDraftStatusLabel(entry, member)
-        MailReviewNotice(status, isError = status == R.string.mail_review_reconnect_required)
+        MailReviewNotice(status, isError = mailDraftStatusIsError(status))
     }
     val problem = entry?.error
     val error =
@@ -731,6 +748,9 @@ private fun mailDraftStatusLabel(entry: Entry?, member: MailDraftBatchDraftsItem
         entry?.writing == MailDraftModel.Write.Delete -> R.string.mail_review_deleting
         status == null ->
             if (entry == null) R.string.mail_review_loading else R.string.mail_review_read_failed
+        status == MailDraftStatus.SENT &&
+            (member?.bounced == true || !draft?.bounces.isNullOrEmpty()) ->
+            R.string.mail_review_bounced
         member.needsReconnect(draft) -> R.string.mail_review_reconnect_required
         else ->
             when (status) {
@@ -742,6 +762,9 @@ private fun mailDraftStatusLabel(entry: Entry?, member: MailDraftBatchDraftsItem
             }
     }
 }
+
+private fun mailDraftStatusIsError(@StringRes label: Int): Boolean =
+    label == R.string.mail_review_bounced || label == R.string.mail_review_reconnect_required
 
 @Composable
 private fun MailReviewNotice(@StringRes label: Int, isError: Boolean = false) {
