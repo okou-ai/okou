@@ -90,7 +90,7 @@ test("The composer retains its chat model label in Image mode when the switch is
   );
 });
 
-test("The composer lists available image models with descriptions by vendor priority", async () => {
+test.each([undefined, false, true])("Image descriptions: %s", async (show) => {
   const expectedOptions = [
     ["GPT Image 2 $$$", "Text and image layouts"],
     ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
@@ -113,7 +113,14 @@ test("The composer lists available image models with descriptions by vendor prio
     selectedExpandedImageModel: "bytedance-seed/seedream-5-5",
     updatedAt: "2026-12-04T07:00:00.000Z",
   });
-  await openHome();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerImageModelPicker]: true,
+      [FeatureSwitchKey.ImageModelDescriptions]: show,
+    },
+  });
   click(await findFastControl("button", "Image"));
   const picker = await imageModelPicker();
   await waitFor(() => {
@@ -125,8 +132,10 @@ test("The composer lists available image models with descriptions by vendor prio
   expect(options).toHaveLength(expectedOptions.length);
   for (const [index, [name, description]] of expectedOptions.entries()) {
     expect(options[index]).toHaveAccessibleName(name);
-    expect(options[index]).toHaveAccessibleDescription(description);
-    expect(options[index]).toHaveTextContent(description);
+    expect(options[index]).toHaveAccessibleDescription(show ? description : "");
+    expect(within(options[index]).queryAllByText(description)).toHaveLength(
+      show ? 1 : 0,
+    );
   }
 });
 

@@ -3,6 +3,7 @@ import {
   IMAGE_MODEL_PRICE_TIER,
   isImageModelRestrictedForPlan,
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
@@ -25,9 +26,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
 import type { ImageModelUpgradeDialogSignals } from "../../../signals/okou-page/image-model-picker.ts";
 import {
@@ -227,6 +229,10 @@ export function ImageModelPicker({
   };
 }) {
   const descriptions = useImageModelDescriptions();
+  const showDescriptions =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ImageModelDescriptions
+    ] ?? false;
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
@@ -308,7 +314,7 @@ export function ImageModelPicker({
                 key={value}
                 model={value}
                 label={modelLabel}
-                description={descriptions[value]}
+                description={showDescriptions ? descriptions[value] : undefined}
                 restricted={isRestricted(value)}
               />
             );
