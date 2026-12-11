@@ -206,6 +206,34 @@ describe("member audit history", () => {
       ]),
     );
     expect(JSON.stringify(result.body)).not.toContain(secret);
+    const grants = await accept(
+      history().list({
+        headers,
+        query: {
+          action: "permission.changed",
+          q: UNKNOWN_PERMISSION_GRANT,
+          limit: 1,
+        },
+      }),
+      [200],
+    );
+    expect(grants.body.events).toStrictEqual([
+      expect.objectContaining({
+        action: "permission.changed",
+        connectorSlug: "openai",
+        details: {
+          permissions: [
+            {
+              permission: UNKNOWN_PERMISSION_GRANT,
+              action: "allow",
+              expiresAt: "2026-12-10T09:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    ]);
+    expect(grants.body.nextCursor).toBeNull();
+
     const first = await accept(
       history().list({ headers, query: { connectorSlug: "openai", limit: 1 } }),
       [200],

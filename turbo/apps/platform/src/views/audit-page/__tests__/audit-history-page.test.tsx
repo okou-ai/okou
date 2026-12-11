@@ -21,43 +21,6 @@ import { createDeferredPromise } from "../../../signals/utils.ts";
 
 const context = testContext();
 
-function setDesktopViewport(matches: boolean, signal: AbortSignal): void {
-  const original = window.matchMedia.bind(window);
-  window.matchMedia = ((query: string): MediaQueryList => {
-    const base = original(query);
-    if (query === "(min-width: 1024px)") {
-      return {
-        ...base,
-        matches,
-        media: query,
-        addEventListener: () => {
-          return undefined;
-        },
-        removeEventListener: () => {
-          return undefined;
-        },
-        addListener: () => {
-          return undefined;
-        },
-        removeListener: () => {
-          return undefined;
-        },
-        dispatchEvent: () => {
-          return false;
-        },
-      };
-    }
-    return base;
-  }) as typeof window.matchMedia;
-  signal.addEventListener(
-    "abort",
-    () => {
-      window.matchMedia = original;
-    },
-    { once: true },
-  );
-}
-
 function controlLabel(element: HTMLElement): string {
   return (
     element.getAttribute("aria-label") ??
@@ -98,7 +61,6 @@ const AUDIT_ENABLED = Object.freeze({
 
 const THREAD_DEPLOY = "10000000-0000-4000-8000-000000000001";
 const THREAD_MEETINGS = "10000000-0000-4000-8000-000000000002";
-const RUN_DEPLOY = "20000000-0000-4000-8000-000000008c9e";
 const DEVICE_MAC = "30000000-0000-4000-8000-000000000011";
 const DEVICE_BUILD = "30000000-0000-4000-8000-000000000012";
 const CONN_SSH = "40000000-0000-4000-8000-000000000021";
@@ -110,9 +72,9 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
   {
     id: "0196d2e4-89b2-7000-8123-4a5a0a90d337",
     type: "remote_device",
-    action: "operation.completed",
+    action: "connection.access_changed",
     outcome: "success",
-    actorType: "agent",
+    actorType: "user",
     actorUserId: "user_1",
     connectorSlug: null,
     customConnectorId: null,
@@ -124,19 +86,19 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     connectionKind: "ssh",
     threadId: THREAD_DEPLOY,
     threadTitle: "Review deployment",
-    runId: RUN_DEPLOY,
+    runId: null,
     sessionId: "sess_9911223344",
     requestId: null,
-    source: "runner.remote",
-    details: { operation: "ssh.exec", exitCode: 0, displayName: "Yuma Mac" },
+    source: "api.remote_devices",
+    details: { allowed: true, displayName: "Yuma Mac" },
     occurredAt: "2026-12-09T10:08:12.000Z",
   },
   {
     id: "0196d2e4-89b2-7000-8123-4a5a0a90d336",
     type: "connector",
-    action: "request.completed",
-    outcome: "denied",
-    actorType: "agent",
+    action: "permission.changed",
+    outcome: "success",
+    actorType: "user",
     actorUserId: "user_1",
     connectorSlug: "github",
     customConnectorId: null,
@@ -148,17 +110,15 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     connectionKind: null,
     threadId: THREAD_DEPLOY,
     threadTitle: "Review deployment",
-    runId: RUN_DEPLOY,
+    runId: null,
     sessionId: null,
     requestId: null,
-    source: "runner.network",
+    source: "api.connector_permissions",
     details: {
       displayName: "Work account",
-      method: "POST",
-      host: "api.github.com",
-      permission: "repos.write",
-      status: 403,
-      reason: "policy_or_credential_blocked",
+      permissions: [
+        { permission: "repos.write", action: "allow", expiresAt: null },
+      ],
     },
     occurredAt: "2026-12-09T10:07:58.000Z",
   },
@@ -189,9 +149,9 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
   {
     id: "0196d2e4-89b2-7000-8123-4a5a0a90d334",
     type: "connector",
-    action: "request.completed",
+    action: "permission.changed",
     outcome: "success",
-    actorType: "agent",
+    actorType: "user",
     actorUserId: "user_1",
     connectorSlug: "gmail",
     customConnectorId: null,
@@ -203,19 +163,24 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     connectionKind: null,
     threadId: THREAD_MEETINGS,
     threadTitle: "Prepare tomorrow’s meetings",
-    runId: "20000000-0000-4000-8000-0000000032ac",
+    runId: null,
     sessionId: null,
     requestId: null,
-    source: "runner.network",
-    details: { displayName: "Personal account", permission: "messages.read" },
+    source: "api.connector_permissions",
+    details: {
+      displayName: "Personal account",
+      permissions: [
+        { permission: "messages.read", action: "allow", expiresAt: null },
+      ],
+    },
     occurredAt: "2026-12-09T09:52:09.000Z",
   },
   {
     id: "0196d2e4-89b2-7000-8123-4a5a0a90d333",
     type: "remote_device",
-    action: "operation.completed",
-    outcome: "failure",
-    actorType: "agent",
+    action: "connection.access_changed",
+    outcome: "success",
+    actorType: "user",
     actorUserId: "user_1",
     connectorSlug: null,
     customConnectorId: null,
@@ -230,10 +195,9 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     runId: null,
     sessionId: null,
     requestId: null,
-    source: "runner.remote",
+    source: "api.remote_devices",
     details: {
-      operation: "ssh.exec",
-      exitCode: 1,
+      allowed: true,
       displayName: "Build server",
     },
     occurredAt: "2026-12-09T09:48:32.000Z",
@@ -271,7 +235,6 @@ function mockDevices() {
 }
 
 test("shows precise grants before metadata loads, then enriches their descriptions and icons", async () => {
-  setDesktopViewport(false, context.signal);
   mockDevices();
   const metadataReady = createDeferredPromise<void>(context.signal);
   context.mocks.api(
@@ -343,7 +306,7 @@ test("shows precise grants before metadata loads, then enriches their descriptio
     "https://example.test/github-audit.svg",
   );
   click(row);
-  const details = await screen.findByRole("region", {
+  const details = await screen.findByRole("complementary", {
     name: "Audit event details",
   });
   expect(within(details).getByText("repos.read (allow)")).toBeInTheDocument();
@@ -354,7 +317,6 @@ test("shows precise grants before metadata loads, then enriches their descriptio
 });
 
 test("keeps same-title conversations separate and renders added and deleted accounts by snapshot name", async () => {
-  setDesktopViewport(false, context.signal);
   mockDevices();
   const events: AuditEvent[] = [
     { ...SAMPLE_EVENTS[2], threadTitle: "Shared title" },
@@ -418,7 +380,7 @@ test("keeps same-title conversations separate and renders added and deleted acco
   click(
     getControl("button", /Removed finance account · Account disconnected/u),
   );
-  const details = await screen.findByRole("region", {
+  const details = await screen.findByRole("complementary", {
     name: "Audit event details",
   });
   expect(
@@ -445,8 +407,7 @@ test("hides the Audit rail entry and renders NotFound when AuditEvents is disabl
   expect(screen.queryByRole("heading", { name: "Audit history" })).toBeNull();
 });
 
-test("renders task-journey layout on All activity and opens the detail sheet on selection", async () => {
-  setDesktopViewport(true, context.signal);
+test("groups allowed changes by conversation and opens their sidebar on selection", async () => {
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
   context.mocks.api(auditEventsContract.list, ({ respond }) => {
@@ -465,7 +426,7 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
 
   expect(threadLink.closest("[data-audit-layout='journey']")).not.toBeNull();
   expect(screen.getByText("3 records on this page")).toBeInTheDocument();
-  expect(screen.getAllByText("Other changes")).toHaveLength(2);
+  expect(screen.getByText("Other changes")).toBeInTheDocument();
 
   const deployCard = threadLink.closest("article");
   expect(deployCard).not.toBeNull();
@@ -475,17 +436,17 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
       return button.getAttribute("aria-label");
     }),
   ).toStrictEqual([
-    "ssh.exec · Remote operation completed on Yuma Mac",
-    "repos.write · Connector request blocked on Github",
+    "Yuma Mac · Connection access allowed on Yuma Mac",
+    "repos.write · Permission updated on Github",
     "Yuma Mac · Device access approved on Yuma Mac",
   ]);
 
   click(stepButtons[1]);
-  const detailRegion = await screen.findByRole("region", {
+  const detailRegion = await screen.findByRole("complementary", {
     name: "Audit event details",
   });
   expect(
-    within(detailRegion).getByText("POST api.github.com"),
+    within(detailRegion).getByText("repos.write (allow)"),
   ).toBeInTheDocument();
   expect(
     within(detailRegion).getByRole("heading", { name: "repos.write" }),
@@ -499,81 +460,114 @@ test("renders task-journey layout on All activity and opens the detail sheet on 
   click(getControl("button", "Close event details", detailRegion));
   await waitFor(() => {
     expect(
-      screen.queryByRole("region", { name: "Audit event details" }),
+      screen.queryByRole("complementary", { name: "Audit event details" }),
     ).toBeNull();
   });
 });
 
-test("switches to the side-detail split layout when filtering Connectors or Remote devices", async () => {
-  setDesktopViewport(true, context.signal);
-  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+test("opens one page sidebar for either resource type and returns focus on close", async () => {
   mockDevices();
-
-  const observedTypes: (string | undefined)[] = [];
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    observedTypes.push(query.type);
     const events = SAMPLE_EVENTS.filter((event) => {
       return !query.type || event.type === query.type;
     });
     return respond(200, { events, nextCursor: null });
   });
-
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
   await findControl("link", "Review deployment");
 
   click(getControl("radio", "Connectors"));
-  const connectorDetail = await screen.findByRole("region", {
+  const row = await findControl(
+    "button",
+    /Project account · Account disconnected/u,
+  );
+  expect(
+    screen.queryByRole("complementary", { name: "Audit event details" }),
+  ).toBeNull();
+  click(row);
+  const details = await screen.findByRole("complementary", {
     name: "Audit event details",
   });
-  expect(connectorDetail.closest("[data-audit-layout='split']")).not.toBeNull();
   expect(
-    within(connectorDetail).getByRole("heading", {
-      name: "repos.write",
-    }),
+    within(details).getByRole("heading", { name: "Project account" }),
   ).toBeInTheDocument();
+  expect(row.closest("[data-audit-layout='resource']")).not.toBeNull();
+  expect(details.closest("[data-audit-layout='resource']")).toBeNull();
+  expect(details).toHaveFocus();
 
-  click(getControl("button", /Account disconnected/u));
-  expect(
-    within(connectorDetail).getByRole("heading", {
-      name: "Project account",
-    }),
-  ).toBeInTheDocument();
-
-  click(getControl("button", "Close event details", connectorDetail));
-  expect(
-    screen.queryByRole("region", { name: "Audit event details" }),
-  ).toBeNull();
+  click(getControl("button", "Close event details", details));
+  await waitFor(() => {
+    expect(row).toHaveFocus();
+  });
 
   click(getControl("radio", "Remote devices"));
-  const remoteDetail = await screen.findByRole("region", {
+  const remoteRow = await findControl(
+    "button",
+    /Yuma Mac · Device access approved/u,
+  );
+  click(remoteRow);
+  const remoteDetails = await screen.findByRole("complementary", {
     name: "Audit event details",
   });
-  expect(remoteDetail.closest("[data-audit-layout='split']")).not.toBeNull();
   expect(
-    within(remoteDetail).getByRole("heading", {
-      name: "ssh.exec",
-    }),
+    within(remoteDetails).getByRole("heading", { name: "Yuma Mac" }),
   ).toBeInTheDocument();
-
-  click(getControl("radio", "All activity"));
+  expect(remoteDetails.closest("[data-audit-layout='resource']")).toBeNull();
+  await userEvent.setup().keyboard("{Escape}");
   await waitFor(() => {
-    expect(
-      document.querySelector("[data-audit-layout='journey']"),
-    ).not.toBeNull();
+    expect(remoteRow).toHaveFocus();
   });
+});
+
+test("offers account lifecycle and explicit allow event filters for each resource type", async () => {
+  mockDevices();
+  const actions: (string | undefined)[] = [];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    actions.push(query.action);
+    return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
+  });
+  await setupPage({
+    context,
+    path: "/audit?action=request.completed",
+    featureSwitches: AUDIT_ENABLED,
+  });
+  const user = userEvent.setup();
+  const eventsSelect = await screen.findByRole("combobox", {
+    name: "All events",
+  });
+  await user.click(eventsSelect);
   expect(
-    screen.queryByRole("region", { name: "Audit event details" }),
-  ).toBeNull();
-  expect(observedTypes).toStrictEqual([
-    undefined,
-    "connector",
-    "remote_device",
-    undefined,
+    screen.getAllByRole("option").map((option) => {
+      return option.textContent;
+    }),
+  ).toStrictEqual([
+    "All events",
+    "Account connected",
+    "Account disconnected",
+    "Account access updated",
+    "Permission updated",
+    "Device access updated",
+    "Connection access updated",
+  ]);
+  await user.click(screen.getByRole("option", { name: "Permission updated" }));
+  await waitFor(() => {
+    expect(actions.at(-1)).toBe("permission.changed");
+  });
+  expect(window.location.search).toBe("?action=permission.changed");
+  click(getControl("radio", "Remote devices"));
+  await user.click(eventsSelect);
+  expect(
+    screen.getAllByRole("option").map((option) => {
+      return option.textContent;
+    }),
+  ).toStrictEqual([
+    "All events",
+    "Device access updated",
+    "Connection access updated",
   ]);
 });
 
 test("supports debounced search, cursor pagination, and error retry recovery", async () => {
-  setDesktopViewport(true, context.signal);
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
 
@@ -637,7 +631,6 @@ test("supports debounced search, cursor pagination, and error retry recovery", a
 });
 
 test("keeps loading without entering an error state when typing while a search fetch is in flight", async () => {
-  setDesktopViewport(true, context.signal);
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
 

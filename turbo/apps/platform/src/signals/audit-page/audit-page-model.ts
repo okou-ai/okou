@@ -1,3 +1,7 @@
+import {
+  CONNECTOR_AUDIT_HISTORY_ACTIONS,
+  REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
+} from "@okouai/api-contracts/validators/audit-events";
 import type {
   AuditAction,
   AuditActorType,
@@ -52,43 +56,6 @@ export const AUDIT_TIME_RANGES: readonly AuditTimeRange[] = [
   "30d",
 ];
 
-const CONNECTOR_AUDIT_ACTIONS: readonly AuditAction[] = Object.freeze([
-  "request.completed",
-  "account.connected",
-  "account.reconnected",
-  "account.credentials_refreshed",
-  "account.renamed",
-  "account.default_changed",
-  "account.access_changed",
-  "account.selected",
-  "account.disconnected",
-  "account.reconnect_required",
-  "permission.changed",
-  "connector.created",
-  "connector.updated",
-  "connector.deleted",
-]);
-
-const REMOTE_DEVICE_AUDIT_ACTIONS: readonly AuditAction[] = Object.freeze([
-  "operation.completed",
-  "session.started",
-  "session.ended",
-  "connection.accessed",
-  "connection.access_changed",
-  "connection.created",
-  "connection.updated",
-  "connection.deleted",
-  "connection.moved",
-  "connection.host_key_reset",
-  "device.created",
-  "device.renamed",
-  "device.access_changed",
-  "device.deleted",
-  "credential.created",
-  "credential.updated",
-  "credential.deleted",
-]);
-
 const TIME_RANGE_MS: Record<
   Exclude<AuditTimeRange, "any">,
   number
@@ -103,8 +70,10 @@ export function parseAuditActionFilter(
 ): AuditActionFilter {
   if (
     value !== null &&
-    ((CONNECTOR_AUDIT_ACTIONS as readonly string[]).includes(value) ||
-      (REMOTE_DEVICE_AUDIT_ACTIONS as readonly string[]).includes(value))
+    ((CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
+      (REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(
+        value,
+      ))
   ) {
     return value as AuditAction;
   }
@@ -147,20 +116,19 @@ export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   limit: DEFAULT_AUDIT_PAGE_SIZE,
 });
 
-export function isSplitLayoutType(type: AuditTypeFilter): type is AuditType {
-  return type === "connector" || type === "remote_device";
-}
-
 export function actionsForAuditType(
   type: AuditTypeFilter,
 ): readonly AuditAction[] {
   if (type === "connector") {
-    return CONNECTOR_AUDIT_ACTIONS;
+    return CONNECTOR_AUDIT_HISTORY_ACTIONS;
   }
   if (type === "remote_device") {
-    return REMOTE_DEVICE_AUDIT_ACTIONS;
+    return REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS;
   }
-  return [...CONNECTOR_AUDIT_ACTIONS, ...REMOTE_DEVICE_AUDIT_ACTIONS];
+  return [
+    ...CONNECTOR_AUDIT_HISTORY_ACTIONS,
+    ...REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
+  ];
 }
 
 export function isActionCompatibleWithType(
@@ -171,8 +139,8 @@ export function isActionCompatibleWithType(
     return true;
   }
   return type === "connector"
-    ? CONNECTOR_AUDIT_ACTIONS.includes(action)
-    : REMOTE_DEVICE_AUDIT_ACTIONS.includes(action);
+    ? CONNECTOR_AUDIT_HISTORY_ACTIONS.includes(action)
+    : REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS.includes(action);
 }
 
 function encodeResourceKey(kind: AuditResourceKind, value: string) {

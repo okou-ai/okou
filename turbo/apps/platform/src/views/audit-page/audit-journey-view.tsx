@@ -81,7 +81,7 @@ function JourneyCard({
   readonly group: AuditJourneyGroup;
   readonly formatters: AuditFormatters;
   readonly selectedEventId: string | null;
-  readonly onSelectEvent: (eventId: string) => void;
+  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const heading = useJourneyHeading(group);
@@ -171,7 +171,7 @@ export function AuditJourneyView({
   readonly events: readonly AuditEvent[];
   readonly formatters: AuditFormatters;
   readonly selectedEventId: string | null;
-  readonly onSelectEvent: (eventId: string) => void;
+  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
 }) {
   const groups = buildAuditJourneyGroups(events);
   return (
