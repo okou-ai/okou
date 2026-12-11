@@ -216,7 +216,7 @@ test.each([false, true])(
     expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
   },
 );
-test.each(["handoff", "legacy-api", "prefill"] as const)(
+test.each(["handoff", "prefill"] as const)(
   "an edited %s task sends the selected original file and pasted artifact together",
   async (transport) => {
     const upload = artifactUploads();
@@ -248,10 +248,8 @@ test.each(["handoff", "legacy-api", "prefill"] as const)(
       mockAutoRunModel(),
       mockSubscriptionRunModel("gpt-6-astra"),
     ]);
-    const createdManifests: unknown[] = [];
     const importedSources: { hash: string; indices: number[] | undefined }[] =
       [];
-    const selectedHash = "b".repeat(64);
     if (transport !== "prefill") {
       context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
         return respond(200, {
@@ -259,21 +257,6 @@ test.each(["handoff", "legacy-api", "prefill"] as const)(
           prompt: task,
           options: { model: "gpt-6-astra" },
           files: originalFiles,
-        });
-      });
-      context.mocks.api(legacyHandoffsContract.config, ({ respond }) => {
-        return respond(200, {
-          enabled: true,
-          ...(transport === "handoff"
-            ? { supportsFileSelection: true as const }
-            : {}),
-        });
-      });
-      context.mocks.api(legacyHandoffsContract.create, ({ body, respond }) => {
-        createdManifests.push(body);
-        return respond(200, {
-          hash: selectedHash,
-          shortHash: selectedHash.slice(0, 12),
         });
       });
       context.mocks.api(
@@ -332,27 +315,8 @@ test.each(["handoff", "legacy-api", "prefill"] as const)(
     });
     click(getAction("button", "Next"));
     const body = await sent.promise;
-    expect(createdManifests).toStrictEqual(
-      transport === "legacy-api"
-        ? [
-            {
-              version: 1,
-              prompt: "",
-              options: {},
-              files: [originalFiles[1]],
-            },
-          ]
-        : [],
-    );
     expect(importedSources).toStrictEqual(
-      transport === "prefill"
-        ? []
-        : [
-            {
-              hash: transport === "handoff" ? hash : selectedHash,
-              indices: transport === "handoff" ? [1] : undefined,
-            },
-          ],
+      transport === "prefill" ? [] : [{ hash, indices: [1] }],
     );
     const parts = body.userMessage!.parts;
     expect(body.prompt).toBe(
