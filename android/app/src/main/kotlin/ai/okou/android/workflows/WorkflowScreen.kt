@@ -5,6 +5,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
@@ -197,11 +198,14 @@ internal fun WorkflowDetailHost(
                     readScope = Unit,
                 )
             }
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        detailReadAnnouncements.retainWorkflowReads(
-            state.detailFailure,
-            state.connectionsFailure,
-        )
+        if (interactive) {
+            detailReadAnnouncements.retainWorkflowReads(
+                state.detailFailure,
+                state.connectionsFailure,
+            )
+        }
     }
     val connectionReadApplies =
         when {
@@ -275,8 +279,8 @@ internal fun WorkflowDetailHost(
                     (handleRootBack && (!wide || route.id != null))),
         onBack = ::back,
     )
-    LaunchedEffect(pendingDiscardAction != null, editing != null, detail != null) {
-        if (pendingDiscardAction != null && (editing == null || detail == null)) {
+    LaunchedEffect(interactive, pendingDiscardAction != null, editing != null, detail != null) {
+        if (interactive && pendingDiscardAction != null && (editing == null || detail == null)) {
             onClearPendingDiscard()
         }
     }
@@ -1058,7 +1062,9 @@ private fun WorkflowDetailPane(
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
                 detail.canAddAutomation)
+    val interactive = LocalDestinationInteractive.current
     LaunchedEffect(
+        interactive,
         targetRuleId,
         targetRuleIndex,
         connectionFeedback,
@@ -1066,6 +1072,7 @@ private fun WorkflowDetailPane(
         tabsHeight,
         topClearance,
     ) {
+        if (!interactive) return@LaunchedEffect
         if (targetRuleId == null) {
             ruleRevealed = false
             return@LaunchedEffect
@@ -1374,11 +1381,13 @@ internal fun rememberWorkflowReturnFocus(
     enabled: Boolean,
     onFocusRestored: () -> Unit,
 ): WorkflowActionFocus {
+    val interactive = LocalDestinationInteractive.current
     val input = LocalInputModeManager.current
     val focus = remember(input) { WorkflowActionFocus(input) }
-    LaunchedEffect(restoreFocus, enabled) {
+    LaunchedEffect(interactive, restoreFocus, enabled) {
         if (
-            restoreFocus &&
+            interactive &&
+                restoreFocus &&
                 enabled &&
                 (input.inputMode != InputMode.Keyboard || focus.requester.requestFocus())
         ) {

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
@@ -168,6 +169,7 @@ internal fun ComposerSuggestionPopup(
     tag: String,
     content: @Composable () -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.roundToPx() }
     val shape = RoundedCornerShape(12.dp)

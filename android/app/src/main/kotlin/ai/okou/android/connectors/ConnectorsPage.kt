@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -214,13 +215,16 @@ internal fun ConnectorDetailHost(
     viewport: IntSize = currentWindowSizeDp(),
     permissionTime: Instant? = null,
 ) {
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        detailAnnouncements.retain(
-            listOfNotNull(
-                state.detail.failureRound,
-                state.accounts.failureRound,
-            ),
-        )
+        if (interactive) {
+            detailAnnouncements.retain(
+                listOfNotNull(
+                    state.detail.failureRound,
+                    state.accounts.failureRound,
+                ),
+            )
+        }
     }
     if (selected != null) {
         key(selected) {
@@ -267,7 +271,7 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = true
                 }
             }
-            if (showPermissions && model != null && matchingState != null) {
+            if (interactive && showPermissions && model != null && matchingState != null) {
                 DisposableEffect(model, selected) {
                     model.showPermissions()
                     onDispose { model.hidePermissions(selected, discardDraft = false) }
@@ -276,17 +280,30 @@ internal fun ConnectorDetailHost(
             val detailResolved =
                 matchingState?.detail?.data != null || matchingState?.detail?.failure != null
             val showsEntry = matchingState?.detail?.data?.hasPermissions == true
-            LaunchedEffect(model, selected, showPermissions, matchingState?.permissionSave) {
+            LaunchedEffect(
+                interactive,
+                model,
+                selected,
+                showPermissions,
+                matchingState?.permissionSave,
+            ) {
                 if (
-                    !showPermissions &&
+                    interactive &&
+                        !showPermissions &&
                         matchingState != null &&
                         matchingState.permissionSave != ConnectorPermissionSave.Saving
                 ) {
                     model?.hidePermissions(selected)
                 }
             }
-            LaunchedEffect(showPermissions, showsEntry, detailResolved, restorePermissionsFocus) {
-                if (!showPermissions && restorePermissionsFocus && detailResolved) {
+            LaunchedEffect(
+                interactive,
+                showPermissions,
+                showsEntry,
+                detailResolved,
+                restorePermissionsFocus,
+            ) {
+                if (interactive && !showPermissions && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}
                         permissionsFocus.requestFocus()

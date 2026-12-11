@@ -18,7 +18,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
@@ -315,8 +314,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val find = compose.onNodeWithTag("conversation_find")
         val findQuery = compose.onNodeWithTag("conversation_find_query")
         val back = PredictiveBackGesture(compose)
-        // Search seeks only after Home has drawn a compatible preview.
-        compose.onRoot().captureToImage()
         entry.performClick()
         search.performTextReplacement("personal")
         compose.onNodeWithContentDescription("Chat actions").performClick()
@@ -342,7 +339,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
             .performClick()
         val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
-        compose.onRoot().captureToImage()
         entry.performClick()
         val hitBounds = hit.getUnclippedBoundsInRoot()
         back.assertShrinks(search)
@@ -418,6 +414,33 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.commit()
         awaitSource()
         chat.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideArtifactSourceBackFromSettingsKeepsTheChatListInTheUnderlay() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        val list = compose.onNodeWithTag("chat_list").assertIsDisplayed()
+        val listBounds = list.getUnclippedBoundsInRoot()
+
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        val revealedList = compose.onNodeWithTag("chat_list", useUnmergedTree = true)
+        assertEquals(listBounds, revealedList.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+
+        back.commit()
+        assertEquals(listBounds, list.getUnclippedBoundsInRoot())
     }
 
     private fun openChat(title: String = "Personal chat") {

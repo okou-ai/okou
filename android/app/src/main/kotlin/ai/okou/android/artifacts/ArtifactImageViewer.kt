@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -203,7 +204,12 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
+    val interactive = LocalDestinationInteractive.current
     if (overlayStart != null || fullWindow) {
+        if (!interactive) {
+            if (overlayStart == null) pane()
+            return
+        }
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =

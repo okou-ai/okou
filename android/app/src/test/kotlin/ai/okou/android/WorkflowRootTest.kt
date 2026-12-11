@@ -2948,4 +2948,49 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             .onNodeWithTag("message_input")
             .assertTextContains("/release-review Keep my existing draft")
     }
+
+    @Test
+    fun predictiveBackFromDirectConnectorRevealsHubWorkflowDetail() {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        waitFor("View connections")
+        compose.onNodeWithText("View connections").performClick()
+        waitForTag("connector-detail")
+
+        val connector = compose.onNodeWithTag("connector-detail")
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(connector)
+        compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+
+        back.commit()
+        compose
+            .onNodeWithTag("workflow_detail_title")
+            .assertIsDisplayed()
+            .assertTextContains(app.fixture.releaseTitle)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun widePredictiveBackFromDirectConnectorRevealsHubWorkflowDetail() {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        waitFor("View connections")
+        val workflowBounds =
+            compose.onNodeWithTag("workflow_detail_title").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("View connections").performClick()
+        waitForTag("connector-detail")
+
+        val connector = compose.onNodeWithTag("connector-detail")
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(connector)
+        val revealedTitle = compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true)
+        assertEquals(workflowBounds, revealedTitle.getUnclippedBoundsInRoot())
+
+        back.commit()
+        assertEquals(
+            workflowBounds,
+            compose.onNodeWithTag("workflow_detail_title").getUnclippedBoundsInRoot(),
+        )
+    }
 }

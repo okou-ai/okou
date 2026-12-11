@@ -310,8 +310,11 @@ private fun predictiveScrim(progress: Float) =
     PredictiveBackScrim * (1f - OkouMotion.Standard.transform(progress))
 
 internal fun Modifier.predictiveBackUnderlay(progress: () -> Float): Modifier = drawWithContent {
-    drawContent()
-    drawRect(Color.Black, alpha = predictiveScrim(progress()))
+    val current = progress()
+    if (current > 0f) {
+        drawContent()
+        drawRect(Color.Black, alpha = predictiveScrim(current))
+    }
 }
 
 internal class WorkspacePageSegment<T : Any>(

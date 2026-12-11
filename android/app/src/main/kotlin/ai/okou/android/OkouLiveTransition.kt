@@ -267,7 +267,7 @@ internal fun LiveTransitionVisibility(
     content: @Composable () -> Unit,
 ) {
     if (rememberReducedMotion()) {
-        if (liveVisible) Box(modifier) { content() }
+        if (liveVisible) Box(modifier, contentAlignment = Alignment.Center) { content() }
         return
     }
     transition.AnimatedVisibility(
