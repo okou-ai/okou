@@ -1,8 +1,8 @@
 //! Launch the official Antigravity CLI in ACP (`agy acp`) mode.
 
 mod acp;
-mod auth;
 mod backend;
+mod config;
 mod events;
 #[cfg(target_os = "linux")]
 mod memory;
@@ -122,11 +122,7 @@ impl Launch {
         write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
         write_skills_manifest(&agents_dir)?;
 
-        // `agy acp` reads settings from `~/.gemini/antigravity-cli/settings.json`
-        // rather than a `--settings` CLI flag.
-        auth::write_settings(runtime.home_dir.as_ref(), &settings())?;
-
-        auth::write_placeholder_credential(runtime.home_dir.as_ref())?;
+        config::write_launch_config(runtime.home_dir.as_ref(), &settings())?;
 
         let argv = vec![
             binary.to_owned(),
