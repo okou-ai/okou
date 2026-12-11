@@ -415,6 +415,9 @@ function ExpandableTableDialog({
       {children}
       <DialogContent
         maxWidth={1440}
+        // The bullet list is much taller than the table; top anchoring keeps
+        // the header and view toggle still when the view switches.
+        position="top"
         scrollable={false}
         showCloseButton={false}
         aria-describedby={undefined}
