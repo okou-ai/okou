@@ -52,7 +52,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
-    FeatureSwitchKey.StrictModelProviderFirewall,
     FeatureSwitchKey.MarkdownTableReader,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -72,6 +71,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     FeatureSwitchKey.ComposerPlaceholder,
+    FeatureSwitchKey.StrictModelProviderFirewall,
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.ChatFollowupV2,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
