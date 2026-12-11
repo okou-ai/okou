@@ -2,8 +2,6 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import type { AuthContext } from "../../types/auth";
 import { command } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   CHAT_SEND_SCOPES,
   chatEventsContract,
@@ -250,15 +248,6 @@ export const sendValidatedChatEvent$ = command(
           auth.tokenType === "session",
           featureContext,
         );
-        if (
-          !libraryReferences &&
-          !isFeatureEnabled(
-            FeatureSwitchKey.ProjectArtifactMentions,
-            featureContext,
-          )
-        ) {
-          return resourceUnavailable("Artifact reference is unavailable");
-        }
         const available = await set(
           artifactMentionResourcesAvailable$,
           { ...mentions.input, allowStandalone: libraryReferences },

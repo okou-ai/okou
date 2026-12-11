@@ -53,7 +53,7 @@ async function project(actor: ApiTestUser, name: string) {
 async function setEnabled(
   actor: ApiTestUser,
   enabled: boolean,
-  key = FeatureSwitchKey.ProjectArtifactMentions,
+  key: FeatureSwitchKey,
 ) {
   await accept(
     setupApp({ context, routes: featureSwitchesRoutes })(
@@ -131,7 +131,6 @@ async function resource() {
   const { actor } = await fixture.entitledNativeChatActor({
     userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
   });
-  await setEnabled(actor, true);
   const current = await project(actor, "Research");
   const sourceThread = await fixture.chat.createThread(actor, {
     projectId: current.id,
@@ -321,7 +320,6 @@ describe("Project artifact reference send and materialization", () => {
             ? { orgId: actor.orgId }
             : { userId: actor.userId },
         );
-        await setEnabled(actor, true);
         const own = await project(actor, "Private elsewhere");
         destinationId = (
           await fixture.chat.createThread(actor, { projectId: own.id })
@@ -390,7 +388,6 @@ describe("Project artifact reference send and materialization", () => {
       },
       [201],
     );
-    await setEnabled(item.actor, false);
     const delivered = await fixture.api.nextSteerableInput(
       execution.sandboxToken,
       active.runId,
@@ -454,7 +451,7 @@ describe("Project artifact reference send and materialization", () => {
     },
   );
 
-  it("gates new writes but retains persisted active readers when disabled and reports later deletion without a URL", async () => {
+  it("reports later deletion of a persisted active reference without a URL", async () => {
     const item = await resource();
     const active = await fixture.sendChatRun(item.actor, {
       threadId: item.destinationId,
@@ -471,17 +468,6 @@ describe("Project artifact reference send and materialization", () => {
         userMessage: document(item.artifactId),
       },
       [201],
-    );
-    await setEnabled(item.actor, false);
-    await setEnabled(item.actor, false, FeatureSwitchKey.ArtifactLibrary);
-    await fixture.chat.requestSendEvent(
-      item.actor,
-      {
-        threadId: item.destinationId,
-        prompt: "New reference while off",
-        userMessage: document(item.artifactId),
-      },
-      [403],
     );
     await deleteResource(item.actor, item.artifactId);
     const delivered = await fixture.api.nextSteerableInput(

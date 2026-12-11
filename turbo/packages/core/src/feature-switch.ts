@@ -209,11 +209,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ProjectArtifactMentions]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Mention artifacts from the current Project in chat.",
-    enabled: true,
-  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:
