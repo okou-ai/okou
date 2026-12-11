@@ -317,7 +317,7 @@ class AssistantRecoveryRefreshTest {
                     catalogRequested.countDown()
                     check(releaseCatalog.await(10, TimeUnit.SECONDS))
                     jsonResponse(
-                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","provider":"codex","availability":"reconnect_required"}]}""",
+                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","shortName":"Recovery model","provider":"codex","availability":"reconnect_required"}]}""",
                     )
                 } else previous(request)
             }

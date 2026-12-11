@@ -74,6 +74,8 @@ export function billingPlanCapabilities(tier: string): BillingPlanCapabilities {
 
 export function defaultBillingStatus(): BillingStatusResponse {
   return {
+    orgId: "org_1",
+    planKey: null,
     // Generic page tests retain unrestricted Built-in access on a current paid
     // plan; Limited Free scenarios install their restricted capabilities.
     tier: "pro",

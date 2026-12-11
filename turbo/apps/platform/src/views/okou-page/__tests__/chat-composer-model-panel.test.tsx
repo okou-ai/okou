@@ -161,6 +161,7 @@ test("the composer trigger displays shortName while the panel list keeps the ful
         {
           id: "gemini-4-carbon",
           name: "Gemini 4 Carbon",
+          shortName: "Gemini 4 Carbon",
           provider: "antigravity",
           efforts: ["low", "medium", "high"],
           defaultEffort: "medium",

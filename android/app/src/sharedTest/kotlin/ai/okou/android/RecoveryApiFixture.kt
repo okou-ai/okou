@@ -47,8 +47,8 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                         }
                     val modelItem =
                         model?.let {
-                            """{"id":"$it","name":"Recovery model","provider":"$v2Provider"}"""
-                        } ?: """{"id":"auto","name":"Okou","provider":"built-in"}"""
+                            """{"id":"$it","name":"Recovery model","shortName":"Recovery model","provider":"$v2Provider"}"""
+                        } ?: """{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"}"""
                     read(
                         """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[$modelItem]}""",
                     )
@@ -107,7 +107,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
     companion object {
         const val FAILURE = "ffffffff-ffff-4fff-8fff-ffffffffffff"
         val billing =
-            """{"tier":"free","status":"active","canBuyConcurrency":false,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":false,"showUsagePack":false,"autoRechargeAllowed":false,"restrictedBuiltInModels":true,"workflowWebhookAutomationAllowed":false,"credits":0,"onboardingPaymentPending":false,"subscriptionStatus":null,"currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":false,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[],"creditGrants":[],"concurrencyLimit":1,"concurrencySubscriptions":[]}"""
+            """{"orgId":"org-fixture","planKey":null,"tier":"free","status":"active","canBuyConcurrency":false,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":false,"showUsagePack":false,"autoRechargeAllowed":false,"restrictedBuiltInModels":true,"workflowWebhookAutomationAllowed":false,"credits":0,"onboardingPaymentPending":false,"subscriptionStatus":null,"currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":false,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[],"creditGrants":[],"concurrencyLimit":1,"concurrencySubscriptions":[]}"""
 
         fun input(
             seq: Long = 1,

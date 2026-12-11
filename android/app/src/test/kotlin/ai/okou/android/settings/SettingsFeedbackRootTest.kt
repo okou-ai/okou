@@ -197,7 +197,7 @@ class SettingsFeedbackRootTest {
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" ->
                     jsonResponse(
-                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"recovery-replacement","name":"Replacement model","provider":"codex"}]}""",
+                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"recovery-replacement","name":"Replacement model","shortName":"Replacement model","provider":"codex"}]}""",
                     )
                 "/api/chat-threads/$CHAT_PERSONAL/model-selection" -> {
                     saving.countDown()
@@ -438,7 +438,7 @@ class SettingsFeedbackRootTest {
         app.transport.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/v2/models") {
                 jsonResponse(
-                    """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"gemini-4-neon","name":"Gemini 4 Neon","provider":"antigravity"}]}""",
+                    """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"gemini-4-neon","name":"Gemini 4 Neon","shortName":"Gemini 4 Neon","provider":"antigravity"}]}""",
                 )
             } else previousCommand(request)
         }

@@ -14810,7 +14810,7 @@ data class UserModelsModelsItem(
     val `id`: String,
     val `name`: String,
     val `provider`: UserModelsModelsItemProvider,
-    val `shortName`: String? = null,
+    val `shortName`: String,
     val `availability`: UserModelsModelsItemAvailability? = null,
     val `efforts`: List<UserModelsModelsItemEffortsItem>? = null,
     val `defaultEffort`: UserModelsModelsItemDefaultEffort? = null,
@@ -15321,8 +15321,8 @@ data class RecoveryBillingConcurrencySubscriptionsItem(
 
 @Serializable
 data class RecoveryBilling(
-    val `orgId`: String? = null,
-    val `planKey`: String? = null,
+    val `orgId`: String,
+    val `planKey`: String?,
     val `tier`: String,
     val `status`: RecoveryBillingStatus,
     val `canBuyConcurrency`: Boolean,

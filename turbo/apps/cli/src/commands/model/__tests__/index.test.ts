@@ -9,11 +9,13 @@ const baseModels: V2ModelsResponse["models"] = [
   {
     id: "auto",
     name: "Okou",
+    shortName: "Okou",
     provider: "built-in",
   },
   {
     id: "gpt-6-sol",
     name: "GPT 6 Sol",
+    shortName: "GPT 6 Sol",
     provider: "codex",
     efforts: ["medium", "high"],
     tiers: ["priority"],
@@ -21,6 +23,7 @@ const baseModels: V2ModelsResponse["models"] = [
   {
     id: "gpt-6-sol-mini",
     name: "GPT 6 Sol Mini",
+    shortName: "GPT 6 Sol Mini",
     provider: "codex",
     efforts: ["medium", "high"],
     tiers: ["priority"],
@@ -28,6 +31,7 @@ const baseModels: V2ModelsResponse["models"] = [
   {
     id: "claude-sonnet-5",
     name: "Claude Sonnet 5",
+    shortName: "Claude Sonnet 5",
     provider: "claude",
   },
 ];

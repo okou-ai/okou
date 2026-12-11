@@ -34,11 +34,13 @@ const AVAILABLE_MODELS_RESPONSE: V2ModelsResponse = {
     {
       id: "auto",
       name: "Okou",
+      shortName: "Okou",
       provider: "built-in",
     },
     {
       id: "claude-sonnet-5",
       name: "Claude Sonnet 5",
+      shortName: "Claude Sonnet 5",
       provider: "claude",
       efforts: ["low", "medium", "high", "extra", "max", "ultracode"],
       defaultEffort: "high",
@@ -46,6 +48,7 @@ const AVAILABLE_MODELS_RESPONSE: V2ModelsResponse = {
     {
       id: "gpt-5.6-luna",
       name: "GPT 5.6 Luna",
+      shortName: "GPT 5.6 Luna",
       provider: "codex",
       availability: "reconnect_required",
       efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -237,6 +240,7 @@ describe("okou chat model command", () => {
             {
               id: "claude-opus-5-5",
               name: "Claude Opus 5.5",
+              shortName: "Claude Opus 5.5",
               provider: "claude",
               efforts: ["low", "medium", "high", "extra", "max", "ultracode"],
               defaultEffort: "medium",
@@ -325,6 +329,7 @@ describe("okou chat model command", () => {
             {
               id: "claude-opus-5-5",
               name: "Claude Opus 5.5",
+              shortName: "Claude Opus 5.5",
               provider: "claude",
               efforts: ["low", "medium", "high", "extra", "max", "ultracode"],
               defaultEffort: "medium",
@@ -407,6 +412,7 @@ describe("okou chat model command", () => {
             {
               id: model,
               name: "Acme Nova",
+              shortName: "Acme Nova",
               provider: "codex",
               efforts: ["low", "high"],
               defaultEffort: "high",
@@ -449,6 +455,7 @@ describe("okou chat model command", () => {
             {
               id: "gpt-5.6-luna",
               name: "GPT 5.6 Luna",
+              shortName: "GPT 5.6 Luna",
               provider: "codex",
               efforts: ["low", "medium", "high", "xhigh", "max"],
               defaultEffort: "max",
@@ -492,6 +499,7 @@ describe("okou chat model command", () => {
               {
                 id: "claude-sonnet-5",
                 name: "Claude Sonnet 5",
+                shortName: "Claude Sonnet 5",
                 provider: "claude",
                 availability,
               },
