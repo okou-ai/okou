@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.943.0](https://github.com/okou-ai/okou/compare/core-v8.942.0...core-v8.943.0) (2026-12-11)
+
+
+### Features
+
+* **platform:** add beta wide markdown table dialog and bullet list view ([#55671](https://github.com/okou-ai/okou/issues/55671)) ([d12fce1](https://github.com/okou-ai/okou/commit/d12fce1424b6265a771cf1bf323396d690204f31))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+
 ## [8.942.0](https://github.com/okou-ai/okou/compare/core-v8.941.0...core-v8.942.0) (2026-12-11)
 
 

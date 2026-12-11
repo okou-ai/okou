@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.23.1](https://github.com/okou-ai/okou/compare/api-v3.23.0...api-v3.23.1) (2026-12-11)
+
+
+### Refactoring
+
+* **guest-agent:** synthesize antigravity placeholder auth locally ([#55690](https://github.com/okou-ai/okou/issues/55690)) ([76dd57f](https://github.com/okou-ai/okou/commit/76dd57f4db4b3f89cb54c4d3d7db21e3e7842def))
+* require stripe reward catalog amounts ([#55689](https://github.com/okou-ai/okou/issues/55689)) ([7a9b56d](https://github.com/okou-ai/okou/commit/7a9b56deb7ec41af885f156919d35373f9852384))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+    * @okouai/core bumped to 8.943.0
+    * @okouai/db bumped to 3.10.4
+    * @okouai/pi-agent-runtime bumped to 1.54.29
+
 ## [3.23.0](https://github.com/okou-ai/okou/compare/api-v3.22.1...api-v3.23.0) (2026-12-11)
 
 

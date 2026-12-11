@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1262.0](https://github.com/okou-ai/okou/compare/app-v0.1261.0...app-v0.1262.0) (2026-12-11)
+
+
+### Features
+
+* **platform:** add beta wide markdown table dialog and bullet list view ([#55671](https://github.com/okou-ai/okou/issues/55671)) ([d12fce1](https://github.com/okou-ai/okou/commit/d12fce1424b6265a771cf1bf323396d690204f31))
+
+
+### Bug Fixes
+
+* **app:** refine the bounced-mail display ([#55612](https://github.com/okou-ai/okou/issues/55612)) ([8494c8d](https://github.com/okou-ai/okou/commit/8494c8d7ce8cdb855a9112c84be33dd50667fdaa))
+* **app:** title a directly opened tray and scroll covers from its edge ([#55635](https://github.com/okou-ai/okou/issues/55635)) ([a804cac](https://github.com/okou-ai/okou/commit/a804cac3aebf385e29ac3841a80a17d68319e2bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+    * @okouai/core bumped to 8.943.0
+    * @okouai/ui bumped to 1.28.15
+
 ## [0.1261.0](https://github.com/okou-ai/okou/compare/app-v0.1260.1...app-v0.1261.0) (2026-12-11)
 
 
