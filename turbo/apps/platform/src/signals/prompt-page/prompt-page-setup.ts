@@ -1,7 +1,7 @@
 import {
   loadMarketingHandoff$,
   createMarketingHandoffDraft$,
-  finishMarketingHandoff$,
+  finishLegacyPrompt$,
 } from "./marketing-handoff.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
@@ -256,7 +256,7 @@ export const setupPromptPage$ = command(
           ? {
               onOptimisticSend: () => {
                 // The durable optimistic event now owns the imported attachments.
-                set(finishMarketingHandoff$, handoff);
+                set(finishLegacyPrompt$, handoff);
               },
             }
           : {}),

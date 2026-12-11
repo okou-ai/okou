@@ -183,7 +183,7 @@ export const loadMarketingHandoff$ = command(
   },
 );
 
-export const importMarketingHandoffFiles$ = command(
+export const importLegacyPromptFiles$ = command(
   async ({ get, set }, hash: string, signal: AbortSignal) => {
     const owner = get(handoffOwner$);
     const imported = await accept(
@@ -208,7 +208,7 @@ export const createMarketingHandoffDraft$ = command(
   async ({ get, set }, hash: string, signal: AbortSignal) => {
     const owner = get(handoffOwner$);
     const files = await receiveMarketingHandoff(
-      set(importMarketingHandoffFiles$, hash, signal),
+      set(importLegacyPromptFiles$, hash, signal),
       false,
       signal,
     );
@@ -239,7 +239,7 @@ export const createMarketingHandoffDraft$ = command(
   },
 );
 
-export const finishMarketingHandoff$ = command(
+export const finishLegacyPrompt$ = command(
   (
     { get, set },
     completed: { owner: string | null; hash: string; intentId: string },

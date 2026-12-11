@@ -3,7 +3,7 @@ import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { marketingHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { marketingHandoffsContract as legacyHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -47,7 +47,7 @@ function legacyTask(template?: string) {
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(marketingHandoffsContract.resolve, ({ respond }) => {
+  context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
     return respond(200, {
       version: 1,
       prompt: task,
@@ -55,7 +55,7 @@ function legacyTask(template?: string) {
       files: [file],
     });
   });
-  context.mocks.api(marketingHandoffsContract.import, ({ respond }) => {
+  context.mocks.api(legacyHandoffsContract.import, ({ respond }) => {
     return respond(200, { files: [attachment] });
   });
   return "/onboarding?handoff=" + hash;
@@ -249,7 +249,7 @@ test.each(["handoff", "prefill"] as const)(
       mockSubscriptionRunModel("gpt-6-astra"),
     ]);
     if (transport === "handoff") {
-      context.mocks.api(marketingHandoffsContract.resolve, ({ respond }) => {
+      context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
         return respond(200, {
           version: 1,
           prompt: task,
@@ -257,7 +257,7 @@ test.each(["handoff", "prefill"] as const)(
           files: originalFiles,
         });
       });
-      context.mocks.api(marketingHandoffsContract.import, ({ respond }) => {
+      context.mocks.api(legacyHandoffsContract.import, ({ respond }) => {
         return respond(200, { files: imported });
       });
     } else {
@@ -462,7 +462,7 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(marketingHandoffsContract.resolve, ({ respond }) => {
+  context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
     return respond(200, { version: 1, prompt: task, options: {}, files });
   });
   const held = context.mocks.deferred<void>();

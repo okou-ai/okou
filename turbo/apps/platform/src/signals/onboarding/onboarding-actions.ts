@@ -1,8 +1,8 @@
 import {
   loadMarketingHandoff$,
   marketingHandoff$,
-  importMarketingHandoffFiles$,
-  finishMarketingHandoff$,
+  importLegacyPromptFiles$,
+  finishLegacyPrompt$,
 } from "../prompt-page/marketing-handoff.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
@@ -209,7 +209,7 @@ const restoreOnboardingRequestDraft$ = command(
     });
     if (handoff && selected.length > 0) {
       const imported = await set(
-        importMarketingHandoffFiles$,
+        importLegacyPromptFiles$,
         handoff.hash,
         signal,
       );
@@ -389,7 +389,7 @@ export const runOnboardingRequest$ = command(
         ...(handoff
           ? {
               onOptimisticSend: () => {
-                return set(finishMarketingHandoff$, handoff);
+                return set(finishLegacyPrompt$, handoff);
               },
             }
           : {}),
