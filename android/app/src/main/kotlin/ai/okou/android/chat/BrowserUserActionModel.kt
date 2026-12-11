@@ -622,8 +622,7 @@ internal constructor(
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
-            else if (explicit)
-                update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
+            else update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
         }
     }
 

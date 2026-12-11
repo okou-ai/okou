@@ -341,6 +341,44 @@ class BrowserUserActionModelTest {
     }
 
     @Test
+    fun failedExplicitReceiptCheckStaysVisibleWhenRealtimeCheckAlsoFails() = runTest {
+        val recovery = mapOf(request.token to BrowserActionRecovery(followupUnconfirmed = true))
+        withModel(
+            recovered = recovery,
+            initialState = ActionState.SUCCEEDED,
+        ) { api, model, changes ->
+            val handler = api.composer.chats.commandResponse
+            val explicitReadStarted = CompletableDeferred<Unit>()
+            val finishExplicitRead = CountDownLatch(1)
+            val receiptReads = AtomicInteger()
+            api.composer.chats.commandResponse = { call ->
+                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status")) {
+                    if (receiptReads.incrementAndGet() == 1) {
+                        explicitReadStarted.complete(Unit)
+                        check(finishExplicitRead.await(5, TimeUnit.SECONDS))
+                    }
+                    MockResponse().setResponseCode(503)
+                } else handler(call)
+            }
+
+            model.check(request)
+            try {
+                explicitReadStarted.await()
+                changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
+                testScheduler.runCurrent()
+            } finally {
+                finishExplicitRead.countDown()
+            }
+
+            val failed = model.settled { receiptReads.get() == 2 }
+            assertEquals(BrowserActionProblem.ReadFailed, failed.problem)
+            assertTrue(failed.showsCheck)
+            assertEquals(recovery, model.recoverEntries())
+            assertTrue(api.composer.requests.none { it.method == "POST" })
+        }
+    }
+
+    @Test
     fun prerequisiteReadCanConfirmCallbackWithoutSendingAgain() = runTest {
         val accepted = mutableListOf<String>()
         withModel(initialState = ActionState.SUCCEEDED, onAccepted = { accepted += it }) {
