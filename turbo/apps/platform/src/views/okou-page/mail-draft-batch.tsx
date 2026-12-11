@@ -510,19 +510,20 @@ function MailDraftBatchEmailStatus({
       <MailDraftStatusBadge
         key={label}
         status={tone}
-        className="inline-flex max-w-full items-center gap-1 motion-safe:animate-mail-batch-status-in"
+        title={label}
+        className="motion-safe:animate-mail-batch-status-in"
+        icon={
+          busy ? (
+            <Loader2
+              aria-hidden="true"
+              className="shrink-0 motion-safe:animate-spin"
+            />
+          ) : queuedBadge ? (
+            <Clock aria-hidden="true" className="shrink-0" />
+          ) : null
+        }
       >
-        {busy ? (
-          <Loader2
-            aria-hidden="true"
-            className="size-3 shrink-0 motion-safe:animate-spin"
-          />
-        ) : queuedBadge ? (
-          <Clock aria-hidden="true" className="size-3 shrink-0" />
-        ) : null}
-        <span className="truncate" title={label}>
-          {label}
-        </span>
+        {label}
       </MailDraftStatusBadge>
     </span>
   );

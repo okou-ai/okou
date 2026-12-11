@@ -4,7 +4,7 @@ import type {
   MailDraftStatus,
 } from "@okouai/api-contracts/contracts/mail";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import { Skeleton, cn } from "@okouai/ui";
+import { Badge, Skeleton, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
@@ -94,20 +94,31 @@ function mailDraftRecipients(draft: MailDraft): string {
     : `${firstRecipient} +${draft.to.length - 1}`;
 }
 
+/**
+ * The mail status pill, on the shared badge so its height follows its own text
+ * size. As a bare span it took the surrounding line height and measured 33.5px
+ * inside chat prose but 24.5px in the mail panel, with more space above and
+ * below the label than beside it.
+ */
 export function MailDraftStatusBadge({
   status,
+  icon,
+  title,
   children,
   className,
 }: {
   readonly status:
     MailDraftStatus | "bounced" | "reconnect" | "failed" | "unknown";
+  readonly icon?: ReactNode;
+  readonly title?: string;
   readonly children: ReactNode;
   readonly className?: string;
 }) {
   return (
-    <span
+    <Badge
+      title={title}
       className={cn(
-        "truncate rounded-full px-2 py-1 text-[11px] font-medium",
+        "min-w-0 max-w-full rounded-full border-transparent text-[11px] font-medium",
         status === "sent" &&
           "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         status === "queued" && "bg-sky-500/10 text-sky-700 dark:text-sky-300",
@@ -122,8 +133,9 @@ export function MailDraftStatusBadge({
         className,
       )}
     >
-      {children}
-    </span>
+      {icon}
+      <span className="truncate">{children}</span>
+    </Badge>
   );
 }
 

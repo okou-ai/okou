@@ -236,22 +236,24 @@ function MailMessageHeader({
           {/* The same badge as the chat card and batch rows, plus an icon. */}
           <MailDraftStatusBadge
             status={status}
-            className="relative top-0.5 inline-flex items-center gap-1"
+            className="relative top-0.5"
+            icon={
+              bounced ? (
+                <CircleAlert aria-hidden="true" className="shrink-0" />
+              ) : draft.status === "sending" ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="shrink-0 motion-safe:animate-spin"
+                />
+              ) : draft.status === "queued" ? (
+                <Clock aria-hidden="true" className="shrink-0" />
+              ) : active ? (
+                <Pencil aria-hidden="true" className="shrink-0" />
+              ) : (
+                <CircleCheck aria-hidden="true" className="shrink-0" />
+              )
+            }
           >
-            {bounced ? (
-              <CircleAlert aria-hidden="true" className="size-3 shrink-0" />
-            ) : draft.status === "sending" ? (
-              <Loader2
-                aria-hidden="true"
-                className="size-3 shrink-0 motion-safe:animate-spin"
-              />
-            ) : draft.status === "queued" ? (
-              <Clock aria-hidden="true" className="size-3 shrink-0" />
-            ) : active ? (
-              <Pencil aria-hidden="true" className="size-3 shrink-0" />
-            ) : (
-              <CircleCheck aria-hidden="true" className="size-3 shrink-0" />
-            )}
             {t(($) => {
               return $.chat.mail.status[status];
             })}
@@ -317,7 +319,7 @@ function MailMessageHeader({
         </div>
       </div>
       {/* Lined up with the recipients, past the sender's avatar. */}
-      <MailBounceNotice draft={draft} className="mt-3 pl-12" />
+      <MailBounceNotice draft={draft} className="mt-1 pl-12" />
     </header>
   );
 }
