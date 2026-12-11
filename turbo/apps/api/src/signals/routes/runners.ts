@@ -317,7 +317,11 @@ const connectorRuntimeSyncInner$ = command(
 
     const authError = runnerRunAuthorizationError(auth, run);
     if (run.status !== "running") {
-      if (authError || run.status === null || !isTerminalRunStatus(run.status)) {
+      if (
+        authError ||
+        run.status === null ||
+        !isTerminalRunStatus(run.status)
+      ) {
         return notFound("Run not found");
       }
       return {

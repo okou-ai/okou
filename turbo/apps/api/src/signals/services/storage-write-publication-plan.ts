@@ -9,7 +9,16 @@ import {
   chatEvents,
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
-import { and, eq, getTableColumns, is, isNull, or, SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getTableColumns,
+  is,
+  isNull,
+  or,
+  SQL,
+  sql,
+} from "drizzle-orm";
 import {
   PgDialect,
   QueryBuilder,
@@ -378,7 +387,10 @@ export function storageCommitPublicationResult(
   if (!row.storage) {
     return notFound("Writeback storage not found");
   }
-  if ((!row.run || !sandboxStorageRunIsActive(row.run.status)) && !row.admitted) {
+  if (
+    (!row.run || !sandboxStorageRunIsActive(row.run.status)) &&
+    !row.admitted
+  ) {
     return notFound("Active agent run not found");
   }
   if (!row.admitted) {

@@ -138,7 +138,10 @@ function buildReadyCallbackContext(args: {
       status: args.callbackStatus,
       chatThreadId: args.persistedThreadId,
     });
-    return { kind: "missing-thread", persistedThreadId: args.persistedThreadId };
+    return {
+      kind: "missing-thread",
+      persistedThreadId: args.persistedThreadId,
+    };
   }
 
   return {

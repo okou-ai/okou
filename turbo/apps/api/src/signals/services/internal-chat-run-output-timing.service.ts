@@ -12,11 +12,7 @@ import { chatEventTypeIn } from "./chat-event-type.service";
 
 /** The completion callback owns this admitted background metric's lifetime. */
 export const recordLastEventToComplete$ = command(
-  async (
-    { get },
-    runId: string,
-    completedAt?: Date | null,
-  ): Promise<void> => {
+  async ({ get }, runId: string, completedAt?: Date | null): Promise<void> => {
     const db = get(db$);
     let resolvedCompletedAt = completedAt ?? null;
     if (!resolvedCompletedAt) {

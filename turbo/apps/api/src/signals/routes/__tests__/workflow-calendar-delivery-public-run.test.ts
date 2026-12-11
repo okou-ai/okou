@@ -471,8 +471,8 @@ test(
         return id === first;
       }),
     ).toMatchObject({ enabled: false });
-    await stop(firstRun);
     await accept(automations.run({ headers, params: { id: root } }), [201]);
+    await stop(firstRun);
     await flushWaitUntilForTest();
     const events = await readProjectedChatEvents(context, {
       threadId: threadOf(rootRun),

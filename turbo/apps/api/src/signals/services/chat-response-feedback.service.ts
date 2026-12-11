@@ -143,18 +143,16 @@ export const removeChatResponseFeedback$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const run = db
-      .$with("owned_feedback_run")
-      .as(
-        db
-          .select({
-            id: sql`${owner.runId}::uuid`
-              .mapWith(chatResponseFeedback.runId)
-              .as("id"),
-          })
-          .from(chatThreads)
-          .where(ownedFeedbackRun(owner)),
-      );
+    const run = db.$with("owned_feedback_run").as(
+      db
+        .select({
+          id: sql`${owner.runId}::uuid`
+            .mapWith(chatResponseFeedback.runId)
+            .as("id"),
+        })
+        .from(chatThreads)
+        .where(ownedFeedbackRun(owner)),
+    );
     const removed = db.$with("removed_response_feedback").as(
       db
         .delete(chatResponseFeedback)

@@ -516,8 +516,11 @@ function isActiveBrowserRunStatus(status: string | null): boolean {
 }
 
 async function resolveRunnerBrowserOwner(
-  db: ReturnType<typeof db$["read"]>,
-  input: { readonly runId: string; readonly runnerIdentity: RunnerBrowserIdentity },
+  db: ReturnType<(typeof db$)["read"]>,
+  input: {
+    readonly runId: string;
+    readonly runnerIdentity: RunnerBrowserIdentity;
+  },
 ) {
   const [thread] = await db
     .select({
@@ -548,7 +551,7 @@ async function resolveRunnerBrowserOwner(
 }
 
 async function findOwnedChatThread(
-  db: ReturnType<typeof db$["read"]>,
+  db: ReturnType<(typeof db$)["read"]>,
   args: {
     readonly threadId: string;
     readonly userId: string;
@@ -570,7 +573,7 @@ async function findOwnedChatThread(
 }
 
 async function findActiveBrowserRun(
-  db: ReturnType<typeof db$["read"]>,
+  db: ReturnType<(typeof db$)["read"]>,
   input: {
     readonly runId?: string;
     readonly orgId: string;

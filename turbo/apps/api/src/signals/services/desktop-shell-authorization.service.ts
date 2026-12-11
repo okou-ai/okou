@@ -1,16 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import {
-  and,
-  eq,
-  exists,
-  gt,
-  isNull,
-  lte,
-  not,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, not, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object, uuid } from "zod";
 import type { DesktopShellAuthorization } from "@okouai/api-contracts/contracts/desktop-shell-authorization";

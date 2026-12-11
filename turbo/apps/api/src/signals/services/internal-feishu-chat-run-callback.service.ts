@@ -8,13 +8,7 @@ import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { command } from "ccstate";
-import {
-  and,
-  countDistinct,
-  eq,
-  isNotNull,
-  isNull,
-} from "drizzle-orm";
+import { and, countDistinct, eq, isNotNull, isNull } from "drizzle-orm";
 import { buildFeishuAgentResponseMessage } from "../../lib/feishu-message-card";
 import { logger } from "../../lib/log";
 import {
