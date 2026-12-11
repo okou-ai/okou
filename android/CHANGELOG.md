@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.3](https://github.com/okou-ai/okou/compare/android-v0.130.2...android-v0.130.3) (2026-12-11)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#55750](https://github.com/okou-ai/okou/issues/55750)) ([9bc5a02](https://github.com/okou-ai/okou/commit/9bc5a023a8d1300f6a3692607a26f031af4d54d9))
+
 ## [0.130.2](https://github.com/okou-ai/okou/compare/android-v0.130.1...android-v0.130.2) (2026-12-11)
 
 

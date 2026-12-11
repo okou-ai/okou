@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.27.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.11...runner-provider-v0.27.12) (2026-12-11)
+
 ## [0.27.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.10...runner-provider-v0.27.11) (2026-12-11)
 
 ## [0.27.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.9...runner-provider-v0.27.10) (2026-12-11)
