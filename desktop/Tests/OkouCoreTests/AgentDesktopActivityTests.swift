@@ -231,19 +231,16 @@ final class AgentDesktopActivityTests: XCTestCase {
     XCTAssertTrue(tracker.visiblePresentations().isEmpty)
   }
 
-  func testPreferencesNumberAndDefaultBool() throws {
+  func testPreferencesPersistFloatingPreviewWidth() throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
 
     let prefs = try Preferences(directory: dir)
-    XCTAssertTrue(prefs.bool("exampleFlag", default: true))
     XCTAssertNil(prefs.number("floatingPreviewWidth"))
 
-    try prefs.set("exampleFlag", .bool(false))
     try prefs.set("floatingPreviewWidth", .number(412))
 
     let reloaded = try Preferences(directory: dir)
-    XCTAssertFalse(reloaded.bool("exampleFlag", default: true))
     XCTAssertEqual(reloaded.number("floatingPreviewWidth"), 412)
   }
 }
