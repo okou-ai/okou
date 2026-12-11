@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1260.0](https://github.com/okou-ai/okou/compare/app-v0.1259.0...app-v0.1260.0) (2026-12-11)
+
+
+### Features
+
+* **app:** render html preview blocks in markdown reports ([#55646](https://github.com/okou-ai/okou/issues/55646)) ([7128934](https://github.com/okou-ai/okou/commit/7128934dc927aeb8abddac5429cf94efc30b62cf))
+
+
+### Bug Fixes
+
+* **platform:** align remote devices icon in connector menu ([#55672](https://github.com/okou-ai/okou/issues/55672)) ([07a7c1d](https://github.com/okou-ai/okou/commit/07a7c1dfbe6ae98f90957af9548d2829d32f1524))
+* **platform:** use 0-indexed pipe frame sequence numbers in directory browser ([#55655](https://github.com/okou-ai/okou/issues/55655)) ([6cbbd8f](https://github.com/okou-ai/okou/commit/6cbbd8f3ac191ef122d252a56d66ceeb3c29220c))
+* **platform:** use Gemini icon instead of Google One for Google AI models ([#55294](https://github.com/okou-ai/okou/issues/55294)) ([e05dfc2](https://github.com/okou-ai/okou/commit/e05dfc20e0f7b7aa60114ec17fb76f00da176805))
+
+
+### Refactoring
+
+* remove project artifact mentions feature switch ([#55660](https://github.com/okou-ai/okou/issues/55660)) ([7800fe0](https://github.com/okou-ai/okou/commit/7800fe02e50779a2190f571a69fb075a662fc547))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.940.0
+    * @okouai/ui bumped to 1.28.12
+
 ## [0.1259.0](https://github.com/okou-ai/okou/compare/app-v0.1258.6...app-v0.1259.0) (2026-12-11)
 
 
