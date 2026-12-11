@@ -47,6 +47,11 @@ export const computerUseHosts = pgTable(
   },
 );
 
+/**
+ * Retired legacy Desktop command queue. No runtime code reads or writes it;
+ * this declaration only mirrors the physical table until the table is dropped.
+ * API source must not import it (see `apps/api/.oxlintrc.json`).
+ */
 export const computerUseCommands = pgTable(
   "computer_use_commands",
   {
@@ -93,6 +98,7 @@ export const computerUseCommands = pgTable(
   },
 );
 
+/** Retired together with {@link computerUseCommands}. */
 export const computerUseCommandAuditEvents = pgTable(
   "computer_use_command_audit_events",
   {

@@ -108,6 +108,14 @@
             "name": "hono",
             "allowTypeImports": true,
             "message": "Only signals/context/hono.ts may import hono. Other signals files must use the wrappers from signals/context/hono."
+          },
+          {
+            "name": "@okouai/db/schema/computer-use-host",
+            "importNames": [
+              "computerUseCommands",
+              "computerUseCommandAuditEvents"
+            ],
+            "message": "The legacy Desktop command queue is retired. Its tables remain only until they are dropped; do not read or write them."
           }
         ]
       }

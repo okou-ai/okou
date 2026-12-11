@@ -1250,8 +1250,6 @@ export {
   computerUseAuthorizationRequestsContract,
   computerUseHostSchema,
   computerUseHostsContract,
-  isStoredScreenshotPointer,
-  type StoredScreenshotPointer,
   type ComputerUseAuthorizationRequestApplyResponse,
   type ComputerUseAuthorizationRequestCreateResponse,
   type ComputerUseAuthorizationRequestResponse,
