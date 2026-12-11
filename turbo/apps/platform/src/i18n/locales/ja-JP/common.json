@@ -6477,6 +6477,10 @@
       "help": "私たちはお手伝いします",
       "title": "問題が発生しました"
     },
+    "htmlPreview": {
+      "label": "HTML コンテンツ",
+      "loadError": "このセクションを表示できませんでした。元の内容を以下に表示します。"
+    },
     "mermaid": {
       "diagramLabel": "図",
       "expand": "図を拡大",

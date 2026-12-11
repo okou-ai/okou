@@ -189,6 +189,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.MarkdownHtmlPreview]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactLinkHoverCard]: {
     maintainer: "ethan@okou.ai",
     description:

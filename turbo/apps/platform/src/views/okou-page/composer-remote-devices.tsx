@@ -1,5 +1,12 @@
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, cn, Input, PopoverClose, Skeleton } from "@okouai/ui";
+import {
+  Button,
+  cn,
+  Input,
+  PopoverClose,
+  PopoverItem,
+  Skeleton,
+} from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import {
@@ -333,20 +340,18 @@ export function ComposerRemoteDevicesMenu({
           onOpenAddDialog={onOpenAddDialog}
           footer={
             <div className="shrink-0 border-t border-divider p-1">
-              <button
+              <PopoverItem
                 ref={ui.popoverPane === "returned" ? focusControl : undefined}
                 type="button"
-                className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-state-hover"
+                className="min-w-0"
                 onClick={() => {
                   closeTarget();
                   setUi({ popoverPane: "devices" });
                 }}
               >
-                <Monitor
-                  size={16}
-                  aria-hidden
-                  className="shrink-0 text-muted-foreground"
-                />
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
+                  <Monitor size={16} aria-hidden />
+                </span>
                 <span className="min-w-0 flex-1 truncate">{title}</span>
                 {allowed && (
                   <span className="shrink-0 text-xs text-muted-foreground">
@@ -365,7 +370,7 @@ export function ComposerRemoteDevicesMenu({
                   aria-hidden
                   className="shrink-0 text-muted-foreground"
                 />
-              </button>
+              </PopoverItem>
             </div>
           }
         />

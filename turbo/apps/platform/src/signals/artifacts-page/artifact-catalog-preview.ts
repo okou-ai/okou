@@ -84,6 +84,10 @@ export function createCatalogArtifactPreviewSignals(
   openDiagram$: MermaidDiagramPreviewCommand,
   threadId?: string,
 ) {
+  const markdownBaseUrl$ = computed(async (get) => {
+    const detail = await get(artifactCatalog.selectedArtifactDetail$);
+    return detail ? artifactDetailPreview(detail).url : location.href;
+  });
   const resourceUrl$ = computed(async (get) => {
     const preview = get(artifactCatalog.selectedArtifactPreview$);
     return preview ? await get(preview.resourceUrl$) : null;
@@ -115,7 +119,9 @@ export function createCatalogArtifactPreviewSignals(
     imageUrl$,
     shareUrl$,
     text$,
-    markdownTree$: createMarkdownPreviewTree(text$, openDiagram$, threadId),
+    markdownTree$: createMarkdownPreviewTree(text$, openDiagram$, threadId, {
+      baseUrl: markdownBaseUrl$,
+    }),
   };
 }
 

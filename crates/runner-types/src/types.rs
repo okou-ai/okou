@@ -9,7 +9,9 @@ use sandbox::SandboxId;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::firewall_hostname_policy::{raw_host_from_authority, raw_url_authority};
+use crate::firewall_hostname_policy::{
+    DNS_LABEL_MAX_LENGTH, raw_host_from_authority, raw_url_authority,
+};
 use crate::ids::RunId;
 use crate::percent_decode::{
     decode_bytes as percent_decode_segment_bytes, decode_utf8 as percent_decode_segment,
@@ -422,7 +424,6 @@ struct FirewallRuleSegmentParam<'a> {
     suffix: &'a str,
 }
 
-const DNS_LABEL_MAX_LENGTH: usize = 63;
 const IPV4_MAX_HOST_SEGMENTS: usize = 4;
 
 fn validate_firewall_permission_rule(rule: &str, allow_aws_predicates: bool) -> Result<(), String> {

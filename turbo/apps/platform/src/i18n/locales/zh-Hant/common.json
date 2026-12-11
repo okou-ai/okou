@@ -6477,6 +6477,10 @@
       "help": "我們隨時為你提供幫助",
       "title": "哎呀，出了點小問題"
     },
+    "htmlPreview": {
+      "label": "HTML 內容",
+      "loadError": "這部分內容無法顯示，下方保留了原始內容。"
+    },
     "mermaid": {
       "diagramLabel": "圖表",
       "expand": "放大圖表",

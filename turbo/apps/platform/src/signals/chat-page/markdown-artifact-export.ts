@@ -1,6 +1,9 @@
 import { command } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createHtmlPreviewTemplate } from "../../lib/markdown/html-preview.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import { preparePdfAssets } from "../../lib/message-pdf/assets.ts";
 import { parseMessagePdfTree } from "../../lib/message-pdf/document.ts";
@@ -95,9 +98,17 @@ async function readMarkdownSource(
   };
 }
 
-function imageSources(tree: Root): string[] {
+function imageSources(tree: Root, baseUrl: string): string[] {
   const sources = new Set<string>();
   visit(tree, "element", (node) => {
+    if (node.data?.htmlPreview) {
+      for (const source of createHtmlPreviewTemplate(
+        node.data.htmlPreview.html,
+        baseUrl,
+      ).images) {
+        sources.add(source);
+      }
+    }
     if (node.tagName === "img" && typeof node.properties.src === "string") {
       sources.add(node.properties.src);
     }
@@ -144,7 +155,7 @@ async function resolveImageUrls(
 
 export const downloadMarkdownArtifact$ = command(
   async (
-    { set },
+    { get, set },
     input: MarkdownArtifactExportInput,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -164,12 +175,17 @@ export const downloadMarkdownArtifact$ = command(
       resource.resourceUrl,
       signal,
     );
+    const documentUrl = new URL(input.url, location.href).href;
     const resolveResource: ResourceResolver = (url, resourceSignal) => {
       return set(requiredAttachmentSource$, url, resourceSignal);
     };
-    const tree = parseMessagePdfTree(source);
+    const htmlPreview =
+      input.format === "pdf" &&
+      (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview];
+    signal.throwIfAborted();
+    const tree = parseMessagePdfTree(source, htmlPreview);
     const imageUrls = await resolveImageUrls(
-      imageSources(tree),
+      imageSources(tree, documentUrl),
       baseUrl,
       resolveResource,
       signal,
@@ -177,7 +193,12 @@ export const downloadMarkdownArtifact$ = command(
     signal.throwIfAborted();
     const blob =
       input.format === "pdf"
-        ? await generateMessagePdfBlob([source], { imageUrls }, signal, baseUrl)
+        ? await generateMessagePdfBlob(
+            [source],
+            { imageUrls, htmlPreview },
+            signal,
+            htmlPreview ? documentUrl : baseUrl,
+          )
         : await generateMarkdownDocxBlob(
             source,
             await preparePdfAssets(tree, imageUrls, signal),

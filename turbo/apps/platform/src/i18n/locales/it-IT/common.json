@@ -6588,6 +6588,10 @@
       "help": "Siamo qui per aiutarti",
       "title": "Ops! Qualcosa è andato storto"
     },
+    "htmlPreview": {
+      "label": "Contenuto HTML",
+      "loadError": "Impossibile visualizzare questa sezione. Il codice sorgente è riportato sotto."
+    },
     "mermaid": {
       "diagramLabel": "Diagramma",
       "expand": "Ingrandisci diagramma",

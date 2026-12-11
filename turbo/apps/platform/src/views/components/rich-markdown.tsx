@@ -81,6 +81,7 @@ import { MarkdownFrame } from "./markdown-frame.tsx";
 import { MathFormulaView } from "./math-formula.tsx";
 import { urlLabel } from "./url-label.tsx";
 import { MermaidDiagramView } from "./mermaid-diagram.tsx";
+import { MarkdownHtmlPreview } from "./markdown-html-preview.tsx";
 
 type MarkdownNodeProp = { node?: Element };
 type MarkdownAnchorProps = ComponentPropsWithRef<"a"> & MarkdownNodeProp;
@@ -902,6 +903,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   }
   if (data?.mermaidSignals) {
     return <MermaidDiagramView signals={data.mermaidSignals} />;
+  }
+  if (data?.htmlPreviewSignals) {
+    return <MarkdownHtmlPreview signals={data.htmlPreviewSignals} />;
   }
   if (data?.math) {
     return <MathFormulaView formula={data.math} />;

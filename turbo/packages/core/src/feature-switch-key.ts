@@ -37,6 +37,7 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
+  MarkdownHtmlPreview = "markdownHtmlPreview",
   ArtifactLinkHoverCard = "artifactLinkHoverCard",
   ChatDirectDownloadUnsupportedFiles = "chatDirectDownloadUnsupportedFiles",
   LarkOfficialBot = "larkOfficialBot",

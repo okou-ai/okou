@@ -6477,6 +6477,10 @@
       "help": "Kami siap membantu",
       "title": "Ups! Ada yang salah"
     },
+    "htmlPreview": {
+      "label": "Konten HTML",
+      "loadError": "Bagian ini tidak dapat ditampilkan. Sumbernya ditampilkan di bawah."
+    },
     "mermaid": {
       "diagramLabel": "Diagram",
       "expand": "Perbesar diagram",

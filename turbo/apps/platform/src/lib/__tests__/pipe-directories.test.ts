@@ -135,6 +135,10 @@ describe("directoryPipeSession", () => {
 
     const sockets: FakePipeWebSocket[] = [];
     let hostSeq = 0;
+    let expectedClientSeq = 0;
+    const resumeFrames: { streamId: number; seq: number; count: number }[] = [];
+    const ackFrames: { streamId: number; seq: number; count: number }[] = [];
+    const clientSeqs: number[] = [];
     const session = new DirectoryPipeSession("host-1", grant, {
       socketFactory: (url) => {
         const socket = new FakePipeWebSocket(url);
@@ -153,6 +157,39 @@ describe("directoryPipeSession", () => {
     const openRequests: { v: number; port: number; service: string }[] = [];
     const requestData = new Map<number, string>();
     socket.onClientFrame((frame) => {
+      if (frame.type === FRAME.RESUME) {
+        const view = new DataView(
+          frame.payload.buffer,
+          frame.payload.byteOffset,
+          frame.payload.byteLength,
+        );
+        resumeFrames.push({
+          streamId: frame.streamId,
+          seq: frame.seq,
+          count: view.getUint32(0, false),
+        });
+        return;
+      }
+      if (frame.type === FRAME.ACK) {
+        const view = new DataView(
+          frame.payload.buffer,
+          frame.payload.byteOffset,
+          frame.payload.byteLength,
+        );
+        ackFrames.push({
+          streamId: frame.streamId,
+          seq: frame.seq,
+          count: view.getUint32(0, false),
+        });
+        return;
+      }
+      clientSeqs.push(frame.seq);
+      // Match okou-gateway pipe_host.rs: drop out-of-order or 1-indexed frames.
+      if (frame.seq !== expectedClientSeq) {
+        return;
+      }
+      expectedClientSeq += 1;
+
       if (frame.type === FRAME.OPEN) {
         const openReq = JSON.parse(decodeUtf8(frame.payload)) as {
           v: number;
@@ -160,9 +197,10 @@ describe("directoryPipeSession", () => {
           service: string;
         };
         openRequests.push(openReq);
+        const openOkSeq = hostSeq;
         hostSeq += 1;
         socket.receiveBinary(
-          encodeServerFrame(FRAME.OPEN_OK, frame.streamId, hostSeq),
+          encodeServerFrame(FRAME.OPEN_OK, frame.streamId, openOkSeq),
         );
       } else if (frame.type === FRAME.DATA) {
         requestData.set(
@@ -194,18 +232,20 @@ describe("directoryPipeSession", () => {
                   truncated: false,
                 },
               };
+        const dataSeq = hostSeq;
         hostSeq += 1;
         socket.receiveBinary(
           encodeServerFrame(
             FRAME.DATA,
             frame.streamId,
-            hostSeq,
+            dataSeq,
             encodeUtf8(`${JSON.stringify(response)}\n`),
           ),
         );
+        const endSeq = hostSeq;
         hostSeq += 1;
         socket.receiveBinary(
-          encodeServerFrame(FRAME.END, frame.streamId, hostSeq),
+          encodeServerFrame(FRAME.END, frame.streamId, endSeq),
         );
       }
     });
@@ -238,10 +278,50 @@ describe("directoryPipeSession", () => {
       code: "permission-denied",
     });
 
+    expect(resumeFrames).toStrictEqual([{ streamId: 0, seq: 0, count: 0 }]);
+    expect(clientSeqs).toStrictEqual([0, 1, 2, 3, 4, 5]);
+    expect(ackFrames).toStrictEqual([
+      { streamId: 0, seq: 0, count: 3 },
+      { streamId: 0, seq: 0, count: 6 },
+    ]);
     expect(session.isReusable()).toBeTruthy();
     session.close();
+    expect(socket.sent).toContain(
+      JSON.stringify({ type: "close", reason: "Directory browser closed" }),
+    );
     expect(session.isReusable()).toBeFalsy();
     expect(socket.closeCount).toBe(1);
+  });
+
+  it("terminates cleanly when the relay sends a closed control message", async () => {
+    const grant = makeGrant();
+    const sockets: FakePipeWebSocket[] = [];
+    const session = new DirectoryPipeSession("host-3", grant, {
+      socketFactory: (url) => {
+        const socket = new FakePipeWebSocket(url);
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      },
+      wakeRetryDelaysMs: [],
+    });
+
+    const socket = sockets[0];
+    expect(socket).toBeDefined();
+    if (!socket) {
+      throw new Error("Expected socket creation");
+    }
+
+    const promise = session.list(null, AbortSignal.timeout(5000));
+    socket.receiveText(
+      JSON.stringify({ type: "closed", reason: "Peer closed" }),
+    );
+    const outcome = await promise;
+    expect(outcome).toStrictEqual({
+      ok: false,
+      code: "failed",
+      transportFailed: true,
+    });
+    expect(session.isReusable()).toBeFalsy();
   });
 
   it("retries wake when unpaired and marks transportFailed on peer disconnect", async () => {

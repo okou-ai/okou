@@ -1,0 +1,43 @@
+{
+  "accepted": {
+    "ascii": "api.example.com",
+    "numeric_dns_label": "api.123",
+    "dns_label_at_limit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+    "dns_host_at_limit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "canonical_idna": "xn--bcher-kva.example",
+    "idna_non_transitional": "xn--fa-hia.example",
+    "latin_with_final_rtl": "xn--a-0hc.example",
+    "latin_with_final_arabic_digit": "xn--a-fqc.example",
+    "rtl_with_european_digit": "xn--3-1hc.example",
+    "canonical_cherokee": "xn--58d.example",
+    "alabel_at_limit": "xn--9caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+  },
+  "rejected": {
+    "single_label": "localhost",
+    "uppercase": "API.example.com",
+    "trailing_dot": "api.example.com.",
+    "empty_interior_label": "api..example.com",
+    "wildcard": "*.example.com",
+    "underscore": "api_v1.example.com",
+    "ipv4_literal": "192.0.2.1",
+    "ipv6_literal": "::1",
+    "legacy_ipv4": "0xc0.0.2.1",
+    "short_ipv4": "192.513",
+    "dns_label_over_limit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+    "dns_host_over_limit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "alabel_over_limit": "xn--9caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+    "empty_punycode_payload": "xn--.example",
+    "ascii_only_punycode": "xn--abc-.example",
+    "malformed_punycode": "xn--zzzz.example",
+    "noncanonical_punycode": "xn--e-xbb.example",
+    "compatibility_alias": "xn--9ca5721k.example",
+    "decoded_control": "xn--a.example",
+    "decoded_dot": "xn--a-93t.example",
+    "leading_spacing_mark": "xn--72b.example",
+    "invalid_bidi": "xn--aa-vld.example",
+    "mixed_european_and_arabic_digits": "xn--3-0mc5o.example",
+    "unsafe_ignorable_character": "xn--tua1r.example",
+    "decoded_joiner": "xn--11b2ezcw70k.example",
+    "unicode_17_assignment": "xn--7xb.example"
+  }
+}

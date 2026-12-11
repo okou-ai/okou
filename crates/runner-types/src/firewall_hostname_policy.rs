@@ -9,6 +9,10 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::percent_decode::{decode_utf8 as percent_decode, hex_value};
 
+mod canonical_dns;
+pub use canonical_dns::is_canonical_dns_hostname;
+
+pub(crate) const DNS_LABEL_MAX_LENGTH: usize = 63;
 const IDNA_DOT_EQUIVALENTS: [char; 3] = ['\u{3002}', '\u{ff0e}', '\u{ff61}'];
 const IPV4_OCTET_COUNT: usize = 4;
 const IPV4_MAX_OCTET: u16 = 255;

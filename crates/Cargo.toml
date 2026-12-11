@@ -184,6 +184,9 @@ ts_packetfilter_state = { git = "https://github.com/tailscale/tailscale-rs", tag
 ts_tls_util = { git = "https://github.com/tailscale/tailscale-rs", tag = "v0.7.1", default-features = false }
 ts_transport = { git = "https://github.com/tailscale/tailscale-rs", tag = "v0.7.1", default-features = false }
 ts_tunnel = { git = "https://github.com/tailscale/tailscale-rs", tag = "v0.7.1", default-features = false }
+# The Runner hostname policy uses Unicode 16 category and Bidi data.
+unicode-bidi = { version = "=0.3.18", default-features = false }
+unicode-general-category = { version = "=1.1.0", default-features = false }
 unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }

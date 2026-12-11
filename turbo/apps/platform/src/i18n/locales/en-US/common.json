@@ -6506,6 +6506,10 @@
       "help": "We're here to help",
       "title": "Oops! Something went sideways"
     },
+    "htmlPreview": {
+      "label": "HTML content",
+      "loadError": "This section could not be displayed. Its source is shown below."
+    },
     "mermaid": {
       "diagramLabel": "Diagram",
       "expand": "Expand diagram",

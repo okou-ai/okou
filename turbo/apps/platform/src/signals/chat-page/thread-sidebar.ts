@@ -177,6 +177,7 @@ function withTextPreview(
             text$,
             openDiagram$,
             threadId,
+            { baseUrl: ref.url },
           ),
         }
       : {}),

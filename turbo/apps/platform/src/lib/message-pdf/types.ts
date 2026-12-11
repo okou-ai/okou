@@ -9,6 +9,7 @@ export interface PdfRasterImage {
 export interface PdfAssets {
   readonly images: Map<string, PdfRasterImage>;
   readonly diagrams: Map<string, PdfRasterImage>;
+  readonly htmlPreviews?: Map<string, readonly PdfRasterImage[]>;
 }
 
 export interface PdfWorkerRequest {

@@ -505,6 +505,7 @@ export const openDocumentLightbox$ = command(
             text$,
             attachmentDiagramPreview.open$,
             value.threadId ?? value.artifact?.threadId,
+            { baseUrl: value.url },
           ),
         });
         set(selectLightboxSessions$, ownerSignal);
