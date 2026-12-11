@@ -88,31 +88,6 @@ const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   presenceOnly: boolean().optional(),
 });
 
-/**
- * Screenshot pointer shape retained for Release 3 retention cleanup of existing
- * `computer_use_commands.result.screenshot` objects before the table is dropped.
- */
-export interface StoredScreenshotPointer {
-  readonly type: "s3";
-  readonly bucket: string;
-  readonly key: string;
-  readonly mimeType: string;
-  readonly sizeBytes: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export function isStoredScreenshotPointer(
-  value: unknown,
-): value is StoredScreenshotPointer {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly type?: unknown }).type === "s3" &&
-    typeof (value as { readonly key?: unknown }).key === "string"
-  );
-}
-
 export const computerUseHostSchema = object({
   id: string(),
   hostName: string().optional(),
