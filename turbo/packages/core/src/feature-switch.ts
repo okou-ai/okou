@@ -326,13 +326,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Offer Ultrafast on supported personal Codex routes.",
     enabled: false,
   },
-  [FeatureSwitchKey.SubscriptionModelAvailability]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Filter personal subscription models and speeds by the current account's permissions.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",
