@@ -921,17 +921,20 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 
                 val scenario = compose.activityRule.scenario
                 scenario.moveToState(Lifecycle.State.CREATED)
+                // Drive the main looper directly while Compose has no resumed window.
+                val mainLooper = shadowOf(Looper.getMainLooper())
                 connectors.failAccountReads = true
                 holdAccountRead.countDown()
                 compose.waitUntil(5_000) {
-                    compose.runOnIdle { authorization.uiState.value.action?.busy == false }
+                    mainLooper.idle()
+                    authorization.uiState.value.action?.busy == false
                 }
                 connectors.failAccountReads = false
-                shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+                mainLooper.idleFor(3, TimeUnit.SECONDS)
                 val pending = checkNotNull(authorization.uiState.value.action)
                 assertTrue(pending.reconciling)
                 assertFalse(pending.busy)
-                compose.runOnIdle { assertFalse(fixture.model.closeReconnect(firstMailId)) }
+                scenario.onActivity { assertFalse(fixture.model.closeReconnect(firstMailId)) }
 
                 val finalRead = CountDownLatch(1)
                 connectors.accountsReplyGate = finalRead
