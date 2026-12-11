@@ -208,7 +208,7 @@ internal fun ConversationLinkText(
             formulas.associateWith { MathRenderRequest(it.item, false, ink) }
         }
     val drawings = rememberMathRenderings(remember(requests) { requests.values.toSet() })
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier, propagateMinConstraints = true) {
         val fontSizePx = mathTextSizePx(style)
         val maxWidthPx = constraints.maxWidth.coerceAtLeast(1).toFloat()
         val inline = buildMap {

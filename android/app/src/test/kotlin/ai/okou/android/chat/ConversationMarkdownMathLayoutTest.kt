@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -63,6 +64,50 @@ class ConversationMarkdownMathLayoutTest {
         compose.onNodeWithText(raw, useUnmergedTree = true).assertIsDisplayed()
         val bounds = inline.getUnclippedBoundsInRoot()
         assertTrue(bounds.right - bounds.left <= 110.dp)
+    }
+
+    @Test
+    fun inlineFormulaRespectsTableColumnAlignment() {
+        val source =
+            """
+            | Left |
+            | :--- |
+            | \(x\) |
+
+            | Center |
+            | :---: |
+            | \(x\) |
+
+            | Right |
+            | ---: |
+            | \(x\) |
+            """
+                .trimIndent()
+        val renderer = FakeMath()
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    Box(Modifier.width(240.dp)) {
+                        HistoryMarkdown(
+                            source,
+                            MaterialTheme.typography.bodyLarge,
+                            null,
+                            "reply",
+                            "reply",
+                        )
+                    }
+                }
+            }
+        }
+        val formulas = compose.onAllNodesWithTag("conversation_math_inline", useUnmergedTree = true)
+        val left = formulas[0].getUnclippedBoundsInRoot().left
+        val center = formulas[1].getUnclippedBoundsInRoot().left
+        val right = formulas[2].getUnclippedBoundsInRoot().left
+        assertTrue(
+            "The right-aligned formula should sit toward the right edge",
+            right - left > 120.dp,
+        )
+        assertEquals((left.value + right.value) / 2f, center.value, 1f)
     }
 
     @Test
