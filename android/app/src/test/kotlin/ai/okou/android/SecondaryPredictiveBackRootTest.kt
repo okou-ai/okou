@@ -145,6 +145,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.cancel()
         assertEquals(expanded, code.getUnclippedBoundsInRoot())
         back.assertShrinks(code)
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
 
         val listRow =
             compose.onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
@@ -170,6 +172,25 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             compose.mainClock.autoAdvance = true
         }
         awaitText("View full code")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackRevealsTheWideCodeReader() {
+        val code = openFullCode()
+        val pane = code.getUnclippedBoundsInRoot()
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        code.assertDoesNotExist()
+
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        val revealedCode = compose.onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+        assertEquals(pane, revealedCode.getUnclippedBoundsInRoot())
+        code.assertDoesNotExist()
+
+        back.commit()
+        assertEquals(pane, code.getUnclippedBoundsInRoot())
     }
 
     @Test

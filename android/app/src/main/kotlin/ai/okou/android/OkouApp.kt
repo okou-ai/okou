@@ -37,7 +37,6 @@ import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationFullCode
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
@@ -76,6 +75,7 @@ import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
+import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.triggerFocusMessage
@@ -834,11 +834,11 @@ internal fun OkouApp(
     LaunchedEffect(listOwner, codeThread) {
         if (listOwner != null) codeReading.retainChat(codeThread)
     }
+    // A Back gesture from Settings can reveal the workspace's reader.
     val codeVisit =
         codeReading.visit?.takeIf {
             it.threadId == codeThread &&
                 thread != null &&
-                settings == null &&
                 !showingDirectWorkflow &&
                 !showingDirectConnector &&
                 !hubShowingDirectoryDetail &&
@@ -847,7 +847,9 @@ internal fun OkouApp(
                 !showingFind &&
                 inlineArtifactLink == null
         }
+    val codeVisible = settings == null && codeVisit != null
     val expandedCode = listWidth != null && codeVisit?.expanded == true
+    val paneCodeVisit = codeVisit.takeUnless { expandedCode }
     val showList =
         when {
             codeVisit != null -> listWidth != null && !codeVisit.expanded
@@ -2559,13 +2561,13 @@ internal fun OkouApp(
             listOwner != null &&
                 codeThread != null &&
                 !awaitingCreatedChat &&
-                (visibleConversationId != null || codeVisit != null || waitingForFindHistory)
+                (visibleConversationId != null || codeVisible || waitingForFindHistory)
         ) {
             val generation =
                 runActions?.confirmed?.generation ?: checkNotNull(historyState).value.generation
             rememberConversationReadVisit(listOwner.history, codeThread, generation, visible = true)
         } else null
-    val suspendedReadVisit = if (codeVisit != null) conversationReadVisit?.value else null
+    val suspendedReadVisit = if (codeVisible) conversationReadVisit?.value else null
     LaunchedEffect(suspendedReadVisit) {
         suspendedReadVisit?.showRunActivity(null)
     }
@@ -3220,7 +3222,8 @@ internal fun OkouApp(
         when {
             searchActive && activeHubDetailKind != null ->
                 WorkspaceDetailPage.Hub(activeHubDetailKind)
-            codeVisit != null -> WorkspaceDetailPage.FullCode(codeVisit.threadId, codeVisit.target)
+            paneCodeVisit != null ->
+                WorkspaceDetailPage.FullCode(paneCodeVisit.threadId, paneCodeVisit.target)
             inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
                 WorkspaceDetailPage.InlineArtifact(
                     inlineArtifactStateKey,
@@ -3248,7 +3251,8 @@ internal fun OkouApp(
                     else -> null
                 },
         )
-    val detailViewport = IntSize(window.width - (listWidth.takeIf { showList } ?: 0), window.height)
+    val detailViewport =
+        IntSize(window.width - (listWidth.takeIf { showList || expandedCode } ?: 0), window.height)
     fun contextualBackKey(): Any? {
         if (linkedFrom != null) {
             val origin = linkedFrom.navigation
@@ -3282,14 +3286,14 @@ internal fun OkouApp(
                 directTool ||
                 activeShare != null ||
                 findVisit?.target != null ||
+                expandedCode ||
                 managingChatConnectors
         )
             null
         else
             when (detailPage) {
                 is WorkspaceDetailPage.FullCode ->
-                    if (expandedCode) null
-                    else WorkspacePredictiveBackSpec(mainDetailPage.key, ::closeCodeReader)
+                    WorkspacePredictiveBackSpec(mainDetailPage.key, ::closeCodeReader)
                 is WorkspaceDetailPage.InlineArtifact ->
                     WorkspacePredictiveBackSpec(
                         detailPage.ownerKey,
@@ -3323,6 +3327,7 @@ internal fun OkouApp(
             }
     val panePredictiveBack =
         when {
+            settings != null -> null
             expandedCode -> LivePredictiveBackSpec(WorkspacePane.Start, ::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
                 LivePredictiveBackSpec(WorkspacePane.Start, ::closeHubArtifactDetail)
@@ -3415,13 +3420,13 @@ internal fun OkouApp(
             !searchPredictiveBackEnabled &&
             !connectorPermissionsOpen &&
             !hubWorkflowHandlesBack &&
-            (codeVisit != null ||
+            (codeVisible ||
                 settings != null ||
                 showWorkspaceBack ||
                 searchActive ||
                 findVisit != null),
         onBack = {
-            if (codeVisit != null) closeCodeReader()
+            if (codeVisible) closeCodeReader()
             else if (selectedHubDetail == HubDetailKind.Artifact) closeHubArtifactDetail()
             else if (selectedHubDetail == HubDetailKind.Connector) closeHubConnectorDetail()
             else if (searchOwnsFallbackBack) closeSearch() else back()
@@ -3435,6 +3440,8 @@ internal fun OkouApp(
     val expandedCodeVisit = codeVisit?.takeIf { expandedCode }
     val lastExpandedCodeVisit = retainLivePageContent(expandedCodeVisit != null, expandedCodeVisit)
     val retainedCodeVisit = expandedCodeVisit ?: lastExpandedCodeVisit
+    val fullCodeReader =
+        rememberConversationFullCode(::closeCodeReader, codeReading::toggleExpanded)
     fun workspaceContent(): @Composable () -> Unit = {
         Column(Modifier.fillMaxSize()) {
             if (
@@ -3465,18 +3472,14 @@ internal fun OkouApp(
                 animateNavigation = animateNavigation,
                 predictiveBack = panePredictiveBack,
                 expandedCodeContent = { modifier ->
-                    if (retainedCodeVisit != null && listOwner != null) {
+                    if (retainedCodeVisit != null && paneCodeVisit == null && listOwner != null) {
                         Box(modifier) {
-                            key(retainedCodeVisit.threadId, retainedCodeVisit.target) {
-                                ConversationFullCode(
-                                    listOwner.history,
-                                    runActions?.presentation,
-                                    retainedCodeVisit,
-                                    wide = true,
-                                    back = ::closeCodeReader,
-                                    expand = codeReading::toggleExpanded,
-                                )
-                            }
+                            fullCodeReader(
+                                listOwner.history,
+                                runActions?.presentation,
+                                retainedCodeVisit,
+                                true,
+                            )
                         }
                     }
                 },
@@ -4161,17 +4164,13 @@ internal fun OkouApp(
                             }
                             return@detailPane
                         }
-                        if (codeVisit != null) {
-                            key(codeVisit.threadId, codeVisit.target) {
-                                ConversationFullCode(
-                                    checkNotNull(listOwner).history,
-                                    runActions?.presentation,
-                                    codeVisit,
-                                    wide = listWidth != null,
-                                    back = ::closeCodeReader,
-                                    expand = codeReading::toggleExpanded,
-                                )
-                            }
+                        if (paneCodeVisit != null) {
+                            fullCodeReader(
+                                checkNotNull(listOwner).history,
+                                runActions?.presentation,
+                                paneCodeVisit,
+                                listWidth != null,
+                            )
                             return@detailPane
                         }
                         if (
