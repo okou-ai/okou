@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceHubStandalone
@@ -9,6 +10,8 @@ import ai.okou.android.chat.WorkspaceSearchType
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -17,7 +20,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -31,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -104,6 +110,55 @@ class ConnectorPermissionsScreenTest {
             RuntimeEnvironment.setFontScale(originalScale)
         }
     }
+
+    @Test fun refreshFailureOverlaysTheListBottomAbovePinnedActions() = assertBottomReadFeedback()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h450dp-night")
+    fun refreshFailureOverlaysTheListBottomWithInlineActions() =
+        assertBottomReadFeedback(dark = true)
+
+    @Test
+    fun expandedGroupsSeparateTheNextHeadingAndKeepRowsSegmented() =
+        withEditor(
+            configure = {
+                it.firewallCatalogNamesForSlug = {
+                    listOf("calendars:read", "calendars:write", "events:read")
+                }
+                it.firewallPermissionCategories =
+                    Json.parseToJsonElement(
+                            """
+                            {
+                              "categories": {
+                                "calendars:read": "Calendar",
+                                "calendars:write": "Calendar",
+                                "events:read": "Events"
+                              },
+                              "displayOrder": ["Calendar", "Events"]
+                            }
+                            """
+                                .trimIndent(),
+                        )
+                        .jsonObject
+            },
+        ) { _, _ ->
+            awaitText("Calendar")
+            compose.onNodeWithText("Calendar").performClick()
+            compose.onNodeWithText("Events").performClick()
+
+            fun rowBounds(text: String) =
+                compose
+                    .onNode(hasText(text) and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+
+            val first = rowBounds("calendars:read")
+            val last = rowBounds("calendars:write")
+            val heading = rowBounds("Events")
+            assertTrue(last.top - first.bottom in 1.5.dp..2.5.dp)
+            assertTrue(heading.top - last.bottom in 11.dp..13.dp)
+            rowBounds("events:read")
+        }
 
     @Test
     fun recreatingTheViewPreservesTheUnappliedDraft() {
@@ -271,24 +326,86 @@ class ConnectorPermissionsScreenTest {
             )
         }
 
-    @Test
-    fun saveFailureDisplaysLiveErrorAndRetainsChanges() =
-        withEditor(categorized = false, configure = { it.firewallWriteStatus = 500 }) { _, _ ->
+    @Test fun saveFailureAnimatesStatusHeightAndKeepsActionsAnchored() = assertSaveFailureLayout(1f)
+
+    @Test fun saveFailureUpdatesStatusHeightImmediatelyAtZeroMotion() = assertSaveFailureLayout(0f)
+
+    private fun assertSaveFailureLayout(animationScale: Float) =
+        withEditor(
+            categorized = false,
+            animationScale = animationScale,
+            configure = { it.firewallWriteStatus = 500 },
+        ) { _, model ->
             awaitText("读取日历与日程")
             compose.onNodeWithText("读取日历与日程").performClick()
             compose.onNodeWithText("Allow for 1h").performClick()
-            compose.onNodeWithText("Apply").assertIsEnabled().performClick()
-            val error = "Couldn’t save permissions. Your changes are kept."
-            awaitText(error)
+
+            val list = compose.onNodeWithTag("connector-permissions-list")
+            val apply = compose.onNodeWithText("Apply").assertIsEnabled()
+            val cancel = compose.onNodeWithText("Cancel")
+            val initialList = list.getUnclippedBoundsInRoot()
+            val initialApply = apply.getUnclippedBoundsInRoot()
+            val initialCancel = cancel.getUnclippedBoundsInRoot()
+
+            compose.mainClock.autoAdvance = false
+            val listDuringTransition =
+                try {
+                    apply.performClick()
+                    compose.waitUntil(10_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
+                    }
+                    repeat(5) {
+                        compose.mainClock.advanceTimeByFrame()
+                        compose.waitForIdle()
+                    }
+                    assertEquals(initialApply, apply.getUnclippedBoundsInRoot())
+                    assertEquals(initialCancel, cancel.getUnclippedBoundsInRoot())
+                    list.getUnclippedBoundsInRoot()
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            val settledList = list.getUnclippedBoundsInRoot()
+            assertEquals(initialList.top, settledList.top)
+            assertTrue(settledList.bottom < initialList.bottom)
+            if (animationScale == 0f) {
+                assertEquals(settledList, listDuringTransition)
+            } else {
+                assertTrue(listDuringTransition.bottom < initialList.bottom)
+                assertTrue(listDuringTransition.bottom > settledList.bottom)
+            }
             compose
-                .onNodeWithText(error)
+                .onNodeWithText("Couldn’t save permissions. Your changes are kept.")
+                .assertIsDisplayed()
                 .assert(
                     SemanticsMatcher.expectValue(
                         SemanticsProperties.LiveRegion,
                         LiveRegionMode.Polite,
                     ),
                 )
-            compose.onNodeWithText("Apply").assertIsEnabled()
+            assertEquals(initialApply, apply.assertIsEnabled().getUnclippedBoundsInRoot())
+            assertEquals(initialCancel, cancel.getUnclippedBoundsInRoot())
+        }
+
+    private fun assertBottomReadFeedback(dark: Boolean = false) =
+        withEditor(dark = dark) { fixture, model ->
+            awaitText("Calendar")
+            compose.waitUntil(10_000) {
+                val state = model.uiState.value
+                state.permissions.startedAt == null && state.permissionGrants.startedAt == null
+            }
+            val list = compose.onNodeWithTag("connector-permissions-list")
+            val viewport = list.getUnclippedBoundsInRoot()
+
+            fixture.failPermissionReads = true
+            compose.runOnIdle { model.resume() }
+
+            val message = "Couldn’t refresh. Showing the last loaded connectors."
+            awaitText(message)
+            val feedback =
+                compose.onNodeWithText(message).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(viewport.bottom - feedback.bottom in 7.dp..23.dp)
+            assertEquals(viewport, list.getUnclippedBoundsInRoot())
         }
 
     private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
@@ -315,6 +432,7 @@ class ConnectorPermissionsScreenTest {
         dark: Boolean = false,
         wide: Boolean = false,
         restoration: StateRestorationTester? = null,
+        animationScale: Float = 1f,
         configure: (ConnectorApiFixture) -> Unit = {},
         verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
@@ -341,22 +459,25 @@ class ConnectorPermissionsScreenTest {
                     )[ConnectorModel::class]
             }
             val job = model.viewModelScope.coroutineContext.job
+            val scale = mutableFloatStateOf(animationScale)
             try {
                 val content: @Composable () -> Unit = {
                     OkouTheme(dark) {
-                        if (wide) {
-                            WorkspaceHubStandalone(
-                                initialType = WorkspaceSearchType.Connectors,
-                                connectors = model,
-                                listWidth = 400,
-                                onClose = {},
-                            )
-                        } else {
-                            DirectConnectorDetailScreen(
-                                model,
-                                slug,
-                                initialPermissions = true,
-                            ) {}
+                        CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                            if (wide) {
+                                WorkspaceHubStandalone(
+                                    initialType = WorkspaceSearchType.Connectors,
+                                    connectors = model,
+                                    listWidth = 400,
+                                    onClose = {},
+                                )
+                            } else {
+                                DirectConnectorDetailScreen(
+                                    model,
+                                    slug,
+                                    initialPermissions = true,
+                                ) {}
+                            }
                         }
                     }
                 }
