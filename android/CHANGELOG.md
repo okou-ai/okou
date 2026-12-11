@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.3](https://github.com/okou-ai/okou/compare/android-v0.129.2...android-v0.129.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** align conversation action card status colors ([#55626](https://github.com/okou-ai/okou/issues/55626)) ([d4b07f9](https://github.com/okou-ai/okou/commit/d4b07f9708abc459048603db6f00f54e69bfeb74))
+
 ## [0.129.2](https://github.com/okou-ai/okou/compare/android-v0.129.1...android-v0.129.2) (2026-12-11)
 
 

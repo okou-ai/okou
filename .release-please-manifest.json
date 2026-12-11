@@ -1,5 +1,5 @@
 {
-  "android": "0.129.2",
+  "android": "0.129.3",
   "turbo/apps/browser-extension": "0.5.7",
   "turbo/packages/browser-extension-client": "0.4.5",
   "turbo/packages/core": "8.939.0",
@@ -58,7 +58,7 @@
   "crates/linux-mountinfo": "0.2.0",
   "crates/kerberos-worker": "0.3.11",
   "crates/rfb-client": "0.25.12",
-  "ios": "0.92.6",
+  "ios": "0.92.7",
   "crates/kerberos-credentials": "0.2.0",
   "crates/okou-gateway": "1.5.0",
   "desktop": "1.6.0"
