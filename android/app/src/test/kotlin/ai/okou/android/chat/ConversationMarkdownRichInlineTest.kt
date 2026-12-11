@@ -29,8 +29,12 @@ class ConversationMarkdownRichInlineTest {
 
     @Test
     fun leadingBreaksKeepFollowingMarkdownInCopyAndFind() {
-        val source = "<br>\n<BR />\r\nHello **world**"
+        val source = "<br>  \n<BR />\r\nHello **world**"
         assertEquals("\n\nHello world", conversationMarkdownForCopy(source, "Image"))
+        assertEquals(
+            "\n\nHello world",
+            conversationMarkdownForCopy("<br>\\\nHello **world**", "Image"),
+        )
         for ((markdown, expected) in
             listOf(
                 source to "\n\nHello world",

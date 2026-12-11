@@ -11,6 +11,7 @@ import org.commonmark.node.Image
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
+import org.commonmark.node.Text
 import org.commonmark.parser.block.AbstractBlockParserFactory
 import org.commonmark.parser.block.BlockStart
 import org.commonmark.parser.block.MatchedBlockParser
@@ -113,6 +114,16 @@ private fun Node.normalizeHtmlChildren(depth: Int) {
                     (child.previous as? SoftLineBreak)?.unlink()
                     if (next is SoftLineBreak) {
                         val following = next.next
+                        next.unlink()
+                        next = following
+                    } else if (
+                        next is Text && next.literal.isEmpty() && next.next is HardLineBreak
+                    ) {
+                        // CommonMark leaves an empty text node before a break made by trailing
+                        // spaces. The HTML tag already supplies this break.
+                        val spaceBreak = next.next
+                        val following = spaceBreak.next
+                        spaceBreak.unlink()
                         next.unlink()
                         next = following
                     }
