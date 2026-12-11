@@ -157,9 +157,13 @@ test("capability-home-page-031 Without capability tabs, Workflow's cover offers 
   const workflow = await screen.findByRole("region", { name: "Workflow" });
   click(await findFastControl("button", "Advanced workflows", workflow));
   await screen.findByRole("region", { name: "Advanced workflows" });
-  // The card has given way to the tray, which keeps Workflow's name.
+  // The card has given way to the tray, which keeps Workflow's name and
+  // titles its panel with the kind it opened on.
   const tray = screen.getByRole("region", { name: "Workflow" });
   expect(screen.queryByRole("tablist", { name: "Workflow" })).toBeNull();
+  expect(
+    within(tray).getByRole("heading", { name: "Advanced workflows" }),
+  ).toBeInTheDocument();
   await expect(
     findFastControl("button", "All capabilities", tray),
   ).resolves.toBeInTheDocument();
