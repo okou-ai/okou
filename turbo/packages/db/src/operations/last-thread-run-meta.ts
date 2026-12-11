@@ -12,7 +12,8 @@ import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
  * the same statement releases that slot. The active row has no completion time,
  * so the transition supplies its explicit `completedAt` timestamp. Thread
  * deletion detaches active rows; the existence check only covers rows whose
- * Thread was deleted before migration 1742 started detaching them.
+ * Thread was deleted before migration 1743 started detaching them. Remove it
+ * once no active row predates 1743, or when `agent_runs` writes stop.
  */
 export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;

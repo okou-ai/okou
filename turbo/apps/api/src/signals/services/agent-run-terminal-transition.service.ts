@@ -121,10 +121,18 @@ function cancellationResult(
 const ACTIVE_STATUSES = ["pending", "running"] as const;
 type ActiveStatus = (typeof ACTIVE_STATUSES)[number];
 
-function isActiveStatus(status: string | null): status is ActiveStatus {
-  return (
-    status !== null && (ACTIVE_STATUSES as readonly string[]).includes(status)
-  );
+function isActiveStatus(status: string): status is ActiveStatus {
+  return (ACTIVE_STATUSES as readonly string[]).includes(status);
+}
+
+function withLaunchStatus<
+  TRun extends { readonly runId: string; readonly status: string | null },
+>(run: TRun): TRun & { readonly status: string } {
+  // Launch always writes the status with the active row.
+  if (run.status === null) {
+    throw new Error(`Active Run ${run.runId} has no status`);
+  }
+  return { ...run, status: run.status };
 }
 
 /**
@@ -355,6 +363,7 @@ function cancellationSlotReleaseCondition() {
 }
 
 type CommittedCancellationRow = LockedCancellationRun & {
+  readonly status: string;
   readonly upgradedRunId: string | null;
   readonly releasedOrgId: string | null;
 };
@@ -371,7 +380,7 @@ function committedCancellationResult(
   if (run.status === "cancelled") {
     const changed = run.upgradedRunId !== null;
     return cancellationResult(
-      { ...run, status: run.status },
+      run,
       apiStartTime,
       changed ? "hard" : run.runnerCancellationMode,
       changed,
@@ -380,20 +389,14 @@ function committedCancellationResult(
   }
   if (!isActiveStatus(run.status)) {
     return runNotCancellable(
-      `Run cannot be cancelled: current status is '${run.status ?? "unknown"}'`,
+      `Run cannot be cancelled: current status is '${run.status}'`,
     );
   }
   const mode =
     run.cancellationRecoveryCompleted === null
       ? "hard"
       : args.runnerCancellationMode;
-  return cancellationResult(
-    { ...run, status: run.status },
-    apiStartTime,
-    mode,
-    true,
-    false,
-  );
+  return cancellationResult(run, apiStartTime, mode, true, false);
 }
 
 function cancellationRetainedSlotsSql() {
@@ -523,7 +526,7 @@ export const commitRunCancellation$ = command(
           orgId: activeAgentRuns.orgId,
         }),
     );
-    const [run] = await writeDb
+    const [row] = await writeDb
       .with(
         runLock,
         locked,
@@ -547,6 +550,7 @@ export const commitRunCancellation$ = command(
       .leftJoin(hardUpgrade, eq(hardUpgrade.runId, locked.runId))
       .leftJoin(released, eq(released.runId, locked.runId));
     signal.throwIfAborted();
+    const run = row && withLaunchStatus(row);
     if (run && isActiveStatus(run.status)) {
       recordCommittedRunTransition(
         runCompletionMetadata(run, null),
