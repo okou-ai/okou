@@ -122,13 +122,14 @@ internal fun rememberWorkspacePredictiveBack(
     enabled: Boolean,
     spec: WorkspacePredictiveBackSpec?,
     durationMillis: Int = OkouMotion.Medium1,
+    visitKey: Any? = null,
 ): WorkspacePredictiveBackState {
     val interactive = LocalDestinationInteractive.current
     // Replace the gesture registration when its route changes. Keep the release state below
     // outside this key so an accepted pop can finish animating on the new page.
     val source = currentKey.takeIf { spec != null }
     val navigation =
-        key(source, spec?.previousKey) {
+        key(source, spec?.previousKey, visitKey.takeIf { spec != null }) {
             rememberNavigationEventState(NavigationEventInfo.None)
         }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher

@@ -303,6 +303,41 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
+    fun replacingAConversationInTheSamePaneRetiresItsBackGesture() {
+        var chat by mutableStateOf("first-chat")
+        var showList by mutableStateOf(false)
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            MaterialTheme {
+                WorkspaceTwoPaneLayout(
+                    listWidth = null,
+                    showList = showList,
+                    showDetail = !showList,
+                    composerKey = chat,
+                    predictiveBack =
+                        if (showList) null
+                        else
+                            LivePredictiveBackSpec(WorkspacePane.Start) {
+                                showList = true
+                            },
+                    list = { Box(it.testTag("chat-list")) },
+                    detail = { Box(it.testTag(chat)) },
+                )
+            }
+        }
+
+        drag()
+        compose.runOnIdle { chat = "replacement-chat" }
+        compose.onNodeWithTag("replacement-chat").assertExists()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("replacement-chat").assertExists()
+
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("chat-list").assertExists()
+    }
+
+    @Test
     fun interactiveLifecycleStartEffectDefersOnStartedUnderlayAndRunsOnCommit() {
         var starts = 0
         var stops = 0

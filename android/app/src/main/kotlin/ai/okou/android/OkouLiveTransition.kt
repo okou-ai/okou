@@ -220,6 +220,7 @@ internal fun <T : Any> LivePageHost(
     enabled: Boolean = true,
     contentKey: (T) -> Any = { it },
     predictiveBack: LivePredictiveBackSpec<T>? = null,
+    backVisitKey: Any? = null,
     transition: (from: T, to: T) -> WorkspacePageTransition?,
     content: @Composable (T) -> Unit,
 ) {
@@ -227,7 +228,7 @@ internal fun <T : Any> LivePageHost(
     val back = predictiveBack?.let {
         WorkspacePredictiveBackSpec(contentKey(it.previous), it.onBack)
     }
-    val gesture = rememberWorkspacePredictiveBack(targetKey, enabled, back)
+    val gesture = rememberWorkspacePredictiveBack(targetKey, enabled, back, visitKey = backVisitKey)
     val frame =
         rememberWorkspacePageFrame(
             target,
