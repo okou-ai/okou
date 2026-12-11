@@ -170,6 +170,7 @@ describe("artifact library list queries", () => {
     expect(legacy.nextCursor).toBeTruthy();
     const cursor = legacy.nextCursor ?? "";
 
+    await setOptIn(member, false);
     expect((await list(member, { direction: "asc" })).status).toBe(403);
 
     await setOptIn(member, true);
@@ -282,6 +283,7 @@ describe("artifact library batch covers", () => {
   it("pf-152 serves completed private covers without another storage HEAD and honors the library switch", async () => {
     const member = bdd.user({ orgRole: "org:member" });
     const artifactId = await uploadImageArtifact(member, "cover-ready.png");
+    await setOptIn(member, false);
 
     const disabled = await accept(
       previews().resolve({
