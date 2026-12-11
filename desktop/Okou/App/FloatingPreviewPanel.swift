@@ -41,7 +41,7 @@ final class FloatingPreviewPanel {
   var onPromoteItem: ((String) -> Void)?
   var onDismissTask: ((String) -> Void)?
   var onDismissAll: (() -> Void)?
-  var onStopComputerUse: (() -> Void)?
+  var onStopAllTasks: (() -> Void)?
   var onCornerCommitted: ((FloatingPreviewCorner) -> Void)?
   var onWidthSettled: ((CGFloat) -> Void)?
 
@@ -693,14 +693,14 @@ final class FloatingPreviewPanel {
     menu.addItem(hideAll)
     menu.addItem(.separator())
     let stop = NSMenuItem(
-      title: "Stop Computer Use", action: #selector(handleStopComputerUse), keyEquivalent: "")
+      title: "Stop all tasks", action: #selector(handleStopAllTasks), keyEquivalent: "")
     stop.target = self
     menu.addItem(stop)
     NSMenu.popUpContextMenu(menu, with: event, for: rootView)
   }
 
   @objc private func handleHideAll() { onDismissAll?() }
-  @objc private func handleStopComputerUse() { onStopComputerUse?() }
+  @objc private func handleStopAllTasks() { onStopAllTasks?() }
 }
 
 // MARK: - Supporting Views
