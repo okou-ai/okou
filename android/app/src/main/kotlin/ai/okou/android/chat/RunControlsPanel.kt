@@ -11,9 +11,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -90,15 +92,9 @@ internal fun conversationRunControls(
             }
         }
     val confirmed = historyState.takeIf { it.thread?.id == threadId }
-    val pending = state.pending.filter { it.threadId == threadId }
-    val hiddenQueueInputs =
-        state.settledQueueInputs[threadId].orEmpty() +
-            pending
-                .filter {
-                    it.kind == RunControlKind.Revoke &&
-                        state.phases[it.id] != RunControlPhase.Retryable
-                }
-                .map { it.targetId }
+    val pending =
+        remember(state.pending, threadId) { state.pending.filter { it.threadId == threadId } }
+    val hiddenQueueInputs = remember(state, threadId) { state.hiddenQueueInputs(threadId) }
     val presentation =
         remember(confirmed?.transcript, output, threadId, previews, hiddenQueueInputs) {
             conversationContent(
@@ -109,8 +105,89 @@ internal fun conversationRunControls(
                 hiddenQueueInputs,
             )
         }
-    if (pending.isNotEmpty()) {
-        val confirmation = confirmed?.confirmation
+    return ConversationRunControls(
+        model,
+        threadId,
+        state,
+        confirmed,
+        confirmed?.controlRunIds(output)?.lastOrNull(),
+        pending,
+        presentation,
+        output = output,
+        recoveryInProgress = recoveryInProgress,
+    )
+}
+
+private fun RunControlsState.hiddenQueueInputs(threadId: String): Set<String> =
+    settledQueueInputs[threadId].orEmpty() +
+        pending
+            .asSequence()
+            .filter {
+                it.threadId == threadId &&
+                    it.kind == RunControlKind.Revoke &&
+                    phases[it.id] != RunControlPhase.Retryable
+            }
+            .map { it.targetId }
+            .toSet()
+
+internal fun ConversationUiState.queuedAutomationIds(threadId: String): List<String> {
+    val transcript = transcript?.takeIf { thread?.id == threadId } ?: return emptyList()
+    if (transcript.pendingInputIds.isEmpty()) return emptyList()
+    return transcript.messages.mapNotNull { if (it.queued) it.id else null }
+}
+
+internal fun RunControlsState.visibleQueueIds(
+    history: ConversationUiState,
+    threadId: String,
+): List<String> = history.queuedAutomationIds(threadId) - hiddenQueueInputs(threadId)
+
+@Composable
+internal fun rememberConversationQueueCount(
+    model: RunControlsModel,
+    history: ConversationHistoryModel,
+    threadId: String,
+): State<Int> {
+    val controls = model.uiState.collectAsStateWithLifecycle()
+    val transcript = history.uiState.collectAsStateWithLifecycle()
+    val queue =
+        remember(transcript, threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                transcript.value.queuedAutomationIds(threadId)
+            }
+        }
+    return remember(queue, controls, threadId) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val ids = queue.value
+            if (ids.isEmpty()) 0
+            else {
+                val hidden = controls.value.hiddenQueueInputs(threadId)
+                ids.count { it !in hidden }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConversationRunControlVerification(
+    model: RunControlsModel,
+    history: ConversationHistoryModel,
+    threadId: String,
+) {
+    val controls = model.uiState.collectAsStateWithLifecycle()
+    val pending by
+        remember(controls, threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                controls.value.pending.any { it.threadId == threadId }
+            }
+        }
+    if (pending) {
+        val read = history.uiState.collectAsStateWithLifecycle()
+        val confirmation by
+            remember(read, threadId) {
+                derivedStateOf(structuralEqualityPolicy()) {
+                    read.value.takeIf { it.thread?.id == threadId }?.confirmation
+                }
+            }
         // A successful timeline read can resume verification after an independent read failed.
         LaunchedEffect(model, threadId, confirmation) {
             if (confirmation != null) model.checkUnknown(threadId)
@@ -125,17 +202,6 @@ internal fun conversationRunControls(
         model.check(threadId)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    return ConversationRunControls(
-        model,
-        threadId,
-        state,
-        confirmed,
-        confirmed?.controlRunIds(output)?.lastOrNull(),
-        pending,
-        presentation,
-        output = output,
-        recoveryInProgress = recoveryInProgress,
-    )
 }
 
 internal val ConversationStopTouchSize = 48.dp

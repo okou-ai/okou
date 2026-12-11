@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
@@ -125,7 +126,7 @@ class ConversationRouteTest {
         fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         val model = createListModel()
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme { ConversationRoute(model.history, CHAT_PERSONAL, list) }
         }
         compose.waitUntil(5_000) {
@@ -228,7 +229,7 @@ class ConversationRouteTest {
         }
         val model = createListModel()
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme { ConversationRoute(model.history, CHAT_PERSONAL, list) }
         }
         compose.waitUntil(10_000) {
@@ -366,7 +367,7 @@ class ConversationRouteTest {
         val visible = mutableStateOf(true)
         val model = createListModel()
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
             }
@@ -486,7 +487,7 @@ class ConversationRouteTest {
         var opened: Pair<String, String>? = null
         val restoreKey = mutableStateOf<String?>(null)
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 ConversationRoute(
                     model.history,
@@ -542,7 +543,7 @@ class ConversationRouteTest {
             )[RunControlsModel::class.java]
         }
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             val state by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
             val recoveryControls =
@@ -639,7 +640,7 @@ class ConversationRouteTest {
         var now = System.currentTimeMillis()
         val model = createListModel(wallMillis = { now })
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme { ConversationRoute(model.history, CHAT_IN_PROJECT, list) }
         }
         compose.waitUntil(10_000) {
@@ -737,7 +738,7 @@ class ConversationRouteTest {
         var now = System.currentTimeMillis()
         val model = createListModel(wallMillis = { now })
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme { ConversationRoute(model.history, CHAT_IN_PROJECT, list) }
         }
         compose.waitUntil(10_000) {
@@ -826,7 +827,7 @@ class ConversationRouteTest {
         val model = createListModel()
         val queueOpen = mutableStateOf(false)
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 ConversationRoute(
                     model.history,
@@ -879,7 +880,7 @@ class ConversationRouteTest {
         fixture.historyRows = { MockResponse().setResponseCode(503) }
         fixture.historyCatchUp = { MockResponse().setResponseCode(503) }
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             if (mounted.value) {
                 OkouTheme {
                     ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
@@ -1290,7 +1291,7 @@ class ConversationRouteTest {
         }
         val model = createListModel(wallMillis = wallMillis)
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 if (showConversation?.value != false)
                     ConversationRoute(model.history, CHAT_IN_PROJECT, list, feedback = feedback)
@@ -1446,7 +1447,13 @@ class ConversationRouteTest {
                     }
                     onDispose {}
                 }
-                OkouTheme { ConversationRoute(model, CHAT_PERSONAL, ChatListUiState()) }
+                OkouTheme {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        remember { mutableStateOf(ChatListUiState()) },
+                    )
+                }
             }
             compose.waitForIdle()
             compose.runOnIdle { assertEquals(listOf(37L), markedSequences) }
@@ -1564,7 +1571,7 @@ class ConversationRouteTest {
                     ConversationRoute(
                         model,
                         activeThreadId.value,
-                        ChatListUiState(),
+                        remember { mutableStateOf(ChatListUiState()) },
                         visible = visible.value,
                     )
                 }

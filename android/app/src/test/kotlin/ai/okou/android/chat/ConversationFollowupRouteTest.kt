@@ -319,7 +319,7 @@ class ConversationFollowupRouteTest {
                 }
         }
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 if (showing?.value != false) {
                     ConversationRoute(

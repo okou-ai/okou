@@ -24,11 +24,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -44,7 +47,7 @@ internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocus
 
 @Composable
 internal fun ConversationToolbarActions(
-    state: ChatListUiState,
+    listState: State<ChatListUiState>,
     thread: ConfirmedChat?,
     onRowAction: (String, ChatRowAction) -> Unit,
     onMove: (String) -> Unit,
@@ -58,7 +61,12 @@ internal fun ConversationToolbarActions(
     onShare: ((restoreFocus: Boolean) -> Unit)? = null,
     dismissToken: Int = 0,
 ) {
-    val actions = thread?.let { state.rowActions(it) }.orEmpty()
+    val actions by
+        remember(listState, thread) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                thread?.let { listState.value.rowActions(it) }.orEmpty()
+            }
+        }
     if (actions.isEmpty() && openResources == null && onFind == null) return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
@@ -73,7 +81,12 @@ internal fun ConversationToolbarActions(
         if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
         var keyboardFocused by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf(false) }
-        val busy = thread?.id in state.pendingRowActions
+        val busy by
+            remember(listState, thread?.id) {
+                derivedStateOf(structuralEqualityPolicy()) {
+                    thread?.id in listState.value.pendingRowActions
+                }
+            }
 
         Box {
             IconButton(

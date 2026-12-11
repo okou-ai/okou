@@ -100,7 +100,7 @@ class ConversationFeedbackOverlayTest {
         val feedback = SnackbarHostState()
         val listState = mutableStateOf(ChatListUiState())
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 CompositionLocalProvider(LocalClipboard provides clipboard) {
                     WorkspaceChatFeedback(
@@ -412,7 +412,7 @@ class ConversationFeedbackOverlayTest {
                 .also { controlsJob = it.viewModelScope.coroutineContext[Job] }
         }
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             val historyState by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
             val presentation =
@@ -491,7 +491,7 @@ class ConversationFeedbackOverlayTest {
         fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
         val model = createListModel()
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
                 ConversationRoute(
                     model.history,

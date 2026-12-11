@@ -27,14 +27,7 @@ internal constructor(
 )
 
 fun ConversationUiState.controlRunIds(output: RunOutputState): List<String> =
-    transcript
-        ?.liveRunsIncluding(
-            output.messages
-                .takeIf { output.threadId == thread?.id }
-                .orEmpty()
-                .mapNotNull { it.runId },
-        )
-        .orEmpty()
+    transcript?.liveRunsIncluding(output.runIdsFor(thread?.id)).orEmpty()
 
 internal fun ConversationUiState?.canSkipAutomation(threadId: String, eventId: String): Boolean =
     this?.takeIf { it.thread?.id == threadId && it.phase != HistoryPhase.Missing }

@@ -484,7 +484,7 @@ class ChatListMenuStabilityTest {
                 Row {
                     WorkspaceToolbarActions(
                         showFilter = showFilter.value,
-                        list = list,
+                        listState = remember(list) { mutableStateOf(list) },
                         selectFilter = if (filterEnabled.value) ({}) else null,
                         markAllRead = {},
                         update = update.value,

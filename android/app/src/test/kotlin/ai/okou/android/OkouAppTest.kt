@@ -4,6 +4,12 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.SessionOutputDelta
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.auth.WorkspaceIdentity
@@ -11,7 +17,11 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
@@ -96,6 +106,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -134,6 +145,7 @@ class OkouAppTest {
         inputModeManager: InputModeManager? = null,
         defaultModel: DefaultModelSettings? = null,
         namePresentation: WorkspaceNamePresentation? = null,
+        onWorkspaceApplied: (() -> Unit)? = null,
     ): MemberPreferencesModel {
         val models = compose.runOnIdle {
             val provider =
@@ -266,6 +278,7 @@ class OkouAppTest {
                                 controls,
                                 projectExpansion = null,
                                 namePresentation = namePresentation,
+                                onWorkspaceApplied = onWorkspaceApplied,
                                 defaultModel = defaultModel,
                                 snackbar = snackbar,
                                 feedbackInOverlay = feedbackInOverlay,
@@ -329,6 +342,105 @@ class OkouAppTest {
     @After
     fun clearOwners() {
         compose.runOnIdle { owners.clear() }
+    }
+
+    @Test
+    fun streamingReplyAndUnrelatedIndicatorsKeepWorkspaceCompositionStable() {
+        val otherChat =
+            chatEventWire(
+                id = "b00527ef-ba82-4248-86c7-73611f6d73d8",
+                seq = 18,
+                thread = CHAT_IN_PROJECT,
+                title = "Second chat",
+            )
+        val prompt =
+            historyEventWire(
+                HISTORY_LAST_EVENT,
+                37,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Stream the reply"}]}}""",
+            )
+        val unread = AtomicBoolean()
+        val service =
+            object : TestChatService() {
+                override suspend fun chatEvents(since: Long?) =
+                    if (since == null)
+                        Json.decodeFromString<ChatEvents>(
+                            """{"events":[${chatEventWire()},$otherChat],"hasMore":false}""",
+                        )
+                    else ChatEvents(emptyList(), false)
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    if (cursor.seqId == 0L)
+                        HistoryPage(
+                            listOf(HistoryEvent.decode(prompt)),
+                            HistoryCursor(HISTORY_LAST_EVENT, 37),
+                            false,
+                        )
+                    else HistoryPage(emptyList(), cursor, false)
+
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
+
+                override suspend fun indicators() =
+                    if (unread.get())
+                        Indicators(
+                            mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD),
+                            mapOf(CHAT_IN_PROJECT to CHAT_DATE),
+                        )
+                    else Indicators(emptyMap(), emptyMap())
+            }
+        var workspaceCompositions = 0
+        render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val chats = compose.runOnIdle {
+            ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java]
+        }
+        val output = chats.history.output
+        compose.waitUntilExactlyOneExists(hasText("Stream the reply"), 5_000)
+        compose.waitUntil("the visible conversation to subscribe to the run", 5_000) {
+            compose.runOnIdle { output.target.value?.runId == HISTORY_RUN }
+        }
+        fun emit(index: Long, text: String) {
+            compose.runOnIdle {
+                output.receive(
+                    checkNotNull(output.target.value),
+                    RunOutputSignal.Delta(
+                        SessionOutputDelta(
+                            CHAT_PERSONAL,
+                            HISTORY_RUN,
+                            "dbaf3444-98f4-495d-b626-72e31c5f9518",
+                            "recomposition-test",
+                            CHAT_DATE,
+                            index,
+                            text,
+                        ),
+                    ),
+                )
+            }
+        }
+        emit(0, "A live")
+        compose.waitUntilExactlyOneExists(hasText("A live"), 5_000)
+        val baseline = compose.runOnIdle { workspaceCompositions }
+        assertTrue(baseline > 0)
+        emit(1, " reply")
+        compose.waitUntilExactlyOneExists(hasText("A live reply"), 5_000)
+        unread.set(true)
+        compose.runOnIdle { chats.refreshIndicators() }
+        compose.waitUntil("the other chat indicator to update", 5_000) {
+            compose.runOnIdle {
+                chats.uiState.value.indicators?.threads?.get(CHAT_IN_PROJECT) ==
+                    IndicatorsThreadsValue.UNREAD
+            }
+        }
+        compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
     }
 
     @Test
