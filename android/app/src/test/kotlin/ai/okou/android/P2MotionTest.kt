@@ -123,11 +123,11 @@ internal class P2MotionTest {
         compose.setContent {
             OkouTheme(false) {
                 Box(Modifier.size(240.dp, 64.dp).background(Color.White).testTag("viewport")) {
-                    ConversationShareChrome("chat", sharing.value, Alignment.TopStart) {
+                    ConversationShareChrome("chat", sharing.value, Alignment.TopStart) { active ->
                         Box(
                             Modifier.size(240.dp, 64.dp)
-                                .background(if (sharing.value) Color.Blue else Color.Red)
-                                .testTag(if (sharing.value) "share actions" else "chat actions")
+                                .background(if (active) Color.Blue else Color.Red)
+                                .testTag(if (active) "share actions" else "chat actions")
                                 .clickable {},
                         )
                     }

@@ -773,11 +773,11 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val query = compose.onNodeWithTag("chat_search_query")
         val searchBar = compose.onNodeWithTag("chat_search_bar")
         val loading = compose.onNodeWithTag("workflow_loading")
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        val workflows = compose.onNodeWithTag("search_type_Workflows").performScrollTo()
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithTag("workspace_search_entry").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
+            workflows.performClick()
             compose.mainClock.advanceTimeByFrame()
             query.assertIsDisplayed()
             compose.mainClock.advanceTimeBy(200)

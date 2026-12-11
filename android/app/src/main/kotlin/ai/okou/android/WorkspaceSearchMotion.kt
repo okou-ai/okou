@@ -52,14 +52,15 @@ internal fun rememberWorkspaceSearchTransition(
                 when {
                     !animate -> state.snapTo(searchActive)
                     progress != null -> state.seekTo(OkouMotion.Standard.transform(progress), false)
-                    searchActive && state.currentState && !state.targetState ->
+                    searchActive == state.currentState && searchActive != state.targetState ->
                         coroutineScope {
-                            // Rewind the same segment. Changing its target would replace the
-                            // fade-through timing curve and jump the toolbar during cancellation.
+                            // Rewind the current segment for gesture cancellation or Back
+                            // during entry, keeping the toolbar and both fades in sync.
+                            val destination = state.targetState
                             val fraction = Animatable(state.fraction)
                             val rewind = launch {
                                 snapshotFlow { fraction.value }
-                                    .collectLatest { state.seekTo(it, false) }
+                                    .collectLatest { state.seekTo(it, destination) }
                             }
                             fraction.animateTo(
                                 0f,
@@ -70,7 +71,7 @@ internal fun rememberWorkspaceSearchTransition(
                                     ),
                             )
                             rewind.cancelAndJoin()
-                            state.snapTo(true)
+                            state.snapTo(searchActive)
                         }
                     else -> state.animateTo(searchActive)
                 }

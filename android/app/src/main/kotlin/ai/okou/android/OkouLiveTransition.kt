@@ -3,6 +3,8 @@ package ai.okou.android
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.snap
@@ -226,19 +228,20 @@ internal fun LiveTransitionContent(
     content: @Composable (Boolean) -> Unit,
 ) {
     val layer = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
-    val reducedMotion = rememberReducedMotion()
-    if (!enabled || reducedMotion) {
-        Box(modifier.then(layer), contentAlignment = contentAlignment) { content(liveState) }
-        return
-    }
+    val animate = !rememberReducedMotion() && enabled
     // The larger departing footer must not keep a shorter destination at its old height.
     val sizeTransform = if (fillMaxSize) null else SizeTransform(clip = false) { _, _ -> snap() }
     transition.AnimatedContent(
-        modifier.clipToBounds(),
+        if (enabled) modifier.clipToBounds() else modifier,
         transitionSpec = {
-            (fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.Enter)) togetherWith
-                    fadeOut(tween(exitMillis, easing = OkouMotion.Exit)))
-                .using(sizeTransform)
+            // Keep the editor mounted when sharing becomes available after the first send.
+            val enter =
+                if (animate) fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.Enter))
+                else EnterTransition.None
+            val exit =
+                if (animate) fadeOut(tween(exitMillis, easing = OkouMotion.Exit))
+                else ExitTransition.None
+            (enter togetherWith exit).using(sizeTransform)
         },
         contentAlignment = contentAlignment,
     ) { state ->

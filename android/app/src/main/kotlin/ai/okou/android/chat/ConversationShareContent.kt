@@ -14,6 +14,7 @@ import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -282,8 +283,9 @@ internal fun ConversationShareChrome(
     content: @Composable (Boolean) -> Unit,
 ) {
     val viewport = LocalWindowInfo.current.containerSize
+    val reducedMotion = rememberReducedMotion()
     val transition =
-        key(conversationId, viewport) {
+        key(conversationId, viewport, reducedMotion) {
             updateTransition(sharing, label = "Conversation share selection")
         }
     LiveTransitionContent(

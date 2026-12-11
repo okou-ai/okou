@@ -2240,14 +2240,14 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun closingDisposesSearchImmediatelyWhileContractingAndReopenStartsFresh() {
+    fun closingHidesSearchImmediatelyWhileContractingAndReopenStartsFresh() {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
         awaitListAndNames()
         val entry = compose.onNodeWithTag("workspace_search_entry")
         val closed = entry.getUnclippedBoundsInRoot()
-        val query = compose.onNodeWithTag("chat_search_query", useUnmergedTree = true)
-        val chats = compose.onNodeWithTag("search_type_Chats", useUnmergedTree = true)
+        val query = compose.onNodeWithTag("chat_search_query")
+        val chats = compose.onNodeWithTag("search_type_Chats")
         entry.performClick()
         chats.performClick()
         query.performTextInput("project")
