@@ -291,7 +291,7 @@ const resolveAuthorAndThread$ = command(
       // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
       // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
       // finalization). Remove after pre-cutover API instances and sandboxes
-      // finish draining (follow-up: PR 4 `agent_runs` retirement cleanup).
+      // finish draining.
       const [run] = await db
         .select({ chatThreadId: activeAgentRuns.chatThreadId })
         .from(activeAgentRuns)

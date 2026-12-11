@@ -27,8 +27,9 @@ import { usageEventColumns } from "../columns/usage-event";
  * Settlement is credit-only and never reprices processed usage.
  *
  * `billingError` is a short code naming a billing-time problem on the
- * row. NULL on healthy rows. Ops queries `WHERE billing_error IS NOT
- * NULL` to find revenue leaks and classification gaps. Known codes:
+ * row. NULL on healthy rows. Pricing logs each one when it is set, and ops
+ * queries `WHERE billing_error IS NOT NULL` within the four-day window to
+ * find revenue leaks and classification gaps. Known codes:
  *   - `missing_pricing`  — no row in `usage_pricing` matched either
  *     the exact `(kind, provider, category)` triple or the provider's
  *     `__fallback__` row; billed as `creditsCharged = 0` (revenue leak).
@@ -45,7 +46,9 @@ import { usageEventColumns } from "../columns/usage-event";
  * resolves to zero credits.
  *
  * Healthy usage remains `processed` for at least four days before hourly
- * rollup replacement, after which the source event is deleted.
+ * rollup replacement, after which the source event is deleted. Usage with a
+ * `billingError` never enters a rollup; compaction deletes it after the same
+ * four days.
  */
 export const usageEvent = pgTable(
   "usage_event",

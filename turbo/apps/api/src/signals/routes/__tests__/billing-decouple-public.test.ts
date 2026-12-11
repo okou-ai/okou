@@ -86,6 +86,14 @@ test(
     onTestFinished(() => {
       clearMockNow();
     });
+    // Compaction deletes expired rows across every tenant.
+    const compactApi = (
+      await setupApp({
+        context,
+        routes: cronCompactUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronCompactUsageEventsContract);
     const startAt = Date.parse("2026-11-10T10:15:00Z");
     mockNow(startAt);
 
@@ -106,10 +114,6 @@ test(
       context,
       routes: webhooksAgentHealthUsageTelemetryRoutes,
     })(runWebhookContract);
-    const compactApi = setupApp({
-      context,
-      routes: cronCompactUsageEventsRoutes,
-    })(cronCompactUsageEventsContract);
     const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
       usageRecordContract,
     );
@@ -229,6 +233,133 @@ test(
       [200],
     );
     expect(compactedThreadUsage.body.runs).toStrictEqual([]);
+  },
+);
+
+test(
+  "keeps unpriced usage inside the compaction window and deletes it after the window",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    onTestFinished(() => {
+      clearMockNow();
+    });
+    // Compaction deletes expired rows across every tenant.
+    const compactApi = (
+      await setupApp({
+        context,
+        routes: cronCompactUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronCompactUsageEventsContract);
+    const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
+      chatThreadUsageContract,
+    );
+    const telemetryApi = setupApp({
+      context,
+      routes: webhooksAgentHealthUsageTelemetryRoutes,
+    })(runWebhookContract);
+
+    const settleUnpricedTurn = async (prompt: string) => {
+      const owner = await publicChatActor(context, {
+        stripeTransport: "http",
+        clockTime: now,
+      });
+      const turn = await owner.sendChatRun(owner.actor, {
+        prompt,
+        model: null,
+      });
+      const execution = await owner.executionInput(turn.runId);
+      await accept(
+        telemetryApi.usageEvent({
+          headers: { authorization: `Bearer ${execution.sandboxToken}` },
+          body: {
+            runId: turn.runId,
+            events: [
+              {
+                kind: "connector",
+                provider: "fixture-unpriced-connector",
+                category: "invocation",
+                quantity: 1,
+                idempotencyKey: randomUUID(),
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: turn.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: execution.cliAgentType,
+            cliAgentSessionId: execution.piSessionId ?? `s-${turn.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      return { ...turn, actor: owner.actor };
+    };
+    const readTurnUsage = async (turn: {
+      readonly actor: ApiTestUser;
+      readonly threadId: string;
+      readonly runId: string;
+    }) => {
+      const read = await accept(
+        usageApi.read({
+          headers: session(turn.actor),
+          params: { id: turn.threadId },
+          body: { chatEventIds: [turn.runId] },
+        }),
+        [200],
+      );
+      return read.body.runs;
+    };
+    const unpricedUsage = (runId: string) => {
+      return [
+        {
+          runId,
+          usage: expect.objectContaining({
+            totalCredits: 0,
+            breakdown: [
+              expect.objectContaining({ kind: "connector", credits: 0 }),
+            ],
+          }),
+        },
+      ];
+    };
+
+    // Settle this turn ten days before the database clock, past the window.
+    mockNow(now() - 10 * 24 * 60 * 60 * 1000);
+    const expired = await settleUnpricedTurn("Unpriced usage past the window");
+    clearMockNow();
+    const recent = await settleUnpricedTurn("Unpriced usage inside the window");
+    await expect(readTurnUsage(expired)).resolves.toStrictEqual(
+      unpricedUsage(expired.runId),
+    );
+    await expect(readTurnUsage(recent)).resolves.toStrictEqual(
+      unpricedUsage(recent.runId),
+    );
+
+    const compacted = await accept(
+      compactApi.compact({
+        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+      }),
+      [200],
+    );
+    // The held-row signal still reports the error row it removes.
+    expect(compacted.body).toMatchObject({
+      billingErrorHeldRows: 1,
+      billingErrorRowsDeleted: 1,
+    });
+
+    await expect(readTurnUsage(expired)).resolves.toStrictEqual([]);
+    await expect(readTurnUsage(recent)).resolves.toStrictEqual(
+      unpricedUsage(recent.runId),
+    );
   },
 );
 

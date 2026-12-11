@@ -17,7 +17,7 @@ ruleTester.run("no-database-trigger", noDatabaseTrigger, {
     "const query = 'DROP TRIGGER example ON items';",
     "const name = 'trigger_source';",
     "// CREATE TRIGGER example is documentation",
-    "const query = sql`SELECT trigger_source FROM agent_runs`;",
+    "const query = sql`SELECT trigger_source FROM active_agent_runs`;",
     "const query = sql`SELECT 'CREATE TRIGGER example'`;",
     "const query = `SELECT '${\"CREATE TRIGGER example\"}'`;",
     "const query = sql`-- CREATE TRIGGER example\nSELECT 1`;",

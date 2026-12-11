@@ -5,8 +5,8 @@ import { chatThreads } from "./chat-thread";
  * Latest terminal Run routing metadata per Chat Thread.
  * Holds at most one row per thread (overwritten when a Run reaches completed,
  * failed, or cancelled) so warm Runner reuse can read predecessor placement
- * hints without querying `agent_runs` or adding backend-only columns to
- * `chat_threads` / thread snapshots.
+ * hints after the Run's active row is gone, without adding backend-only
+ * columns to `chat_threads` / thread snapshots.
  */
 export const lastThreadRunMeta = pgTable("last_thread_run_meta", {
   chatThreadId: uuid("chat_thread_id")

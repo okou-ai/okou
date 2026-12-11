@@ -177,6 +177,7 @@ readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-cla
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
 readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
 readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
+readonly RUN_HISTORY_TABLES_DROPPED_API_PATH=.github/rollback-floors/run-history-tables-dropped-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -1739,6 +1740,24 @@ if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" origin/main; t
 fi
 if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the active_agent_runs read cutover: ${active_agent_runs_only_floor}."
+fi
+
+# Migration 1747 drops agent_runs and chat_output_materializations. APIs
+# before #55729 still INSERT and UPDATE agent_runs on launch and terminal
+# transitions, and APIs before #55734 (the active-run latest-result change) still
+# read and write chat_output_materializations, so they fail once the tables are
+# gone. The floor is #55734's merge commit, which follows #55729 on main.
+if ! run_history_tables_dropped_floor=$(git show "origin/main:${RUN_HISTORY_TABLES_DROPPED_API_PATH}"); then
+  fail "Cannot read the run-history-tables-dropped rollback floor from main."
+fi
+if [[ ! "$run_history_tables_dropped_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid run-history-tables-dropped rollback floor."
+fi
+if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" origin/main; then
+  fail "Run-history-tables-dropped rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the agent_runs and chat_output_materializations drop: ${run_history_tables_dropped_floor}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath
