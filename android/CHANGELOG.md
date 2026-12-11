@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.129.0](https://github.com/okou-ai/okou/compare/android-v0.128.0...android-v0.129.0) (2026-12-11)
+
+
+### Features
+
+* **android:** add predictive back to settings sheet subpages ([#55567](https://github.com/okou-ai/okou/issues/55567)) ([cece97e](https://github.com/okou-ai/okou/commit/cece97e8b23b771da91f93de12857775f3b0515b))
+
+
+### Bug Fixes
+
+* **android:** repair inline markdown and streaming link boundaries (closes [#55579](https://github.com/okou-ai/okou/issues/55579)) ([#55589](https://github.com/okou-ai/okou/issues/55589)) ([f11315a](https://github.com/okou-ai/okou/commit/f11315ae7bb52a134bdc459fa2fd9d6e88bf8e69))
+
 ## [0.128.0](https://github.com/okou-ai/okou/compare/android-v0.127.0...android-v0.128.0) (2026-12-11)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.28...runner-supervisor-v0.33.0) (2026-12-11)
+
+
+### Features
+
+* **runner:** execute ephemeral sandbox tasks ([#55561](https://github.com/okou-ai/okou/issues/55561)) ([adee8a8](https://github.com/okou-ai/okou/commit/adee8a80a4ddfaafe13ad3d7f04869f3c7f9c633))
+
 ## [0.32.28](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.27...runner-supervisor-v0.32.28) (2026-12-10)
 
 ## [0.32.27](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.26...runner-supervisor-v0.32.27) (2026-12-10)
