@@ -36,7 +36,6 @@ export function createMarkdownPreviewTree(
   threadId?: string,
   options: {
     readonly baseUrl?: string | Computed<Promise<string>>;
-    readonly public?: boolean;
   } = {},
 ): MarkdownPreviewTreeComputed {
   return computed(async (get): Promise<Root> => {
@@ -49,9 +48,9 @@ export function createMarkdownPreviewTree(
       math: true,
       mermaid: true,
       tableExportThreadId: threadId,
-      htmlPreview:
-        options.public ||
-        (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview],
+      htmlPreview: (await get(featureSwitches$))[
+        FeatureSwitchKey.MarkdownHtmlPreview
+      ],
     });
     const baseUrl =
       typeof options.baseUrl === "string"

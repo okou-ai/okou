@@ -19,25 +19,72 @@ import {
 const context = testContext();
 const REFERENCE = "htmlreport01.md";
 const URL = publicArtifactUrl("report.md");
+const IMAGE_REFERENCE = "htmlimg001.png";
+const IMAGE_URL =
+  "https://media.example.test/private/report-image.png?signature=html-preview";
+const IMAGE_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
 
-async function openReport(source: string) {
+async function openReport(
+  source: string,
+  options: {
+    enabled?: boolean;
+    signedOut?: boolean;
+    imageAvailable?: boolean;
+  } = {},
+) {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled:
+        options.enabled === false ? [] : [FeatureSwitchKey.MarkdownHtmlPreview],
+    });
+  });
   context.mocks.http.get(URL, () => {
     return HttpResponse.text(source);
   });
-  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+  context.mocks.api(
+    artifactReferencesContract.resolve,
+    ({ params, respond }) => {
+      if (params.reference === REFERENCE) {
+        return respond(200, {
+          target: { kind: "file", id: "70000000-0000-4000-8000-000000000032" },
+          filename: "report.md",
+          contentType: "text/markdown",
+          url: URL,
+          downloadUrl: URL,
+          expiresAt: "2099-01-01T00:00:00Z",
+        });
+      }
+      if (
+        params.reference === IMAGE_REFERENCE &&
+        options.imageAvailable !== false
+      ) {
+        return respond(200, {
+          target: { kind: "file", id: "70000000-0000-4000-8000-000000000033" },
+          filename: "report-image.png",
+          contentType: "image/png",
+          url: IMAGE_URL,
+          downloadUrl: IMAGE_URL,
+          expiresAt: "2099-01-01T00:00:00Z",
+        });
+      }
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Artifact unavailable" },
+      });
+    },
+  );
+  context.mocks.api(artifactReferencesContract.publicUrl, ({ respond }) => {
     return respond(200, {
-      target: { kind: "file", id: "70000000-0000-4000-8000-000000000032" },
-      filename: "report.md",
-      contentType: "text/markdown",
+      preview: { filename: "report.md", contentType: "text/markdown" },
       url: URL,
       downloadUrl: URL,
-      expiresAt: "2099-01-01T00:00:00Z",
     });
   });
   await setupPage({
     context,
     path: `/artifacts/${REFERENCE}`,
     host: "app.okou.ai",
+    auth: options.signedOut ? null : undefined,
   });
   return within(await screen.findByRole("document"));
 }
@@ -111,11 +158,91 @@ test("Authored raw HTML cannot forge a report preview slot", async () => {
   expect(document.queryByTitle("HTML content")).not.toBeInTheDocument();
 });
 
-test("An unsupported HTML section preserves its source and the rest of the report", async () => {
-  const source =
-    '<section><div style="height:100vh">Viewport-sized content</div></section>';
+test.each([
+  "height:100vh",
+  ".card{height:200px}@media(min-height:150px){.card{height:50px}}",
+  ".card{height:200px}@media(100px < height < 300px){.card{height:50px}}",
+  ".card{height:200px}@media(orientation:landscape){.card{height:50px}}",
+  ".card{height:200px}@media(min-aspect-ratio:1/1){.card{height:50px}}",
+  String.raw`.card{height:200px}@media(min-h\65 ight:150px){.card{height:50px}}`,
+])("Height-dependent CSS keeps the report readable: %s", async (style) => {
+  const source = `<section><style>${style}</style><div class="card" style="${style === "height:100vh" ? style : ""}">Viewport-sized content</div></section>`;
   const document = await openReport(
     `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\`\n\n## Next steps`,
+  );
+  await expect(document.findByRole("status")).resolves.toHaveTextContent(
+    "This section could not be displayed.",
+  );
+  expect(document.getByText(source)).toBeInTheDocument();
+  expect(
+    document.getByRole("heading", { name: "Next steps" }),
+  ).toBeInTheDocument();
+});
+
+test.each([false, true])(
+  "Standalone Markdown reports follow the HTML rollout switch enabled=%s",
+  async (enabled) => {
+    const source = "<div>Revenue card</div>";
+    const document = await openReport(
+      `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\``,
+      { enabled },
+    );
+    const content = enabled
+      ? document.findByTitle("HTML content")
+      : document.findByText(source);
+    await expect(content).resolves.toBeInTheDocument();
+  },
+);
+
+test("Signed-out readers keep HTML source during the gated rollout", async () => {
+  const source = "<div>Revenue card</div>";
+  const document = await openReport(
+    `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\``,
+    { signedOut: true },
+  );
+  await expect(document.findByText(source)).resolves.toBeInTheDocument();
+  expect(document.queryByTitle("HTML content")).not.toBeInTheDocument();
+});
+
+test("Private HTML images use authorized bytes without leaking credentials or signed URLs into the frame", async () => {
+  const requests: Request[] = [];
+  context.mocks.http.get(IMAGE_URL, ({ request }) => {
+    requests.push(request);
+    return HttpResponse.arrayBuffer(
+      Uint8Array.from(atob(IMAGE_BASE64), (byte) => {
+        return byte.charCodeAt(0);
+      }).buffer,
+      { headers: { "Content-Type": "image/png" } },
+    );
+  });
+  const document = await openReport(
+    `# Report\n\n\`\`\`html-preview\n<section><img src="/artifacts/${IMAGE_REFERENCE}" alt="Report image"><div style="background-image:url(/artifacts/${IMAGE_REFERENCE})">Image-backed card</div></section>\n\`\`\``,
+  );
+  const frame = await document.findByTitle<HTMLIFrameElement>("HTML content");
+  const embeddedImage = `data:image/png;base64,${IMAGE_BASE64}`;
+  await waitFor(() => {
+    expect(frame.srcdoc).toContain(embeddedImage);
+  });
+  const embedded = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  expect(embedded.querySelector("img")?.getAttribute("src")).toBe(
+    embeddedImage,
+  );
+  expect(embedded.querySelector("div")?.getAttribute("style")).toContain(
+    embeddedImage,
+  );
+  expect(frame.srcdoc).not.toContain(IMAGE_URL);
+  expect(requests.length).toBeGreaterThan(0);
+  for (const request of requests) {
+    expect(request.credentials).toBe("omit");
+    expect(request.headers.has("authorization")).toBeFalsy();
+  }
+});
+
+test("An inaccessible HTML image preserves source and surrounding Markdown", async () => {
+  const source = `<section><img src="/artifacts/${IMAGE_REFERENCE}" alt="Report image"></section>`;
+  const document = await openReport(
+    `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\`\n\n## Next steps`,
+    { imageAvailable: false },
   );
   await expect(document.findByRole("status")).resolves.toHaveTextContent(
     "This section could not be displayed.",

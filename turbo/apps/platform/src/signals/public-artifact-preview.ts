@@ -56,7 +56,7 @@ function storedArtifactPreview(
               text$,
               openDiagram$,
               undefined,
-              { public: true, baseUrl: base.url },
+              { baseUrl: base.url },
             ),
           }
         : { ...base, kind, text$ },

@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { generate, parse, walk } from "css-tree";
+import { generate, ident, parse, walk } from "css-tree";
 
 import { fetchResource } from "../resource-fetch.ts";
 import { createDeferredPromise } from "../../signals/utils.ts";
@@ -38,24 +38,39 @@ function rewriteCss(
   walk(ast, (node) => {
     if (
       node.type === "Dimension" &&
-      /^(?:[sld]?vh|[sld]?vb|[sld]?vmin|[sld]?vmax)$/iu.test(node.unit)
+      /^(?:[sld]?vh|[sld]?vb|[sld]?vmin|[sld]?vmax)$/iu.test(
+        ident.decode(node.unit),
+      )
     ) {
       throw new Error("HTML preview cannot depend on its own viewport height");
     }
     if (
       node.type === "Declaration" &&
-      /^(?:min-|max-)?(?:height|block-size)$/iu.test(node.property) &&
-      /%|var\(/iu.test(generate(node.value))
+      /^(?:min-|max-)?(?:height|block-size)$/iu.test(
+        ident.decode(node.property),
+      ) &&
+      /%|var\(/iu.test(ident.decode(generate(node.value)))
     ) {
       throw new Error(
         "HTML preview requires content-driven or fixed block heights",
       );
     }
-    if (
-      node.type === "Atrule" &&
-      /^(?:import|font-face|namespace)$/iu.test(node.name)
-    ) {
-      throw new Error("HTML preview requires self-contained styles");
+    if (node.type === "Atrule") {
+      const name = ident.decode(node.name).toLowerCase();
+      if (/^(?:import|font-face|namespace)$/u.test(name)) {
+        throw new Error("HTML preview requires self-contained styles");
+      }
+      if (
+        name === "media" &&
+        node.prelude &&
+        /\b(?:height|aspect-ratio|orientation)\b/iu.test(
+          ident.decode(generate(node.prelude)),
+        )
+      ) {
+        throw new Error(
+          "HTML preview cannot depend on its own viewport height",
+        );
+      }
     }
     if (node.type === "Url" && !node.value.startsWith("#")) {
       node.value = image(node.value);

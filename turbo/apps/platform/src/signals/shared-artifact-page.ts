@@ -81,7 +81,6 @@ export function createSharedArtifactPreview(
               undefined,
               {
                 baseUrl: referenceUrl,
-                public: true,
               },
             ),
           }
