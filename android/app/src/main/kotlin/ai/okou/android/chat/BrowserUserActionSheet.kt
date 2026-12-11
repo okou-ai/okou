@@ -117,14 +117,9 @@ internal fun BrowserUserActionSheet(
         entry.action?.hasSensitiveFields == true || form?.action?.hasSensitiveFields == true
     val status =
         when {
-            entry.operation == BrowserActionOperation.Uploading ->
-                R.string.browser_input_uploading to false
-            entry.operation == BrowserActionOperation.Applying ->
-                R.string.browser_input_applying to false
+            locked || entry.operation == BrowserActionOperation.Preflight -> null
             entry.operation == BrowserActionOperation.PickingFiles ->
                 R.string.browser_input_checking_files to false
-            entry.operation == BrowserActionOperation.Preflight ->
-                R.string.browser_input_checking_website to false
             editor.problem == BrowserEditorProblem.InvalidValue ->
                 R.string.browser_input_invalid to true
             editor.problem == BrowserEditorProblem.CheckFailed ->
@@ -222,10 +217,7 @@ internal fun BrowserUserActionSheet(
 
 private val browserFormStatusLabels =
     listOf(
-        R.string.browser_input_uploading,
-        R.string.browser_input_applying,
         R.string.browser_input_checking_files,
-        R.string.browser_input_checking_website,
         R.string.browser_input_invalid,
         R.string.browser_input_preflight_failed,
         R.string.browser_input_files_failed,

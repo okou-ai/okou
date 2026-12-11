@@ -1341,9 +1341,9 @@ origin as text so the user can identify the website before entering values.
 Use Enter input and Cancel on a pending request. Open a
 [mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
 Apply. Check the live website controls first and show their labels,
-descriptions, requirements and
-available options. Text, number and date/time controls allow editing. Date and
-time offer native pickers alongside typed input. Select, radio and checkboxes
+descriptions, requirements and available options. Text, number and date/time
+controls allow editing. Date and time offer native pickers alongside typed
+input. Select, radio and checkboxes
 respect disabled choices. Range and color use the current website value as
 context and require explicit confirmation or an edit when required. Show color
 presets as 24dp circles with a 1dp `Outline` edge in 48dp touch targets.
@@ -1351,8 +1351,8 @@ Use 4dp spacing horizontally and vertically when the presets wrap. The
 selected preset draws an 18dp check in black or white, choosing the one with
 the higher contrast against the preset fill and maintaining at least 3:1 in
 both themes. Typed hex values also update the checked preset and color preview.
-File controls show the current selection and offer Keep, Choose files and Clear as
-applicable. Use the system document picker and indicate the allowed number and
+File controls show the current selection and offer Keep, Choose files and
+Clear as applicable. Use the system document picker and indicate the allowed number and
 combined size. Use the accepted MIME types, including types Android can resolve
 from the site's file extensions. For a number that starts with a decimal point,
 submit the equivalent value with a leading zero. Values are applied to the
@@ -1396,9 +1396,8 @@ For a confirmation without fields, use Submit and Decline on the card. For a
 form with fields, use Answer and Decline. Answer opens a
 [mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
 Submit. Show field labels, descriptions, required indicators and defaults. Use
-native choice rows or a
-menu for a single choice, checkboxes for multiple choices and booleans, and
-editable text for numbers and strings. Date and date-time fields also offer
+native choice rows or a menu for a single choice, checkboxes for multiple
+choices and booleans, and editable text for numbers and strings. Date and date-time fields also offer
 native pickers. Picker edits use the device time-zone offset at the selected
 date and time. A local time skipped by a clock change advances by the gap.
 Manually typed date-time values include an explicit offset.

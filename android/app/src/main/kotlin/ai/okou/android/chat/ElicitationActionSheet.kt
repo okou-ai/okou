@@ -92,7 +92,7 @@ internal fun ElicitationActionSheet(
         actions = {
             ConversationFormFooter(
                 statusLabels = elicitationFormStatusLabels,
-                status = { ElicitationStatus(entry) },
+                status = { if (!locked || unconfirmed) ElicitationStatus(entry) },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
@@ -140,7 +140,6 @@ internal fun ElicitationActionSheet(
 private val elicitationFormStatusLabels =
     listOf(
         R.string.elicitation_submitted,
-        R.string.elicitation_submitting,
         R.string.elicitation_unconfirmed,
         R.string.chat_remote_check_failed,
         R.string.elicitation_write_failed,

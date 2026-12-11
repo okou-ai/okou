@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -144,7 +145,7 @@ class BrowserUserActionCardTest {
             compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
             compose.onNodeWithText("Enter input").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Display name (required)"), 5_000)
-            val name = compose.onNode(hasSetTextAction() and hasText("Display name (required)"))
+            val name = compose.onAllNodes(hasSetTextAction())[0]
             val agreement = compose.onNodeWithText("I agree (required)")
             val message = "Enter a value that matches the website requirements."
             val fieldError = SemanticsMatcher.expectValue(SemanticsProperties.Error, message)

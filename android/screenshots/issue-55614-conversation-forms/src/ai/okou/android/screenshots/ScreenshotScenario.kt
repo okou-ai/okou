@@ -19,6 +19,7 @@ import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -59,6 +60,9 @@ class ScreenshotScenario {
         val dark = mode == "dark"
         val failures = mutableListOf<Throwable>()
         try {
+            instrumentation.uiAutomation.adoptShellPermissionIdentity(
+                "android.permission.MODIFY_DAY_NIGHT_MODE",
+            )
             if (narrow) {
                 shell("wm size 960x${if (short) 900 else 2160}")
                 shell("wm density 480")
@@ -85,123 +89,134 @@ class ScreenshotScenario {
                 "Expected display configuration for $mode, got ${app.resources.configuration}"
             }
 
-            BankingApiFixture(simulateHistory = false).use { api ->
-                api.mutationStatus = 422
-                val initial = bankingStatusFixture()
-                val connection = checkNotNull(initial.connection)
-                val account = connection.accounts.single()
-                api.status =
-                    initial.copy(
-                        connection =
-                            connection.copy(
-                                accounts =
-                                    listOf(
-                                        account,
-                                        account.copy(
-                                            id = "88888888-8888-4888-8888-888888888888",
-                                            name = "Operating savings",
-                                            last4 = "5814",
-                                        ),
-                                        account.copy(
-                                            id = "99999999-9999-4999-8999-999999999999",
-                                            name = "Business reserve",
-                                            last4 = "6942",
-                                        ),
-                                    ),
-                            ),
-                    )
-                inConversation(api.composer, bankingBlock.originalUrl, mode, "banking") {
-                    tap("Select accounts")
-                    tap("Allow access")
-                    footer(R.string.banking_write_failed, R.string.banking_allow)
-                    shot("banking-$mode.png")
-                }
-            }
-
-            BrowserUserActionFixture(simulateHistory = false).use { api ->
-                val initial = if (dark) "#ffffff" else "#000000"
-                val selected = if (dark) "#000000" else "#ffffff"
-                api.response =
-                    browserInputResponse(
-                        fields =
-                            listOf(
-                                browserInputField(
-                                    "accent",
-                                    FieldKind.COLOR,
-                                    InputType.COLOR,
-                                    label = "Accent color",
-                                ) {
-                                    it.copy(colorValue = initial, colorMode = ColorMode.OPAQUE_SRGB)
-                                },
-                                browserInputField(
-                                    "plan",
-                                    FieldKind.SELECT,
-                                    InputType.SELECT_ONE,
-                                    required = false,
-                                    label = "Plan",
-                                ) {
-                                    it.copy(
-                                        optionSetFingerprint = "a".repeat(64),
-                                        options =
-                                            listOf(
-                                                Option(0, "Standard plan", false, true, false),
-                                                Option(1, "Archived plan", true, false, false),
-                                                Option(2, "Team plan", false, false, false),
+            recordFailure(failures) {
+                BankingApiFixture(simulateHistory = false).use { api ->
+                    api.mutationStatus = 422
+                    val initial = bankingStatusFixture()
+                    val connection = checkNotNull(initial.connection)
+                    val account = connection.accounts.single()
+                    api.status =
+                        initial.copy(
+                            connection =
+                                connection.copy(
+                                    accounts =
+                                        listOf(
+                                            account,
+                                            account.copy(
+                                                id = "88888888-8888-4888-8888-888888888888",
+                                                name = "Operating savings",
+                                                last4 = "5814",
                                             ),
-                                    )
-                                },
-                                browserInputField(
-                                    "date",
-                                    FieldKind.DATE_TIME,
-                                    InputType.DATE,
-                                    required = false,
-                                    label = "Start date",
+                                            account.copy(
+                                                id = "99999999-9999-4999-8999-999999999999",
+                                                name = "Business reserve",
+                                                last4 = "6942",
+                                            ),
+                                        ),
                                 ),
-                            ),
-                    )
-                api.apply = {
-                    jsonResponse(
-                            """{"error":{"code":"BROWSER_USER_ACTION_INVALID_VALUE","message":"Input rejected"}}""",
                         )
-                        .setResponseCode(409)
-                }
-                inConversation(api.composer, browserInputLink, mode, "browser") {
-                    tap("Enter input")
-                    if (mode == "light") {
-                        tap("Apply input")
-                        navigation.reveal(scroll, text(R.string.browser_input_field_invalid))
-                        check(api.requests.none { it.path.orEmpty().endsWith("/apply") })
-                        shot("browser-validation.png")
+                    inConversation(api.composer, bankingBlock.originalUrl, mode, "banking") {
+                        tap("Select accounts", reveal = true)
+                        tap("Allow access", reveal = true)
+                        footer(R.string.banking_write_failed, R.string.banking_allow)
+                        shot("banking-$mode.png")
                     }
-                    val swatch =
-                        By.pkg(app.packageName)
-                            .desc(app.getString(R.string.browser_input_color_choice, selected))
-                    navigation.reveal(scroll, swatch, requireFullAction = true).click()
-                    navigation.await(swatch.checked(true))
-                    if (short) {
-                        tap("Apply input")
-                        footer(R.string.browser_input_invalid, R.string.browser_input_check_website)
-                    }
-                    shot("browser-$mode.png")
                 }
             }
-
-            ComposerApiFixture(simulateHistory = false).use { api ->
-                api.rejectSend = true
-                val defaultName = if (short) ""","default":"Ada"""" else ""
-                val payload =
-                    """{"v":1,"title":"Review export request","source":"Example reporting tool","message":"Choose how to prepare this month's report.","requestedSchema":{"type":"object","properties":{"name":{"type":"string","title":"Display name"$defaultName},"access":{"type":"string","title":"Sharing","oneOf":[{"const":"private","title":"Keep private"},{"const":"team","title":"Share with the team"}],"default":"private"},"sections":{"type":"array","title":"Sections","items":{"type":"string","enum":["Overview","Trends","Next steps"]}},"csv":{"type":"boolean","title":"Include a CSV copy"}},"required":["name"]}}"""
-                val encoded = payload.encodeUtf8().base64Url().trimEnd('=')
-                val link =
-                    "/elicitation/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?payload=$encoded&threadId=$CHAT_PERSONAL"
-                inConversation(api, link, mode, "elicitation") {
-                    tap("Answer")
-                    if (short || mode == "light") tap("Submit")
-                    if (short)
-                        footer(R.string.elicitation_write_failed, R.string.elicitation_submit)
-                    else if (mode == "light") navigation.await(text(R.string.elicitation_required))
-                    else navigation.await(By.pkg(app.packageName).textContains("Display name"))
-                    shot("elicitation-$mode.png")
+            recordFailure(failures) {
+                BrowserUserActionFixture(simulateHistory = false).use { api ->
+                    val initial = if (dark) "#ffffff" else "#000000"
+                    val selected = if (dark) "#000000" else "#ffffff"
+                    api.response =
+                        browserInputResponse(
+                            fields =
+                                listOf(
+                                    browserInputField(
+                                        "accent",
+                                        FieldKind.COLOR,
+                                        InputType.COLOR,
+                                        label = "Accent color",
+                                    ) {
+                                        it.copy(
+                                            colorValue = initial,
+                                            colorMode = ColorMode.OPAQUE_SRGB,
+                                        )
+                                    },
+                                    browserInputField(
+                                        "plan",
+                                        FieldKind.SELECT,
+                                        InputType.SELECT_ONE,
+                                        required = false,
+                                        label = "Plan",
+                                    ) {
+                                        it.copy(
+                                            optionSetFingerprint = "a".repeat(64),
+                                            options =
+                                                listOf(
+                                                    Option(0, "Standard plan", false, true, false),
+                                                    Option(1, "Archived plan", true, false, false),
+                                                    Option(2, "Team plan", false, false, false),
+                                                ),
+                                        )
+                                    },
+                                    browserInputField(
+                                        "date",
+                                        FieldKind.DATE_TIME,
+                                        InputType.DATE,
+                                        required = false,
+                                        label = "Start date",
+                                    ),
+                                ),
+                        )
+                    api.apply = {
+                        jsonResponse(
+                                """{"error":{"code":"BROWSER_USER_ACTION_INVALID_VALUE","message":"Input rejected"}}""",
+                            )
+                            .setResponseCode(409)
+                    }
+                    inConversation(api.composer, browserInputLink, mode, "browser") {
+                        tap("Enter input", reveal = true)
+                        if (mode == "light") {
+                            tap("Apply input", reveal = true)
+                            navigation.reveal(scroll, text(R.string.browser_input_field_invalid))
+                            check(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+                            shot("browser-validation.png")
+                        }
+                        val swatch =
+                            By.pkg(app.packageName)
+                                .desc(app.getString(R.string.browser_input_color_choice, selected))
+                        navigation.reveal(scroll, swatch, requireFullAction = true).click()
+                        navigation.await(swatch.checked(true))
+                        if (short) {
+                            tap("Apply input", reveal = true)
+                            footer(
+                                R.string.browser_input_invalid,
+                                R.string.browser_input_check_website,
+                            )
+                        }
+                        shot("browser-$mode.png")
+                    }
+                }
+            }
+            recordFailure(failures) {
+                ComposerApiFixture(simulateHistory = false).use { api ->
+                    api.rejectSend = true
+                    val defaultName = if (short) ""","default":"Ada"""" else ""
+                    val payload =
+                        """{"v":1,"title":"Review export request","source":"Example reporting tool","message":"Choose how to prepare this month's report.","requestedSchema":{"type":"object","properties":{"name":{"type":"string","title":"Display name"$defaultName},"access":{"type":"string","title":"Sharing","oneOf":[{"const":"private","title":"Keep private"},{"const":"team","title":"Share with the team"}],"default":"private"},"sections":{"type":"array","title":"Sections","items":{"type":"string","enum":["Overview","Trends","Next steps"]}},"csv":{"type":"boolean","title":"Include a CSV copy"}},"required":["name"]}}"""
+                    val encoded = payload.encodeUtf8().base64Url().trimEnd('=')
+                    val link =
+                        "/elicitation/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?payload=$encoded&threadId=$CHAT_PERSONAL"
+                    inConversation(api, link, mode, "elicitation") {
+                        tap("Answer", reveal = true)
+                        if (short || mode == "light") tap("Submit", reveal = true)
+                        if (short)
+                            footer(R.string.elicitation_write_failed, R.string.elicitation_submit)
+                        else if (mode == "light")
+                            navigation.await(text(R.string.elicitation_required))
+                        else navigation.await(By.pkg(app.packageName).textContains("Display name"))
+                        shot("elicitation-$mode.png")
+                    }
                 }
             }
         } catch (failure: Throwable) {
@@ -216,6 +231,7 @@ class ScreenshotScenario {
                     if (previousFont == "null") shell("settings delete system font_scale")
                     else shell("settings put system font_scale $previousFont")
                 },
+                { instrumentation.uiAutomation.dropShellPermissionIdentity() },
             )
         }
         MultipleFailureException.assertEmpty(failures)
@@ -329,8 +345,15 @@ class ScreenshotScenario {
             scenario.onActivity { activity ->
                 val session = ViewModelProvider(activity)[SessionModel::class.java]
                 val ready = session.uiState.value.ready
-                for (model in listOfNotNull(session, ready?.chats, ready?.composer, ready?.bankingActions,
-                    ready?.browserUserActions, ready?.elicitationActions)) {
+                for (model in
+                    listOfNotNull(
+                        session,
+                        ready?.chats,
+                        ready?.composer,
+                        ready?.bankingActions,
+                        ready?.browserUserActions,
+                        ready?.elicitationActions,
+                    )) {
                     model.viewModelScope.coroutineContext[Job]?.let(jobs::add)
                 }
             }
@@ -340,24 +363,32 @@ class ScreenshotScenario {
         }
     }
 
-    private fun tap(label: String) {
-        navigation
-            .reveal(
-                scroll,
-                By.pkg(app.packageName).text(label),
-                requireFullAction = true,
-            )
-            .click()
+    private fun tap(label: String, reveal: Boolean = false) {
+        fullAction(label, reveal).click()
+    }
+
+    private fun fullAction(label: String, reveal: Boolean): UiObject2 {
+        val selector = By.pkg(app.packageName).text(label)
+        val text = if (reveal) navigation.reveal(scroll, selector) else navigation.await(selector)
+        val control = generateSequence(text) { it.parent }.firstOrNull { it.isClickable }
+        val minHeight = (48 * app.resources.displayMetrics.density).toInt()
+        if (control != null && control.isEnabled && control.visibleBounds.height() >= minHeight) {
+            return control
+        }
+        check(reveal) { "Expected a full touch target for $label" }
+        val action =
+            if (text.isClickable) selector.clickable(true)
+            else By.pkg(app.packageName).clickable(true).hasDescendant(selector)
+        return navigation.reveal(scroll, action, requireFullAction = true)
     }
 
     private fun text(label: Int) = By.pkg(app.packageName).text(app.getString(label))
 
     private fun footer(status: Int, action: Int) {
         navigation.reveal(scroll, text(status))
-        navigation.reveal(scroll, text(action), requireFullAction = true)
+        val button = fullAction(app.getString(action), reveal = true).visibleBounds
         navigation.await(text(R.string.settings_cancel))
         val notice = navigation.await(text(status)).visibleBounds
-        val button = navigation.await(text(action)).visibleBounds
         check(notice.bottom <= button.top) {
             "Footer status overlaps the action: $notice and $button"
         }
@@ -371,7 +402,11 @@ class ScreenshotScenario {
     private fun shell(command: String) = device.executeShellCommand(command).trim()
 
     private fun clean(failures: MutableList<Throwable>, vararg steps: () -> Unit) {
-        for (step in steps) try {
+        for (step in steps) recordFailure(failures, step)
+    }
+
+    private fun recordFailure(failures: MutableList<Throwable>, step: () -> Unit) {
+        try {
             step()
         } catch (failure: Throwable) {
             failures += failure

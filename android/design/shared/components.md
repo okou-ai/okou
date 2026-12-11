@@ -510,9 +510,9 @@ feedback](state-and-feedback.md#editing-and-saving).
 
 ### Mixed form sheets
 
-Use the adaptive `SettingsSheet` for a form that combines choices, text and
-other input controls. Keep context and fields in the scroll body with 16dp
-between field groups.
+Use the [adaptive `SettingsSheet`](#menus-panels-and-confirmation-dialogs) for
+a form that combines choices, text and other input controls. Keep context
+and fields in the scroll body with 16dp between field groups.
 
 Use native one- or two-line `ListItem` rows for inline checkboxes and radio
 options. Use 12dp corners in every interaction state and keep the row
@@ -537,7 +537,8 @@ user can correct them.
 Place the polite 14/20sp form status region 8dp above the form actions. For a
 pinned footer, measure the localized status copy at the current width and
 font scale, reserve up to two lines, and let longer messages scroll. Keep
-reserved content invisible and out of accessibility. If the available
+reserved content invisible and out of accessibility. Show progress in the
+action's original label when the action has a progress label. If the available
 height cannot fit the footer and leave room for the form, scroll the full
 status and actions together with the fields.
 

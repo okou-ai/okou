@@ -191,13 +191,16 @@ class ElicitationActionCardTest {
     fun unconfirmedSheetWriteUsesCheckStatusBeforeAllowingRetry() {
         val form =
             elicitationFixtureRequest(
-                """"name":{"type":"string","title":"Display name"}""",
+                listOf(""""name":{"type":"string","title":"Display name"}""")
+                    .plus(List(7) { """"note$it":{"type":"string","title":"Note $it"}""" })
+                    .joinToString(","),
                 """"name"""",
             )
         render { ElicitationActionCard(form, "card") }
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Ada")
+        compose.onNodeWithText("Note 6").performScrollTo()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
         compose.onNodeWithText("Submit").performClick()
         await("Check status")
@@ -209,6 +212,9 @@ class ElicitationActionCardTest {
                 useUnmergedTree = true,
             )
             .assertTextColor(colors.onSurfaceVariant)
+        compose
+            .onNodeWithText("Couldn’t confirm your response. Check status before trying again.")
+            .assertIsDisplayed()
         compose.onNodeWithText("Check status").performClick()
         await("Submit")
         api.send = {}
