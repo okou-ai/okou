@@ -1,9 +1,7 @@
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed } from "ccstate";
 
-import { notConfigured, notFound } from "../../lib/error";
+import { notConfigured } from "../../lib/error";
 import { optionalEnv } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -16,12 +14,7 @@ import { prepareGoogleDrivePickerSession$ } from "../services/google-drive-picke
 const featureContext$ = createUserFeatureSwitchContext(
   organizationAuthContext$,
 );
-const config$ = computed(async (get) => {
-  const context = await get(featureContext$);
-  if (!isFeatureEnabled(FeatureSwitchKey.GoogleDrivePicker, context)) {
-    return notFound("Not found");
-  }
-
+const config$ = computed(() => {
   const clientId = optionalEnv("GOOGLE_OAUTH_CLIENT_ID");
   const appId = optionalEnv("GOOGLE_PICKER_APP_ID");
   const developerKey = optionalEnv("GOOGLE_PICKER_API_KEY");

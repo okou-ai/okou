@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.121.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.0...guest-agent-v0.121.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **guest-agent:** preserve ephemeral results during cleanup ([#55661](https://github.com/okou-ai/okou/issues/55661)) ([2c74e51](https://github.com/okou-ai/okou/commit/2c74e51acc491da33dc4505f3f0af61d696b12a3))
+
 ## [0.121.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.120.0...guest-agent-v0.121.0) (2026-12-11)
 
 

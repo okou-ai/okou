@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.6](https://github.com/okou-ai/okou/compare/sandbox-v0.30.5...sandbox-v0.30.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** recover from orphaned ephemeral sandboxes ([#55659](https://github.com/okou-ai/okou/issues/55659)) ([cc717a8](https://github.com/okou-ai/okou/commit/cc717a896e8cb638360dc9234e43c4bf708d33f7))
+
 ## [0.30.5](https://github.com/okou-ai/okou/compare/sandbox-v0.30.4...sandbox-v0.30.5) (2026-12-11)
 
 ## [0.30.4](https://github.com/okou-ai/okou/compare/sandbox-v0.30.3...sandbox-v0.30.4) (2026-12-10)

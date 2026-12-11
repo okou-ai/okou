@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.33.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.0...runner-supervisor-v0.33.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** gate ephemeral tasks on host memory ([#55651](https://github.com/okou-ai/okou/issues/55651)) ([9e24ea6](https://github.com/okou-ai/okou/commit/9e24ea6a6b7b5b4bfdceea3288974476571098e2))
+* **runner:** recover from orphaned ephemeral sandboxes ([#55659](https://github.com/okou-ai/okou/issues/55659)) ([cc717a8](https://github.com/okou-ai/okou/commit/cc717a896e8cb638360dc9234e43c4bf708d33f7))
+
 ## [0.33.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.28...runner-supervisor-v0.33.0) (2026-12-11)
 
 

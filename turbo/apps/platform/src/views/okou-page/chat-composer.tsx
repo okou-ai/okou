@@ -1,5 +1,4 @@
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
-import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
@@ -2747,7 +2746,7 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
-      ...(drivePicker ? [drivePicker] : []),
+      drivePicker,
       ...(project ? [project] : []),
     ],
     [
@@ -2771,7 +2770,6 @@ function useComposerAddMenuGroups(
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
-  const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
   const preparePicker = useSet(signals.googleDrivePicker.prepare$);
   const pageSignal = useGet(pageSignal$);
   return (
@@ -2781,9 +2779,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         groups={groups}
         onOpen={() => {
           // Preload Google SDKs so the item click can open authorization.
-          if (pickerEnabled) {
-            detach(preparePicker(pageSignal), Reason.DomCallback);
-          }
+          detach(preparePicker(pageSignal), Reason.DomCallback);
         }}
       />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its

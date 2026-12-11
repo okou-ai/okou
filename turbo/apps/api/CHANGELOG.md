@@ -11,6 +11,27 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.22.0](https://github.com/okou-ai/okou/compare/api-v3.21.0...api-v3.22.0) (2026-12-11)
+
+
+### Features
+
+* **app:** render html preview blocks in markdown reports ([#55646](https://github.com/okou-ai/okou/issues/55646)) ([7128934](https://github.com/okou-ai/okou/commit/7128934dc927aeb8abddac5429cf94efc30b62cf))
+
+
+### Refactoring
+
+* remove project artifact mentions feature switch ([#55660](https://github.com/okou-ai/okou/issues/55660)) ([7800fe0](https://github.com/okou-ai/okou/commit/7800fe02e50779a2190f571a69fb075a662fc547))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.940.0
+    * @okouai/db bumped to 3.10.1
+    * @okouai/pi-agent-runtime bumped to 1.54.26
+
 ## [3.21.0](https://github.com/okou-ai/okou/compare/api-v3.20.3...api-v3.21.0) (2026-12-11)
 
 

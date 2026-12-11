@@ -47,7 +47,6 @@ export enum FeatureSwitchKey {
   WhatsappIntegration = "whatsappIntegration",
   GeminiAntigravity = "_geminiAntigravity",
   CodexSubscriptionUltrafast = "codexSubscriptionUltrafast",
-  GoogleDrivePicker = "googleDrivePicker",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",

@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.940.0](https://github.com/okou-ai/okou/compare/core-v8.939.0...core-v8.940.0) (2026-12-11)
+
+
+### Features
+
+* **app:** render html preview blocks in markdown reports ([#55646](https://github.com/okou-ai/okou/issues/55646)) ([7128934](https://github.com/okou-ai/okou/commit/7128934dc927aeb8abddac5429cf94efc30b62cf))
+
+
+### Refactoring
+
+* remove project artifact mentions feature switch ([#55660](https://github.com/okou-ai/okou/issues/55660)) ([7800fe0](https://github.com/okou-ai/okou/commit/7800fe02e50779a2190f571a69fb075a662fc547))
+
 ## [8.939.0](https://github.com/okou-ai/okou/compare/core-v8.938.6...core-v8.939.0) (2026-12-11)
 
 
