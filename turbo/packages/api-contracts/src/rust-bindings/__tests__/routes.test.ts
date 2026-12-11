@@ -3,12 +3,6 @@ import { type RustRouteBinding, rustRouteBindings } from "../routes";
 
 const expectedBindings = [
   {
-    method: "POST",
-    path: "/api/runners/runs/:runId/remote-audit",
-    rustModulePath: ["runners", "runs", "by_run_id", "remote_audit"],
-    rustConstName: "RECORD",
-  },
-  {
     method: "PUT",
     path: "/api/runners/runs/:runId/startup",
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],

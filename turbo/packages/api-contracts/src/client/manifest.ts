@@ -700,10 +700,6 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
-    module: "runner-remote-audit",
-    contracts: ["runnerRemoteAuditContract"],
-  },
-  {
     module: "runner-ssh",
     contracts: ["runnerSshContract"],
   },

@@ -4642,6 +4642,13 @@
       "when": 1796961576478,
       "tag": "1741_custom_connector_icons",
       "breakpoints": true
+    },
+    {
+      "idx": 1742,
+      "version": "7",
+      "when": 1796971707839,
+      "tag": "1742_require_connector_deletion_audit",
+      "breakpoints": true
     }
   ]
 }

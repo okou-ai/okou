@@ -92,17 +92,17 @@ test("The composer retains its chat model label in Image mode when the switch is
 
 test("The composer lists available image models by vendor priority", async () => {
   const expectedOptions = [
-    "GPT Image 2 $$$",
-    "GPT Image 2.5 Flare $$$ Pro",
-    "GPT Image 2.5 Sunburst $$$ Pro",
-    "GPT Image 2.6 Sunburst $$$ Pro",
-    "Nano Banana 2 Lite $$",
-    "Nano Banana 2.1 $$",
-    "Nano Banana 3 $$",
-    "Seedream 5.5 $$",
-    "Recraft V4.1 Vector $$$ Pro",
-    "Qwen Image 3 $$",
-    "FLUX 3.1 Image $$",
+    ["GPT Image 2 $$$", "OpenAI"],
+    ["GPT Image 2.5 Flare Pro $$$", "OpenAI"],
+    ["GPT Image 2.5 Sunburst Pro $$$", "OpenAI"],
+    ["GPT Image 2.6 Sunburst Pro $$$", "OpenAI"],
+    ["Nano Banana 2 Lite $$", "Google"],
+    ["Nano Banana 2.1 $$", "Google"],
+    ["Nano Banana 3 $$", "Google"],
+    ["Seedream 5.5 $$", "ByteDance"],
+    ["Recraft V4.1 Vector Pro $$$", "Recraft"],
+    ["Qwen Image 3 $$", "Alibaba"],
+    ["FLUX 3.1 Image $$", "Black Forest Labs"],
   ];
   configureChatModel();
   context.mocks.data.userModelPreference({
@@ -123,8 +123,11 @@ test("The composer lists available image models by vendor priority", async () =>
   click(picker);
   const options = await screen.findAllByRole("option");
   expect(options).toHaveLength(expectedOptions.length);
-  for (const [index, name] of expectedOptions.entries()) {
+  for (const [index, [name, vendor]] of expectedOptions.entries()) {
     expect(options[index]).toHaveAccessibleName(name);
+    expect(
+      options[index]?.querySelector('[data-slot="image-model-logo"]'),
+    ).toHaveAttribute("data-vendor", vendor);
   }
 });
 

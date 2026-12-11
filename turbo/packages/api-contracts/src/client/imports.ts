@@ -1656,11 +1656,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "runner-remote-audit",
-    contracts: ["runnerRemoteAuditContract"],
-    bindings: [],
-  },
-  {
     module: "runner-ssh",
     contracts: ["runnerSshContract"],
     bindings: [

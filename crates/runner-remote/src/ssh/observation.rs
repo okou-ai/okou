@@ -16,7 +16,6 @@ pub(super) struct Attempt {
     pub(super) carrier_trace: Option<crate::diagnostics::trace::Trace>,
     pub(super) native: Option<crate::diagnostics::NativeSource>,
     pub(super) created_at: Option<DateTime<Utc>>,
-    pub(super) access_event_id: Option<uuid::Uuid>,
     pub(super) generation: Option<i64>,
     pub(super) diagnostic_generation: Option<i64>,
     pub(super) connecting: bool,
