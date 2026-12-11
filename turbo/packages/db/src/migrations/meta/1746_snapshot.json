@@ -1,5 +1,5 @@
 {
-  "id": "dc92e197-8000-4c6a-997c-474dd8202d36",
+  "id": "0b43c662-ee66-4906-82f5-46b82b414191",
   "prevId": "938cdf84-e31d-4212-917e-fd8cd7cddb00",
   "version": "7",
   "dialect": "postgresql",
@@ -208,6 +208,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "latest_result_sequence": {
+          "name": "latest_result_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "latest_result_text": {
+          "name": "latest_result_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "model_provider": {
           "name": "model_provider",
           "type": "varchar(100)",
@@ -363,6 +375,459 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_runs": {
+      "name": "agent_runs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "framework": {
+          "name": "framework",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_id": {
+          "name": "framework_session_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legacy_conversation_history_hash": {
+          "name": "legacy_conversation_history_hash",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "runner_cancellation_mode": {
+          "name": "runner_cancellation_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prompt": {
+          "name": "prompt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_mounts": {
+          "name": "storage_mounts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launch_snapshot": {
+          "name": "launch_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sandbox_id": {
+          "name": "sandbox_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sandbox_startup_path": {
+          "name": "sandbox_startup_path",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancellation_recovery_completed": {
+          "name": "cancellation_recovery_completed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "result": {
+          "name": "result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure_reason": {
+          "name": "failure_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_event_sequence": {
+          "name": "last_event_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runner_id": {
+          "name": "runner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runner_heartbeat_generation": {
+          "name": "runner_heartbeat_generation",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runner_hostname": {
+          "name": "runner_hostname",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runner_group": {
+          "name": "runner_group",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger_source": {
+          "name": "trigger_source",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "autonomy_budget": {
+          "name": "autonomy_budget",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_provider": {
+          "name": "model_provider",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_provider_id": {
+          "name": "model_provider_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_provider_credential_scope": {
+          "name": "model_provider_credential_scope",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "selected_model": {
+          "name": "selected_model",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_runtime_provider": {
+          "name": "model_runtime_provider",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_runtime_model": {
+          "name": "model_runtime_model",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_usage_provider": {
+          "name": "model_usage_provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "built_in_model_key_id": {
+          "name": "built_in_model_key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "selected_image_model": {
+          "name": "selected_image_model",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chat_thread_id": {
+          "name": "chat_thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "api_started_at": {
+          "name": "api_started_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_assistant_event_acknowledged_at": {
+          "name": "first_assistant_event_acknowledged_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_agent_runs_user_created": {
+          "name": "idx_agent_runs_user_created",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agent_runs_org": {
+          "name": "idx_agent_runs_org",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agent_runs_status": {
+          "name": "idx_agent_runs_status",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agent_runs_org_status_created": {
+          "name": "idx_agent_runs_org_status_created",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agent_runs_threadless_created_id": {
+          "name": "idx_agent_runs_threadless_created_id",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_runs\".\"trigger_source\" IS NOT NULL AND \"agent_runs\".\"chat_thread_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agent_runs_chat_thread_id": {
+          "name": "idx_agent_runs_chat_thread_id",
+          "columns": [
+            {
+              "expression": "chat_thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_runs\".\"chat_thread_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_agent_runs_chat_executed_order": {
+          "name": "idx_agent_runs_chat_executed_order",
+          "columns": [
+            {
+              "expression": "chat_thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_runs\".\"chat_thread_id\" IS NOT NULL AND \"agent_runs\".\"started_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_runs_chat_thread_id_chat_threads_id_fk": {
+          "name": "agent_runs_chat_thread_id_chat_threads_id_fk",
+          "tableFrom": "agent_runs",
+          "tableTo": "chat_threads",
+          "columnsFrom": [
+            "chat_thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_runs_selected_model_check": {
+          "name": "agent_runs_selected_model_check",
+          "value": "\"agent_runs\".\"selected_model\" IS NULL OR char_length(\"agent_runs\".\"selected_model\") > 0"
+        },
+        "agent_runs_executable_builtin_capture_check": {
+          "name": "agent_runs_executable_builtin_capture_check",
+          "value": "NOT (\n          \"agent_runs\".\"model_provider\" = 'built-in' AND\n          \"agent_runs\".\"launch_snapshot\" IS NOT NULL AND\n          \"agent_runs\".\"status\" IN ('pending', 'running')\n        ) OR (\n          \"agent_runs\".\"selected_model\" IS NOT NULL AND\n          \"agent_runs\".\"model_runtime_provider\" IS NOT NULL AND\n          char_length(\"agent_runs\".\"model_runtime_provider\") > 0 AND\n          \"agent_runs\".\"model_runtime_model\" IS NOT NULL AND\n          char_length(\"agent_runs\".\"model_runtime_model\") > 0 AND\n          \"agent_runs\".\"built_in_model_key_id\" IS NOT NULL\n        )"
+        },
+        "agent_runs_canonical_selection_check": {
+          "name": "agent_runs_canonical_selection_check",
+          "value": "\"agent_runs\".\"selected_model\" IS NULL OR (\n          \"agent_runs\".\"selected_model\" NOT IN ('okou-1.0', 'okou-1.0-pro', 'okou-1.0-max') AND\n          \"agent_runs\".\"selected_model\" NOT LIKE '@preset/%'\n        )"
+        },
+        "agent_runs_runtime_pair_check": {
+          "name": "agent_runs_runtime_pair_check",
+          "value": "(\"agent_runs\".\"model_runtime_provider\" IS NULL AND \"agent_runs\".\"model_runtime_model\" IS NULL) OR (\n          \"agent_runs\".\"model_runtime_provider\" IS NOT NULL AND char_length(\"agent_runs\".\"model_runtime_provider\") > 0 AND\n          \"agent_runs\".\"model_runtime_model\" IS NOT NULL AND char_length(\"agent_runs\".\"model_runtime_model\") > 0\n        )"
+        },
+        "agent_runs_personal_capture_check": {
+          "name": "agent_runs_personal_capture_check",
+          "value": "\"agent_runs\".\"model_provider\" NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity') OR COALESCE((\n          \"agent_runs\".\"built_in_model_key_id\" IS NULL AND \"agent_runs\".\"model_usage_provider\" IS NULL AND\n          (NOT (\"agent_runs\".\"launch_snapshot\" IS NOT NULL AND \"agent_runs\".\"status\" IN ('pending', 'running')) OR\n            \"agent_runs\".\"selected_model\" IS NOT NULL) AND\n          (\n            (\"agent_runs\".\"model_runtime_model\" IS NULL AND NOT (\n              \"agent_runs\".\"launch_snapshot\" IS NOT NULL AND \"agent_runs\".\"status\" IN ('pending', 'running')\n            )) OR (\n              \"agent_runs\".\"model_runtime_model\" IS NOT NULL AND\n              (\"agent_runs\".\"model_runtime_provider\" = \"agent_runs\".\"model_provider\" OR (\n                \"agent_runs\".\"model_provider\" = 'codex-oauth-token' AND\n                \"agent_runs\".\"model_runtime_provider\" = 'openai-codex'\n              )) AND\n              (\"agent_runs\".\"selected_model\" IS NULL OR \"agent_runs\".\"selected_model\" <> 'auto') AND\n              \"agent_runs\".\"model_provider_id\" IS NOT NULL\n            )\n          )\n        ), false)"
+        },
+        "agent_runs_builtin_capture_owner_check": {
+          "name": "agent_runs_builtin_capture_owner_check",
+          "value": "\"agent_runs\".\"model_provider\" <> 'built-in' OR COALESCE((\n          (\"agent_runs\".\"model_provider_id\" IS NULL OR (\n            \"agent_runs\".\"status\" IN ('completed', 'failed', 'cancelled', 'timeout') AND\n            \"agent_runs\".\"model_runtime_provider\" IS NULL AND \"agent_runs\".\"model_runtime_model\" IS NULL AND\n            \"agent_runs\".\"built_in_model_key_id\" IS NULL AND \"agent_runs\".\"model_usage_provider\" IS NULL\n          )) AND\n          (\"agent_runs\".\"model_runtime_model\" IS NULL OR (\n            \"agent_runs\".\"built_in_model_key_id\" IS NOT NULL AND\n            \"agent_runs\".\"model_runtime_provider\" NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity')\n          )) AND (NOT (\n            \"agent_runs\".\"launch_snapshot\" IS NOT NULL AND \"agent_runs\".\"status\" IN ('pending', 'running') AND\n            \"agent_runs\".\"selected_model\" IS NOT DISTINCT FROM 'auto'\n          ) OR \"agent_runs\".\"model_usage_provider\" IS NOT NULL)\n        ), false)"
+        },
+        "agent_runs_usage_capture_check": {
+          "name": "agent_runs_usage_capture_check",
+          "value": "\"agent_runs\".\"model_usage_provider\" IS NULL OR COALESCE((\n          char_length(\"agent_runs\".\"model_usage_provider\") > 0 AND \"agent_runs\".\"model_provider\" = 'built-in' AND\n          \"agent_runs\".\"model_runtime_provider\" IS NOT NULL AND \"agent_runs\".\"model_runtime_model\" IS NOT NULL AND\n          \"agent_runs\".\"built_in_model_key_id\" IS NOT NULL\n        ), false)"
+        },
+        "agent_runs_autonomy_budget_check": {
+          "name": "agent_runs_autonomy_budget_check",
+          "value": "\"agent_runs\".\"autonomy_budget\" >= 0 AND \"agent_runs\".\"autonomy_budget\" <= 128"
+        },
+        "agent_runs_runner_cancellation_mode_check": {
+          "name": "agent_runs_runner_cancellation_mode_check",
+          "value": "\"agent_runs\".\"runner_cancellation_mode\" IN ('cooperative', 'hard')"
+        },
+        "agent_runs_metadata_presence_check": {
+          "name": "agent_runs_metadata_presence_check",
+          "value": "(\n          (\n            \"agent_runs\".\"trigger_source\" IS NULL AND\n            \"agent_runs\".\"autonomy_budget\" IS NULL AND\n            \"agent_runs\".\"model_provider\" IS NULL AND\n            \"agent_runs\".\"model_provider_id\" IS NULL AND\n            \"agent_runs\".\"model_provider_credential_scope\" IS NULL AND\n            \"agent_runs\".\"selected_model\" IS NULL AND\n            \"agent_runs\".\"model_runtime_provider\" IS NULL AND\n            \"agent_runs\".\"model_runtime_model\" IS NULL AND\n            \"agent_runs\".\"built_in_model_key_id\" IS NULL AND\n            \"agent_runs\".\"selected_image_model\" IS NULL AND\n            \"agent_runs\".\"chat_thread_id\" IS NULL AND\n            \"agent_runs\".\"api_started_at\" IS NULL AND\n            \"agent_runs\".\"first_assistant_event_acknowledged_at\" IS NULL\n          ) OR (\n            \"agent_runs\".\"trigger_source\" IS NOT NULL AND\n            \"agent_runs\".\"autonomy_budget\" IS NOT NULL\n          )\n        )"
+        },
+        "agent_runs_launch_snapshot_check": {
+          "name": "agent_runs_launch_snapshot_check",
+          "value": "(\n          \"agent_runs\".\"launch_snapshot\" IS NULL OR (\n            jsonb_typeof(\"agent_runs\".\"launch_snapshot\") = 'object' AND\n            jsonb_typeof(\"agent_runs\".\"launch_snapshot\" -> 'framework') = 'string' AND\n            \"agent_runs\".\"launch_snapshot\" ->> 'framework' = ANY (\n              ARRAY['claude-code', 'codex', 'pi', 'antigravity']\n            ) AND\n            ((\n              jsonb_typeof(\n              \"agent_runs\".\"launch_snapshot\" -> 'runnerProfile'\n            ) = 'string' AND\n            char_length(\"agent_runs\".\"launch_snapshot\" ->> 'runnerProfile') >= 1 AND\n            char_length(\"agent_runs\".\"launch_snapshot\" ->> 'runnerProfile') <= 255 AND\n            (\n              (\n                \"agent_runs\".\"launch_snapshot\" ?& ARRAY[\n                  'schemaVersion',\n                  'framework',\n                  'runnerProfile'\n                ] AND\n                (\n                  \"agent_runs\".\"launch_snapshot\" -\n                  'schemaVersion' -\n                  'framework' -\n                  'runnerProfile'\n                ) = '{}'::jsonb AND\n                \"agent_runs\".\"launch_snapshot\" -> 'schemaVersion' = '1'::jsonb\n              ) OR (\n                \"agent_runs\".\"launch_snapshot\" ?& ARRAY[\n                  'schemaVersion',\n                  'framework',\n                  'runnerProfile',\n                  'piMemoryGenerationEnabled'\n                ] AND\n                (\n                  \"agent_runs\".\"launch_snapshot\" -\n                  'schemaVersion' -\n                  'framework' -\n                  'runnerProfile' -\n                  'piMemoryGenerationEnabled'\n                ) = '{}'::jsonb AND\n                \"agent_runs\".\"launch_snapshot\" -> 'schemaVersion' = '2'::jsonb AND\n                jsonb_typeof(\n                  \"agent_runs\".\"launch_snapshot\" -> 'piMemoryGenerationEnabled'\n                ) = 'boolean'\n              ) OR (\n                \"agent_runs\".\"launch_snapshot\" ?& ARRAY[\n                  'schemaVersion',\n                  'framework',\n                  'runnerProfile'\n                ] AND\n                (\n                  \"agent_runs\".\"launch_snapshot\" -\n                  'schemaVersion' -\n                  'framework' -\n                  'runnerProfile'\n                ) = '{}'::jsonb AND\n                \"agent_runs\".\"launch_snapshot\" -> 'schemaVersion' IN ('3'::jsonb, '5'::jsonb)\n              )\n            )\n            ) OR (\n              \"agent_runs\".\"launch_snapshot\" ?& ARRAY['schemaVersion', 'framework', 'executionMode', 'inferenceContractVersion'] AND\n              (\"agent_runs\".\"launch_snapshot\" - 'schemaVersion' - 'framework' - 'executionMode' - 'inferenceContractVersion') = '{}'::jsonb AND\n              \"agent_runs\".\"launch_snapshot\"->'schemaVersion' = '4'::jsonb AND\n              \"agent_runs\".\"launch_snapshot\"->>'framework' = 'pi' AND\n              \"agent_runs\".\"launch_snapshot\"->'executionMode' = '\"api-inference\"'::jsonb AND\n              \"agent_runs\".\"launch_snapshot\"->'inferenceContractVersion' = '1'::jsonb\n            ))\n          )\n        )"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.agentphone_chat_thread_routes": {

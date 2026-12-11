@@ -78,6 +78,10 @@ export const activeAgentRuns = pgTable(
       "first_assistant_event_acknowledged_at",
     ),
     lastEventSequence: integer("last_event_sequence"),
+    // Newest framework `result` event text, kept only while the Run is
+    // active. Completion reads it from the locked row before deleting it.
+    latestResultSequence: integer("latest_result_sequence"),
+    latestResultText: text("latest_result_text"),
     modelProvider: varchar("model_provider", { length: 100 }),
     modelProviderId: uuid("model_provider_id"),
     modelProviderCredentialScope: varchar("model_provider_credential_scope", {

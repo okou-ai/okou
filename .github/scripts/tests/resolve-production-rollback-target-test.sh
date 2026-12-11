@@ -1494,7 +1494,7 @@ queue_rejection "Cannot read the active-agent-runs-only rollback floor from main
   MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE=0
 queue_rejection "Missing or invalid active-agent-runs-only rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT=not-a-commit
-queue_rejection "Rollback target predates the agent_runs drop" '^(curl|ssh) ' '' '' \
+queue_rejection "Rollback target predates the agent_runs and chat_output_materializations drop" '^(curl|ssh) ' '' '' \
   MOCK_RUN_HISTORY_TABLES_DROPPED_TARGET_VALID=0
 queue_rejection "Run-history-tables-dropped rollback floor is not on main" '^(curl|ssh) ' '' '' \
   MOCK_RUN_HISTORY_TABLES_DROPPED_ON_MAIN=0

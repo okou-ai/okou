@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.6.0...okou-gateway-v1.6.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **gateway:** reset inherited mach exception ports in pipe-host ([#55728](https://github.com/okou-ai/okou/issues/55728)) ([f0e7516](https://github.com/okou-ai/okou/commit/f0e751644f92bcf8e667e25f835a7468f91c2308))
+
 ## [1.6.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.5.0...okou-gateway-v1.6.0) (2026-12-11)
 
 

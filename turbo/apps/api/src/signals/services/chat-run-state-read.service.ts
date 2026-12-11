@@ -61,6 +61,26 @@ export interface ChatThreadForRunRow {
   readonly hidden: boolean;
 }
 
+/** Newest framework `result` event kept on the active row. */
+export interface ActiveRunLatestResult {
+  readonly sequenceNumber: number;
+  readonly content: string;
+}
+
+/** Both active-row columns are written together; either null means none. */
+export function activeRunLatestResult(columns: {
+  readonly latestResultSequence: number | null;
+  readonly latestResultText: string | null;
+}): ActiveRunLatestResult | null {
+  return columns.latestResultSequence === null ||
+    columns.latestResultText === null
+    ? null
+    : {
+        sequenceNumber: columns.latestResultSequence,
+        content: columns.latestResultText,
+      };
+}
+
 export interface ChatRunInfo {
   readonly prompt: string;
   readonly status: string;
@@ -69,6 +89,9 @@ export interface ChatRunInfo {
   readonly modelRuntimeProvider: string | null;
   readonly selectedModel: string | null;
   readonly lastEventSequence: number | null;
+  /** Newest framework result read from the active row before its release.
+   * Only a completed Run uses it; other terminal paths carry null. */
+  readonly latestResult: ActiveRunLatestResult | null;
   readonly autonomyBudget: number | null;
   readonly completedAt?: Date | null;
 }
@@ -213,6 +236,7 @@ const loadSnapshotCallbackContext$ = command(
         modelRuntimeProvider: snapshot.modelRuntimeProvider,
         selectedModel: snapshot.selectedModel,
         lastEventSequence: snapshot.lastEventSequence,
+        latestResult: snapshot.latestResult,
         autonomyBudget: snapshot.autonomyBudget,
         ...(snapshot.completedAt !== undefined
           ? { completedAt: snapshot.completedAt }
@@ -242,6 +266,8 @@ const loadActiveRunCallbackContext$ = command(
         modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
         selectedModel: activeAgentRuns.selectedModel,
         lastEventSequence: activeAgentRuns.lastEventSequence,
+        latestResultSequence: activeAgentRuns.latestResultSequence,
+        latestResultText: activeAgentRuns.latestResultText,
         autonomyBudget: activeAgentRuns.autonomyBudget,
         orgId: activeAgentRuns.orgId,
         ...joinedThreadCallbackColumns,
@@ -295,6 +321,7 @@ const loadActiveRunCallbackContext$ = command(
         modelRuntimeProvider: activeRow.modelRuntimeProvider,
         selectedModel: activeRow.selectedModel,
         lastEventSequence: activeRow.lastEventSequence,
+        latestResult: activeRunLatestResult(activeRow),
         autonomyBudget: activeRow.autonomyBudget,
         completedAt: activeRow.terminalCreatedAt ?? null,
       },
@@ -371,6 +398,7 @@ const loadEventCallbackContext$ = command(
         modelRuntimeProvider: null,
         selectedModel: eventRow.modelSelection?.selectedModel ?? null,
         lastEventSequence: null,
+        latestResult: null,
         autonomyBudget: eventRow.autonomyBudget,
         completedAt: eventRow.terminalCreatedAt ?? null,
       },

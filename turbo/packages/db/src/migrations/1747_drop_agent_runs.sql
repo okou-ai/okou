@@ -1,15 +1,21 @@
--- Drop agent_runs. #55729 (14ce147) removed every API read and every Run
--- state write of the table: active_agent_runs is the only stored Run state, and
--- no foreign key, trigger, view or function references agent_runs. The only
+-- Drop the last two per-Run tables.
+-- agent_runs: #55729 (14ce147) removed every API read and every Run state
+-- write of the table; active_agent_runs is the only stored Run state, and no
+-- foreign key, trigger, view or function references agent_runs. The only
 -- statement left in a draining or rolled-back API is the threadless history
 -- DELETE in the cleanup cron; it fails per candidate inside its settle and is
 -- logged, and releaseStaleTerminalActiveAgentRuns$ still releases the active
--- row. The run-history-tables-dropped-api rollback floor excludes every API
--- that still launches Runs through agent_runs. RESTRICT fails instead of
--- silently dropping an unexpected dependent. Its own chat_thread_id ->
--- chat_threads ON DELETE SET NULL foreign key goes with it, so the DROP briefly
--- takes ACCESS EXCLUSIVE on chat_threads too, under the default 1s lock_timeout;
--- it runs last so that lock is held only until the transaction commits.
+-- row.
+-- chat_output_materializations: migration 1746 and its API keep the latest
+-- result on active_agent_runs, read it from the terminal snapshot and no
+-- longer read or write this table; its rows go with it. It has no foreign keys
+-- since 1738.
+-- The run-history-tables-dropped-api rollback floor excludes every API that
+-- still uses either table. RESTRICT fails instead of silently dropping an
+-- unexpected dependent. agent_runs' own chat_thread_id -> chat_threads ON
+-- DELETE SET NULL foreign key goes with it, so its DROP briefly takes ACCESS
+-- EXCLUSIVE on chat_threads too, under the default 1s lock_timeout; the drops
+-- run last so that lock is held only until the transaction commits.
 -- Same body as src/functions/delete-chat-thread-content.sql; only the comment
 -- about retained agent_runs history changes.
 CREATE OR REPLACE FUNCTION public.delete_chat_thread_content(
@@ -160,4 +166,5 @@ WHERE "status" = 'processed'
       AND (job."status" IN ('queued', 'running')
         OR job."completed_at" >= date_trunc('hour', timezone('UTC', statement_timestamp())) - interval '4 days')
   );--> statement-breakpoint
+DROP TABLE "chat_output_materializations" RESTRICT;--> statement-breakpoint
 DROP TABLE "agent_runs" RESTRICT;

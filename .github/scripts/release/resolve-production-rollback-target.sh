@@ -1742,9 +1742,10 @@ if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" "$TARGET_COMMI
   fail "Rollback target predates the active_agent_runs read cutover: ${active_agent_runs_only_floor}."
 fi
 
-# Migration 1746 drops agent_runs. APIs before #55729 still INSERT and UPDATE
-# agent_runs on launch and terminal transitions, so they fail on every Run once
-# the table is gone.
+# Migration 1747 drops agent_runs and chat_output_materializations. APIs
+# before #55729 still INSERT and UPDATE agent_runs on launch and terminal
+# transitions, and APIs before the active-run latest-result change still read
+# and write chat_output_materializations, so they fail once the tables are gone.
 if ! run_history_tables_dropped_floor=$(git show "origin/main:${RUN_HISTORY_TABLES_DROPPED_API_PATH}"); then
   fail "Cannot read the run-history-tables-dropped rollback floor from main."
 fi
@@ -1755,7 +1756,7 @@ if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" origin/mai
   fail "Run-history-tables-dropped rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" "$TARGET_COMMIT"; then
-  fail "Rollback target predates the agent_runs drop: ${run_history_tables_dropped_floor}."
+  fail "Rollback target predates the agent_runs and chat_output_materializations drop: ${run_history_tables_dropped_floor}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath
