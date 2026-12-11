@@ -306,8 +306,11 @@ export function ImageModelPicker({
           aria-label={label}
           variant={composer || trigger ? "default" : "neutral"}
           className={
+            // A narrow composer gives the task's row to its parameters, so the
+            // name truncates only when that row runs out; inline at the width
+            // rule it keeps its 160px cap.
             composer
-              ? "h-8 w-auto min-w-0 max-w-40 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3"
+              ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40"
               : trigger?.className
           }
         >

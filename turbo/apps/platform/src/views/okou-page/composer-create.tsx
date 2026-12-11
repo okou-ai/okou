@@ -27,8 +27,9 @@ const TASK_CONTROL_SHAPE =
   "h-8 min-w-0 shrink-0 gap-2 px-2.5 text-[13px] font-normal leading-5";
 /**
  * The label appears at the composer's width rule, the same width at which the
- * model picker shows its own, so a narrow composer keeps the icons, the type
- * and send on one line. The icon and the accessible name still carry the type.
+ * model picker shows its own, so in a narrow composer the task's row leaves
+ * its width to the parameters. The icon and the accessible name still carry
+ * the type.
  */
 const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
 
@@ -139,15 +140,23 @@ function ComposerSelectedTask({
 /**
  * What the run will make, at the end of the footer's icon row.
  *
- * The selected task applies to the next send. Its parameters follow it on the same
- * line, so a value sits beside the task it belongs to.
+ * The selected task applies to the next send. Its parameters and `children`
+ * follow it on the same line, so a value sits beside the task it belongs to.
+ *
+ * In a narrow composer that line is a row of its own, ordered above the
+ * actions: the footer's icon group dissolves into the footer there, so the
+ * row below matches the footer without a task and send stays where it was.
+ * At the composer's width rule the row dissolves back into the icon group,
+ * after a divider. DOM order, and so focus order, is the same at every width.
  */
 export function ComposerTaskControls({
   signals,
   showImageModel,
+  children,
 }: {
   readonly signals: ComposerSignals;
   readonly showImageModel: boolean;
+  readonly children?: ReactNode;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
@@ -156,8 +165,11 @@ export function ComposerTaskControls({
     return null;
   }
   return (
-    <>
-      <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
+    <div className="order-first flex min-w-0 basis-full items-center gap-1 composer-wide:contents">
+      <div
+        className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
+        aria-hidden
+      />
       <ComposerSelectedTask signals={signals} task={task} />
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
@@ -168,6 +180,7 @@ export function ComposerTaskControls({
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />
       )}
-    </>
+      {children}
+    </div>
   );
 }
