@@ -37,6 +37,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withTranslation
 import kotlin.math.ceil
 
 private const val MathFontScale = 1.12f
@@ -196,11 +197,7 @@ internal fun inlineMathContent(
                     .testTag("conversation_math_inline"),
             ) {
                 drawIntoCanvas { canvas ->
-                    val native = canvas.nativeCanvas
-                    val save = native.save()
-                    native.translate(0f, layout.topPx)
-                    paint(native)
-                    native.restoreToCount(save)
+                    canvas.nativeCanvas.withTranslation(y = layout.topPx) { paint(this) }
                 }
             }
         }
