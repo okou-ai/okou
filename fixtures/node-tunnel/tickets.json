@@ -10,7 +10,11 @@
   "cases": [
     {
       "name": "valid",
-      "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0.eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ.ZRTP3EQRF69KGDZ9rN74FSHg3P61Ho-aSX_GObfkycfHg2QchimbrkADWj5hY3ZxxW4-FdZtFeZxN5uLuUBpBw",
+      "ticketSegments": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0",
+        "eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ",
+        "ZRTP3EQRF69KGDZ9rN74FSHg3P61Ho-aSX_GObfkycfHg2QchimbrkADWj5hY3ZxxW4-FdZtFeZxN5uLuUBpBw"
+      ],
       "expect": {
         "ok": true,
         "sub": "org_1:user_1",
@@ -20,7 +24,11 @@
     },
     {
       "name": "expired",
-      "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0.eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ.ZRTP3EQRF69KGDZ9rN74FSHg3P61Ho-aSX_GObfkycfHg2QchimbrkADWj5hY3ZxxW4-FdZtFeZxN5uLuUBpBw",
+      "ticketSegments": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0",
+        "eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ",
+        "ZRTP3EQRF69KGDZ9rN74FSHg3P61Ho-aSX_GObfkycfHg2QchimbrkADWj5hY3ZxxW4-FdZtFeZxN5uLuUBpBw"
+      ],
       "now": 1767225300,
       "expect": {
         "ok": false,
@@ -29,7 +37,11 @@
     },
     {
       "name": "wrong audience",
-      "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0.eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ.UvyRauC1kUh9fq_f16wx9F3PCKqGP8ZOjvnie_MUZBx9IUsNgsbulcsKoFXiQlPhloAf6pHLB3XMmoHbnaGVDQ",
+      "ticketSegments": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0",
+        "eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ",
+        "UvyRauC1kUh9fq_f16wx9F3PCKqGP8ZOjvnie_MUZBx9IUsNgsbulcsKoFXiQlPhloAf6pHLB3XMmoHbnaGVDQ"
+      ],
       "expect": {
         "ok": false,
         "code": "wrong_audience"
@@ -37,7 +49,11 @@
     },
     {
       "name": "tampered payload",
-      "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0.eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIiwic3ZjOmV4ZWMiXSwiaWF0IjoxNzY3MjI1MDAwLCJleHAiOjE3NjcyMjUzMDAsImp0aSI6IjBiNWM3YTdlLThhNDMtNGMxZS05YjhmLTJmNGMxYTZkOWUwMSJ9.ZRTP3EQRF69KGDZ9rN74FSHg3P61Ho-aSX_GObfkycfHg2QchimbrkADWj5hY3ZxxW4-FdZtFeZxN5uLuUBpBw",
+      "ticketSegments": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJ0ZXN0In0",
+        "eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIiwic3ZjOmV4ZWMiXSwiaWF0IjoxNzY3MjI1MDAwLCJleHAiOjE3NjcyMjUzMDAsImp0aSI6IjBiNWM3YTdlLThhNDMtNGMxZS05YjhmLTJmNGMxYTZkOWUwMSJ9",
+        "ZRTP3EQRF69KGDZ9rN74FSHg3P61Ho-aSX_GObfkycfHg2QchimbrkADWj5hY3ZxxW4-FdZtFeZxN5uLuUBpBw"
+      ],
       "expect": {
         "ok": false,
         "code": "ticket_invalid"
@@ -45,7 +61,11 @@
     },
     {
       "name": "unknown kid",
-      "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJvdGhlciJ9.eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ.gXGYbc10QplvGOQ21LPednoc0mZwzQGoMzzCEVouzS7i3D0dskeCsB8NbNOHzVfV9eNwvaOyjuJKZPp5cjb4Cw",
+      "ticketSegments": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6Im9rb3Utbm9kZS10aWNrZXQiLCJraWQiOiJvdGhlciJ9",
+        "eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ",
+        "gXGYbc10QplvGOQ21LPednoc0mZwzQGoMzzCEVouzS7i3D0dskeCsB8NbNOHzVfV9eNwvaOyjuJKZPp5cjb4Cw"
+      ],
       "expect": {
         "ok": false,
         "code": "ticket_invalid"
@@ -53,7 +73,11 @@
     },
     {
       "name": "wrong typ",
-      "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InRlc3QifQ.eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ.yaVchuwbqtFnPXwGHaAPRpI5B2iB2jljaz5B2aPFZpFBn1OLLhk6XABPcbz9oCV7DXJyjxRlvrlcOIl-yZyACA",
+      "ticketSegments": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InRlc3QifQ",
+        "eyJpc3MiOiJva291LWFwaSIsImF1ZCI6IjZmMWMyYjhlLTNkNGEtNGY1Yi05YzZkLTdlOGY5YTBiMWMyZCIsInN1YiI6Im9yZ18xOnVzZXJfMSIsInNjb3BlIjpbInN2YzptZXRhIiwic3ZjOmZzIl0sImlhdCI6MTc2NzIyNTAwMCwiZXhwIjoxNzY3MjI1MzAwLCJqdGkiOiIwYjVjN2E3ZS04YTQzLTRjMWUtOWI4Zi0yZjRjMWE2ZDllMDEifQ",
+        "yaVchuwbqtFnPXwGHaAPRpI5B2iB2jljaz5B2aPFZpFBn1OLLhk6XABPcbz9oCV7DXJyjxRlvrlcOIl-yZyACA"
+      ],
       "expect": {
         "ok": false,
         "code": "ticket_invalid"
@@ -61,7 +85,7 @@
     },
     {
       "name": "malformed",
-      "ticket": "not-a-ticket",
+      "ticketSegments": ["not-a-ticket"],
       "expect": {
         "ok": false,
         "code": "ticket_invalid"

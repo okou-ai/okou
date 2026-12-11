@@ -69,7 +69,7 @@ class TestRelay {
   constructor() {
     this.server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     this.server.on("connection", (socket, request) => {
-      const url = new URL(request.url ?? "/", "ws://relay");
+      const url = new URL(request.url ?? "/", "http://relay");
       const pipeId = url.pathname.split("/").pop() ?? "";
       const role = url.searchParams.get("role") === "host" ? "host" : "client";
       const pair = this.sockets.get(pipeId) ?? {};

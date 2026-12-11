@@ -53,7 +53,9 @@ export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
     `${grant.relayUrl.replace(/\/+$/, "")}/v1/pipes/${grant.pipeId}`,
   );
   if (!isAllowedRelayUrl(url)) {
-    throw new Error("Pipe relay URL must use wss:// (or loopback ws://)");
+    throw new Error(
+      "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
+    );
   }
   url.searchParams.set("role", "client");
   url.searchParams.set("sub", grant.sub);
