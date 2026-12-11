@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.6](https://github.com/okou-ai/okou/compare/ios-v0.92.5...ios-v0.92.6) (2026-12-10)
+
+
+### Refactoring
+
+* **api:** decouple billing ledger from agent_runs ([#55487](https://github.com/okou-ai/okou/issues/55487)) ([8d559c7](https://github.com/okou-ai/okou/commit/8d559c769943306c4fd46ce61b5ee11f3e097e90))
+
 ## [0.92.5](https://github.com/okou-ai/okou/compare/ios-v0.92.4...ios-v0.92.5) (2026-12-10)
 
 

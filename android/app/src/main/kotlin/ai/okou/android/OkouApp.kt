@@ -3406,7 +3406,28 @@ internal fun OkouApp(
         navigation.searchMessageAnchor.takeIf {
             artifactSource == null && navigation.target == target
         }
+    // An eligible phone Start pane fills the Workspace host. Give both routes
+    // the same Picture, scoped to this visit so it freezes when either leaves.
+    val phoneStartPreview =
+        if (
+            screen is WorkspaceScreen.Workspace &&
+                listWidth == null &&
+                showList &&
+                !managingChatConnectors &&
+                animateNavigation
+        )
+            rememberWorkspaceBackPreview(window)
+        else null
     fun workspaceContent(): @Composable () -> Unit = {
+        // A chat result hides Search until Back, while a tool detail keeps its route open.
+        val searchPreviews =
+            if (
+                !managingChatConnectors &&
+                    animateNavigation &&
+                    (showList || returnSearchRoute().isOpen)
+            )
+                rememberWorkspaceSearchPreviews(window)
+            else null
         Column(Modifier.fillMaxSize()) {
             if (
                 !showChatList &&
@@ -3431,13 +3452,14 @@ internal fun OkouApp(
                 hubImagePreview = activeHubDetailKind == HubDetailKind.Artifact && openingHubImage,
                 animateNavigation = animateNavigation,
                 predictiveBack = phonePredictiveBack,
+                startPreview = phoneStartPreview,
                 list = { listModifier ->
-                    val retainHomeSnapshot = !managingChatConnectors
                     val transition =
                         if (searchActive || showHomeToolbar) {
                             rememberWorkspaceSearchTransition(
                                 searchActive,
                                 ownsBack = searchPredictiveBackEnabled,
+                                previews = searchPreviews,
                                 animateNavigation = animateNavigation,
                                 closeSearch = ::closeSearch,
                             )
@@ -3445,7 +3467,7 @@ internal fun OkouApp(
                     WorkspaceSearchPane(
                         transition = transition,
                         liveSearch = searchActive,
-                        retainHomeSnapshot = retainHomeSnapshot,
+                        homePreview = searchPreviews?.body,
                         modifier =
                             if (searchActive) {
                                 listModifier
@@ -3464,7 +3486,7 @@ internal fun OkouApp(
                                 listWidth = listWidth,
                                 transition = transition,
                                 liveSearch = searchActive,
-                                retainHomeSnapshot = retainHomeSnapshot,
+                                previews = searchPreviews,
                                 avatar = workspaceAvatar,
                                 searchBack = {
                                     WorkspaceSearchBackButton(::closeSearch)
@@ -4842,6 +4864,7 @@ internal fun OkouApp(
                             visibleConversationId == null &&
                             (listWidth == null || detailConversationId == null) &&
                             detailPage is WorkspaceDetailPage.Main),
+                backPreview = phoneStartPreview,
                 predictiveBack = outerPredictiveBack,
                 content = pageContent(),
             )

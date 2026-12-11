@@ -155,9 +155,12 @@ On cancellation, return to the original position with the same content,
 focus and scroll state.
 
 When Workspace Search owns Back, contract the toolbar and reveal Home as the
-gesture progresses. Cancelling keeps the search field, selection, query and
-result position. Completing closes Search using the same return behavior as
-its toolbar Back button. Returning from a selected Find match to results,
+gesture progresses. Keep the Home preview through visits to search results.
+If Home has no compatible preview, including after reopening or a layout or
+appearance change, keep the Search toolbar and results fully visible and
+stationary while dragging. Cancelling keeps the search field, selection, query
+and result position. Completing closes Search using the same return behavior
+as its toolbar Back button. Returning from a selected Find match to results,
 same-chat anchor jumps, share selection, the contextual connector hub and
 the composer's workflow picker keep their Back behavior on release. A dirty
 workflow editor asks to discard changes on release. A workflow write or

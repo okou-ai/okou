@@ -629,7 +629,7 @@ function createPickObjects() {
         const preparation = set(claimed.prepareRunAdmission$, signal);
         const bundleUrls = set(
           prepareExecutionBundleUrls$,
-          get(claimed.executionBundleCache$),
+          get(claimed.executionBundles$),
           signal,
         );
         // The pick owns preparation even if admission loses.

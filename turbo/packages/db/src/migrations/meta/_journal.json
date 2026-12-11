@@ -4607,6 +4607,13 @@
       "when": 1796907360667,
       "tag": "1736_add_billing_ledger_thread_and_owner_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 1737,
+      "version": "7",
+      "when": 1796936712187,
+      "tag": "1737_drop_retired_chat_thread_columns",
+      "breakpoints": true
     }
   ]
 }

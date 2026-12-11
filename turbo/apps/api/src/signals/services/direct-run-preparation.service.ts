@@ -1,11 +1,7 @@
-import { command, computed, type Computed } from "ccstate";
-import { sql } from "drizzle-orm";
-import { array, object } from "zod";
+import { command } from "ccstate";
 import { normalizeBuildCommitSha } from "../../lib/build-info";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { env } from "../../lib/env";
 import { monotonicNow, nowDate } from "../../lib/time";
-import { rawSqlReadDb$ } from "../external/db";
 import { recordSandboxOperations } from "../external/sandbox-op-log";
 import { joinAll } from "../utils";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
@@ -17,14 +13,6 @@ import {
   prepareExecutionRuntimeContext$,
   type ExecutionRuntimeResources,
 } from "./execution-runtime-context";
-import {
-  cachedContentBundleUrlSchema,
-  contentBundleUrlCacheContext$,
-  contentBundleUrlCacheSnapshotSql,
-  readRememberedContentBundleUrls,
-  rememberContentBundleUrls,
-  type ContentBundleUrlCacheSnapshot,
-} from "./content-bundle-presigned-url-cache";
 import {
   buildExecutionContext,
   type ExecutionPublicationRun,
@@ -51,22 +39,10 @@ export interface AdmittedRunLaunch extends DirectRunInput {
   readonly createdAt: Date;
 }
 
-export interface ExecutionBundleCacheObservation {
-  readonly bundles: ReturnType<typeof selectExecutionContentBundles>;
-  readonly bundleUrlCache: ContentBundleUrlCacheSnapshot;
-  readonly timing: {
-    readonly timestamp: string;
-    readonly startedAt: number;
-    readonly readyAt: number;
-    readonly localMissCount: number;
-  };
-}
-
 interface PreparedExecutionBundleUrls {
   readonly signed: Awaited<
     ReturnType<(typeof signExecutionContentBundles$)["write"]>
   >;
-  readonly timing: ExecutionBundleCacheObservation["timing"];
   readonly readyAt: number;
 }
 
@@ -83,7 +59,6 @@ export interface DirectRunCachePublication {
     readonly durationMs: number;
     readonly consumerWaitMs: number;
     readonly localMissCount: number;
-    readonly signedCount: number;
     readonly signingMs: number | undefined;
     readonly urlConsumerWaitMs: number;
   };
@@ -95,87 +70,20 @@ export interface DirectRunCachePublication {
   };
 }
 
-const bundleCacheRowSchema = object({
-  cachedBundleUrls: array(cachedContentBundleUrlSchema),
-});
-
-export function createExecutionBundleCache(
-  bundles$: Computed<
-    Promise<ExecutionBundleCacheObservation["bundles"] | null>
-  >,
-) {
-  return computed(
-    async (get): Promise<ExecutionBundleCacheObservation | null> => {
-      const bundles = await get(bundles$);
-      if (bundles === null) {
-        return null;
-      }
-      const cache = get(contentBundleUrlCacheContext$);
-      const { rows, remaining } = readRememberedContentBundleUrls(
-        cache,
-        bundles.hashes,
-      );
-      const timestamp = nowDate().toISOString();
-      const startedAt = monotonicNow();
-      // The signer can handle one missing immutable URL locally. Keep the
-      // shared lookup when it can amortize signing across multiple misses.
-      if (remaining.length <= 1) {
-        return {
-          bundles,
-          bundleUrlCache: { context: cache, rows },
-          timing: {
-            timestamp,
-            startedAt,
-            readyAt: startedAt,
-            localMissCount: remaining.length,
-          },
-        };
-      }
-      const db = get(rawSqlReadDb$);
-      const result = await db.execute(sql`SELECT
-        ${contentBundleUrlCacheSnapshotSql(cache, remaining)} AS "cachedBundleUrls"`);
-      const [row] = parseRawRows(bundleCacheRowSchema, result);
-      if (!row) {
-        throw new Error("Execution bundle cache query returned no row");
-      }
-      const readyAt = monotonicNow();
-      rememberContentBundleUrls(cache, row.cachedBundleUrls);
-      return {
-        bundles,
-        bundleUrlCache: {
-          context: cache,
-          rows: [...rows, ...row.cachedBundleUrls],
-        },
-        timing: {
-          timestamp,
-          startedAt,
-          readyAt,
-          localMissCount: remaining.length,
-        },
-      };
-    },
-  );
-}
-
 export const prepareExecutionBundleUrls$ = command(
   async (
     { set },
-    source: Promise<ExecutionBundleCacheObservation | null>,
+    source: Promise<ReturnType<typeof selectExecutionContentBundles> | null>,
     signal: AbortSignal,
   ): ExecutionBundleUrlsRead => {
-    const snapshot = await source;
+    const bundles = await source;
     signal.throwIfAborted();
-    if (snapshot === null) {
+    if (bundles === null) {
       return null;
     }
-    const signed = await set(
-      signExecutionContentBundles$,
-      snapshot.bundles,
-      snapshot.bundleUrlCache,
-      signal,
-    );
+    const signed = await set(signExecutionContentBundles$, bundles, signal);
     signal.throwIfAborted();
-    return { signed, timing: snapshot.timing, readyAt: monotonicNow() };
+    return { signed, readyAt: monotonicNow() };
   },
 );
 
@@ -214,9 +122,10 @@ export function completeDirectRunPreparation(
     publication,
   }: Awaited<ReturnType<(typeof prepareDirectRunContext$)["write"]>>,
 ) {
+  const bundleCacheTiming = publication.signed.timing;
   const bundleCacheWaitMs = Math.max(
     0,
-    publication.timing.readyAt - prepared.readyAt,
+    bundleCacheTiming.readyAt - prepared.readyAt,
   );
   const networkPolicyWaitMs = Math.max(
     0,
@@ -244,16 +153,12 @@ export function completeDirectRunPreparation(
       runId: run.id,
       runnerGroup: input.runnerGroup,
       profile: input.profile,
-      cacheWrites: [
-        ...prepared.storageCacheWrites,
-        ...publication.signed.cacheWrites,
-      ],
+      cacheWrites: prepared.storageCacheWrites,
       bundleCacheRead: {
-        startedAt: publication.timing.timestamp,
-        durationMs: publication.timing.readyAt - publication.timing.startedAt,
+        startedAt: bundleCacheTiming.timestamp,
+        durationMs: bundleCacheTiming.readyAt - bundleCacheTiming.startedAt,
         consumerWaitMs: bundleCacheWaitMs,
-        localMissCount: publication.timing.localMissCount,
-        signedCount: publication.signed.cacheWrites.length,
+        localMissCount: bundleCacheTiming.localMissCount,
         signingMs: publication.signed.signingMs,
         urlConsumerWaitMs: Math.max(0, publication.readyAt - prepared.readyAt),
       },
@@ -315,12 +220,9 @@ export const publishDirectRunCache$ = command(
           span_kind: "nested",
           bundle_cache_consumer_wait_ms: args.bundleCacheRead.consumerWaitMs,
           bundle_url_local_miss_count: args.bundleCacheRead.localMissCount,
-          bundle_url_signed_count: args.bundleCacheRead.signedCount,
+          bundle_url_signed_count: args.bundleCacheRead.localMissCount,
           bundle_url_signing_ms: args.bundleCacheRead.signingMs,
           bundle_url_consumer_wait_ms: args.bundleCacheRead.urlConsumerWaitMs,
-          ...(args.bundleCacheRead.localMissCount === 1
-            ? { outcome: "single_miss_local_sign" }
-            : {}),
         },
       },
       {

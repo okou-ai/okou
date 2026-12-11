@@ -477,6 +477,7 @@ internal fun <T : Any> WorkspacePageHost(
     enabled: Boolean = true,
     retainBackPreviews: Boolean = false,
     captureBackPreview: Boolean = true,
+    backPreview: WorkspaceBackPreview? = null,
     predictiveBack: WorkspacePredictiveBackSpec? = null,
     content: @Composable () -> Unit,
 ) {
@@ -489,6 +490,7 @@ internal fun <T : Any> WorkspacePageHost(
         enabled = enabled,
         retainBackPreviews = retainBackPreviews,
         captureBackPreview = captureBackPreview,
+        backPreview = backPreview,
         predictiveBack = predictiveBack,
         content = content,
     )
@@ -503,6 +505,7 @@ internal fun <T : Any> WorkspacePageHost(
     enabled: Boolean = true,
     retainBackPreviews: Boolean = false,
     captureBackPreview: Boolean = true,
+    backPreview: WorkspaceBackPreview? = null,
     predictiveBack: WorkspacePredictiveBackSpec? = null,
     transition: (from: T, to: T) -> WorkspacePageTransition?,
     content: @Composable () -> Unit,
@@ -528,7 +531,8 @@ internal fun <T : Any> WorkspacePageHost(
             enabled = enabled,
             viewport = viewport,
             retainBackPreviews = retainBackPreviews,
-            captureBackPreview = captureBackPreview,
+            captureBackPreview = captureBackPreview && backPreview == null,
+            sharedBackPreview = backPreview.takeIf { captureBackPreview },
             direction = frame.direction,
             underlayKey = gesture?.previousKey,
         )
@@ -620,17 +624,78 @@ internal fun <T : Any> WorkspacePageExit(
     )
 }
 
-// Draw scopes can nest across page, pane and toolbar hosts on the same render thread.
-private val RecordingWorkspacePreview = ThreadLocal<Boolean>()
+// Child hosts reached by a hardware recording can capture their preview during the
+// subsequent software pass. Replay those same pixels into the parent's Picture.
+private enum class WorkspacePreviewPass {
+    Hardware,
+    Software,
+}
+
+private val RecordingWorkspacePreview = ThreadLocal<WorkspacePreviewPass>()
+
+internal class WorkspaceBackPreview {
+    private var picture: Picture? = null
+    val size: IntSize
+        get() = picture?.let { IntSize(it.width, it.height) } ?: IntSize.Zero
+
+    val hasContent: Boolean
+        get() = picture != null
+
+    fun record(scope: ContentDrawScope, width: Int, height: Int): Picture {
+        // A Picture can play back after Compose detaches the source layout nodes.
+        val recording = Picture()
+        val drawContext = scope.drawContext
+        val previousCanvas = drawContext.canvas
+        val previousLayer = drawContext.graphicsLayer
+        drawContext.canvas = Canvas(recording.beginRecording(width, height))
+        drawContext.graphicsLayer = null
+        try {
+            scope.drawContent()
+        } finally {
+            drawContext.canvas = previousCanvas
+            drawContext.graphicsLayer = previousLayer
+            recording.endRecording()
+        }
+        picture = recording
+        return recording
+    }
+
+    fun draw(scope: DrawScope, alignment: Alignment = Alignment.TopStart) {
+        val recorded = picture ?: return
+        scope.drawAligned(size, alignment) {
+            drawContext.canvas.nativeCanvas.drawPicture(recorded)
+        }
+    }
+
+    fun clear() {
+        picture = null
+    }
+}
+
+private inline fun DrawScope.drawAligned(
+    recordedSize: IntSize,
+    alignment: Alignment,
+    draw: DrawScope.() -> Unit,
+) {
+    val targetSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+    val offset =
+        if (recordedSize == targetSize) IntOffset.Zero
+        else alignment.align(recordedSize, targetSize, layoutDirection)
+    if (offset == IntOffset.Zero) draw()
+    else translate(offset.x.toFloat(), offset.y.toFloat(), block = draw)
+}
 
 internal class WorkspacePageSnapshot(
     private val graphicsContext: GraphicsContext,
     val captureBackPreview: Boolean = false,
+    val sharedBackPreview: WorkspaceBackPreview? = null,
 ) {
     private var hardwareLayer: GraphicsLayer? = null
-    private var softwarePicture: Picture? = null
+    private val software =
+        sharedBackPreview?.takeIf { captureBackPreview } ?: WorkspaceBackPreview()
+    private val backPreview = sharedBackPreview ?: software.takeIf { captureBackPreview }
     val hasBackPreview: Boolean
-        get() = softwarePicture != null
+        get() = backPreview?.hasContent == true
 
     private var recording = false
     var hasContent: Boolean = false
@@ -642,24 +707,29 @@ internal class WorkspacePageSnapshot(
     val recordModifier: Modifier = Modifier.drawWithContent { record(this) }
 
     fun record(scope: ContentDrawScope) {
-        if (RecordingWorkspacePreview.get() == true) {
-            // Replaying a descendant into its parent's Picture must not replace the
-            // descendant's hardware recording or update its own cached preview.
+        val pass = RecordingWorkspacePreview.get()
+        if (pass == WorkspacePreviewPass.Software && !captureBackPreview) {
             scope.drawContent()
             return
         }
         val width = scope.size.width.roundToInt()
         val height = scope.size.height.roundToInt()
         if (width <= 0 || height <= 0) {
+            if (captureBackPreview) software.clear()
             release()
             scope.drawContent()
             return
         }
         val nativeCanvas = scope.drawContext.canvas.nativeCanvas
-        if (nativeCanvas.isHardwareAccelerated) {
+        if (pass == WorkspacePreviewPass.Software) {
+            // Preserve the child's hardware layer for its ordinary exit animation.
+            nativeCanvas.drawPicture(software.record(scope, width, height))
+        } else if (nativeCanvas.isHardwareAccelerated) {
             val layer =
                 hardwareLayer?.takeUnless { it.isReleased }
                     ?: graphicsContext.createGraphicsLayer().also { hardwareLayer = it }
+            val startsPreviewPass = captureBackPreview && pass == null
+            if (startsPreviewPass) RecordingWorkspacePreview.set(WorkspacePreviewPass.Hardware)
             recording = true
             try {
                 with(scope) {
@@ -672,39 +742,22 @@ internal class WorkspacePageSnapshot(
                 scope.drawLayer(layer)
             } finally {
                 recording = false
+                if (startsPreviewPass) RecordingWorkspacePreview.remove()
             }
-            softwarePicture =
-                if (captureBackPreview) {
-                    RecordingWorkspacePreview.set(true)
-                    try {
-                        recordPicture(scope, width, height)
-                    } finally {
-                        RecordingWorkspacePreview.remove()
-                    }
-                } else null
+            if (startsPreviewPass) {
+                RecordingWorkspacePreview.set(WorkspacePreviewPass.Software)
+                try {
+                    software.record(scope, width, height)
+                } finally {
+                    RecordingWorkspacePreview.remove()
+                }
+            }
         } else {
             releaseHardwareLayer()
-            softwarePicture = recordPicture(scope, width, height).also(nativeCanvas::drawPicture)
+            nativeCanvas.drawPicture(software.record(scope, width, height))
         }
         recordedSize = IntSize(width, height)
         hasContent = true
-    }
-
-    private fun recordPicture(scope: ContentDrawScope, width: Int, height: Int): Picture {
-        val picture = Picture()
-        val drawContext = scope.drawContext
-        val previousCanvas = drawContext.canvas
-        val previousLayer = drawContext.graphicsLayer
-        drawContext.canvas = Canvas(picture.beginRecording(width, height))
-        drawContext.graphicsLayer = null
-        try {
-            scope.drawContent()
-        } finally {
-            drawContext.canvas = previousCanvas
-            drawContext.graphicsLayer = previousLayer
-            picture.endRecording()
-        }
-        return picture
     }
 
     fun draw(
@@ -713,34 +766,20 @@ internal class WorkspacePageSnapshot(
         usePreview: Boolean = false,
     ) {
         if (!hasContent) return
-        val targetSize = IntSize(scope.size.width.roundToInt(), scope.size.height.roundToInt())
-        val offset =
-            if (recordedSize == targetSize || recordedSize == IntSize.Zero) IntOffset.Zero
-            else alignment.align(recordedSize, targetSize, scope.layoutDirection)
-        if (offset == IntOffset.Zero) {
-            drawAtOrigin(scope, usePreview)
-        } else {
-            scope.translate(offset.x.toFloat(), offset.y.toFloat()) {
-                drawAtOrigin(this, usePreview)
-            }
-        }
-    }
-
-    private fun drawAtOrigin(scope: DrawScope, usePreview: Boolean) {
         val nativeCanvas = scope.drawContext.canvas.nativeCanvas
         val layer = hardwareLayer
         if (
             !usePreview && nativeCanvas.isHardwareAccelerated && layer != null && !layer.isReleased
         ) {
-            scope.drawLayer(layer)
+            scope.drawAligned(recordedSize, alignment) { drawLayer(layer) }
         } else {
-            softwarePicture?.let { nativeCanvas.drawPicture(it) }
+            (if (usePreview) backPreview else software)?.draw(scope, alignment)
         }
     }
 
     fun release() {
         releaseHardwareLayer()
-        softwarePicture = null
+        if (software !== sharedBackPreview) software.clear()
         hasContent = false
         recordedSize = IntSize.Zero
     }
@@ -757,13 +796,14 @@ private data class WorkspaceSnapshotPlan(
     val live: WorkspacePageSnapshot? = null,
     val outgoingKey: Any? = null,
     val outgoing: WorkspacePageSnapshot? = null,
-    val underlays: Map<Any, WorkspacePageSnapshot> = emptyMap(),
+    // A null entry still marks an ancestor's position when it has no retained Picture.
+    val underlays: Map<Any, WorkspacePageSnapshot?> = emptyMap(),
 ) {
     // Each layer has identity equality, including a Push's shared exit and underlay layer.
     fun layers(): Set<WorkspacePageSnapshot> = buildSet {
         live?.let(::add)
         outgoing?.let(::add)
-        addAll(underlays.values)
+        underlays.values.filterNotNullTo(this)
     }
 }
 
@@ -794,6 +834,14 @@ private fun workspaceSnapshotConfig(viewport: IntSize): WorkspaceSnapshotConfig 
     )
 }
 
+@Composable
+internal fun rememberWorkspaceBackPreview(viewport: IntSize): WorkspaceBackPreview? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || rememberReducedMotion())
+        return null
+    val config = workspaceSnapshotConfig(viewport)
+    return remember(LocalGraphicsContext.current, config) { WorkspaceBackPreview() }
+}
+
 private class WorkspaceSnapshotState(
     private val graphicsContext: GraphicsContext,
 ) {
@@ -804,30 +852,25 @@ private class WorkspaceSnapshotState(
         expectedOutgoingKey: Any?,
         retainBackPreviews: Boolean,
         direction: WorkspacePageDirection?,
-        retainedKey: Any?,
         captureBackPreview: Boolean,
+        sharedBackPreview: WorkspaceBackPreview?,
     ): WorkspaceSnapshotPlan {
         val previousKey = current.liveKey
         val samePage = targetKey == previousKey
         val previous = current.live?.takeIf { it.hasContent }
-        val previousPreview = previous?.takeIf { it.captureBackPreview && it.hasBackPreview }
+        val previousPreview = previous?.takeIf { it.hasBackPreview }
         val underlays =
             when {
-                !retainBackPreviews && retainedKey == null -> emptyMap()
+                !retainBackPreviews -> emptyMap()
                 samePage -> current.underlays
-                retainedKey != null ->
-                    when {
-                        retainedKey == targetKey -> emptyMap()
-                        previousKey == retainedKey && previousPreview != null ->
-                            mapOf(retainedKey to previousPreview)
-                        else -> current.underlays
-                    }
                 direction == WorkspacePageDirection.Push && previousKey != null -> {
                     val retained = LinkedHashMap(current.underlays)
                     retained.remove(targetKey)
-                    retained.remove(previousKey)
-                    if (previousPreview != null) retained[previousKey] = previousPreview
-                    if (retained.size > MaxUnderlaySnapshots) retained.remove(retained.keys.first())
+                    retained[previousKey] = previousPreview
+                    if (retained.values.count { it != null } > MaxUnderlaySnapshots) {
+                        val oldest = retained.entries.first { it.value != null }.key
+                        retained[oldest] = null
+                    }
                     retained
                 }
                 direction == WorkspacePageDirection.Pop && targetKey in current.underlays ->
@@ -840,17 +883,17 @@ private class WorkspaceSnapshotState(
             when {
                 !samePage && key == previousKey -> previous
                 key == current.outgoingKey -> current.outgoing
-                retainedKey != null -> underlays[key]
                 else -> null
             }
         }
         return WorkspaceSnapshotPlan(
             liveKey = targetKey,
-            // Detached RenderNodes can lose their display lists. A Picture can play back
-            // without the source page's layout nodes or a full-screen bitmap readback.
             live =
-                current.live?.takeIf { samePage && it.captureBackPreview == captureBackPreview }
-                    ?: WorkspacePageSnapshot(graphicsContext, captureBackPreview),
+                current.live?.takeIf {
+                    samePage &&
+                        it.captureBackPreview == captureBackPreview &&
+                        it.sharedBackPreview === sharedBackPreview
+                } ?: WorkspacePageSnapshot(graphicsContext, captureBackPreview, sharedBackPreview),
             outgoingKey = expectedOutgoingKey.takeIf { nextOutgoing != null },
             outgoing = nextOutgoing,
             underlays = underlays,
@@ -873,7 +916,6 @@ internal data class WorkspaceSnapshots(
     val live: WorkspacePageSnapshot?,
     val outgoing: WorkspacePageSnapshot?,
     val underlay: WorkspacePageSnapshot? = null,
-    val outgoingIsPreview: Boolean = false,
 ) {
     val recordModifier: Modifier
         get() = live?.recordModifier ?: Modifier
@@ -889,14 +931,14 @@ internal fun rememberWorkspaceSnapshots(
     captureBackPreview: Boolean = true,
     direction: WorkspacePageDirection? = null,
     underlayKey: Any? = null,
-    retainedKey: Any? = null,
+    sharedBackPreview: WorkspaceBackPreview? = null,
 ): WorkspaceSnapshots {
     if (!enabled || rememberReducedMotion()) return WorkspaceSnapshots(null, null)
     val config = workspaceSnapshotConfig(viewport ?: currentWindowSizeDp())
     val canPreview = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val retainStack = canPreview && retainBackPreviews
-    val retainKey = retainedKey.takeIf { canPreview }
-    val recordPreview = captureBackPreview && (retainStack || targetKey == retainKey)
+    val sharedPreview = sharedBackPreview.takeIf { canPreview }
+    val recordPreview = captureBackPreview && (retainStack || sharedPreview != null)
     val graphicsContext = LocalGraphicsContext.current
     val state = remember(graphicsContext, config) { WorkspaceSnapshotState(graphicsContext) }
     DisposableEffect(state) { onDispose { state.releaseAll() } }
@@ -907,7 +949,7 @@ internal fun rememberWorkspaceSnapshots(
             outgoingKey,
             retainStack,
             direction,
-            retainKey,
+            sharedPreview,
             recordPreview,
         ) {
             state.plan(
@@ -915,8 +957,8 @@ internal fun rememberWorkspaceSnapshots(
                 outgoingKey,
                 retainStack,
                 direction,
-                retainKey,
                 recordPreview,
+                sharedPreview,
             )
         }
     SideEffect { state.commit(plan) }
@@ -924,7 +966,6 @@ internal fun rememberWorkspaceSnapshots(
         plan.live,
         plan.outgoing,
         plan.underlays[underlayKey],
-        outgoingIsPreview = retainKey != null && plan.outgoing === plan.underlays[retainKey],
     )
 }
 
@@ -938,7 +979,7 @@ internal fun WorkspaceTransitionSnapshotHost(
     contentAlignment: Alignment = Alignment.TopStart,
     fillMaxSize: Boolean = true,
     liveState: Boolean = transition.targetState,
-    retainInactiveSnapshot: Boolean = false,
+    homePreview: WorkspaceBackPreview? = null,
     enabled: Boolean = true,
     content: @Composable (Boolean) -> Unit,
 ) {
@@ -974,23 +1015,21 @@ internal fun WorkspaceTransitionSnapshotHost(
             liveState,
             if (inFlight) !liveState else null,
             enabled = enabled,
-            retainedKey = false.takeIf { retainInactiveSnapshot },
+            sharedBackPreview = homePreview.takeUnless { liveState },
         )
+    val outgoingPreview = homePreview?.takeIf { liveState && it.hasContent }
     val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
     // Inactive share motion must leave room for the new-chat destination editor above its footer.
     val viewportModifier = if (enabled) modifier.clipToBounds() else modifier
     Box(viewportModifier, contentAlignment = contentAlignment) {
         val outgoingSnapshot = snapshots.outgoing
-        if (inFlight && outgoingSnapshot != null) {
+        if (inFlight && (outgoingPreview != null || outgoingSnapshot != null)) {
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer { alpha = if (liveState) falseAlpha else trueAlpha }
                     .drawBehind {
-                        outgoingSnapshot.draw(
-                            this,
-                            contentAlignment,
-                            usePreview = snapshots.outgoingIsPreview,
-                        )
+                        if (outgoingPreview != null) outgoingPreview.draw(this, contentAlignment)
+                        else outgoingSnapshot?.draw(this, contentAlignment)
                     },
             )
         }
@@ -1021,7 +1060,7 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.Center,
     liveVisible: Boolean = visible(transition.targetState),
-    retainInactiveSnapshot: Boolean = false,
+    homePreview: WorkspaceBackPreview? = null,
     content: @Composable () -> Unit,
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -1044,25 +1083,27 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
         rememberWorkspaceSnapshots(
             liveVisible,
             if (inFlight && !liveVisible) true else null,
-            enabled = liveVisible || inFlight || retainInactiveSnapshot,
-            retainedKey = true.takeIf { retainInactiveSnapshot },
+            enabled = liveVisible || inFlight,
+            sharedBackPreview = homePreview.takeIf { liveVisible },
         )
+    val outgoingPreview = homePreview?.takeIf { !liveVisible && it.hasContent }
     val outgoingSnapshot = snapshots.outgoing
-    if (!liveVisible && (!inFlight || outgoingSnapshot == null)) return
+    if (!liveVisible && (!inFlight || outgoingPreview == null && outgoingSnapshot == null)) return
     val density = LocalDensity.current
     Box(modifier, contentAlignment = contentAlignment) {
-        if (!liveVisible && outgoingSnapshot != null) {
-            val snapshotSize = outgoingSnapshot.recordedSize
+        if (!liveVisible) {
+            val snapshotSize = outgoingPreview?.size ?: checkNotNull(outgoingSnapshot).recordedSize
             Box(
                 with(density) {
                         Modifier.size(snapshotSize.width.toDp(), snapshotSize.height.toDp())
                     }
                     .graphicsLayer { alpha = visibilityAlpha }
                     .drawBehind {
-                        outgoingSnapshot.draw(this, usePreview = snapshots.outgoingIsPreview)
+                        if (outgoingPreview != null) outgoingPreview.draw(this)
+                        else outgoingSnapshot?.draw(this)
                     },
             )
-        } else if (liveVisible) {
+        } else {
             Box(
                 Modifier.graphicsLayer { alpha = if (inFlight) visibilityAlpha else 1f }
                     .then(snapshots.recordModifier),

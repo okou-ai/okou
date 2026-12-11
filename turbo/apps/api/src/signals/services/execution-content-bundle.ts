@@ -1,21 +1,25 @@
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { command } from "ccstate";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
-import { monotonicNow } from "../../lib/time";
-import { presignedGetUrlSignerForBucket } from "../external/s3";
-import {
-  contentBundleUrlCacheRequest,
-  rememberContentBundleUrls,
-  type ContentBundleUrlCacheSnapshot,
-} from "./content-bundle-presigned-url-cache";
-import {
-  signStoragePresignedUrls,
-  type StoragePresignedUrlCacheWrite,
-} from "./system-storage-presigned-url-cache.service";
+import { contentBundleKey } from "@okouai/core/content-bundle";
+import { env, envSingleton } from "../../lib/env";
+import { monotonicNow, nowDate } from "../../lib/time";
+import { signContentBundleGetUrls$ } from "../external/s3";
 import type {
   CapturedExecutionPackages,
   ExecutionPackageMounts,
 } from "./execution-workflow-selection";
+
+const RECENT_URL_LIMIT = 2048;
+const SIGNING_BUCKET_MS = 24 * 60 * 60 * 1000;
+
+// Only completed signatures for already selected immutable bundles are shared.
+const contentBundleUrlCache = envSingleton(() => {
+  return {
+    bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+    recent: new Map<string, string>(),
+  };
+});
 
 export function selectExecutionContentBundles(
   packages: CapturedExecutionPackages,
@@ -54,61 +58,69 @@ export function selectExecutionContentBundles(
 /** Share URLs across references to identical archives. */
 export const signExecutionContentBundles$ = command(
   async (
-    { get },
+    { set },
     bundles: ReturnType<typeof selectExecutionContentBundles>,
-    cache: ContentBundleUrlCacheSnapshot,
     signal: AbortSignal,
   ): Promise<{
     readonly contentBundles: ExecutionContext["startupInputs"]["contentBundles"];
-    readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
+    readonly timing: {
+      readonly timestamp: string;
+      readonly startedAt: number;
+      readonly readyAt: number;
+      readonly localMissCount: number;
+    };
     readonly signingMs: number | undefined;
   }> => {
     signal.throwIfAborted();
-    const requests = new Map(
-      bundles.hashes.map((sha256) => {
-        return [sha256, contentBundleUrlCacheRequest(cache.context, sha256)];
-      }),
-    );
-    const rows = cache.rows.flatMap(({ sha256, url, expiresAtMs }) => {
-      const request = requests.get(sha256);
-      return request
-        ? [
-            {
-              cacheKey: request.cacheKey,
-              presignedUrl: url,
-              expiresAt: new Date(expiresAtMs),
-            },
-          ]
-        : [];
-    });
-    const sign = get(presignedGetUrlSignerForBucket(cache.context.bucket));
-    let signingStartedAt: number | undefined;
-    const signed = await signStoragePresignedUrls({
-      requests: [...requests.values()],
-      rows,
-      sign(...args) {
-        signingStartedAt ??= monotonicNow();
-        return sign(...args);
-      },
-    });
-    signal.throwIfAborted();
-    const signingMs =
-      signingStartedAt === undefined
-        ? undefined
-        : monotonicNow() - signingStartedAt;
-    rememberContentBundleUrls(
-      cache.context,
-      signed.freshValues.map((value) => {
-        return {
-          sha256: value.storageVersionId,
-          url: value.presignedUrl,
-          expiresAtMs: value.expiresAt.getTime(),
-        };
-      }),
-    );
+    const { bucket, recent } = contentBundleUrlCache();
+    const clock = nowDate();
+    const startedAt = monotonicNow();
+    // The SDK's 48-hour lifetime leaves at least 24 hours in every UTC bucket.
+    const signingAt =
+      Math.floor(clock.getTime() / SIGNING_BUCKET_MS) * SIGNING_BUCKET_MS;
+    const prefix = `${signingAt}:`;
+    const urls = new Map<string, string>();
+    const missing: string[] = [];
+    for (const hash of bundles.hashes) {
+      const key = prefix + hash;
+      const cached = recent.get(key);
+      if (cached === undefined) {
+        missing.push(hash);
+      } else {
+        recent.delete(key);
+        recent.set(key, cached);
+        urls.set(hash, cached);
+      }
+    }
+    const readyAt = monotonicNow();
+    let signingMs: number | undefined;
+    if (missing.length > 0) {
+      const signed = await set(
+        signContentBundleGetUrls$,
+        bucket,
+        missing.map(contentBundleKey),
+        new Date(signingAt),
+        signal,
+      );
+      signal.throwIfAborted();
+      signingMs = monotonicNow() - readyAt;
+      for (const [index, hash] of missing.entries()) {
+        const url = signed[index];
+        if (url === undefined) {
+          throw new Error("Execution Content Bundle URL is missing");
+        }
+        urls.set(hash, url);
+        recent.set(prefix + hash, url);
+      }
+      for (const key of recent.keys()) {
+        if (recent.size <= RECENT_URL_LIMIT) {
+          break;
+        }
+        recent.delete(key);
+      }
+    }
     const withDownloadUrl = <T extends ContentBundle>(reference: T) => {
-      const request = requests.get(reference.sha256);
-      const url = request && signed.results.get(request.cacheKey)?.url;
+      const url = urls.get(reference.sha256);
       if (!url) {
         throw new Error("Execution Content Bundle URL is missing");
       }
@@ -125,7 +137,12 @@ export const signExecutionContentBundles$ = command(
           ? { templates: bundles.templates.map(withDownloadUrl) }
           : {}),
       },
-      cacheWrites: signed.freshValues,
+      timing: {
+        timestamp: clock.toISOString(),
+        startedAt,
+        readyAt,
+        localMissCount: missing.length,
+      },
       signingMs,
     };
   },

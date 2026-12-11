@@ -172,6 +172,22 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
+    fun poppingToAnUncapturedPageKeepsItsCapturedAncestor() {
+        render(capture = { it != 1 })
+        navigate(1)
+        navigate(2)
+
+        drag()
+        assertBackdrop()
+        compose.runOnIdle { back.backCompleted() }
+        compose.onNodeWithTag("page-1").assertIsDisplayed()
+        drag()
+        assertRed(pixel(0.02f))
+        compose.runOnIdle { back.backCompleted() }
+        compose.onNodeWithTag("page-0").assertIsDisplayed()
+    }
+
+    @Test
     fun viewportPaletteChangesAndColdEntryUseTheThemedBackdrop() {
         page = 1
         render()
@@ -293,6 +309,7 @@ internal class WorkspacePagePredictiveBackTest {
         allowPop: Boolean = true,
         fadeOnly: Boolean = false,
         previous: (Int) -> Int = { it - 1 },
+        capture: (Int) -> Boolean = { true },
         pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
@@ -315,6 +332,7 @@ internal class WorkspacePagePredictiveBackTest {
                             )
                         },
                         retainBackPreviews = true,
+                        captureBackPreview = capture(page),
                         predictiveBack =
                             if (page > 0) {
                                 val parent = previous(page)
