@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import {
   accept,
   desktopCompatibility,
+  gatewayCompatibility,
   shippedDesktopMinimumVersion,
   testContext,
 } from "../../../__tests__/test-context";
@@ -1644,5 +1645,173 @@ describe("Native Computer Use session authentication", () => {
         topic: computerUseAccessChangedEvent,
       }),
     ).toBe(5);
+  });
+
+  it("enforces macOS Desktop and Linux okou-gateway minimum supported versions independently", async () => {
+    const oauthIssuer = "https://clerk.compat.example.test";
+    const oauthResource = "https://api.compat.example.test/mcp";
+    const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const issuerKeyId = randomUUID();
+    mockEnv("MCP_RESOURCE_URL", oauthResource);
+    mockEnv("MCP_OAUTH_ISSUER", oauthIssuer);
+    server.use(
+      http.get("https://api.clerk.com/v1/jwks", () => {
+        return HttpResponse.json({
+          keys: [
+            {
+              ...issuerKeys.publicKey.export({ format: "jwk" }),
+              kid: issuerKeyId,
+              alg: "RS256",
+              use: "sig",
+            },
+          ],
+        });
+      }),
+    );
+
+    const api = createBddApi(context);
+    const owner = api.user({
+      orgId: `org_${randomUUID()}`,
+      orgRole: "org:admin",
+    });
+    if (!owner.orgId) {
+      throw new Error("Expected an org admin");
+    }
+
+    const encode = (value: Record<string, unknown>) => {
+      return Buffer.from(JSON.stringify(value)).toString("base64url");
+    };
+    const nowSec = Math.floor(nowDate().getTime() / 1000);
+    const signingInput = `${encode({
+      alg: "RS256",
+      kid: issuerKeyId,
+      typ: "at+jwt",
+    })}.${encode({
+      iss: oauthIssuer,
+      aud: oauthResource,
+      sub: owner.userId,
+      org_id: owner.orgId,
+      client_id: "RiFwZMIOtSyQVaC7",
+      scope: "openid profile user:org:read okou:gateway:host",
+      iat: nowSec,
+      exp: nowSec + 300,
+    })}`;
+    const sigB64 = sign(
+      "RSA-SHA256",
+      Buffer.from(signingInput),
+      issuerKeys.privateKey,
+    ).toString("base64url");
+    const gatewayOAuthHeaders = {
+      authorization: `Bearer ${signingInput}.${sigB64}`,
+    };
+
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [{ organization: { id: owner.orgId }, role: "org:admin" }],
+      totalCount: 1,
+    });
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [
+          {
+            organization: { id: owner.orgId },
+            publicUserData: { userId: owner.userId },
+            role: "org:admin",
+          },
+        ],
+        totalCount: 1,
+      },
+    );
+
+    // Raising the Desktop floor to 1.6.0 rejects Desktop 1.5.0 while Linux okou-gateway 1.0.0 stays accepted.
+    desktopCompatibility.minimumSupportedVersion = "1.6.0";
+    gatewayCompatibility.minimumSupportedVersion = "0.61.0";
+
+    signInDesktop(owner);
+    const rejectedDesktop = await accept(
+      sessionHosts().register({
+        headers: sessionHeaders,
+        body: runtimeBody({ appVersion: "1.5.0" }),
+      }),
+      [426],
+    );
+    expect(rejectedDesktop.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
+
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+      toAuth: () => {
+        return { userId: null };
+      },
+    });
+    const gatewayInstallId = randomUUID();
+    const enrolledGateway = await accept(
+      sessionHosts().enroll({
+        headers: gatewayOAuthHeaders,
+        body: {
+          installationId: gatewayInstallId,
+          hostName: "Linux Gateway 1.0",
+          appVersion: "1.0.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          permissions: { accessibility: false, screenRecording: false },
+        },
+      }),
+      [200],
+    );
+    const gatewayHeaders = {
+      authorization: `Bearer ${enrolledGateway.body.hostCredential}`,
+    };
+    const registeredGateway = await accept(
+      sessionHosts().register({
+        headers: gatewayHeaders,
+        body: {
+          installationId: gatewayInstallId,
+          hostName: "Linux Gateway 1.0",
+          appVersion: "1.0.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          supportedCapabilities: ["directories.list", "directories.pipe"],
+          permissions: { accessibility: false, screenRecording: false },
+        },
+      }),
+      [200],
+    );
+    await accept(
+      sessionHosts().next({
+        headers: gatewayHeaders,
+        params: { hostId: registeredGateway.body.hostId },
+        body: {
+          connectionGeneration: registeredGateway.body.connectionGeneration,
+          supportedCapabilities: ["directories.list", "directories.pipe"],
+        },
+      }),
+      [200],
+    );
+
+    // Conversely, raising only the gateway floor to 1.1.0 rejects Gateway 1.0.0 without blocking Desktop 1.5.0.
+    desktopCompatibility.minimumSupportedVersion = "1.5.0";
+    gatewayCompatibility.minimumSupportedVersion = "1.1.0";
+
+    const rejectedGateway = await accept(
+      sessionHosts().register({
+        headers: gatewayHeaders,
+        body: {
+          installationId: gatewayInstallId,
+          hostName: "Linux Gateway 1.0",
+          appVersion: "1.0.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          supportedCapabilities: ["directories.list"],
+          permissions: { accessibility: false, screenRecording: false },
+        },
+      }),
+      [426],
+    );
+    expect(rejectedGateway.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
+
+    signInDesktop(owner);
+    await accept(
+      sessionHosts().register({
+        headers: sessionHeaders,
+        body: runtimeBody({ appVersion: "1.5.0" }),
+      }),
+      [200],
+    );
   });
 });

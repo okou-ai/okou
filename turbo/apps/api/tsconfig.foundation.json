@@ -16,6 +16,7 @@
     "src/lib/browser-constants.ts",
     "src/lib/desktop-compatibility.json",
     "src/lib/desktop-compatibility.ts",
+    "src/lib/gateway-compatibility.json",
     "src/lib/desktop-version.ts",
     "src/lib/db-instrumentation.ts",
     "src/lib/db-raw-rows.ts",

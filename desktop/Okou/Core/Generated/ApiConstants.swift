@@ -35,4 +35,7 @@ public enum ApiConstants {
 
   /// Ably host channel event notifying Desktop that remote device access changed.
   public static let computerUseAccessChangedEvent = "accessChanged"
+
+  /// Ably host channel event waking Desktop to connect a direct pipe host.
+  public static let computerUsePipeWakeEvent = "pipeWake"
 }

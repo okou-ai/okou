@@ -19,7 +19,9 @@ use okou_gateway::api::{
     ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager,
 };
 use okou_gateway::config::GatewayConfig;
-use okou_gateway::runtime::{ACCESS_REVOKED_EVENT, GatewayRuntimeOptions, run_gateway};
+use okou_gateway::runtime::{
+    ACCESS_REVOKED_EVENT, GatewayRuntimeOptions, PIPE_WAKE_EVENT, run_gateway,
+};
 
 #[tokio::test]
 async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_and_stops() {
@@ -900,4 +902,368 @@ async fn access_revoked_event_rotates_shell_permission_and_syncs_state() {
         before, after,
         "accessRevoked must rotate shell_permission_id"
     );
+}
+
+#[tokio::test]
+async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes() {
+    let temp_home = tempfile::tempdir().unwrap();
+    fs::create_dir(temp_home.path().join("workspace-one")).unwrap();
+
+    let host_id = Uuid::new_v4().to_string();
+    let channel_name = format!("computer-use-host:user_1:org_1:{host_id}:1");
+    let pipe_id = "p".repeat(43);
+    let host_sig = "s".repeat(43);
+    let future_exp = (Utc::now().timestamp() + 600) as u64;
+
+    // Mock pipe relay expecting ONE host connection (duplicate wake must not reconnect),
+    // verifying directories.list over pipe, and verifying accessRevoked closes it immediately.
+    let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let relay_port = relay_listener.local_addr().unwrap().port();
+    let relay_connections = Arc::new(Mutex::new(0usize));
+    let relay_connections_clone = relay_connections.clone();
+    let (paired_tx, paired_rx) = tokio::sync::oneshot::channel::<()>();
+    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<String>();
+
+    let relay_task = tokio::spawn(async move {
+        let (tcp, _) = relay_listener.accept().await.unwrap();
+        *relay_connections_clone.lock().unwrap() += 1;
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        ws.send(WsMessage::Text(r#"{"type":"paired"}"#.into()))
+            .await
+            .unwrap();
+        while let Some(Ok(msg)) = ws.next().await {
+            if let WsMessage::Binary(bin) = msg
+                && let Some(frame) = okou_gateway::pipe_host::decode_frame(&bin)
+                && frame.frame_type == 0x08
+            {
+                break;
+            }
+        }
+        ws.send(WsMessage::Binary(
+            okou_gateway::pipe_host::encode_frame(0x08, 0, 0, &0u32.to_be_bytes()).into(),
+        ))
+        .await
+        .unwrap();
+
+        let open_payload = serde_json::json!({ "v": 1, "port": 1, "service": "directories" })
+            .to_string()
+            .into_bytes();
+        ws.send(WsMessage::Binary(
+            okou_gateway::pipe_host::encode_frame(0x01, 1, 0, &open_payload).into(),
+        ))
+        .await
+        .unwrap();
+        ws.send(WsMessage::Binary(
+            okou_gateway::pipe_host::encode_frame(0x03, 1, 1, b"{\"path\":\"~\"}\n").into(),
+        ))
+        .await
+        .unwrap();
+        ws.send(WsMessage::Binary(
+            okou_gateway::pipe_host::encode_frame(0x05, 1, 2, &[]).into(),
+        ))
+        .await
+        .unwrap();
+
+        let mut response_bytes = Vec::new();
+        while let Some(Ok(msg)) = ws.next().await {
+            if let WsMessage::Binary(bin) = msg
+                && let Some(frame) = okou_gateway::pipe_host::decode_frame(&bin)
+            {
+                if frame.stream_id == 1 && frame.frame_type == 0x03 {
+                    response_bytes.extend_from_slice(&frame.payload);
+                } else if frame.stream_id == 1 && frame.frame_type == 0x05 {
+                    break;
+                }
+            }
+        }
+        let parsed: Value = serde_json::from_slice(&response_bytes).unwrap();
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["listing"]["directories"][0]["name"], "workspace-one");
+        let _ = paired_tx.send(());
+
+        // Wait for host to send explicit close when accessRevoked fires.
+        let mut close_reason = String::new();
+        while let Some(Ok(msg)) = ws.next().await {
+            if let WsMessage::Text(text) = msg
+                && let Ok(val) = serde_json::from_str::<Value>(text.as_str())
+                && val.get("type").and_then(Value::as_str) == Some("close")
+            {
+                close_reason = val
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                break;
+            }
+        }
+        let _ = closed_tx.send(close_reason);
+    });
+
+    let ably_rest = MockServer::start_async().await;
+    ably_rest
+        .mock_async(|when, then| {
+            when.method(POST).path("/keys/test.key/requestToken");
+            then.status(200).json_body(json!({
+                "token": "ably-access-token",
+                "expires": (Utc::now().timestamp_millis() + 3_600_000),
+                "issued": Utc::now().timestamp_millis(),
+                "capability": "{}",
+                "clientId": "user_1"
+            }));
+        })
+        .await;
+
+    let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let ws_port = ws_listener.local_addr().unwrap().port();
+    let channel_for_ws = channel_name.clone();
+    let wake_payload = json!({
+        "pipeId": pipe_id,
+        "sub": "org_1:user_1",
+        "port": 1,
+        "exp": future_exp,
+        "hostSig": host_sig,
+        "mode": "directories",
+        "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
+    });
+    let blocked_remote_wake = json!({
+        "pipeId": "r".repeat(43),
+        "sub": "org_1:user_1",
+        "port": 1,
+        "exp": future_exp,
+        "hostSig": host_sig,
+        "mode": "remote",
+        "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
+    });
+
+    let ws_task = tokio::spawn(async move {
+        let (tcp, _) = ws_listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let connected = ProtocolMessage {
+            action: action::CONNECTED,
+            connection_id: Some("conn-pipe".to_string()),
+            connection_key: Some("conn-pipe!key".to_string()),
+            connection_details: Some(ConnectionDetails {
+                client_id: Some("user_1".to_string()),
+                max_idle_interval: Some(15_000),
+                connection_state_ttl: Some(120_000),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        ws.send(WsMessage::Binary(encode_msg(&connected).unwrap().into()))
+            .await
+            .unwrap();
+
+        let mut paired_rx = Some(paired_rx);
+        while let Some(Ok(frame)) = ws.next().await {
+            if let WsMessage::Binary(bytes) = frame {
+                let msg = decode_msg(&bytes).unwrap();
+                if msg.action == action::ATTACH {
+                    let attached = ProtocolMessage {
+                        action: action::ATTACHED,
+                        channel: Some(channel_for_ws.clone()),
+                        channel_serial: Some("ser-pipe".to_string()),
+                        flags: Some(flags::HAS_PRESENCE),
+                        ..Default::default()
+                    };
+                    ws.send(WsMessage::Binary(encode_msg(&attached).unwrap().into()))
+                        .await
+                        .unwrap();
+                } else if msg.action == action::PRESENCE {
+                    let ack = ProtocolMessage {
+                        action: action::ACK,
+                        msg_serial: msg.msg_serial,
+                        ..Default::default()
+                    };
+                    ws.send(WsMessage::Binary(encode_msg(&ack).unwrap().into()))
+                        .await
+                        .unwrap();
+
+                    // Send blocked remote wake (--no-shell), valid directories wake, and duplicate directories wake.
+                    let wakes = ProtocolMessage {
+                        action: action::MESSAGE,
+                        channel: Some(channel_for_ws.clone()),
+                        messages: Some(vec![
+                            AblyMessage {
+                                name: Some(PIPE_WAKE_EVENT.to_string()),
+                                data: Some(blocked_remote_wake.clone()),
+                                ..Default::default()
+                            },
+                            AblyMessage {
+                                name: Some(PIPE_WAKE_EVENT.to_string()),
+                                data: Some(wake_payload.clone()),
+                                ..Default::default()
+                            },
+                            AblyMessage {
+                                name: Some(PIPE_WAKE_EVENT.to_string()),
+                                data: Some(wake_payload.clone()),
+                                ..Default::default()
+                            },
+                        ]),
+                        ..Default::default()
+                    };
+                    ws.send(WsMessage::Binary(encode_msg(&wakes).unwrap().into()))
+                        .await
+                        .unwrap();
+
+                    if let Some(rx) = paired_rx.take() {
+                        let _ = rx.await;
+                        let revoked = ProtocolMessage {
+                            action: action::MESSAGE,
+                            channel: Some(channel_for_ws.clone()),
+                            messages: Some(vec![AblyMessage {
+                                name: Some(ACCESS_REVOKED_EVENT.to_string()),
+                                data: None,
+                                ..Default::default()
+                            }]),
+                            ..Default::default()
+                        };
+                        ws.send(WsMessage::Binary(encode_msg(&revoked).unwrap().into()))
+                            .await
+                            .unwrap();
+                    }
+                } else if msg.action == action::CLOSE {
+                    break;
+                }
+            }
+        }
+    });
+
+    let api_server = MockServer::start_async().await;
+    let advertised_caps = Arc::new(Mutex::new(Vec::<String>::new()));
+    let advertised_caps_clone = advertised_caps.clone();
+    let host_id_reg = host_id.clone();
+    let channel_reg = channel_name.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path("/api/computer-use/hosts/register");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                if let Some(caps) = req_json
+                    .get("supportedCapabilities")
+                    .and_then(Value::as_array)
+                {
+                    *advertised_caps_clone.lock().unwrap() = caps
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect();
+                }
+                HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(
+                        json!({
+                            "hostId": host_id_reg,
+                            "connectionGeneration": 1,
+                            "livenessMode": "presence",
+                            "presenceOnly": true,
+                            "commandNotifications": {
+                                "channelName": channel_reg,
+                                "eventName": "commandsChanged"
+                            }
+                        })
+                        .to_string(),
+                    )
+                    .build()
+            });
+        })
+        .await;
+
+    let rt_path = format!("/api/computer-use/hosts/{host_id}/realtime-token");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(rt_path.as_str());
+            then.status(200).json_body(json!({
+                "keyName": "test.key",
+                "timestamp": Utc::now().timestamp_millis(),
+                "nonce": "nonce-pipe",
+                "mac": "mac-pipe",
+                "capability": "{}",
+                "ttl": 3600000,
+                "clientId": "user_1"
+            }));
+        })
+        .await;
+
+    let conn_evt_path = format!("/api/computer-use/hosts/{host_id}/connection-events");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(conn_evt_path.as_str());
+            then.status(204);
+        })
+        .await;
+
+    let next_path = format!("/api/computer-use/hosts/{host_id}/commands/next");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(next_path.as_str());
+            then.status(200).json_body(json!({ "status": "idle" }));
+        })
+        .await;
+
+    let shutdown = CancellationToken::new();
+    let shutdown_on_state = shutdown.clone();
+    let state_path = format!("/api/computer-use/hosts/{host_id}/state");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(state_path.as_str());
+            then.respond_with(move |_req: &HttpMockRequest| {
+                shutdown_on_state.cancel();
+                HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ok":true,"hostId":"h","hasPendingCommands":false}"#)
+                    .build()
+            });
+        })
+        .await;
+
+    let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(stop_path.as_str());
+            then.status(200)
+                .json_body(json!({ "ok": true, "hostId": "stopped" }));
+        })
+        .await;
+
+    let run_res = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_gateway(
+            GatewayRuntimeOptions {
+                api_url: api_server.base_url(),
+                token_manager: Arc::new(
+                    TokenManager::static_token("okou_gw_test".to_string()).unwrap(),
+                ),
+                installation_id: Uuid::new_v4().to_string(),
+                host_name: "Direct Pipe Box".to_string(),
+                home_dir: temp_home.path().to_path_buf(),
+                allowed_dir: None,
+                audit_log_path: None,
+                pipe_pids_dir: Some(temp_home.path().join("pipes")),
+                gateway_bin: None,
+                enable_shell: false,
+                ably_host: Some(format!("127.0.0.1:{ws_port}")),
+                ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
+            },
+            shutdown,
+        ),
+    )
+    .await
+    .expect("gateway should shut down after revocation");
+    assert!(run_res.is_ok(), "unexpected error: {run_res:?}");
+
+    let close_reason = tokio::time::timeout(Duration::from_secs(5), closed_rx)
+        .await
+        .expect("pipe should close on revocation")
+        .unwrap();
+    assert_eq!(close_reason, "Host stopped or access revoked");
+    assert_eq!(*relay_connections.lock().unwrap(), 1);
+    let _ = relay_task.await;
+    let _ = ws_task.await;
+
+    let caps = advertised_caps.lock().unwrap();
+    assert!(caps.iter().any(|c| c == "directories.pipe"));
+    assert!(!caps.iter().any(|c| c == "pipe.direct"));
 }

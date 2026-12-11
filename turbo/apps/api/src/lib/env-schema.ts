@@ -14,6 +14,23 @@ const httpsOrigin = url().refine((value) => {
   return origin.protocol === "https:" && value === origin.origin;
 }, "Expected an HTTPS origin without a path or credentials");
 
+const pipeRelayOrigin = url().refine((value) => {
+  const origin = new URL(value);
+  if (value !== origin.origin) {
+    return false;
+  }
+  if (origin.protocol === "wss:") {
+    return true;
+  }
+  return (
+    origin.protocol === "ws:" &&
+    (origin.hostname === "127.0.0.1" ||
+      origin.hostname === "localhost" ||
+      origin.hostname === "::1" ||
+      origin.hostname === "[::1]")
+  );
+}, "Expected a WSS origin (or loopback WS origin) without a path or credentials");
+
 // Split by concern only to keep each schema builder readable.
 function coreEnvSchema() {
   return {
@@ -64,6 +81,7 @@ function coreEnvSchema() {
     SENTRY_DSN: url().optional(),
     POSTHOG_KEY: string().min(1).optional(),
     POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
+    OKOU_PIPE_RELAY_URL: pipeRelayOrigin.default("wss://pipe.okou.site"),
     GIT_COMMIT_SHA: string(),
     ENV: zEnum(["production", "preview", "development"]),
     VITEST: zEnum(["true", "false"]).default("false"),

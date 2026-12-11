@@ -9,11 +9,7 @@ import { getClientConfig, handleError } from "../lib/api/core/client-factory";
 import { createDesktopShellPipeGrant } from "../lib/api/domains/computer-use";
 import { decodeSandboxTokenPayload } from "../lib/api/sandbox-token";
 import { withErrorHandler } from "../lib/command/with-error-handler";
-import {
-  buildSignedPipeUrl,
-  connectPipe,
-  serveForward,
-} from "../lib/pipe/client";
+import { serveForward } from "../lib/pipe/client";
 import {
   DEFAULT_DISPLAY_MAX_BYTES,
   DEFAULT_EXEC_WAIT_SECONDS,
@@ -30,7 +26,7 @@ import {
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
 import { finalizeActionUrl } from "./connector/action-url";
-import { wakeDesktopHost } from "./pipe/wake";
+import { connectGrantPipe } from "./pipe/wake";
 import { executeSshFileTransfer } from "./ssh/files";
 
 async function readDirectory() {
@@ -567,20 +563,15 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           const grant = await createDesktopShellPipeGrant({
             hostId: resolved.id,
             port: remotePort,
+            mode: "forward",
           });
-          const clientUrl = buildSignedPipeUrl(grant, "client");
-          const hostUrl = buildSignedPipeUrl(grant, "host");
-          const connection = await connectPipe(
-            clientUrl,
-            () => {
-              return wakeDesktopHost(
-                resolved.id,
-                hostUrl,
-                commandOptions.hostScript,
-              );
-            },
-            { log },
-          );
+          const connection = await connectGrantPipe({
+            connectionId: resolved.id,
+            grant,
+            mode: "forward",
+            hostScript: commandOptions.hostScript,
+            log,
+          });
           let server: Server;
           try {
             server = await serveForward(

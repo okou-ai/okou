@@ -678,6 +678,13 @@ public actor HostRuntime {
           scheduleNotificationReport("ready", connection: connection)
         case .refresh:
           requestCommandRefresh(generation: current, connection: connection)
+        case .pipeWake(let payload):
+          // Launch direct pipe hosts concurrently in the background so multiple
+          // runs never block each other or the legacy command drain loop.
+          let executor = self.executor
+          Task {
+            _ = await executor.handlePipeWake(payload)
+          }
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
         case .accessRevoked:

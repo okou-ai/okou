@@ -19,11 +19,7 @@ import {
 } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { createDesktopShellPipeGrant } from "../api/domains/computer-use";
-import {
-  buildSignedPipeUrl,
-  connectPipe,
-  type PipeThreadMetadata,
-} from "../pipe/client";
+import type { PipeThreadMetadata } from "../pipe/client";
 import type { PipeConnection, PipeStream } from "../pipe/connection";
 import { PIPE_PROTOCOL_VERSION } from "../pipe/frames";
 import {
@@ -39,7 +35,7 @@ import {
   type RemoteJobStatus,
 } from "../pipe/remote-protocol";
 import { deliverTo, pumpToStream } from "../pipe/streams";
-import { wakeDesktopHost } from "../../commands/pipe/wake";
+import { connectGrantPipe } from "../../commands/pipe/wake";
 import {
   connectionDir,
   daemonLockPath,
@@ -558,16 +554,15 @@ export async function runRemoteDaemonProcess(
   const grant = await createDesktopShellPipeGrant({
     hostId: connectionId,
     port: REMOTE_PIPE_PORT,
+    mode: "remote",
   });
-  const clientUrl = buildSignedPipeUrl(grant, "client");
-  const hostUrl = buildSignedPipeUrl(grant, "host");
-  const connection = await connectPipe(
-    clientUrl,
-    () => {
-      return wakeDesktopHost(connectionId, hostUrl, hostScript, "remote");
-    },
-    { log },
-  );
+  const connection = await connectGrantPipe({
+    connectionId,
+    grant,
+    mode: "remote",
+    hostScript,
+    log,
+  });
   const handle = await serveRemoteDaemon(connectionId, connection, {
     threadId: grant.threadId,
     threadTitle: grant.threadTitle,
@@ -666,6 +661,44 @@ function tryAcquireStartupLock(lockPath: string): boolean {
   return false;
 }
 
+const MAX_LOG_TAIL_BYTES = 4096;
+const MAX_LOG_TAIL_LINES = 20;
+
+/** Reads a bounded, credential-redacted tail of `daemon.log` for startup errors. */
+export function readDaemonLogTail(logPath: string): string {
+  try {
+    if (!existsSync(logPath)) return "";
+    const content = readFileSync(logPath, "utf8");
+    const bounded =
+      content.length > MAX_LOG_TAIL_BYTES
+        ? content.slice(content.length - MAX_LOG_TAIL_BYTES)
+        : content;
+    const lines = bounded
+      .split(/\r?\n/u)
+      .map((line) => {
+        return line.trimEnd();
+      })
+      .filter((line) => {
+        return line.length > 0;
+      })
+      .slice(-MAX_LOG_TAIL_LINES)
+      .map((line) => {
+        return line.replace(/([?&]sig=)[^&\s"']+/gu, "$1[REDACTED]");
+      });
+    return lines.join("\n");
+  } catch {
+    return "";
+  }
+}
+
+function formatDaemonStartupError(baseMessage: string, logPath: string): string {
+  const tail = readDaemonLogTail(logPath);
+  if (!tail) {
+    return `${baseMessage} See ${logPath} for details.`;
+  }
+  return `${baseMessage} See ${logPath} for details.\n--- daemon.log (tail) ---\n${tail}`;
+}
+
 /**
  * Ensures a detached sandbox relay daemon is running for `connectionId` and
  * returns its Unix socket path. Safe to call concurrently from multiple commands.
@@ -724,7 +757,10 @@ export async function ensureRemoteDaemon(
         }
         if (earlyExitCode !== null) {
           throw new Error(
-            `Remote daemon exited during startup (code ${earlyExitCode}). See ${daemonLogPath(connectionId)} for details.`,
+            formatDaemonStartupError(
+              `Remote daemon exited during startup (code ${earlyExitCode}).`,
+              daemonLogPath(connectionId),
+            ),
           );
         }
         if (await pingDaemon(sockPath)) {
@@ -737,6 +773,9 @@ export async function ensureRemoteDaemon(
     }
   }
   throw new Error(
-    `Timed out waiting for remote daemon on connection ${connectionId}. See ${daemonLogPath(connectionId)} for details.`,
+    formatDaemonStartupError(
+      `Timed out waiting for remote daemon on connection ${connectionId}.`,
+      daemonLogPath(connectionId),
+    ),
   );
 }

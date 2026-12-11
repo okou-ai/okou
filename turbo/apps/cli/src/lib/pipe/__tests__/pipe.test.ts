@@ -15,7 +15,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
 import { server } from "../../../mocks/server";
 import { buildHostLaunchCommand } from "../../../commands/pipe/wake";
-import { buildSignedPipeUrl, connectPipe, serveForward } from "../client";
+import {
+  buildSignedPipeUrl,
+  connectDirectPipe,
+  connectPipe,
+  serveForward,
+} from "../client";
+import { ApiRequestError } from "../../api/core/client-factory";
 import type { PipeConnection, PipeConnectionOptions } from "../connection";
 import { runPipeHost } from "../host";
 
@@ -500,6 +506,54 @@ describe("okou pipe", () => {
       "Port not authorized by pipe grant",
     );
     echo.close();
+  });
+
+  it("connectDirectPipe retries wake until the host pairs and aborts immediately on terminal 403", async () => {
+    const echo = await echoServer();
+    const { clientUrl, hostUrl } = relay.createPipeUrls(echo.port);
+
+    let retryAttempts = 0;
+    let hostPromise: Promise<string> | null = null;
+    connection = await connectDirectPipe(
+      clientUrl,
+      async () => {
+        retryAttempts += 1;
+        if (!hostPromise) {
+          hostPromise = runPipeHost(hostUrl, (message) => {
+            hostLog.push(message);
+          });
+        }
+      },
+      {
+        pairTimeoutMs: 5_000,
+        wakeRetryDelaysMs: [20, 100],
+      },
+    );
+    expect(retryAttempts).toBe(1);
+    const forward = await serveForward(connection, 0, echo.port, () => {});
+    const localPort = (forward.address() as AddressInfo).port;
+    const received = await exchange(localPort, Buffer.from("direct-ok"));
+    expect(received.toString("utf8")).toBe("direct-ok");
+    forward.close();
+    echo.close();
+    connection.close("Done");
+    connection = null;
+    await hostPromise;
+
+    // Terminal 403 from wake retry aborts pairing immediately without waiting for pairTimeoutMs.
+    const { clientUrl: revokedClientUrl } = relay.createPipeUrls(4000);
+    await expect(
+      connectDirectPipe(
+        revokedClientUrl,
+        async () => {
+          throw new ApiRequestError("Device access revoked", "FORBIDDEN", 403);
+        },
+        {
+          pairTimeoutMs: 10_000,
+          wakeRetryDelaysMs: [10],
+        },
+      ),
+    ).rejects.toThrow("Device access revoked");
   });
 });
 

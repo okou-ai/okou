@@ -67,7 +67,11 @@ import {
   computerUseCommands,
 } from "@okouai/db/schema/computer-use-host";
 
-import { desktopMinimumSupportedVersion } from "../../lib/desktop-compatibility";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import {
+  desktopMinimumSupportedVersion,
+  gatewayMinimumSupportedVersion,
+} from "../../lib/desktop-compatibility";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -92,6 +96,7 @@ import {
   computerUseHostAuthorityCondition,
   gatewayHostSessionId,
   generateGatewayHostCredential,
+  isGatewayHostSessionId,
   resolveComputerUseHost$,
   verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
@@ -312,6 +317,15 @@ function normalizeHostPermissions(
   };
 }
 
+const PIPE_DIRECT_CAPABILITY = "pipe.direct";
+const DIRECTORIES_PIPE_CAPABILITY = "directories.pipe";
+
+function hostMinimumSupportedVersion(sessionId: string | null): string | null {
+  return sessionId !== null && isGatewayHostSessionId(sessionId)
+    ? gatewayMinimumSupportedVersion()
+    : desktopMinimumSupportedVersion();
+}
+
 function computerUseHostIsOnline(
   host: {
     readonly status: string;
@@ -322,7 +336,7 @@ function computerUseHostIsOnline(
   },
   now: Date,
 ): boolean {
-  const minimum = desktopMinimumSupportedVersion();
+  const minimum = hostMinimumSupportedVersion(host.sessionId);
   return (
     host.sessionId !== null &&
     (minimum === null || desktopVersionIsSupported(host.appVersion, minimum)) &&
@@ -1357,7 +1371,7 @@ export const enrollGatewayComputerUseHost$ = command(
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = desktopMinimumSupportedVersion();
+    const minimum = gatewayMinimumSupportedVersion();
     if (
       minimum !== null &&
       !desktopVersionIsSupported(params.appVersion, minimum)
@@ -1496,7 +1510,7 @@ export const startGatewayComputerUseHost$ = command(
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
-    const minimum = desktopMinimumSupportedVersion();
+    const minimum = gatewayMinimumSupportedVersion();
     if (
       minimum !== null &&
       !desktopVersionIsSupported(params.appVersion, minimum)
@@ -1645,7 +1659,13 @@ export const resolvePipeGrantAccess$ = command(
     },
     signal: AbortSignal,
   ): Promise<
-    | { readonly status: "allowed"; readonly maxTtlSeconds?: number }
+    | {
+        readonly status: "allowed";
+        readonly hostId: string;
+        readonly connectionGeneration: number;
+        readonly supportsDirectPipe: boolean;
+        readonly maxTtlSeconds?: number;
+      }
     | { readonly status: "not_authorized" }
     | { readonly status: "host_offline" }
   > => {
@@ -1672,9 +1692,18 @@ export const resolvePipeGrantAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (!hostSupportsCommand({ host, kind: "shell.cmd" })) {
+    const supportsDirectPipe = host.supportedCapabilities.includes(
+      PIPE_DIRECT_CAPABILITY,
+    );
+    if (!supportsDirectPipe && !hostSupportsCommand({ host, kind: "shell.cmd" })) {
       return { status: "not_authorized" };
     }
+    const allowedBase = {
+      status: "allowed" as const,
+      hostId: host.id,
+      connectionGeneration: host.connectionGeneration,
+      supportsDirectPipe,
+    };
     if (params.deviceMode) {
       const [device] = await get(db$)
         .select({
@@ -1702,9 +1731,9 @@ export const resolvePipeGrantAccess$ = command(
         if (remainingSeconds <= 0) {
           return { status: "not_authorized" };
         }
-        return { status: "allowed", maxTtlSeconds: remainingSeconds };
+        return { ...allowedBase, maxTtlSeconds: remainingSeconds };
       }
-      return { status: "allowed" };
+      return allowedBase;
     }
 
     const [grant] = await get(db$)
@@ -1740,7 +1769,126 @@ export const resolvePipeGrantAccess$ = command(
     if (remainingSeconds <= 0) {
       return { status: "not_authorized" };
     }
-    return { status: "allowed", maxTtlSeconds: remainingSeconds };
+    return { ...allowedBase, maxTtlSeconds: remainingSeconds };
+  },
+);
+
+export const resolveDirectoryPipeAccess$ = command(
+  async (
+    { get, set },
+    params: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly targetHostId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | {
+        readonly status: "allowed";
+        readonly hostId: string;
+        readonly connectionGeneration: number;
+        readonly supportsDirectoryPipe: boolean;
+        readonly maxTtlSeconds?: number;
+      }
+    | { readonly status: "not_found" }
+    | { readonly status: "device_access_required" }
+    | { readonly status: "host_offline" }
+    | { readonly status: "host_unsupported" }
+  > => {
+    const now = nowDate();
+    const [existing] = await get(db$)
+      .select({
+        id: computerUseHosts.id,
+        remoteDeviceId: computerUseHosts.remoteDeviceId,
+        deviceAllowed: sql`${remoteDeviceAllowed(computerUseHosts)}`.mapWith(
+          pgBooleanDecoder,
+        ),
+      })
+      .from(computerUseHosts)
+      .where(
+        and(
+          eq(computerUseHosts.id, params.targetHostId),
+          eq(computerUseHosts.orgId, params.orgId),
+          eq(computerUseHosts.userId, params.userId),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!existing) {
+      return { status: "not_found" };
+    }
+    if (!existing.deviceAllowed) {
+      return { status: "device_access_required" };
+    }
+
+    const { onlineHosts } = await set(
+      availableCommandHosts$,
+      {
+        orgId: params.orgId,
+        userId: params.userId,
+        targetHostId: params.targetHostId,
+        requireDeviceAccess: true,
+      },
+      now,
+      signal,
+    );
+    signal.throwIfAborted();
+    const host = onlineHosts.find((candidate) => {
+      return candidate.id === params.targetHostId;
+    });
+    if (!host) {
+      return { status: "host_offline" };
+    }
+    const supportsDirectoryPipe = host.supportedCapabilities.includes(
+      DIRECTORIES_PIPE_CAPABILITY,
+    );
+    const supportsLegacyDirectories = hostSupportsCommand({
+      host,
+      kind: "directories.list",
+    });
+    if (!supportsDirectoryPipe && !supportsLegacyDirectories) {
+      return { status: "host_unsupported" };
+    }
+    const [device] = await get(db$)
+      .select({
+        accessExpiresAt: remoteDevices.accessExpiresAt,
+      })
+      .from(remoteDevices)
+      .where(
+        and(
+          eq(remoteDevices.id, existing.remoteDeviceId),
+          eq(remoteDevices.orgId, params.orgId),
+          eq(remoteDevices.userId, params.userId),
+          eq(remoteDevices.accessAllowed, true),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!device) {
+      return { status: "device_access_required" };
+    }
+    if (device.accessExpiresAt !== null) {
+      const remainingSeconds = Math.floor(
+        (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+      );
+      if (remainingSeconds <= 0) {
+        return { status: "device_access_required" };
+      }
+      return {
+        status: "allowed",
+        hostId: host.id,
+        connectionGeneration: host.connectionGeneration,
+        supportsDirectoryPipe,
+        maxTtlSeconds: remainingSeconds,
+      };
+    }
+    return {
+      status: "allowed",
+      hostId: host.id,
+      connectionGeneration: host.connectionGeneration,
+      supportsDirectoryPipe,
+    };
   },
 );
 
@@ -2633,7 +2781,7 @@ export const claimNextComputerUseHostCommand$ = command(
     if (!host) {
       return { status: "invalid_connection" };
     }
-    const minimum = desktopMinimumSupportedVersion();
+    const minimum = hostMinimumSupportedVersion(host.sessionId);
     if (
       minimum !== null &&
       !desktopVersionIsSupported(host.appVersion, minimum)

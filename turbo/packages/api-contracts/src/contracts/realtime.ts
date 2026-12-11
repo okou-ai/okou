@@ -34,6 +34,7 @@ export const computerUseAccessChangedEvent = "accessChanged";
 export const computerUseAccessRevokedEvent = "accessRevoked";
 export const computerUseCommandResultChangedEvent = "resultChanged";
 export const computerUseWorkspacesChangedEvent = "workspacesChanged";
+export const computerUsePipeWakeEvent = "pipeWake";
 export {
   workspacesChangedEvent,
   workspaceSkillsChangedEvent,

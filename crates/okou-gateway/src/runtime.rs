@@ -1,3 +1,4 @@
+use std::collections::{HashSet, VecDeque};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -8,7 +9,7 @@ use std::time::{Duration, Instant};
 use ably_subscriber::{Event as AblyEvent, SubscribeConfig};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use tokio::sync::{Notify, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -17,11 +18,61 @@ use crate::api::{
     HostRegisterBody, HostRegisterResponse, HostRuntimeBody, TokenManager,
 };
 use crate::config::{GATEWAY_VERSION, ensure_private_dir, os_version_string};
-use crate::directories::{DIRECTORIES_LIST_CAPABILITY, DirectoryBrowser};
-use crate::pipe_host::terminate_active_pipe_hosts;
+use crate::directories::{
+    DIRECTORIES_LIST_CAPABILITY, DIRECTORIES_PIPE_CAPABILITY, DirectoryBrowser,
+};
+use crate::pipe_host::{
+    PIPE_DIRECT_CAPABILITY, PipeHostConfig, PipeHostMode, parse_pipe_wake_payload,
+    run_pipe_host_with_config, terminate_active_pipe_hosts,
+};
 use crate::shell::{SHELL_CAPABILITIES, ShellSessions};
 
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
+pub const PIPE_WAKE_EVENT: &str = "pipeWake";
+const MAX_RECENT_PIPE_IDS: usize = 256;
+
+struct DirectPipeRegistry {
+    active: HashSet<String>,
+    recent_order: VecDeque<String>,
+    recent_set: HashSet<String>,
+    cancel: CancellationToken,
+}
+
+impl DirectPipeRegistry {
+    fn new(parent: &CancellationToken) -> Self {
+        Self {
+            active: HashSet::new(),
+            recent_order: VecDeque::new(),
+            recent_set: HashSet::new(),
+            cancel: parent.child_token(),
+        }
+    }
+
+    fn try_claim(&mut self, pipe_id: &str) -> Option<CancellationToken> {
+        if self.active.contains(pipe_id) || self.recent_set.contains(pipe_id) {
+            return None;
+        }
+        self.active.insert(pipe_id.to_string());
+        Some(self.cancel.child_token())
+    }
+
+    fn finish(&mut self, pipe_id: &str) {
+        self.active.remove(pipe_id);
+        if self.recent_set.insert(pipe_id.to_string()) {
+            self.recent_order.push_back(pipe_id.to_string());
+            while self.recent_order.len() > MAX_RECENT_PIPE_IDS {
+                if let Some(evicted) = self.recent_order.pop_front() {
+                    self.recent_set.remove(&evicted);
+                }
+            }
+        }
+    }
+
+    fn revoke_all(&mut self, parent: &CancellationToken) {
+        self.cancel.cancel();
+        self.cancel = parent.child_token();
+    }
+}
 
 pub struct GatewayRuntimeOptions {
     pub api_url: String,
@@ -130,6 +181,7 @@ pub async fn run_gateway(
     let drain_notify = Arc::new(Notify::new());
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
+    let direct_pipes = Arc::new(Mutex::new(DirectPipeRegistry::new(&runtime_cancel)));
 
     // Start Ably presence + command notification subscription.
     let mut ably_sub = {
@@ -334,6 +386,7 @@ pub async fn run_gateway(
                             if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
                                 tracing::warn!("Access revoked by server; retiring active shells and pipes");
                                 let new_perm = shells.retire_active_sessions("access_revoked").await;
+                                direct_pipes.lock().await.revoke_all(&runtime_cancel);
                                 if let Some(ref pids_dir) = options.pipe_pids_dir {
                                     terminate_active_pipe_hosts(pids_dir);
                                 }
@@ -354,6 +407,47 @@ pub async fn run_gateway(
                                     *fatal_tx.lock().await = Some(err.to_string());
                                     runtime_cancel.cancel();
                                     break;
+                                }
+                            } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
+                                match parse_pipe_wake_payload(&msg.data) {
+                                    Ok(req) => {
+                                        if req.mode != PipeHostMode::Directories && !options.enable_shell {
+                                            tracing::warn!(
+                                                mode = ?req.mode,
+                                                "Rejecting pipeWake because shell execution is disabled"
+                                            );
+                                            continue;
+                                        }
+                                        let Some(pipe_cancel) =
+                                            direct_pipes.lock().await.try_claim(&req.pipe_id)
+                                        else {
+                                            continue;
+                                        };
+                                        let pipes_ref = direct_pipes.clone();
+                                        let dirs_ref = directories.clone();
+                                        let pipe_id = req.pipe_id.clone();
+                                        let mode = req.mode;
+                                        tracing::info!(?mode, "Starting direct pipe host");
+                                        tokio::spawn(async move {
+                                            let outcome = run_pipe_host_with_config(
+                                                &req.host_url,
+                                                PipeHostConfig {
+                                                    mode,
+                                                    directories: Some(dirs_ref),
+                                                    cancel: pipe_cancel,
+                                                    register_pid: false,
+                                                },
+                                            )
+                                            .await;
+                                            if let Err(err) = outcome {
+                                                tracing::warn!(?mode, error = %err, "Direct pipe host exited with error");
+                                            }
+                                            pipes_ref.lock().await.finish(&pipe_id);
+                                        });
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
+                                    }
                                 }
                             } else if msg.name.as_deref().is_none()
                                 || msg.name.as_deref() == Some(event_name.as_str())
@@ -447,8 +541,12 @@ fn record_command_audit(
 }
 
 pub fn supported_capabilities(shell_permission_id: Option<&str>) -> Vec<String> {
-    let mut caps = vec![DIRECTORIES_LIST_CAPABILITY.to_string()];
+    let mut caps = vec![
+        DIRECTORIES_LIST_CAPABILITY.to_string(),
+        DIRECTORIES_PIPE_CAPABILITY.to_string(),
+    ];
     if let Some(perm_id) = shell_permission_id {
+        caps.push(PIPE_DIRECT_CAPABILITY.to_string());
         for &cap in SHELL_CAPABILITIES {
             caps.push(cap.to_string());
         }

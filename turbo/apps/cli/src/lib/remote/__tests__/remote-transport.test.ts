@@ -22,7 +22,11 @@ import {
   REMOTE_PIPE_PORT,
   type RemoteJobStatus,
 } from "../../pipe/remote-protocol";
-import { serveRemoteDaemon, type RemoteDaemonHandle } from "../daemon";
+import {
+  readDaemonLogTail,
+  serveRemoteDaemon,
+  type RemoteDaemonHandle,
+} from "../daemon";
 import { runDesktopRemoteExec } from "../exec-client";
 import { runDesktopRemoteRsync } from "../rsync-client";
 
@@ -580,5 +584,23 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
         service: "exec",
       }),
     ).rejects.toThrow("Remote services require a remote-mode pipe host");
+  });
+
+  it("reads a bounded redacted tail from daemon.log for startup diagnostics", async () => {
+    const logPath = join(workDir, "daemon.log");
+    const lines: string[] = [];
+    for (let i = 1; i <= 25; i += 1) {
+      lines.push(`line-${i}`);
+    }
+    lines.push(
+      "connect failed wss://pipe.okou.site/v1/pipes/abc?role=client&sig=secret-token-123&exp=999",
+    );
+    await writeFileAsync(logPath, `${lines.join("\n")}\n`, "utf8");
+
+    const tail = readDaemonLogTail(logPath);
+    expect(tail).not.toContain("line-1\n");
+    expect(tail).toContain("line-25");
+    expect(tail).toContain("sig=[REDACTED]&exp=999");
+    expect(tail).not.toContain("secret-token-123");
   });
 });

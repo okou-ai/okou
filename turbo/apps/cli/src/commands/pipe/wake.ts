@@ -1,8 +1,22 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { desktopShellResultSchema } from "@okouai/api-contracts/contracts/desktop-shell";
-import { createDesktopShellCommand } from "../../lib/api/domains/computer-use";
-import { isAllowedPipeRelayUrl } from "../../lib/pipe/client";
+import {
+  desktopShellResultSchema,
+  type DesktopShellPipeGrant,
+  type DesktopShellPipeMode,
+} from "@okouai/api-contracts/contracts/desktop-shell";
+import {
+  createDesktopShellCommand,
+  wakeDesktopPipeDirect,
+} from "../../lib/api/domains/computer-use";
+import {
+  buildSignedPipeUrl,
+  connectDirectPipe,
+  connectPipe,
+  isAllowedPipeRelayUrl,
+  resolveGrantRelayUrl,
+} from "../../lib/pipe/client";
+import type { PipeConnection } from "../../lib/pipe/connection";
 import type { PipeHostMode } from "../../lib/pipe/host";
 import { waitForComputerUseCommand } from "../computer-use/wait-for-command";
 
@@ -153,4 +167,56 @@ export async function wakeDesktopHost(
       `Could not start the pipe host on the computer.\n${output.trim()}`,
     );
   }
+}
+
+/**
+ * Connects a CLI pipe from an API-issued grant.
+ *
+ * Uses stateless Ably direct wake (`wakeMode === "direct"`) when supported by
+ * the host and API, and falls back to legacy `shell.cmd` launch for older hosts
+ * during Release 1 rollout (removed in Release 2).
+ */
+export async function connectGrantPipe(options: {
+  readonly connectionId?: string;
+  readonly grant: DesktopShellPipeGrant;
+  readonly mode: DesktopShellPipeMode;
+  readonly hostScript?: string;
+  readonly log?: (message: string) => void;
+}): Promise<PipeConnection> {
+  const relayUrl = resolveGrantRelayUrl(options.grant);
+  const clientUrl = buildSignedPipeUrl(options.grant, "client", relayUrl);
+
+  if (options.grant.wakeMode === "direct") {
+    return connectDirectPipe(
+      clientUrl,
+      () => {
+        return wakeDesktopPipeDirect({
+          ...(options.connectionId ? { hostId: options.connectionId } : {}),
+          pipeId: options.grant.pipeId,
+          port: options.grant.port,
+          exp: options.grant.exp,
+          clientSig: options.grant.clientSig,
+          mode: options.mode,
+        });
+      },
+      { log: options.log },
+    );
+  }
+
+  // Release 1 rollout fallback (CLI -> Desktop/Gateway/API): hosts without
+  // `pipe.direct` or APIs predating `wakeMode: "direct"` use legacy `shell.cmd`.
+  // Remove in Release 2 once minimumSupportedVersion guarantees `pipe.direct`.
+  const hostUrl = buildSignedPipeUrl(options.grant, "host", relayUrl);
+  return connectPipe(
+    clientUrl,
+    () => {
+      return wakeDesktopHost(
+        options.connectionId,
+        hostUrl,
+        options.hostScript,
+        options.mode,
+      );
+    },
+    { log: options.log },
+  );
 }
