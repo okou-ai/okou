@@ -132,6 +132,9 @@ private sealed interface SubmissionValue {
     class Send(val value: ApplyValue) : SubmissionValue
 }
 
+internal fun Field.isInvalidBrowserEdit(edit: BrowserFieldEdit?): Boolean =
+    submitted(edit) == SubmissionValue.Invalid
+
 private fun Field.submitted(edit: BrowserFieldEdit?): SubmissionValue =
     when (fieldKind) {
         FieldKind.RANGE -> rangeValue((edit as? BrowserFieldEdit.Text)?.value)

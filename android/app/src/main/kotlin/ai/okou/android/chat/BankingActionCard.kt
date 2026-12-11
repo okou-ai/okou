@@ -184,7 +184,11 @@ internal fun BankingActionCard(
 }
 
 @Composable
-internal fun BankingStatusNote(state: BankingState, key: BankingCardKey) {
+internal fun BankingStatusNote(
+    state: BankingState,
+    key: BankingCardKey,
+    includeGrantSummary: Boolean = true,
+) {
     val continuation = state.continuations[key.clientEventId]
     val note =
         when {
@@ -210,6 +214,11 @@ internal fun BankingStatusNote(state: BankingState, key: BankingCardKey) {
             announced = true,
         )
     }
+    if (includeGrantSummary) BankingGrantSummary(state)
+}
+
+@Composable
+internal fun BankingGrantSummary(state: BankingState) {
     val grant = state.activeGrant
     val activeCount = state.activeGrantAccountIds.size
     if (grant != null && activeCount > 0) {

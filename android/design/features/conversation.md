@@ -1296,8 +1296,8 @@ a new session when the previous browser visit was abandoned. Institution repair
 uses the same browser handoff. Healthy accounts remain usable while other
 institutions need repair.
 
-`Select accounts` or `Manage` opens the shared adaptive `SettingsSheet`, with
-pinned form actions and full-screen presentation below 480dp height. Show the purpose,
+`Select accounts` or `Manage` opens a
+[mixed form sheet](../shared/components.md#mixed-form-sheets). Show the purpose,
 read-only scope, repair notices and healthy account checkbox rows. Account names
 and institution/type/last four digits wrap. Use the shared policy menu row for
 `1 hour`, `24 hours`, `7 days` (default), and `30 days`. Selection and
@@ -1326,7 +1326,9 @@ after a receipt and `Check status` for an uncertain send.
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
 repeated `Continue`, and foreground/realtime updates. Verify light/dark, 320dp at
-200% font scale, and a compact-height sheet with every action reachable.
+200% font scale, and a compact-height sheet with every action reachable. Check
+the leading account mark and confirm that a failed save stays next to the footer
+actions after scrolling the account list.
 
 ### Cloud Browser input requests
 
@@ -1336,20 +1338,29 @@ and show Action unavailable for invalid, cross-conversation or inaccessible
 requests. Use the supplied title and reason when present. Show the destination
 origin as text so the user can identify the website before entering values.
 
-Use Enter input and Cancel on a pending request. Open the shared adaptive
-settings sheet for entry, with a scrolling form and pinned Cancel and Apply
-actions. In compact height the sheet uses a full-screen dialog. Check the live
-website controls first and show their labels, descriptions, requirements and
+Use Enter input and Cancel on a pending request. Open a
+[mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
+Apply. Check the live website controls first and show their labels,
+descriptions, requirements and
 available options. Text, number and date/time controls allow editing. Date and
 time offer native pickers alongside typed input. Select, radio and checkboxes
 respect disabled choices. Range and color use the current website value as
-context and require explicit confirmation or an edit when required. File
-controls show the current selection and offer Keep, Choose files and Clear as
+context and require explicit confirmation or an edit when required. Show color
+presets as 24dp circles with a 1dp `Outline` edge in 48dp touch targets.
+Use 4dp spacing horizontally and vertically when the presets wrap. The
+selected preset draws an 18dp check in black or white, choosing the one with
+the higher contrast against the preset fill and maintaining at least 3:1 in
+both themes. Typed hex values also update the checked preset and color preview.
+File controls show the current selection and offer Keep, Choose files and Clear as
 applicable. Use the system document picker and indicate the allowed number and
 combined size. Use the accepted MIME types, including types Android can resolve
 from the site's file extensions. For a number that starts with a decimal point,
 submit the equivalent value with a leading zero. Values are applied to the
 page without submitting the website form.
+
+Use Apply to validate the current draft. Show missing or invalid values
+beside their fields and reveal the first invalid field. Keep the draft and
+let the user retry after correcting values.
 
 After a website validation rejection, keep editable values and offer to check
 the website again before applying. Keep values whose controls still match and
@@ -1369,8 +1380,10 @@ can continue the conversation using the original event identity.
 Acceptance: exercise pending, failed reads, validation rejection and refresh,
 applying, success, cancel, changed target, uncertain delivery and expired
 links. Check keyboard focus return, all field types, secure entry, and
-keep/replace/clear through the system picker. Verify light and dark appearance,
-320dp at 200% font scale, and compact height with all actions reachable.
+keep/replace/clear through the system picker. Check that an empty required
+field is quiet until Apply and that the selected color remains recognizable
+against light and dark fills. Verify light and dark appearance, 320dp at
+200% font scale, and compact height with footer feedback and actions reachable.
 
 ### MCP form elicitation requests
 
@@ -1380,10 +1393,10 @@ unavailable for invalid, cross-conversation or disabled requests. Show the
 request title, source when supplied, and message.
 
 For a confirmation without fields, use Submit and Decline on the card. For a
-form with fields, use Answer and Decline. Answer opens the shared adaptive
-settings sheet with a scrolling form and pinned Cancel and Submit actions.
-Compact-height windows use the full-screen dialog. Show field labels,
-descriptions, required indicators and defaults. Use native choice rows or a
+form with fields, use Answer and Decline. Answer opens a
+[mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
+Submit. Show field labels, descriptions, required indicators and defaults. Use
+native choice rows or a
 menu for a single choice, checkboxes for multiple choices and booleans, and
 editable text for numbers and strings. Date and date-time fields also offer
 native pickers. Picker edits use the device time-zone offset at the selected
@@ -1400,8 +1413,8 @@ status. An ordinary read failure recovers automatically when the conversation
 is revisited or refreshed. Preserve a known request during refresh.
 
 Verify both responses, field validation, a response from another client,
-and an unconfirmed response followed by Check status. In light and dark
-themes, verify that long labels wrap and that every field and action remains
+and an unconfirmed response next to the footer's Check status action. In light
+and dark themes, verify that long labels wrap and that every field and action remains
 reachable at 320dp and 200% font scale and in compact height.
 
 ### Cloud Browser authorization and usage resets

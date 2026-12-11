@@ -1,13 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
-import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.okouFormInputStyle
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,16 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -62,17 +50,20 @@ internal fun ElicitationActionField(
     val label =
         if (required) stringResource(R.string.browser_input_required_label, title) else title
     val issueText = issue?.let { elicitationIssueText(it) }
+    val kind = field.kind
+    val outlinedChoice = kind is ElicitationFieldKind.SingleChoice && kind.options.size > 4
     Column(
-        Modifier.semantics { if (text == null) issueText?.let { error(it) } },
+        Modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        when (val kind = field.kind) {
+        when (kind) {
             is ElicitationFieldKind.SingleChoice -> {
                 ElicitationSingleChoice(
                     label,
                     kind.options,
                     (value as? JsonPrimitive)?.content,
                     enabled,
+                    issueText,
                 ) {
                     change(JsonPrimitive(it))
                 }
@@ -132,7 +123,7 @@ internal fun ElicitationActionField(
             BrowserClearButton(enabled) { change(null) }
         }
         field.description?.let { ConversationActionText(it) }
-        if (issueText != null && text == null) {
+        if (issueText != null && text == null && !outlinedChoice) {
             Text(
                 issueText,
                 color = MaterialTheme.colorScheme.error,
@@ -153,6 +144,7 @@ private fun ElicitationSingleChoice(
     options: List<McpElicitationOption>,
     value: String?,
     enabled: Boolean,
+    issue: String?,
     select: (String) -> Unit,
 ) {
     if (options.size <= 4) {
@@ -166,49 +158,22 @@ private fun ElicitationSingleChoice(
         }
         return
     }
-    var expanded by remember { mutableStateOf(false) }
-    var returnFocus by remember { mutableStateOf(false) }
-    val keyboard = LocalInputModeManager.current
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(expanded, enabled) {
-        if (!enabled) expanded = false
-        if (!expanded && returnFocus) {
-            if (enabled && keyboard.inputMode == InputMode.Keyboard) {
-                try {
-                    focus.requestFocus()
-                } catch (_: IllegalStateException) {}
+    val selected = options.firstOrNull { it.value == value }
+    ConversationFormSelect(
+        label = label,
+        value = selected?.label ?: stringResource(R.string.elicitation_select),
+        enabled = enabled,
+        issue = issue,
+    ) { close ->
+        options.map { option ->
+            WorkspaceMenuItem(
+                option.label,
+                selected = option.value == value,
+                key = option.value,
+            ) {
+                close()
+                select(option.value)
             }
-            returnFocus = false
-        }
-    }
-    Box {
-        val selected = options.firstOrNull { it.value == value }
-        OkouOutlinedSelectionField(
-            label = label,
-            value = selected?.label ?: stringResource(R.string.elicitation_select),
-            onClick = {
-                returnFocus = keyboard.inputMode == InputMode.Keyboard
-                expanded = true
-            },
-            modifier = Modifier.focusRequester(focus),
-            enabled = enabled,
-        )
-        if (expanded && enabled) {
-            WorkspaceMenu(
-                items =
-                    options.map { option ->
-                        WorkspaceMenuItem(
-                            option.label,
-                            selected = option.value == value,
-                            key = option.value,
-                        ) {
-                            select(option.value)
-                            expanded = false
-                        }
-                    },
-                close = { expanded = false },
-                showSelectedOnOpen = true,
-            )
         }
     }
 }

@@ -243,20 +243,20 @@
     <string name="elicitation_write_failed">Couldn’t submit your response. Try again.</string>
     <string name="elicitation_unconfirmed">Couldn’t confirm your response. Check status before trying again.</string>
     <string name="elicitation_date_time_format" translatable="false">YYYY-MM-DDTHH:MM:SSZ</string>
-    <string name="elicitation_required">This field is required</string>
-    <string name="elicitation_invalid_value">Enter a valid value</string>
-    <string name="elicitation_invalid_date">Must be a valid date</string>
-    <string name="elicitation_invalid_date_time">Must be a valid date and time</string>
-    <string name="elicitation_invalid_email">Must be a valid email address</string>
-    <string name="elicitation_invalid_integer">Must be a whole number</string>
-    <string name="elicitation_invalid_number">Must be a valid number</string>
-    <string name="elicitation_invalid_option">Select a valid option</string>
-    <string name="elicitation_invalid_url">Must be a valid URL</string>
-    <string name="elicitation_max_items">Select at most %1$s</string>
-    <string name="elicitation_max_length">Must be at most %1$s characters</string>
-    <string name="elicitation_max_number">Must be at most %1$s</string>
-    <string name="elicitation_min_items">Select at least %1$s</string>
-    <string name="elicitation_min_length">Must be at least %1$s characters</string>
-    <string name="elicitation_min_number">Must be at least %1$s</string>
-    <string name="elicitation_select_at_least_one">Select at least one option</string>
+    <string name="elicitation_required">This field is required.</string>
+    <string name="elicitation_invalid_value">Enter a valid value.</string>
+    <string name="elicitation_invalid_date">Must be a valid date.</string>
+    <string name="elicitation_invalid_date_time">Must be a valid date and time.</string>
+    <string name="elicitation_invalid_email">Must be a valid email address.</string>
+    <string name="elicitation_invalid_integer">Must be a whole number.</string>
+    <string name="elicitation_invalid_number">Must be a valid number.</string>
+    <string name="elicitation_invalid_option">Select a valid option.</string>
+    <string name="elicitation_invalid_url">Must be a valid URL.</string>
+    <string name="elicitation_max_items">Select at most %1$s.</string>
+    <string name="elicitation_max_length">Must be at most %1$s characters.</string>
+    <string name="elicitation_max_number">Must be at most %1$s.</string>
+    <string name="elicitation_min_items">Select at least %1$s.</string>
+    <string name="elicitation_min_length">Must be at least %1$s characters.</string>
+    <string name="elicitation_min_number">Must be at least %1$s.</string>
+    <string name="elicitation_select_at_least_one">Select at least one option.</string>
 </resources>
