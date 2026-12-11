@@ -18,7 +18,7 @@ use std::path::PathBuf;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::task::TaskTracker;
 
 mod background;
@@ -48,6 +48,7 @@ use background::BackgroundGcActivity;
 pub use entry::CacheEntryPaths;
 pub use gc_pressure::{HomeCacheReclaimOutcome, HomeCacheReclaimStatus};
 pub use inventory::{HomeCacheInventory, HomeCacheKeyUpdates};
+pub(crate) use lifecycle::HomeReclamationGuard;
 pub use lifecycle::{
     HomeImageLease, HomeImagePromotionContext, HomeImagePromotionIdentityFailure,
     HomeImagePromotionOutcome, cap_held_home_states,
@@ -204,10 +205,18 @@ struct HomeImageCacheInner {
     #[cfg(test)]
     publication_fault: AtomicUsize,
 }
-#[derive(Clone)]
 struct HomeCacheLockRegistration {
-    identity: Arc<()>,
+    identity: Arc<str>,
     owner: HomeCacheLockOwner,
+    reclaiming_count: usize,
+    reclamation_wait: Option<watch::Sender<ReclamationWaitState>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReclamationWaitState {
+    Reclaiming,
+    Stopped,
+    Released,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct TemporaryPathStats {

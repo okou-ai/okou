@@ -8,6 +8,39 @@ use tracing_subscriber::prelude::*;
 use tracing_test_support::CapturedEvents;
 
 #[tokio::test]
+async fn checkout_retries_when_the_observed_owner_unlocks_before_subscription() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = HomeImageCache::new(RunnerPaths::new(dir.path().join("runner")));
+    let key = cache.scoped_cache_key("vm0/default", "thread:entry-released", 1024 * 1024);
+    let path = cache.entry_lock_path(&key);
+    let flock = runner_host::lock::try_acquire(path.clone()).await.unwrap();
+    let entry = HomeEntryLock::new(
+        &cache,
+        &key,
+        flock,
+        HomeCacheLockOwner::Finalizing,
+        RunId::new_v4(),
+    );
+    let before = cache.local_entry_lock_observation(&key);
+    assert!(matches!(
+        runner_host::lock::try_acquire_or_busy(path).await.unwrap(),
+        TryLock::Busy
+    ));
+    drop(entry);
+    assert!(matches!(
+        cache
+            .acquire_prepare_lock_after_busy(
+                &key,
+                HomeImagePreparePolicy::TryCacheWaitForLocalReclamation,
+                before,
+            )
+            .await
+            .unwrap(),
+        PrepareLockOutcome::Acquired(_)
+    ));
+}
+
+#[tokio::test]
 async fn last_custody_release_precedes_reporting_even_after_owner_transitions() {
     let local = CapturedEvents::default();
     let _subscriber = tracing::subscriber::set_default(
