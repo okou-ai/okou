@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -24,6 +24,8 @@ use crate::pipe_host::{
 pub const REPLAY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 const ACK_THRESHOLD_BYTES: usize = 256 * 1024;
 const LINK_CAPACITY: usize = 64;
+/// Bounded wait for the relay's Close reply after the node closes the link.
+const CLOSE_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Deserialize)]
 struct RelayControl {
@@ -110,7 +112,7 @@ pub async fn run_relay_tunnel(
         Err(err) => return err,
     };
     let mut ws = tokio::select! {
-        () = cancel.cancelled() => return "access_revoked".to_string(),
+        () = cancel.cancelled() => return ctx.cancel_reason().to_string(),
         res = dial_relay(&dial_url, CONNECT_TIMEOUT) => match res {
             Ok(ws) => ws,
             Err(err) => return err,
@@ -124,7 +126,7 @@ pub async fn run_relay_tunnel(
             tx: to_link_tx,
             rx: from_link_rx,
         },
-        ctx,
+        ctx.clone(),
         session_cancel.clone(),
     ));
 
@@ -147,7 +149,7 @@ pub async fn run_relay_tunnel(
         }
         let mut reconnect = false;
         tokio::select! {
-            () = cancel.cancelled() => break "access_revoked".to_string(),
+            () = cancel.cancelled() => break ctx.cancel_reason().to_string(),
             finished = &mut session => {
                 break finished.unwrap_or_else(|_| "session failed".to_string());
             }
@@ -282,6 +284,12 @@ pub async fn run_relay_tunnel(
         ))
         .await;
     let _ = ws.close(None).await;
+    // Finish the close handshake. Dropping the socket with unread relay input
+    // (such as a heartbeat pong) resets TCP and can discard the close reason.
+    let _ = tokio::time::timeout(CLOSE_HANDSHAKE_TIMEOUT, async {
+        while let Some(Ok(_)) = ws.next().await {}
+    })
+    .await;
     reason
 }
 

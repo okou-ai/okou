@@ -160,11 +160,11 @@ async fn fail_handshake(link: &LinkIo, code: &str, message: &str) -> String {
     format!("handshake failed: {code}")
 }
 
-/// Runs one tunnel session until the link closes, access is revoked, or a
-/// GOAWAY drain completes. Returns the close reason.
+/// Runs one tunnel session until the link closes, access is revoked, the node
+/// shuts down, or a GOAWAY drain completes. Returns the close reason.
 pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationToken) -> String {
     let first = tokio::select! {
-        () = cancel.cancelled() => return "access_revoked".to_string(),
+        () = cancel.cancelled() => return ctx.cancel_reason().to_string(),
         res = tokio::time::timeout(HANDSHAKE_TIMEOUT, link.rx.recv()) => res,
     };
     let Ok(Some(first)) = first else {
@@ -240,7 +240,7 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
             }
         };
         tokio::select! {
-            () = cancel.cancelled() => break "access_revoked".to_string(),
+            () = cancel.cancelled() => break ctx.cancel_reason().to_string(),
             () = drain_deadline => break "going_away".to_string(),
             changed = goaway_rx.changed(), if draining.is_none() => {
                 if changed.is_err() {

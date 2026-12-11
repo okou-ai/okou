@@ -141,6 +141,15 @@ impl NodeContext {
         }
     }
 
+    /// Why a cancelled session token ended: node shutdown or Ably `accessRevoked`.
+    pub fn cancel_reason(&self) -> &'static str {
+        if self.shutdown.is_cancelled() {
+            "shutdown"
+        } else {
+            "access_revoked"
+        }
+    }
+
     /// Closes every tunnel session (Ably `accessRevoked`).
     pub fn revoke_all(&self) {
         if let Ok(mut token) = self.revoke.lock() {

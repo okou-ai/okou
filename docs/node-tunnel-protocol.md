@@ -191,6 +191,9 @@ stream ID it accepted. It rejects later OPENs with RST `going_away`, lets open
 streams finish, and closes the link once they end (or after 30 s). The client
 must open new streams on a new session.
 
+When the node shuts down (Desktop quits or the Gateway stops), it sends GOAWAY
+`shutdown` and closes the sessions that remain with reason `shutdown`.
+
 ## Tickets
 
 Tickets are compact JWS strings signed with Ed25519 by the API:

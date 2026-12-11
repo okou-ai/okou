@@ -583,6 +583,52 @@ async fn relay_link_resumes_and_replays_unacknowledged_frames_after_a_drop() {
 }
 
 #[tokio::test]
+async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
+    for (revoke, expected) in [(true, "access_revoked"), (false, "shutdown")] {
+        let node = start_node(true).await;
+        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay_port = relay.local_addr().unwrap().port();
+        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
+        let ctx = node.ctx.clone();
+        let tunnel = tokio::spawn(async move {
+            let cancel = ctx.session_token();
+            okou_gateway::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+        });
+        let mut ws = accept_relay(&relay).await;
+        ws.send(Message::Text(
+            json!({ "type": "paired" }).to_string().into(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(next_binary(&mut ws).await.frame_type, frame::RESUME);
+
+        if revoke {
+            node.ctx.revoke_all();
+        } else {
+            node.ctx.shutdown_token().cancel();
+        }
+        let close = loop {
+            let message = tokio::time::timeout(Duration::from_secs(5), ws.next())
+                .await
+                .expect("timed out waiting for the close message")
+                .unwrap()
+                .unwrap();
+            if let Message::Text(text) = message
+                && let Ok(value) = serde_json::from_str::<Value>(text.as_str())
+                && value["type"] == "close"
+            {
+                break value;
+            }
+        };
+        assert_eq!(close, json!({ "type": "close", "reason": expected }));
+        // Like the relay, answer the node's Close and then close the connection.
+        while let Some(Ok(_)) = ws.next().await {}
+        drop(ws);
+        assert_eq!(tunnel.await.unwrap(), expected);
+    }
+}
+
+#[tokio::test]
 async fn reauth_extends_the_ticket_for_the_same_subject() {
     let node = start_node(true).await;
     let mut client = Client::connect(node.port).await;
