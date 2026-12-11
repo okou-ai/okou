@@ -2,10 +2,9 @@ import { sql } from "drizzle-orm";
 import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
- * Canonical per-run output projection consumed by terminal callbacks.
- *
- * The physical table keeps its original name so this expansion remains
- * compatible with API versions that still write the chat-only projection.
+ * Retired per-run output projection. Current API code keeps the latest result
+ * on `active_agent_runs`; this declaration remains only so the physical table
+ * stays in place for draining and rollback API versions until it is dropped.
  */
 export const runOutputMaterializations = pgTable(
   "chat_output_materializations",

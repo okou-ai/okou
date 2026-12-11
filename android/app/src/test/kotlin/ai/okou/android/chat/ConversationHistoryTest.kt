@@ -126,6 +126,56 @@ internal abstract class ConversationHistoryTestFixture {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() {
     @Test
+    fun followupCacheEvictsTheLeastRecentlyUsedThread() = runTest {
+        val requests = mutableListOf<String>()
+        val service =
+            object : Service() {
+                override suspend fun suggestFollowup(
+                    threadId: String,
+                    userEventId: String,
+                ): ConversationFollowup {
+                    requests += threadId
+                    return ConversationFollowup("Review next steps", ConversationFollowupKind.Talk)
+                }
+            }
+        val lease = cache().open(identity) { true }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+            )
+        suspend fun show(index: Int) {
+            val id = java.util.UUID(0, index.toLong()).toString()
+            model.open(thread(id))
+            model.uiState.first { it.thread?.id == id && it.phase == HistoryPhase.Ready }
+            val visit = checkNotNull(model.beginVisit(id, model.uiState.value.generation))
+            visit.showFollowup("event")
+            visit.followup.first { it?.followup != null }
+            model.endVisit(visit)
+        }
+        try {
+            for (index in 1..16) show(index)
+            val first = requests.first()
+            val second = requests[1]
+            show(1)
+            show(17)
+            show(1)
+            show(2)
+            assertEquals(18, requests.size)
+            assertEquals(1, requests.count { it == first })
+            assertEquals(2, requests.count { it == second })
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun cachesOnlyWithinTheAuthorizedWorkspaceChatAndEventAndEvictsOnDenial() = runTest {
         val requests = mutableListOf<Pair<String, String>>()
         val service =

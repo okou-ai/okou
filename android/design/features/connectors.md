@@ -11,6 +11,9 @@ Returning to the hub preserves its query, scope, category, and scroll position.
 Restore keyboard focus to the originating row when available. Use the
 [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
+An open directory refreshes once when the app returns to the foreground.
+Account changes confirmed in a conversation or mail review invalidate the
+directory and chat picker, including when the authorization panel has closed.
 
 Use the shared workspace search field for service and account search, and host
 both scope (`All` / `Connected only`) and service category (`Any category` +

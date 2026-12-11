@@ -110,6 +110,7 @@ internal class ConnectorApiFixture(
     val memberApprovals = CopyOnWriteArrayList<String>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
+    val overviewRequests = AtomicInteger()
     @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
@@ -352,6 +353,7 @@ internal class ConnectorApiFixture(
                     if (url.encodedPath == "/api/connector-accounts/connections")
                         onAccountListReply?.invoke()
                     if (url.encodedPath == "/api/connector-account-access") {
+                        overviewRequests.incrementAndGet()
                         val gate = overviewReplyGate
                         overviewReplyStarted?.countDown()
                         gate?.await()

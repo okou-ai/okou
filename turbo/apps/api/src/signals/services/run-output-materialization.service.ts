@@ -23,7 +23,7 @@ import {
 import { recordFirstAssistantEventAcknowledgementMetric } from "./chat-first-assistant-event-metric.service";
 import { captureRunNativeSession$ } from "./run-native-session.service";
 import {
-  upsertRunOutputMaterialization$,
+  recordActiveRunLatestResult$,
   type RunOutputCandidate as OutputCandidate,
 } from "./run-output.service";
 import {
@@ -258,7 +258,7 @@ const materializeAdmittedRunOutputEvents$ = command(
       args,
       failures,
       { phase: "run_materialization", startedAt: materializationStartedAt },
-      set(upsertRunOutputMaterialization$, {
+      set(recordActiveRunLatestResult$, {
         runId: payload.runId,
         latestResult: args.latestResult,
       }),

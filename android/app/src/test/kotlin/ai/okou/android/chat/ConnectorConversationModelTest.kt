@@ -55,6 +55,48 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
     @Test
+    fun boundsSettledCardsWhileKeepingAnActiveAuthorizationAndUncertainApproval() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val request =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val recovered =
+                    (1..65).associate {
+                        "settled-$it" to ConnectorConversationModel.Entry(request, Phase.Applied)
+                    } +
+                        ("uncertain" to
+                            ConnectorConversationModel.Entry(request, Phase.ApplyFailed))
+                withModel(
+                    fixture.service,
+                    TestChatComposerService(),
+                    Clock.System,
+                    recoveredEntries = recovered,
+                ) { model ->
+                    assertEquals(
+                        64,
+                        model.state.value.entries.values.count { it.phase == Phase.Applied },
+                    )
+                    assertTrue("settled-1" !in model.state.value.entries)
+                    assertEquals(Phase.ApplyFailed, model.recoveryEntries()["uncertain"]?.phase)
+
+                    val id = "new-authorization"
+                    model.activate(id, request)
+                    val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                    model.openAuthorization(id, ready.entries.getValue(id).account)
+                    model.state.first { it.authorizing?.entryId == id }
+                    model.deactivate(id)
+                    assertEquals(Phase.Ready, model.state.value.entries[id]?.phase)
+                    model.closeAuthorization()
+                    assertTrue(id !in model.state.value.entries)
+                }
+            }
+        }
+
+    @Test
     fun memberApprovalReadsBackALostResponseWhenItsConnectorChanges() =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->

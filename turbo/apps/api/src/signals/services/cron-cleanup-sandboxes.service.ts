@@ -286,6 +286,7 @@ const cleanupSingleRun$ = command(
             modelRuntimeProvider: run.modelRuntimeProvider,
             selectedModel: run.selectedModel,
             lastEventSequence: run.lastEventSequence,
+            latestResult: null,
             autonomyBudget: run.autonomyBudget,
             completedAt: nowDate(),
           },

@@ -92,6 +92,12 @@ abstract class SessionModelTestFixture {
         override val artifacts = canonical.artifacts
         override var remoteDevices: RemoteDeviceActionService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
+        override var connectors: ai.okou.android.connectors.ConnectorService? = null
+        override var mailDrafts: ai.okou.android.chat.MailDraftService? = null
+
+        fun enableMailDrafts() {
+            mailDrafts = canonical.mailDrafts
+        }
 
         override suspend fun usagePackCredits() = canonical.usagePackCredits()
 

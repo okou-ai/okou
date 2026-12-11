@@ -110,6 +110,7 @@ function cancellationResult(
       modelRuntimeProvider: run.modelRuntimeProvider,
       selectedModel: run.selectedModel,
       lastEventSequence: run.lastEventSequence,
+      latestResult: null,
       autonomyBudget: run.autonomyBudget,
       completedAt: new Date(apiStartTime),
     },

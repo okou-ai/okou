@@ -1,17 +1,21 @@
-import { lte, sql } from "drizzle-orm";
-import { runOutputMaterializations } from "@okouai/db/schema/run-output-materialization";
+import { and, eq, lte, sql } from "drizzle-orm";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 
 import { writeDb$ } from "../external/db";
 import { command } from "ccstate";
-import { nowDate } from "../../lib/time";
 
 export interface RunOutputCandidate {
   readonly sequenceNumber: number;
   readonly content: string;
 }
 
-/** The admitted-output owner observes cancellation after recording this attempt. */
-export const upsertRunOutputMaterialization$ = command(
+/**
+ * Keep the newest `result` event on the active row; an equal or greater
+ * sequence replaces it. A Run whose row is already gone has finished its
+ * terminal callback, so its late result has no reader and is not stored.
+ * The admitted-output owner observes cancellation after recording this attempt.
+ */
+export const recordActiveRunLatestResult$ = command(
   async (
     { set },
     args: {
@@ -21,24 +25,21 @@ export const upsertRunOutputMaterialization$ = command(
   ): Promise<void> => {
     const { runId, latestResult } = args;
     if (latestResult !== null) {
-      const db = set(writeDb$);
-      const updatedAt = nowDate();
-      await db
-        .insert(runOutputMaterializations)
-        .values({
-          runId,
+      await set(writeDb$)
+        .update(activeAgentRuns)
+        .set({
           latestResultSequence: latestResult.sequenceNumber,
           latestResultText: latestResult.content,
-          updatedAt,
         })
-        .onConflictDoUpdate({
-          target: runOutputMaterializations.runId,
-          set: {
-            latestResultSequence: sql`case when ${lte(sql`coalesce(${runOutputMaterializations.latestResultSequence}, -1)`, latestResult.sequenceNumber)} then ${latestResult.sequenceNumber} else ${runOutputMaterializations.latestResultSequence} end`,
-            latestResultText: sql`case when ${lte(sql`coalesce(${runOutputMaterializations.latestResultSequence}, -1)`, latestResult.sequenceNumber)} then ${latestResult.content} else ${runOutputMaterializations.latestResultText} end`,
-            updatedAt,
-          },
-        });
+        .where(
+          and(
+            eq(activeAgentRuns.runId, runId),
+            lte(
+              sql`coalesce(${activeAgentRuns.latestResultSequence}, -1)`,
+              latestResult.sequenceNumber,
+            ),
+          ),
+        );
     }
   },
 );
