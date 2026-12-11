@@ -362,17 +362,26 @@ internal fun ImageViewerPage(
                 else description
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            val restoreFocus = unavailable || onFailureFocusRestored != null
-            var viewportFocused by remember(focus) { mutableStateOf(false) }
+            val restoreFailureFocus = onFailureFocusRestored != null
+            var entryFocusHandled by remember(focus) { mutableStateOf(false) }
+            var unavailableFocusHandled by remember(focus, unavailable) { mutableStateOf(false) }
+            val needsEntryFocus = focusOnEntry != null && !entryFocusHandled
+            val needsUnavailableFocus = unavailable && !unavailableFocusHandled
             if (
                 LocalDestinationInteractive.current &&
-                    !viewportFocused &&
-                    (focusOnEntry != null || restoreFocus)
+                    (needsEntryFocus || needsUnavailableFocus || restoreFailureFocus)
             ) {
-                LaunchedEffect(focus, restoreFocus) {
-                    if ((restoreFocus || focusOnEntry?.invoke() == true) && focus.requestFocus()) {
-                        viewportFocused = true
+                LaunchedEffect(focus, restoreFailureFocus, needsUnavailableFocus, needsEntryFocus) {
+                    val wantsEntryFocus = needsEntryFocus && focusOnEntry()
+                    if (
+                        (restoreFailureFocus || needsUnavailableFocus || wantsEntryFocus) &&
+                            focus.requestFocus()
+                    ) {
+                        entryFocusHandled = true
+                        if (unavailable) unavailableFocusHandled = true
                         onFailureFocusRestored?.invoke()
+                    } else if (needsEntryFocus && !wantsEntryFocus) {
+                        entryFocusHandled = true
                     }
                 }
             }

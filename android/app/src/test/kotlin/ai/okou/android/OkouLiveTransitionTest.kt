@@ -10,12 +10,21 @@ import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.MailDraftBatchDraftsItem
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemProvider
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreview
+import ai.okou.android.artifacts.ArtifactPreviewEntry
+import ai.okou.android.artifacts.ArtifactPreviewSequence
 import ai.okou.android.artifacts.ArtifactPreviewState
+import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.auth.WorkspaceIdentity
@@ -70,14 +79,19 @@ import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.foryou.ForYouState
+import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
 import ai.okou.android.state.rememberForYouCardPositions
 import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateUiState
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -111,6 +125,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -161,6 +176,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -1501,6 +1517,329 @@ internal class OkouLiveTransitionTest {
         } finally {
             viewModels.clear()
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun imageViewerPageRestoresFailureAndUnavailableFocusAfterEntryFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            var interactive by mutableStateOf(true)
+            var restorePending by mutableStateOf(false)
+            var unavailableLocal by mutableStateOf(false)
+            var restored = 0
+            val preview =
+                ArtifactPreviewState(
+                    id = "img-1",
+                    item = ArtifactItem("img-1", "Photo", ArtifactKind.Image, null),
+                    problem = ArtifactProblem.Temporary,
+                )
+            compose.setContent {
+                MaterialTheme {
+                    LiveTransitionContent(
+                        updateTransition(true, label = "Image viewer layer"),
+                        enterMillis = 0,
+                        enterDelayMillis = 0,
+                        exitMillis = 0,
+                        modifier = Modifier.size(360.dp, 640.dp),
+                        liveState = interactive,
+                        enabled = false,
+                    ) {
+                        Column(Modifier.fillMaxSize()) {
+                            Button(
+                                onClick = {},
+                                modifier = Modifier.testTag("sibling"),
+                            ) {
+                                Text("Sibling")
+                            }
+                            ImageViewerPage(
+                                preview = preview,
+                                model = null,
+                                description = "Photo",
+                                zoom = null,
+                                viewer = null,
+                                modifier = Modifier.size(360.dp, 400.dp),
+                                animationScale = 0f,
+                                unavailableLocal = unavailableLocal,
+                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
+                                focusForPaging = true,
+                                onViewportFocusRestored =
+                                    if (restorePending) {
+                                        {
+                                            restorePending = false
+                                            restored++
+                                        }
+                                    } else null,
+                            )
+                        }
+                    }
+                }
+            }
+
+            val unavailableLabel = compose.activity.getString(R.string.artifact_image_unavailable)
+            val sibling = compose.onNodeWithTag("sibling")
+            compose.onNodeWithContentDescription("Photo").assertIsFocused()
+
+            sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            sibling.assertIsFocused()
+            compose.onNodeWithContentDescription("Photo").assertIsNotFocused()
+
+            // Cancelling a transition must not re-run initial entry focus.
+            compose.runOnIdle { interactive = false }
+            compose.waitForIdle()
+            compose.runOnIdle { interactive = true }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Photo").assertIsNotFocused()
+
+            // Returning from source onto an already-mounted failed page must still restore focus.
+            compose.runOnIdle {
+                interactive = false
+                restorePending = true
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, restored) }
+
+            compose.runOnIdle { interactive = true }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(1, restored) }
+            compose.onNodeWithContentDescription("Photo").assertIsFocused()
+
+            // Becoming unavailable later moves focus once without re-stealing on later cycles.
+            sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            sibling.assertIsFocused()
+            compose.runOnIdle { unavailableLocal = true }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(unavailableLabel).assertIsFocused()
+
+            sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            sibling.assertIsFocused()
+            compose.runOnIdle { interactive = false }
+            compose.waitForIdle()
+            compose.runOnIdle { interactive = true }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(unavailableLabel).assertIsNotFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun documentSequenceStillRestoresMissingSourceFocusAfterEntryFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val viewModels = ViewModelStore()
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries =
+                            listOf(
+                                ArtifactPreviewEntry(
+                                    fixture.summary.id,
+                                    fixture.summary.title,
+                                    item =
+                                        ArtifactItem(
+                                            fixture.summary.id,
+                                            fixture.summary.title,
+                                            ArtifactKind.File,
+                                            null,
+                                        ),
+                                ),
+                                ArtifactPreviewEntry(
+                                    fixture.checklist.id,
+                                    fixture.checklist.title,
+                                    item =
+                                        ArtifactItem(
+                                            fixture.checklist.id,
+                                            fixture.checklist.title,
+                                            ArtifactKind.File,
+                                            null,
+                                        ),
+                                ),
+                            ),
+                        start = 0,
+                    )
+                val model = compose.runOnIdle {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            showArtifactVisit(visit)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = fixture.summary.id)
+                var interactive by mutableStateOf(true)
+                compose.setContent {
+                    OkouTheme(false) {
+                        val saveLauncher =
+                            rememberLauncherForActivityResult(
+                                ActivityResultContracts.StartActivityForResult(),
+                            ) {}
+                        LiveTransitionContent(
+                            updateTransition(true, label = "Document sequence layer"),
+                            enterMillis = 0,
+                            enterDelayMillis = 0,
+                            exitMillis = 0,
+                            modifier = Modifier.size(360.dp, 640.dp),
+                            liveState = interactive,
+                            enabled = false,
+                        ) {
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.back,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                                threads = emptyList(),
+                                onSource = {},
+                            )
+                        }
+                    }
+                }
+
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.state.value.preview(fixture.summary.id)?.info != null
+                }
+                compose.onNodeWithContentDescription(fixture.summary.title).assertIsFocused()
+
+                // Clearing focus while inactive must not re-trigger entry focus on return.
+                compose.runOnIdle { interactive = false }
+                compose.waitForIdle()
+                compose.runOnIdle { interactive = true }
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription(fixture.summary.title).assertIsNotFocused()
+
+                // Source return with a missing source still restores viewport focus and finishes.
+                compose.runOnIdle {
+                    interactive = false
+                    page.restoreSourceArtifactId = fixture.summary.id
+                }
+                compose.waitForIdle()
+                compose.runOnIdle { assertEquals(fixture.summary.id, page.restoreSourceArtifactId) }
+
+                compose.runOnIdle { interactive = true }
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription(fixture.summary.title).assertIsFocused()
+                compose.runOnIdle { assertNull(page.restoreSourceArtifactId) }
+            }
+        } finally {
+            viewModels.clear()
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun inactiveUnderlayDefersMailBatchActivationAndKeepsExitingCardMounted() {
+        val batchId = "33333333-3333-4333-8333-333333333333"
+        val reads = mutableListOf<String>()
+        val service =
+            object : MailDraftService {
+                override suspend fun get(id: String): MailDraft = error("Unexpected draft read")
+
+                override suspend fun getBatch(id: String): MailDraftBatch {
+                    reads += id
+                    return MailDraftBatch(
+                        title = "Launch batch",
+                        drafts =
+                            listOf(
+                                MailDraftBatchDraftsItem(
+                                    mailDraftId = "44444444-4444-4444-8444-444444444444",
+                                    provider = MailDraftBatchDraftsItemProvider.GMAIL,
+                                    status = MailDraftBatchDraftsItemStatus.DRAFT,
+                                ),
+                            ),
+                    )
+                }
+
+                override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun delete(id: String) = error("Unexpected delete")
+
+                override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+                    error("Unexpected part")
+
+                override suspend fun downloadPart(
+                    id: String,
+                    partId: String,
+                    file: File,
+                    maxBytes: Long,
+                ) = error("Unexpected download")
+            }
+        val viewModels = ViewModelStore()
+        try {
+            val mailModel =
+                MailDraftModel(service, { true }, { throw AssertionError(it) }).also {
+                    viewModels.put("mail", it)
+                }
+            mailModel.observeBatch()
+            val block =
+                ConversationActionBlock.Mail(
+                    originalUrl = "https://okou.ai/mail/batches/$batchId",
+                    review = MailReviewLink.Batch(batchId),
+                )
+            renderUnderlay {
+                CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                    MailReviewCard(
+                        block = block,
+                        focusKey = "mail-batch-$batchId",
+                        links = null,
+                        unavailable = {},
+                    )
+                }
+            }
+            compose.waitUntil(5_000) { mailModel.batchSwitch.value.enabled == true }
+
+            drag()
+            compose.runOnIdle { assertTrue("Underlay must not fetch mail batch", reads.isEmpty()) }
+            compose.runOnIdle { input.backCancelled() }
+            compose.runOnIdle { assertTrue(reads.isEmpty()) }
+
+            drag()
+            compose.runOnIdle { assertTrue(reads.isEmpty()) }
+            compose.runOnIdle { input.backCompleted() }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Launch batch")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnIdle { assertEquals(listOf(batchId), reads) }
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnIdle { showingDetail = true }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(80)
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    assertNotNull(
+                        "Exiting batch card should keep cached batch until disposed",
+                        mailModel.batches.value[batchId]?.batch,
+                    )
+                }
+
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+                compose.runOnIdle { assertNull(mailModel.batches.value[batchId]) }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        } finally {
+            viewModels.clear()
         }
     }
 

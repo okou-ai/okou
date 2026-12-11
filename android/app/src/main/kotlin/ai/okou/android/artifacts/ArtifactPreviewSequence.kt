@@ -427,22 +427,41 @@ internal fun ArtifactPreviewSequence(
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
                                     val focusOnEntry = remember { !restoreSourceFocus }
-                                    var viewportFocused by
+                                    var entryFocusHandled by
                                         remember(viewportFocus) {
                                             mutableStateOf(false)
                                         }
+                                    val needsEntryFocus = focusOnEntry && !entryFocusHandled
+                                    val focusForUnavailable =
+                                        source == null && preview?.problem.isImageUnavailable
+                                    var unavailableFocusHandled by
+                                        remember(viewportFocus, focusForUnavailable) {
+                                            mutableStateOf(false)
+                                        }
+                                    val needsUnavailableFocus =
+                                        focusForUnavailable && !unavailableFocusHandled
                                     val focusForMissingSource =
                                         source == null &&
+                                            restoreSourceFocus &&
                                             (preview?.problem.isImageUnavailable ||
-                                                (restoreSourceFocus && preview?.info != null))
+                                                preview?.info != null)
                                     if (
                                         interactive &&
-                                            !viewportFocused &&
-                                            (focusOnEntry || focusForMissingSource)
+                                            (needsEntryFocus ||
+                                                needsUnavailableFocus ||
+                                                focusForMissingSource)
                                     ) {
-                                        LaunchedEffect(viewportFocus, focusForMissingSource) {
+                                        LaunchedEffect(
+                                            viewportFocus,
+                                            needsEntryFocus,
+                                            needsUnavailableFocus,
+                                            focusForMissingSource,
+                                        ) {
                                             if (viewportFocus.requestFocus()) {
-                                                viewportFocused = true
+                                                entryFocusHandled = true
+                                                if (focusForUnavailable) {
+                                                    unavailableFocusHandled = true
+                                                }
                                                 if (focusForMissingSource) finishSourceReturn()
                                             }
                                         }
