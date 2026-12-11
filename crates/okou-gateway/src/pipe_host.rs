@@ -1445,3 +1445,4 @@ mod tests {
         assert_eq!(req.thread_title.as_deref(), Some("Build logs"));
     }
 }
+// Temporary comment for the gateway-only CI verification.
