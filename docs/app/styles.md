@@ -1277,6 +1277,13 @@ cannot start the transition with an old duration. Both directions respect
 reduced motion. `data-slot="sidebar-thread-title"` identifies the sidebar clipping
 box for page tests; resource titles use `data-slot="hover-scroll-title"`.
 
+WebKit renders that title static and truncated with an ellipsis instead.
+[WebKit bug 325845](https://bugs.webkit.org/show_bug.cgi?id=325845) leaks every
+computed `calc()` that still mixes a percentage with a length, once per style
+resolution, and the reveal resolves five of them per title on every frame of
+its transition. `titleRevealSupported$` owns the engine check and records when
+to remove it.
+
 ### Illustration strokes
 
 `--border-width-illustration` (1px) and `--border-width-illustration-marker`

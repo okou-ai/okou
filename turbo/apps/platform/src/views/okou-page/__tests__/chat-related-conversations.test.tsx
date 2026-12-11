@@ -50,6 +50,12 @@ import { openResources } from "./chat-resources-test-helpers.ts";
 
 const context = testContext();
 
+// Titles reveal on hover everywhere but WebKit, which truncates them instead.
+const CHROMIUM =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+const SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15";
+
 const date = (day: number) => {
   return new Date(Date.UTC(2026, 9, day)).toISOString();
 };
@@ -499,7 +505,7 @@ test("chat-relations-020 collapsing the chat list closes its expanded message hi
   });
   expect(within(section).queryByText("Shipment arrived")).toBeNull();
 });
-async function revealClippedTitle(link: HTMLAnchorElement, label: string) {
+function applyTitleStyles() {
   const sheet = document.createElement("style");
   sheet.textContent = styleText;
   document.head.append(sheet);
@@ -512,6 +518,9 @@ async function revealClippedTitle(link: HTMLAnchorElement, label: string) {
       once: true,
     },
   );
+}
+async function revealClippedTitle(link: HTMLAnchorElement, label: string) {
+  applyTitleStyles();
   const text = within(link).getByText(label),
     clip = text.parentElement!;
   vi.spyOn(text, "getBoundingClientRect").mockReturnValue(
@@ -540,6 +549,7 @@ async function revealClippedTitle(link: HTMLAnchorElement, label: string) {
   expect(progress()).toBe("0");
 }
 test("chat-relations-005 the resource list distinguishes created and running peers and reveals a clipped title", async () => {
+  context.mocks.browser.userAgent(CHROMIUM);
   const reviewed = child("Delivery manifests awaiting customs clearance"),
     second = child("Warehouse balance"),
     peer = { ...contact("Transfer ledger"), status: "running" as const },
@@ -572,6 +582,7 @@ test("chat-relations-005 the resource list distinguishes created and running pee
   );
 });
 test("chat-relations-007 the only origin row links its parent run and reveals the clipped parent title", async () => {
+  context.mocks.browser.userAgent(CHROMIUM);
   const label = "Review of the international freight schedule",
     parent = contact(label),
     source = origin(parent);
@@ -590,6 +601,18 @@ test("chat-relations-007 the only origin row links its parent run and reveals th
   expect(row.getByText("From")).toBeVisible();
   expect(within(panel).queryByRole("region", { name: "From" })).toBeNull();
   await revealClippedTitle(link, label);
+});
+test("chat-relations-021 WebKit truncates the clipped parent title of an origin row", async () => {
+  context.mocks.browser.userAgent(SAFARI);
+  const label = "Review of the international freight schedule";
+  install({}, origin(contact(label)));
+  await openChat();
+  const section = await chats(await openPanel());
+  applyTitleStyles();
+  const style = getComputedStyle(within(section).getByText(label));
+  expect(style.textOverflow).toBe("ellipsis");
+  expect(style.overflow).toBe("hidden");
+  expect(style.whiteSpace).toBe("nowrap");
 });
 
 test("chat-navigation-position-restoration-007 Following a child’s resource origin places the parent run at the top of its conversation", async () => {
