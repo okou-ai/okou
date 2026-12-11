@@ -1084,10 +1084,13 @@ and omits the hidden URLs of promoted mail cards.
 Use the [conversation resource card](#conversation-resource-cards) with a
 mail symbol or provider mark and the draft subject or batch title. Show
 recipients and status for a single draft, or the email count and sent progress
-for a batch. Use the shared static skeleton for unknown details after the
-first-read delay. Keep known information during a refresh. A deleted or
-unavailable single card stays visible without an open action or trailing
-chevron. Summarize To recipients, or Cc and Bcc when To is empty.
+for a batch. Show `Queued` when all batch members are queued and a localized
+queued count when only some are queued. Use `OnSurfaceVariant` for the
+progress and allow the labels to wrap. Use the shared static skeleton for
+unknown details after the first-read delay. Keep known information during a
+refresh. A deleted or unavailable single card stays visible without an open
+action or trailing chevron. Summarize To recipients, or Cc and Bcc when To
+is empty.
 
 Show `Bounced` when delivery failed for at least one recipient of a sent
 email. Use the existing status text with the Material 3 `Error` color for
@@ -1100,12 +1103,12 @@ opened from a bounced batch row, show `Bounced` while the email details load.
 Keep sent email details read-only and offer the provider link when available.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
-A batch lists the unique drafts in stored order, with a sent count and
-individual statuses. Open and act on one draft at a time. Multi-select and
-bulk sending remain deferred while batch sending is in beta. Load draft
-details for the current page of up to 20 rows. Show Previous and Next
-controls for a multi-page batch. Keep unavailable batch members in their
-original positions as readable rows.
+A batch lists the unique drafts in stored order, with sent progress, the same
+queued summary as the card, and individual statuses. Open and act on one
+draft at a time. Multi-select and bulk sending remain deferred while batch
+sending is in beta. Load draft details for the current page of up to 20 rows.
+Show Previous and Next controls for a multi-page batch. Keep unavailable batch
+members in their original positions as readable rows.
 
 Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
 element spacing for two-line batch and attachment rows. Use `bodyLarge`
@@ -1129,7 +1132,11 @@ Show the provider, From, recipients, subject, body and available attachments.
 Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
 for draft metadata.
 Render selectable text natively with visible links, list markers, quotes and
-heading sizes. Render links containing embedded credentials as plain text.
+heading sizes. Preserve numbering in ordered lists and use visual separators
+between table cells and line breaks between rows. Open HTTP(S) links in the
+browser, `mailto:` links in the system email app and `tel:` links in the system
+dialer. Render links containing embedded credentials and links with other
+schemes as plain text. Show launch failures in the review panel Snackbar.
 Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
@@ -1139,8 +1146,10 @@ when applicable. Use the same media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
 Use `Sent email` and email-specific details copy for a sent message.
-When Gmail replaces the draft's message, reload inline images and open
-attachment previews even if the displayed file names and sizes still match.
+Reuse cached Outlook inline images on reopening the same draft while the
+same parts remain available. When Gmail replaces the draft's message, reload
+inline images and open attachment previews even if the displayed file names
+and sizes still match.
 Closing an attachment preview stops its download. Closing review stops its
 pending inline image loads.
 Reconnect the affected account when the server reports that access is missing.
@@ -1160,8 +1169,10 @@ Keep both write controls unavailable while a write is in progress or its
 outcome is unknown. Show `Queued` on a single-draft card, batch row and
 draft detail for a server-queued send. Show `Sending…` once sending is in
 progress. If an updated batch shows a queued or sending draft, keep that
-status and lock writes while refreshing older draft details. Queued details
-say `Queued to send shortly. Status updates automatically once sent.`
+status and lock writes while refreshing older draft details. A canonical
+draft read that confirms `Queued` clears an unconfirmed send. Queued details
+say `Queued to send shortly. Status updates automatically once sent.` If the
+draft later returns to `Draft`, restore eligible write actions.
 Show `Sending…` or `Deleting…` from the start of the corresponding write
 preflight until its result or unconfirmed state is available.
 For queued or sending drafts and unconfirmed send or delete results,
@@ -1169,19 +1180,34 @@ keep the panel open and offer `Check status` for
 the original draft. Show sent or deleted state when the canonical result
 establishes it. Present inline status and error notices in `bodyMedium`
 and announce changes politely. Use `OnSurfaceVariant` for pending and
-unconfirmed outcomes, and `Error` for confirmed failures.
+unconfirmed outcomes, temporary read failures, throttling and temporary send
+rejection. Use `Error` for confirmed write failures that need attention.
 After Outlook acknowledges a delete, check the original draft before showing
 it as deleted. If Outlook requires reconnection, retain the draft and offer
 to reconnect its account.
 
-When the mail provider limits requests, retain the reviewed draft and tell
-the user to try again later. Wait for an eligible action or a fresh
-invalidation before requesting the draft again. Show one failure message
-when a read fails. Resume reads on review entry, foreground return, or a
+When the mail provider limits requests or confirms that a send was
+temporarily rejected, retain the reviewed draft and tell the user to try
+again later. Wait for an eligible action or a fresh invalidation before
+requesting the draft again. Show one failure message when a read fails.
+Resume reads on review entry, foreground return, or a
 matching realtime change, following the [shared read rules](../shared/state-and-feedback.md#automatic-retries).
 
-**Bounce acceptance scenarios**
+**Mail review acceptance scenarios**
 
+- Lose the send response after Gmail queues the draft. Once the draft read
+  returns `Queued`, verify the queued detail and `Check status`. If a later
+  read returns `Draft`, verify that Send and Delete are available again.
+- Open a batch that contains queued and sent members. Verify the localized
+  queued count and sent progress on the card and panel, then verify the
+  queued count disappears when the last queued member leaves the queue.
+  Verify the `Queued` summary when all members are queued.
+- Verify that temporary batch capability, batch details, and draft read
+  failures use `OnSurfaceVariant`. Return a provider rate limit or a confirmed
+  temporary send rejection. Verify that the panel preserves the reviewed
+  draft, explains the temporary outcome in `OnSurfaceVariant`, and waits
+  for fresh demand before reading again. Verify a write rejection that needs
+  attention still uses `Error`.
 - A sent Gmail or Outlook email receives a delivery failure while its card and
   detail panel are open. The status changes from `Sent` to `Bounced` after the
   realtime update. The provider link remains available where supported.
@@ -1578,8 +1604,10 @@ again. Keep the original follow-up text when retrying the same input.
   image and a remote image. Verify that only body content is shown, text can
   be copied, only the CID part loads, and provider handoff uses the correct
   account or message. Repeat with a failed replacement part read.
-  Include a link containing credentials and verify its label stays readable
-  without a browser action.
+  Verify that email and phone links open the corresponding system app and
+  unsafe links remain plain text. Verify row and cell separation in a table
+  and numbering in an ordered list. Reopen an Outlook draft and verify its
+  cached CID image can be displayed without downloading the same part again.
 - Hold the batch capability read, then resolve it as enabled and disabled
   in separate visits. Verify the pending skeleton, inline routing, and Find
   results. Return from a pause without stopping and verify mounted mail

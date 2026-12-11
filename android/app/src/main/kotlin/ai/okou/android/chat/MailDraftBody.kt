@@ -55,16 +55,19 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
+import java.net.URI
+import java.net.URISyntaxException
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.Buffer
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
 
 private const val MaxInlineMailPartBytes = 25L * 1024 * 1024
 private const val MailInlineImageAnnotation = "mail-inline-image"
@@ -111,9 +114,9 @@ internal fun nativeMailBody(
     val document = Jsoup.parse(html)
     document.select(NonBodyElements).remove()
     document.outputSettings().prettyPrint(false)
+    val body = document.body().apply { preserveMailHtmlStructure() }
     val parsed =
-        document
-            .body()
+        body
             .html()
             .parseAsHtml(
                 flags = HtmlCompat.FROM_HTML_MODE_COMPACT,
@@ -166,10 +169,10 @@ internal fun nativeMailBody(
             val to = parsed.getSpanEnd(span)
             if (style != null) addStyle(style, from, to)
             if (span is URLSpan) {
-                span.url.mailBodyHttpUrl()?.let { url ->
+                span.url.safeMailBodyLink()?.let { url ->
                     addLink(
                         LinkAnnotation.Url(
-                            url.toString(),
+                            url,
                             TextLinkStyles(
                                 style = SpanStyle(textDecoration = TextDecoration.Underline),
                             ),
@@ -213,15 +216,92 @@ internal fun nativeMailBody(
 
 private fun String.mailContentId() = trim().lowercase().removePrefix("cid:").trim('<', '>')
 
-private fun String.mailBodyHttpUrl(): HttpUrl? =
-    toHttpUrlOrNull()?.takeIf { it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() }
+private fun Element.preserveMailHtmlStructure() {
+    // HtmlCompat discards table boundaries and doesn't lay out ordered lists.
+    for (row in select("tr")) {
+        row.tagName("div")
+        val cells = row.children().filter { it.normalName() == "td" || it.normalName() == "th" }
+        for ((index, cell) in cells.withIndex()) {
+            cell.tagName("span")
+            // Email clients often wrap each cell in a paragraph even for a single line.
+            val paragraph = cell.children().singleOrNull()
+            if (paragraph?.isMailBodyParagraph() == true && cell.ownText().isBlank()) {
+                paragraph.unwrap()
+            }
+            if (index > 0) cell.before(TextNode(" | "))
+        }
+    }
+    select("table, thead, tbody, tfoot, caption").forEach { it.tagName("div") }
+
+    for (list in select("ol")) {
+        list.tagName("div")
+        val items = list.children().filter { it.normalName() == "li" }
+        val reversed = list.hasAttr("reversed")
+        val step = if (reversed) -1 else 1
+        var number =
+            list.attr("start").trim().toIntOrNull()?.toLong()
+                ?: if (reversed) items.size.toLong() else 1L
+        for (item in items) {
+            item.tagName("div")
+            number = item.attr("value").trim().toIntOrNull()?.toLong() ?: number
+            // Put the number inside a leading paragraph so it stays on the item's first line.
+            var content = item
+            while (true) {
+                val first =
+                    content.childNodes().firstOrNull {
+                        it is Element || it is TextNode && !it.isBlank
+                    }
+                if (first !is Element || !first.isMailBodyParagraph()) break
+                content = first
+            }
+            content.prependChild(TextNode("$number. "))
+            number += step
+        }
+    }
+}
+
+private fun Element.isMailBodyParagraph() = normalName() == "p" || normalName() == "div"
+
+private val mailBodyPhoneNumber = Regex("""\+?[0-9().-]+""")
+private val mailBodyPhoneParameter = Regex("[A-Za-z0-9-]+=[A-Za-z0-9.+()-]+")
+
+private fun String.safeMailBodyLink(): String? =
+    when {
+        startsWith("mailto:", ignoreCase = true) ->
+            (conversationLink(this) as? ConversationLink.Mail)?.uri
+        startsWith("tel:", ignoreCase = true) -> safeMailBodyPhoneLink()
+        else ->
+            toHttpUrlOrNull()
+                ?.takeIf { it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() }
+                ?.toString()
+    }
+
+private fun String.safeMailBodyPhoneLink(): String? {
+    val uri =
+        try {
+            URI(this)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+    if (!uri.isOpaque || uri.rawFragment != null) return null
+    val parts = uri.schemeSpecificPart.split(';')
+    val number = parts.first()
+    if (
+        !mailBodyPhoneNumber.matches(number) ||
+            number.none { it in '0'..'9' } ||
+            parts.drop(1).any { !mailBodyPhoneParameter.matches(it) }
+    ) {
+        return null
+    }
+    return "tel:" + uri.rawSchemeSpecificPart
+}
 
 @Composable
 internal fun MailDraftBody(
     model: MailDraftModel,
     id: String,
     draft: MailDraft,
-    openLink: (HttpUrl) -> Unit,
+    openLink: (String) -> Unit,
 ) =
     key(model, id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
         val body by
@@ -240,7 +320,7 @@ internal fun MailDraftBody(
         val uriHandler = remember {
             object : UriHandler {
                 override fun openUri(uri: String) {
-                    uri.mailBodyHttpUrl()?.let(launchLink)
+                    uri.safeMailBodyLink()?.let(launchLink)
                 }
             }
         }
@@ -249,10 +329,15 @@ internal fun MailDraftBody(
                 body.text.getStringAnnotations(MailInlineImageAnnotation, 0, body.text.length)
             }
         val revision =
-            if (parts.isEmpty()) ""
-            else
-                draft.gmailMessageId?.takeIf { it.isNotBlank() }
-                    ?: remember { UUID.randomUUID().toString() }
+            when {
+                parts.isEmpty() -> ""
+                // Outlook part IDs are attachment IDs within the draft. Gmail MIME IDs
+                // are positional and need a message revision to distinguish replacements.
+                draft.provider == MailDraftProvider.OUTLOOK -> "outlook"
+                else ->
+                    draft.gmailMessageId?.takeIf { it.isNotBlank() }
+                        ?: remember { UUID.randomUUID().toString() }
+            }
         CompositionLocalProvider(LocalUriHandler provides uriHandler) {
             SelectionContainer {
                 Column {
