@@ -13,7 +13,7 @@ public enum RemoteDeviceAccessOption: String, CaseIterable, Equatable, Hashable,
     case .hours2: return "2h"
     case .hours24: return "24h"
     case .always: return "Always"
-    case .off: return "Turn off"
+    case .off: return "Ask next time"
     }
   }
 
@@ -24,7 +24,7 @@ public enum RemoteDeviceAccessOption: String, CaseIterable, Equatable, Hashable,
     case .hours2: return "\(prefix) 2h"
     case .hours24: return "\(prefix) 24h"
     case .always: return "Allow always"
-    case .off: return "Turn off access"
+    case .off: return "Ask next time"
     }
   }
 

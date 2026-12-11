@@ -47,7 +47,9 @@ Use the actual packaged app for these cases:
 - Closing the window retains the menu-bar host; reopening restores the window.
 - Stop, workspace changes, sign-out, quit, and updates drain work and report
   completion with the current Clerk session before retiring authority.
-- Developer Tools and command diagnostics remain gated by the server switch.
+- The menu bar shows connection and access state with navigation only; Settings
+  holds Keep awake, connection, permissions, account, and update actions.
+- Error details remain reachable from the Status error banner.
 
 For distribution changes, test signed ZIP and mounted DMG startup, validate
 Developer ID and notarization, and exercise the actual old Squirrel replacement

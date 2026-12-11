@@ -236,14 +236,14 @@ final class AgentDesktopActivityTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: dir) }
 
     let prefs = try Preferences(directory: dir)
-    XCTAssertTrue(prefs.bool("floatingPreviewEnabled", default: true))
+    XCTAssertTrue(prefs.bool("exampleFlag", default: true))
     XCTAssertNil(prefs.number("floatingPreviewWidth"))
 
-    try prefs.set("floatingPreviewEnabled", .bool(false))
+    try prefs.set("exampleFlag", .bool(false))
     try prefs.set("floatingPreviewWidth", .number(412))
 
     let reloaded = try Preferences(directory: dir)
-    XCTAssertFalse(reloaded.bool("floatingPreviewEnabled", default: true))
+    XCTAssertFalse(reloaded.bool("exampleFlag", default: true))
     XCTAssertEqual(reloaded.number("floatingPreviewWidth"), 412)
   }
 }

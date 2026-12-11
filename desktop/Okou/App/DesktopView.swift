@@ -47,13 +47,14 @@ struct DesktopView: View {
               .background(Color(red: 1, green: 0.996, blue: 0.992))
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.ready && model.windowMode == .settings {
+          settingsView
         } else {
           GeometryReader { geometry in
             ScrollView {
               VStack(spacing: 16) {
                 if model.ready {
-                  hero.frame(
-                    height: model.developerToolsEnabled ? 460 : max(460, geometry.size.height - 20))
+                  hero.frame(height: max(460, geometry.size.height - 20))
                 } else {
                   accountCard
                   permissionCard
@@ -69,15 +70,11 @@ struct DesktopView: View {
                       Color(red: 1, green: 0.984, blue: 0.922),
                       in: RoundedRectangle(cornerRadius: 7))
                 }
-                if model.developerToolsAvailable && model.developerToolsEnabled {
-                  shellPanel
-                  runtimePanel
-                }
               }
               .padding(.horizontal, 20).padding(.top, 20)
               .padding(.bottom, model.ready ? 0 : 20)
               .frame(
-                minHeight: model.ready && !model.developerToolsEnabled ? geometry.size.height : 0,
+                minHeight: model.ready ? geometry.size.height : 0,
                 alignment: .top)
             }
           }
@@ -190,17 +187,6 @@ struct DesktopView: View {
       permissionRow(
         title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
         granted: model.permissions["screenRecording"].bool == true, screen: true)
-      HStack {
-        Toggle(isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })) {
-          VStack(alignment: .leading, spacing: 3) {
-            Text("Keep this Mac awake").fontWeight(.semibold)
-            Text("Prevent display sleep while Okou is running.").font(.system(size: 12))
-              .foregroundStyle(muted)
-          }
-        }.toggleStyle(.checkbox)
-        Spacer()
-        Text(model.keepAwake ? "Active" : "Off").font(.system(size: 12)).foregroundStyle(muted)
-      }.permissionRow()
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
       .disabled(!model.signedIn || model.organization == nil || model.busy).opacity(
         model.signedIn && model.organization != nil ? 1 : 0.65)
@@ -300,7 +286,7 @@ struct DesktopView: View {
         Spacer()
         if phase.isOpen {
           AccessActionChip(
-            label: "Turn off",
+            label: RemoteDeviceAccessOption.off.shortLabel,
             style: .ghost,
             disabled: model.accessUpdating
           ) {
@@ -355,17 +341,6 @@ struct DesktopView: View {
       Text(model.email + (model.organization.map { " · " + $0 } ?? "")).font(.system(size: 12))
         .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686)).lineLimit(1)
       Spacer()
-      Menu {
-        if model.online {
-          Button("Stop", role: .destructive) { model.goOffline() }
-          Divider()
-        }
-        Button("Switch workspace") { model.switchWorkspace() }
-        Button("Sign out", role: .destructive) { model.signOut() }
-      } label: {
-        Image(systemName: "ellipsis").frame(width: 26, height: 26)
-      }
-      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.busy)
     }.frame(height: 52).overlay(alignment: .top) {
       Rectangle().fill(foreground.opacity(0.08)).frame(height: 1 / displayScale)
     }
@@ -1260,52 +1235,70 @@ struct DesktopView: View {
       if copiedLogId == entryId { copiedLogId = nil }
     }
   }
-  private var shellPanel: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label("Shell", systemImage: "terminal").fontWeight(.semibold)
-      Text(
-        "Okou can run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and stay open until closed."
-      )
-      .font(.system(size: 13)).foregroundStyle(muted)
-      HStack {
-        Text("\(model.shellSessionCount) active sessions")
-        Spacer()
-        Button("Stop all sessions", role: .destructive) { model.stopShellSessions() }
-          .disabled(model.busy || !model.shellEnabled)
-      }.font(.system(size: 12))
-    }.padding(16).background(.white, in: RoundedRectangle(cornerRadius: 10))
-  }
-  private var runtimePanel: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Label("Runtime", systemImage: "desktopcomputer").fontWeight(.semibold)
-      HStack {
-        runtimeCell("Status", model.statusLabel)
-        runtimeCell("Host ID", model.runtime.hostId ?? "Not registered")
-        runtimeCell(
-          model.runtime.usesPresence ? "Last server contact" : "Last heartbeat",
-          model.runtime.lastHeartbeat?.formatted(date: .omitted, time: .standard) ?? "Never")
-        runtimeCell(
-          "Last command",
-          model.logEntries.first?.startedAt.formatted(date: .omitted, time: .standard) ?? "Never")
+  private var settingsView: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 8) {
+        settingsSection("General")
+        HStack {
+          Toggle(isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })) {
+            VStack(alignment: .leading, spacing: 3) {
+              Text("Keep this Mac awake").fontWeight(.semibold)
+              Text("Prevent display sleep while Okou is running.").font(.system(size: 12))
+                .foregroundStyle(muted)
+            }
+          }.toggleStyle(.checkbox)
+          Spacer()
+          Text(model.keepAwake ? "Active" : "Off").font(.system(size: 12)).foregroundStyle(muted)
+        }.permissionRow()
+        HStack {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(model.statusLabel).fontWeight(.semibold)
+            Text(model.deviceName).font(.system(size: 12)).foregroundStyle(muted)
+          }
+          Spacer()
+          if model.online {
+            Button("Go offline") { model.goOffline() }.disabled(model.busy)
+          } else {
+            Button("Go online") { model.goOnline() }
+              .disabled(model.busy || model.runtime.status == "disabled")
+          }
+        }.permissionRow()
+        settingsSection("Permissions")
+        permissionRow(
+          title: "Accessibility", subtitle: "Read and interact with app controls.",
+          granted: model.permissions["accessibility"].bool == true, screen: false)
+        permissionRow(
+          title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
+          granted: model.permissions["screenRecording"].bool == true, screen: true)
+        settingsSection("Account")
+        HStack {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(model.email).fontWeight(.semibold)
+            Text(model.organization ?? "").font(.system(size: 12)).foregroundStyle(muted)
+          }
+          Spacer()
+          Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
+          Button("Sign out", role: .destructive) { model.signOut() }.disabled(model.busy)
+        }.permissionRow()
+        settingsSection("About")
+        HStack {
+          VStack(alignment: .leading, spacing: 3) {
+            Text("Version").fontWeight(.semibold)
+            Text(model.version).font(.system(size: 12)).foregroundStyle(muted)
+          }
+          Spacer()
+          Button("Check for Updates...") { model.checkForUpdates?() }
+            .disabled(!model.canCheckForUpdates)
+        }.permissionRow()
       }
-      HStack {
-        Toggle(
-          "Keep this Mac awake",
-          isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })
-        ).toggleStyle(.checkbox)
-        Spacer()
-        Button("Refresh status") { Task { await model.refreshPermissions() } }
-        Button("Error details") { model.showDiagnostics = true }
-      }
-    }.padding(18).card()
-  }
-  private func runtimeCell(_ label: String, _ value: String) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(label).font(.system(size: 12)).foregroundStyle(muted)
-      Text(value).font(.system(size: 13, weight: .semibold)).lineLimit(1).textSelection(.enabled)
+      .frame(maxWidth: 560, alignment: .leading)
+      .padding(20)
+      .frame(maxWidth: .infinity)
     }
-    .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(
-      Color(red: 0.973, green: 0.980, blue: 0.988), in: RoundedRectangle(cornerRadius: 7))
+  }
+  private func settingsSection(_ title: String) -> some View {
+    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(muted)
+      .padding(.top, 8).padding(.leading, 2)
   }
   private var diagnostics: some View {
     VStack(alignment: .leading, spacing: 16) {
