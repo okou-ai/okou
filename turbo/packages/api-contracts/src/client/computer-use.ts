@@ -2,28 +2,11 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
-  computerUseAuditEventsContract as OriginalComputerUseAuditEventsContract,
   computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
-  computerUseCommandContract as OriginalComputerUseCommandContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
-  computerUseWriteCommandContract as OriginalComputerUseWriteCommandContract,
 } from "../contracts/computer-use";
 import type { ClientDescriptor } from "./types";
-
-export const computerUseAuditEventsContract: ClientDescriptor<
-  typeof OriginalComputerUseAuditEventsContract
-> = {
-  list: {
-    method: "GET",
-    path: "/api/computer-use/audit-events",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-    },
-  },
-};
 
 export const computerUseAuthorizationRequestsContract: ClientDescriptor<
   typeof OriginalComputerUseAuthorizationRequestsContract
@@ -64,44 +47,6 @@ export const computerUseAuthorizationRequestsContract: ClientDescriptor<
       404: true,
       410: true,
       503: true,
-    },
-  },
-};
-
-export const computerUseCommandContract: ClientDescriptor<
-  typeof OriginalComputerUseCommandContract
-> = {
-  create: {
-    method: "POST",
-    path: "/api/computer-use/commands",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  get: {
-    method: "GET",
-    path: "/api/computer-use/commands/:commandId",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  screenshotUrl: {
-    method: "GET",
-    path: "/api/computer-use/commands/:commandId/screenshot/url",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      404: true,
     },
   },
 };
@@ -153,18 +98,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
   heartbeat: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/heartbeat",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
-  wait: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/commands/wait",
     statuses: {
       200: true,
       401: true,
@@ -247,20 +180,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
-  complete: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/commands/:commandId/complete",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
   workspaces: {
     method: "GET",
     path: "/api/computer-use/hosts/:hostId/workspaces",
@@ -299,24 +218,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       404: true,
       409: true,
       429: true,
-      503: true,
-    },
-  },
-};
-
-export const computerUseWriteCommandContract: ClientDescriptor<
-  typeof OriginalComputerUseWriteCommandContract
-> = {
-  create: {
-    method: "POST",
-    path: "/api/computer-use/write-commands",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
       503: true,
     },
   },

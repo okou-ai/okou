@@ -6,5 +6,3 @@ pub mod pipe_host;
 pub(crate) mod remote_exec;
 pub mod runtime;
 pub mod service;
-pub mod shell;
-pub mod shell_pty;

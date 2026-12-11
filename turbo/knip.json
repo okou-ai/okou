@@ -10,7 +10,6 @@
     },
     "apps/cli": {
       "entry": [
-        "src/pipe-host.ts",
         "src/**/__tests__/**/*.{test,spec}.ts",
         "src/**/*.{test,spec}.ts"
       ],

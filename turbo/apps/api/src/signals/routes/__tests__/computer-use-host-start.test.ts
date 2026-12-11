@@ -27,7 +27,7 @@ describe("Computer Use host START", () => {
     const first = await api.startComputerUseHost(owner, {
       installationId,
       hostName: "Initial Desktop",
-      appVersion: "0.52.0",
+      appVersion: "1.6.0",
       osVersion: "macOS 14",
       supportedCapabilities: ["apps.list"],
       permissions: { accessibility: false, screenRecording: false },
@@ -42,7 +42,7 @@ describe("Computer Use host START", () => {
     const restarted = await api.startComputerUseHost(owner, {
       installationId,
       hostName: "Updated Desktop",
-      appVersion: "0.53.0",
+      appVersion: "1.6.1",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "app.state"],
       permissions: { accessibility: true, screenRecording: false },
@@ -73,7 +73,7 @@ describe("Computer Use host START", () => {
       id: first.hostId,
       hostName: "Updated Desktop",
       displayName: "Updated Desktop",
-      appVersion: "0.53.0",
+      appVersion: "1.6.1",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "app.state"],
       permissions: { accessibility: true, screenRecording: false },
@@ -88,7 +88,7 @@ describe("Computer Use host START", () => {
     const afterStop = await api.startComputerUseHost(owner, {
       installationId,
       hostName: "Resumed Desktop",
-      appVersion: "0.53.1",
+      appVersion: "1.6.2",
       osVersion: "macOS 15.1",
       supportedCapabilities: ["apps.list"],
       permissions: { accessibility: true, screenRecording: true },
@@ -162,7 +162,7 @@ describe("Computer Use host START", () => {
       const input = {
         installationId: randomUUID(),
         hostName: "  Release Desktop  ",
-        appVersion: "  0.53.1 ",
+        appVersion: "  1.6.2 ",
         osVersion: " macOS 15.1  ",
         supportedCapabilities: [" apps.list ", "apps.list", " app.state "],
         permissions: { accessibility: true, screenRecording: false },
@@ -180,7 +180,7 @@ describe("Computer Use host START", () => {
         expect.objectContaining({
           id: host.hostId,
           hostName: "Release Desktop",
-          appVersion: "0.53.1",
+          appVersion: "1.6.2",
           osVersion: "macOS 15.1",
           supportedCapabilities: ["apps.list", "app.state"],
           permissions: expect.objectContaining(input.permissions),

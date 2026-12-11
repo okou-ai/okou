@@ -40,7 +40,6 @@ private actor NotificationBoundary: CommandNotifications {
     if attachedOnStart { continuation?.yield(.ready) }
     return stream.stream
   }
-  func refresh() { continuation?.yield(.refresh) }
   func accessChanged() { continuation?.yield(.accessChanged) }
   func unavailable() { continuation?.yield(.unavailable("Notification connection unavailable", code: 80003)) }
   func reconnect() { continuation?.yield(.ready) }
@@ -66,36 +65,6 @@ private final class RequestCount: @unchecked Sendable {
     }
   }
   var value: Int { lock.withLock { count } }
-}
-
-private actor AsyncGate {
-  private var released = false
-  private var waiters: [CheckedContinuation<Void, Never>] = []
-
-  func wait() async {
-    if released { return }
-    await withCheckedContinuation { waiters.append($0) }
-  }
-
-  func release() {
-    released = true
-    let pending = waiters
-    waiters.removeAll()
-    for waiter in pending { waiter.resume() }
-  }
-}
-
-private func commandResponse(_ id: String) -> JSONValue {
-  let timestamp = ISO8601DateFormatter().string(from: Date())
-  return .object([
-    "status": .string("command"),
-    "command": .object([
-      "id": .string(id), "kind": .string("directories.list"), "status": .string("running"),
-      "hostId": .null, "hostName": .null, "payload": .object(["path": .string("~")]),
-      "timeoutMs": .number(30_000),
-      "createdAt": .string(timestamp), "claimedAt": .string(timestamp), "completedAt": .null,
-    ]),
-  ])
 }
 
 private func heartbeatResponse(pending: Bool) -> JSONValue {
@@ -211,30 +180,13 @@ private final class CompletionFlag: @unchecked Sendable {
   var value: Bool { lock.withLock { completed } }
 }
 
-private actor SessionTokens {
-  private var first = true
-  func next() -> String {
-    defer { first = false }
-    return first ? "clerk-session" : "refreshed-clerk-session"
-  }
-}
-
 private final class StateTransitions: @unchecked Sendable {
   private let lock = NSLock()
   private var seen: Set<String> = []
-  private var lastHeartbeat: Date?
   func notify(_ key: String, expectation: XCTestExpectation) {
     if lock.withLock({ seen.insert(key).inserted }) { expectation.fulfill() }
   }
   func hasSeen(_ key: String) -> Bool { lock.withLock { seen.contains(key) } }
-  func notifyHeartbeatWhileDraining(_ state: RuntimeState, expectation: XCTestExpectation) {
-    let advanced = lock.withLock {
-      let changed = state.lastHeartbeat != lastHeartbeat
-      lastHeartbeat = state.lastHeartbeat
-      return seen.contains("stopping") && state.busy && state.lastHeartbeat != nil && changed
-    }
-    if advanced { notify("heartbeat", expectation: expectation) }
-  }
 }
 
 final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
@@ -548,409 +500,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(try collector.events().count, 0)
   }
 
-  func testIdleHostWaitsForAnotherNotificationAndKeepsHeartbeatOperational() async throws {
-    let first = expectation(description: "Initial subscription checks the queue")
-    let unexpected = expectation(description: "Idle host must not poll")
-    unexpected.isInverted = true
-    let resumed = expectation(description: "Reconnect notification checks the queue")
-    let heartbeat = expectation(description: "Idle heartbeat remains operational")
-    let claims = RequestCount()
-    let beats = RequestCount()
-    let allowRefresh = CompletionFlag()
-    let notifications = NotificationBoundary()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        if claims.next() == 1 {
-          first.fulfill()
-        } else if allowRefresh.value {
-          resumed.fulfill()
-        } else {
-          unexpected.fulfill()
-        }
-        connection.reply(.object(["status": .string("idle")]))
-      } else if path.hasSuffix("/heartbeat") {
-        if beats.next() == 1 { heartbeat.fulfill() }
-        connection.reply(heartbeatResponse(pending: false))
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications)
-    await runtime.start()
-    await fulfillment(of: [first], timeout: 3)
-    await fulfillment(of: [unexpected], timeout: 5.2)
-    await fulfillment(of: [heartbeat], timeout: 1)
-    XCTAssertEqual(claims.value, 1)
-    allowRefresh.finish()
-    await notifications.refresh()
-    await fulfillment(of: [resumed], timeout: 1)
-    await runtime.stop()
-  }
-
-  func testOneNotificationDrainsMultipleCommandsAndCoalescesNotificationsDuringReporting()
-    async throws
-  {
-    let reporting = expectation(description: "First command waits for its completion response")
-    let secondReported = expectation(description: "Second queued command is reported")
-    let idle = expectation(description: "Queue is drained")
-    let firstReport = PendingResponse()
-    let claims = RequestCount()
-    let notifications = NotificationBoundary()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        switch claims.next() {
-        case 1: connection.reply(commandResponse("first"))
-        case 2: connection.reply(commandResponse("second"))
-        default:
-          connection.reply(.object(["status": .string("idle")]))
-          idle.fulfill()
-        }
-      } else if path.hasSuffix("/first/complete") {
-        firstReport.hold(connection)
-        reporting.fulfill()
-      } else if path.hasSuffix("/second/complete") {
-        connection.reply(.object([:]))
-        secondReported.fulfill()
-      } else if path.hasSuffix("/heartbeat") {
-        connection.reply(heartbeatResponse(pending: false))
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications)
-    await runtime.start()
-    await fulfillment(of: [reporting], timeout: 3)
-    for _ in 0..<20 { await notifications.refresh() }
-    XCTAssertEqual(claims.value, 1, "Notifications must not create a concurrent drain")
-    firstReport.reply(.object([:]))
-    await fulfillment(of: [secondReported, idle], timeout: 3, enforceOrder: true)
-    await runtime.stop()
-  }
-
-  func testNotificationDuringIdleResponseTriggersAnotherClaim() async throws {
-    let first = expectation(description: "First claim is pending")
-    let second = expectation(description: "Notification near idle is not lost")
-    let pending = PendingResponse()
-    let claims = RequestCount()
-    let notifications = NotificationBoundary()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        if claims.next() == 1 {
-          pending.hold(connection)
-          first.fulfill()
-        } else {
-          connection.reply(.object(["status": .string("idle")]))
-          second.fulfill()
-        }
-      } else if path.hasSuffix("/heartbeat") {
-        connection.reply(heartbeatResponse(pending: false))
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications)
-    await runtime.start()
-    await fulfillment(of: [first], timeout: 3)
-    await notifications.refresh()
-    pending.reply(.object(["status": .string("idle")]))
-    await fulfillment(of: [second], timeout: 1)
-    await runtime.stop()
-  }
-
-  func testHeartbeatRecoversPendingCommandsWithoutAnAttachedNotificationChannel() async throws {
-    let reported = expectation(description: "Heartbeat recovers the missed wakeup")
-    let claims = RequestCount()
-    let notifications = NotificationBoundary(attachedOnStart: false)
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse())
-      } else if path.hasSuffix("/heartbeat") {
-        XCTAssertEqual(claims.value, 0, "Startup must wait for attachment or a pending-work hint")
-        connection.reply(heartbeatResponse(pending: true))
-      } else if path.hasSuffix("/next") {
-        connection.reply(
-          claims.next() == 1 ? commandResponse("missed") : .object(["status": .string("idle")]))
-      } else if path.hasSuffix("/complete") {
-        connection.reply(.object([:]))
-        reported.fulfill()
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications)
-    await runtime.start()
-    await fulfillment(of: [reported], timeout: 4)
-    await runtime.stop()
-  }
-
-  func testFailedClaimRetriesWithoutAnotherNotification() async throws {
-    let retried = expectation(description: "Failed refresh retains its retry")
-    let claims = RequestCount()
-    let notifications = NotificationBoundary()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        if claims.next() == 1 {
-          connection.reply(.object([:]), status: 503)
-        } else {
-          connection.reply(.object(["status": .string("idle")]))
-          retried.fulfill()
-        }
-      } else if path.hasSuffix("/heartbeat") {
-        connection.reply(heartbeatResponse(pending: false))
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications)
-    await runtime.start()
-    await fulfillment(of: [retried], timeout: 4)
-    XCTAssertEqual(claims.value, 2)
-    await runtime.stop()
-  }
-
-  func testPresenceClaimRetryClearsRecoveryWhenQueueIsIdle() async {
-    await assertPresenceClaimRecovery(withCommand: false)
-  }
-
-  func testPresenceClaimRetryClearsRecoveryBeforeExecutingACommand() async {
-    await assertPresenceClaimRecovery(withCommand: true)
-  }
-
-  private func assertPresenceClaimRecovery(withCommand: Bool) async {
-    let online = expectation(description: "The initial presence state is synchronized")
-    let first = expectation(description: "The first claim is in flight")
-    let recovering = expectation(description: "The failed claim enters recovery")
-    let recovered = expectation(description: "The retry clears the displayed error and retry state")
-    let reported = withCommand ? expectation(description: "A recovered command is reported") : nil
-    let executing = withCommand ? expectation(description: "The recovered command executes online") : nil
-    let pending = PendingResponse()
-    let claims = RequestCount()
-    let transitions = StateTransitions()
-    let notifications = NotificationBoundary()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse(presence: true))
-      } else if path.hasSuffix("/next") {
-        switch claims.next() {
-        case 1:
-          pending.hold(connection)
-          first.fulfill()
-        case 2 where withCommand:
-          connection.reply(commandResponse("recovered-command"))
-        default:
-          connection.reply(.object(["status": .string("idle")]))
-        }
-      } else if path.hasSuffix("/state") {
-        connection.reply(heartbeatResponse(pending: false))
-      } else if path.hasSuffix("/complete") {
-        connection.reply(.object([:]))
-        reported?.fulfill()
-      } else if path.hasSuffix("/connection-events") || path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-      } else {
-        XCTFail("Unexpected request for a presence host: \(path)")
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications,
-      onChange: { state in
-        if let executing, let command = state.commands.first, command.response == nil {
-          XCTAssertEqual(state.status, "online")
-          transitions.notify("executing", expectation: executing)
-        }
-        if state.status == "recovering" {
-          XCTAssertEqual(state.lastError, "Command claim failed (HTTP 503)")
-          XCTAssertEqual(state.recoveryAttempt, 1)
-          XCTAssertNotNil(state.retryAt)
-          transitions.notify("recovering", expectation: recovering)
-        } else if state.status == "online" {
-          if transitions.hasSeen("recovering") {
-            XCTAssertNil(state.lastError)
-            XCTAssertEqual(state.recoveryAttempt, 0)
-            XCTAssertNil(state.retryAt)
-            transitions.notify("recovered", expectation: recovered)
-          } else {
-            transitions.notify("online", expectation: online)
-          }
-        }
-      })
-    await runtime.start()
-    await fulfillment(of: [online, first], timeout: 3)
-    pending.reply(.object([:]), status: 503)
-    await fulfillment(of: [recovering, recovered], timeout: 4, enforceOrder: true)
-    if let executing { await fulfillment(of: [executing], timeout: 1) }
-    if let reported { await fulfillment(of: [reported], timeout: 1) }
-    await runtime.stop()
-  }
-
-  func testClaimRecoveryPreservesAnEarlierStateSynchronizationFailure() async {
-    let online = expectation(description: "Initial host state is online")
-    let first = expectation(description: "The first claim is in flight")
-    let stateFailed = expectation(description: "State synchronization fails first")
-    let claimFailed = expectation(description: "The claim then fails independently")
-    let retained = expectation(description: "Claim recovery restores the outstanding state error")
-    let stateRetry = expectation(description: "State synchronization retry remains in flight")
-    let recovered = expectation(description: "Both operations recover before going online")
-    let pendingClaim = PendingResponse()
-    let pendingState = PendingResponse()
-    let claims = RequestCount()
-    let states = RequestCount()
-    let transitions = StateTransitions()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse(presence: true))
-      } else if path.hasSuffix("/state") {
-        switch states.next() {
-        case 1: connection.reply(heartbeatResponse(pending: false))
-        case 2: connection.reply(.object([:]), status: 503)
-        default:
-          pendingState.hold(connection)
-          stateRetry.fulfill()
-        }
-      } else if path.hasSuffix("/next") {
-        if claims.next() == 1 {
-          pendingClaim.hold(connection)
-          first.fulfill()
-        } else {
-          connection.reply(.object(["status": .string("idle")]))
-        }
-      } else if path.hasSuffix("/connection-events") || path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-      } else {
-        XCTFail("Unexpected request: \(path)")
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: NotificationBoundary(),
-      onChange: { state in
-        if state.status == "online" {
-          if transitions.hasSeen("claim-failed") {
-            XCTAssertTrue(transitions.hasSeen("retained"))
-            XCTAssertNil(state.lastError)
-            transitions.notify("recovered", expectation: recovered)
-          } else {
-            transitions.notify("online", expectation: online)
-          }
-        } else if state.lastError == "Command claim failed (HTTP 503)" {
-          transitions.notify("claim-failed", expectation: claimFailed)
-        } else if state.lastError == "Host state synchronization failed (HTTP 503)" {
-          XCTAssertEqual(state.status, "recovering")
-          XCTAssertNotNil(state.retryAt)
-          if transitions.hasSeen("claim-failed") {
-            transitions.notify("retained", expectation: retained)
-          } else {
-            transitions.notify("state-failed", expectation: stateFailed)
-          }
-        }
-      })
-    await runtime.start()
-    await fulfillment(of: [online, first], timeout: 3)
-    await runtime.updatePermissions(.object(["accessibility": .bool(true)]))
-    await fulfillment(of: [stateFailed], timeout: 1)
-    pendingClaim.reply(.object([:]), status: 503)
-    await fulfillment(of: [claimFailed, retained], timeout: 4, enforceOrder: true)
-    await fulfillment(of: [stateRetry], timeout: 1)
-    pendingState.reply(heartbeatResponse(pending: false))
-    await fulfillment(of: [recovered], timeout: 1)
-    await runtime.stop()
-  }
-
-  func testClaimRecoveryKeepsUnavailableNotificationsRecovering() async {
-    let online = expectation(description: "Initial host state is online")
-    let first = expectation(description: "The first claim is in flight")
-    let retry = expectation(description: "The failed claim is retried")
-    let unavailable = expectation(description: "Notification failure is displayed")
-    let retained = expectation(description: "Successful claim leaves the notification error visible")
-    let recovered = expectation(description: "Notification reattachment restores online status")
-    let pending = PendingResponse()
-    let claims = RequestCount()
-    let released = CompletionFlag()
-    let transitions = StateTransitions()
-    let notifications = NotificationBoundary()
-    let session = notificationTestSession()
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse(presence: true))
-      } else if path.hasSuffix("/next") {
-        switch claims.next() {
-        case 1:
-          pending.hold(connection)
-          first.fulfill()
-        case 2:
-          pending.hold(connection)
-          retry.fulfill()
-        default: connection.reply(.object(["status": .string("idle")]))
-        }
-      } else if path.hasSuffix("/state") {
-        connection.reply(heartbeatResponse(pending: false))
-      } else if path.hasSuffix("/connection-events") || path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-      } else {
-        XCTFail("Unexpected request: \(path)")
-      }
-    }
-    let runtime = notificationTestRuntime(session: session, notifications: notifications,
-      onChange: { state in
-        if state.status == "online" {
-          if released.value {
-            XCTAssertTrue(transitions.hasSeen("retained"))
-            XCTAssertNil(state.lastError)
-            transitions.notify("recovered", expectation: recovered)
-          } else {
-            transitions.notify("online", expectation: online)
-          }
-        } else if state.lastError == "Notification connection unavailable" {
-          XCTAssertEqual(state.status, "recovering")
-          if released.value {
-            transitions.notify("retained", expectation: retained)
-          } else {
-            transitions.notify("unavailable", expectation: unavailable)
-          }
-        }
-      })
-    await runtime.start()
-    await fulfillment(of: [online, first], timeout: 3)
-    pending.reply(.object([:]), status: 503)
-    await fulfillment(of: [retry], timeout: 4)
-    await notifications.unavailable()
-    await fulfillment(of: [unavailable], timeout: 1)
-    released.finish()
-    pending.reply(.object(["status": .string("idle")]))
-    await fulfillment(of: [retained], timeout: 1)
-    await notifications.reconnect()
-    await fulfillment(of: [recovered], timeout: 1)
-    await runtime.stop()
-  }
-
   func testRealtimeRenewalUsesTheSharedEndpointAndCurrentSessionToken() async throws {
     let started = expectation(description: "Notification adapter is ready")
     let rotated = CompletionFlag()
@@ -1106,9 +655,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer clerk-session")
       if path.hasSuffix("/hosts/register") {
         connection.reply(
-          registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        connection.reply(upgradeRequiredResponse(minimum: "0.51.0"), status: 426)
+          registeredHostResponse(presence: true))
+      } else if path.hasSuffix("/state") {
+        connection.reply(upgradeRequiredResponse(minimum: "1.6.0"), status: 426)
+      } else if path.hasSuffix("/connection-events") {
+        connection.reply(.object([:]))
       } else if path.hasSuffix("/stop") {
         stopped.fulfill()
         connection.reply(.object([:]))
@@ -1125,7 +676,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
         if state.updateRequired {
-          XCTAssertEqual(state.minimumSupportedVersion, "0.51.0")
+          XCTAssertEqual(state.minimumSupportedVersion, "1.6.0")
           transitions.notify("rejected", expectation: rejected)
         }
       })
@@ -1309,348 +860,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     }
   }
 
-  func testStopKeepsHeartbeatAliveUntilRunningCommandIsReported() async throws {
-    let transitions = StateTransitions()
-    let claimReceived = expectation(description: "Server receives the initial claim request")
-    let earlyHeartbeatReceived = expectation(
-      description: "Heartbeat arrives before native dispatch")
-    let heartbeatReceived = expectation(description: "New heartbeat arrives after admission closes")
-    let began = expectation(description: "Command is visible in the UI")
-    let stopping = expectation(description: "Admission is closed")
-    let heartbeat = expectation(description: "Heartbeat is processed while draining")
-    let reported = expectation(description: "Running command completed successfully")
-    let stopped = expectation(description: "Host authorization retired after reporting")
-    let pendingClaim = PendingResponse()
-    let earlyHeartbeat = PendingResponse()
-    let pendingHeartbeat = PendingResponse()
-    let heartbeats = RequestCount()
-    let dispatched = RequestCount()
-    let releaseGate = AsyncGate()
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [URLProtocolFixture.self]
-    let session = URLSession(configuration: configuration)
-    defer { session.invalidateAndCancel() }
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let timestamp = formatter.string(from: Date())
-    let claimResponse: JSONValue = .object([
-      "status": .string("command"),
-      "command": .object([
-        "id": .string("running"), "kind": .string("directories.list"),
-        "status": .string("running"), "hostId": .null, "hostName": .null,
-        "payload": .object(["path": .string("~")]), "timeoutMs": .number(60000),
-        "createdAt": .string(timestamp), "claimedAt": .string(timestamp),
-        "completedAt": .null,
-      ]),
-    ])
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/hosts/register") {
-        connection.reply(
-          registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        pendingClaim.hold(connection)
-        transitions.notify("claim", expectation: claimReceived)
-      } else if path.hasSuffix("/heartbeat") {
-        if heartbeats.next() == 1 {
-          earlyHeartbeat.hold(connection)
-          transitions.notify("early-heartbeat-request", expectation: earlyHeartbeatReceived)
-        } else {
-          XCTAssertTrue(transitions.hasSeen("stopping"))
-          pendingHeartbeat.hold(connection)
-          transitions.notify("heartbeat-request", expectation: heartbeatReceived)
-        }
-      } else if path.hasSuffix("/complete") {
-        XCTAssertEqual(dispatched.value, 1)
-        XCTAssertEqual(connection.body["status"].string, "succeeded")
-        XCTAssertEqual(
-          connection.body["result"]["directories"].array?.first?["name"].string, "Test dir")
-        connection.reply(.object([:]))
-        reported.fulfill()
-      } else if path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-        stopped.fulfill()
-      } else {
-        XCTFail("Unexpected host request: \(path)")
-      }
-    }
-    let runtime = HostRuntime(
-      api: APIClient(
-        baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(directoryLister: { _, _ in
-        _ = dispatched.next()
-        await releaseGate.wait()
-        return .object([
-          "status": .string("succeeded"),
-          "result": .object([
-            "directories": .array([.object(["name": .string("Test dir"), "path": .string("/tmp/test")])])
-          ]),
-        ])
-      }),
-      installationId: UUID().uuidString,
-      hostName: "Test Mac", version: "0.49.71", notifications: NotificationBoundary(),
-      tokenProvider: { _ in "clerk-session" },
-      onChange: { state in
-        transitions.notifyHeartbeatWhileDraining(state, expectation: heartbeat)
-        if state.busy && state.status == "online" {
-          transitions.notify("began", expectation: began)
-        }
-        if state.status == "stopping" { transitions.notify("stopping", expectation: stopping) }
-      })
-    await runtime.start()
-    // Make the early-heartbeat ordering deterministic instead of depending on dispatch speed.
-    await fulfillment(of: [claimReceived, earlyHeartbeatReceived], timeout: 5)
-    pendingClaim.reply(claimResponse)
-    await fulfillment(of: [began], timeout: 3)
-    let drain = Task { await runtime.stop() }
-    await fulfillment(of: [stopping], timeout: 3)
-    let secondDrain = Task { await runtime.stop() }
-    // A failed in-flight heartbeat must be retried after command admission closes.
-    earlyHeartbeat.reply(.object([:]), status: 503)
-    await fulfillment(of: [heartbeatReceived], timeout: 5)
-    pendingHeartbeat.reply(heartbeatResponse(pending: false))
-    await fulfillment(of: [heartbeat], timeout: 5)
-    await releaseGate.release()
-    await fulfillment(of: [reported, stopped], timeout: 5, enforceOrder: true)
-    await drain.value
-    await secondDrain.value
-  }
-  func testUpgradeRejectionWhileDrainingDoesNotCancelCompletion() async throws {
-    let transitions = StateTransitions()
-    let claimReceived = expectation(description: "Server receives the initial claim request")
-    let earlyHeartbeatReceived = expectation(
-      description: "Heartbeat arrives before native dispatch")
-    let heartbeatReceived = expectation(description: "New heartbeat arrives after admission closes")
-    let began = expectation(description: "Command is visible in the UI")
-    let stopping = expectation(description: "Admission is closed")
-    let heartbeat = expectation(description: "Upgrade rejection is processed while draining")
-    let reported = expectation(description: "Running command completed successfully")
-    let stopped = expectation(description: "Host authorization retired after reporting")
-    let pendingClaim = PendingResponse()
-    let earlyHeartbeat = PendingResponse()
-    let pendingHeartbeat = PendingResponse()
-    let heartbeats = RequestCount()
-    let dispatched = RequestCount()
-    let releaseGate = AsyncGate()
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [URLProtocolFixture.self]
-    let session = URLSession(configuration: configuration)
-    defer { session.invalidateAndCancel() }
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let timestamp = formatter.string(from: Date())
-    let claimResponse: JSONValue = .object([
-      "status": .string("command"),
-      "command": .object([
-        "id": .string("running"), "kind": .string("directories.list"),
-        "status": .string("running"), "hostId": .null, "hostName": .null,
-        "payload": .object(["path": .string("~")]), "timeoutMs": .number(60000),
-        "createdAt": .string(timestamp), "claimedAt": .string(timestamp),
-        "completedAt": .null,
-      ]),
-    ])
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/hosts/register") {
-        connection.reply(
-          registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        pendingClaim.hold(connection)
-        transitions.notify("claim", expectation: claimReceived)
-      } else if path.hasSuffix("/heartbeat") {
-        if heartbeats.next() == 1 {
-          earlyHeartbeat.hold(connection)
-          transitions.notify("early-heartbeat-request", expectation: earlyHeartbeatReceived)
-        } else {
-          XCTAssertTrue(transitions.hasSeen("stopping"))
-          pendingHeartbeat.hold(connection)
-          transitions.notify("heartbeat-request", expectation: heartbeatReceived)
-        }
-      } else if path.hasSuffix("/complete") {
-        XCTAssertEqual(dispatched.value, 1)
-        XCTAssertEqual(connection.body["status"].string, "succeeded")
-        XCTAssertEqual(
-          connection.body["result"]["directories"].array?.first?["name"].string, "Test dir")
-        connection.reply(.object([:]))
-        reported.fulfill()
-      } else if path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-        stopped.fulfill()
-      } else {
-        XCTFail("Unexpected host request: \(path)")
-      }
-    }
-    let runtime = HostRuntime(
-      api: APIClient(
-        baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(directoryLister: { _, _ in
-        _ = dispatched.next()
-        await releaseGate.wait()
-        return .object([
-          "status": .string("succeeded"),
-          "result": .object([
-            "directories": .array([.object(["name": .string("Test dir"), "path": .string("/tmp/test")])])
-          ]),
-        ])
-      }),
-      installationId: UUID().uuidString,
-      hostName: "Test Mac", version: "0.49.71", notifications: NotificationBoundary(),
-      tokenProvider: { _ in "clerk-session" },
-      onChange: { state in
-        if state.busy && state.status == "online" {
-          transitions.notify("began", expectation: began)
-        }
-        if state.status == "stopping" {
-          transitions.notify("stopping", expectation: stopping)
-        }
-        if transitions.hasSeen("stopping") && state.busy && state.updateRequired {
-          XCTAssertEqual(state.minimumSupportedVersion, "0.51.0")
-          transitions.notify("heartbeat", expectation: heartbeat)
-        }
-      })
-    await runtime.start()
-    await fulfillment(of: [claimReceived, earlyHeartbeatReceived], timeout: 5)
-    pendingClaim.reply(claimResponse)
-    await fulfillment(of: [began], timeout: 3)
-    let drain = Task { await runtime.stop() }
-    await fulfillment(of: [stopping], timeout: 3)
-    let secondDrain = Task { await runtime.stop() }
-    earlyHeartbeat.reply(.object([:]), status: 503)
-    await fulfillment(of: [heartbeatReceived], timeout: 5)
-    pendingHeartbeat.reply(upgradeRequiredResponse(minimum: "0.51.0"), status: 426)
-    await fulfillment(of: [heartbeat], timeout: 5)
-    await releaseGate.release()
-    await fulfillment(of: [reported, stopped], timeout: 5, enforceOrder: true)
-    await drain.value
-    await secondDrain.value
-  }
-  func testStopReportsLateClaimWithoutDispatchAndUsesCurrentSessionToken() async throws {
-    let next = expectation(description: "Server received a claim request")
-    let stopping = expectation(description: "UI reports admission closed")
-    let complete = expectation(description: "Late claim was completed")
-    let stopped = expectation(description: "Host stopped after completion")
-    let claim = PendingResponse()
-    let tokens = SessionTokens()
-    let installation = UUID().uuidString.lowercased()
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/hosts/register") {
-        XCTAssertEqual(
-          connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer clerk-session")
-        XCTAssertEqual(connection.request.value(forHTTPHeaderField: "X-Client-Type"), "Desktop")
-        XCTAssertEqual(connection.body["installationId"].string, installation)
-        connection.reply(
-          registeredHostResponse())
-      } else {
-        XCTAssertEqual(
-          connection.request.value(forHTTPHeaderField: "Authorization"),
-          "Bearer refreshed-clerk-session")
-        if path.hasSuffix("/next") {
-          claim.hold(connection)
-          next.fulfill()
-        } else if path.hasSuffix("/complete") {
-          XCTAssertEqual(connection.body["status"].string, "failed")
-          XCTAssertEqual(connection.body["error"]["code"].string, "command_timeout")
-          XCTAssertTrue(
-            connection.body["error"]["message"].string!.contains("no action was started"))
-          connection.reply(.object([:]))
-          complete.fulfill()
-        } else if path.hasSuffix("/stop") {
-          connection.reply(.object([:]))
-          stopped.fulfill()
-        } else {
-          connection.reply(.object([:]))
-        }
-      }
-    }
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [URLProtocolFixture.self]
-    let session = URLSession(configuration: configuration)
-    defer { session.invalidateAndCancel() }
-    let runtime = HostRuntime(
-      api: APIClient(
-        baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(),
-      installationId: installation, hostName: "Test Mac", version: "0.49.71",
-      notifications: NotificationBoundary(),
-      tokenProvider: { _ in await tokens.next() },
-      onChange: { state in
-        if state.status == "stopping" { stopping.fulfill() }
-      })
-    await runtime.start()
-    await fulfillment(of: [next], timeout: 3)
-    let drain = Task { await runtime.stop() }
-    await fulfillment(of: [stopping], timeout: 3)
-    claim.reply(
-      .object([
-        "status": .string("command"),
-        "command": .object([
-          "id": .string("command-1"), "kind": .string("app.open"),
-          "status": .string("running"), "hostId": .null, "hostName": .null,
-          "payload": .object(["app": .string("com.apple.calculator")]), "timeoutMs": .null,
-          "createdAt": .string("2026-10-07T00:00:00.000Z"), "claimedAt": .null,
-          "completedAt": .null,
-        ]),
-      ]))
-    await fulfillment(of: [complete, stopped], timeout: 3, enforceOrder: true)
-    await drain.value
-  }
-
-  func testExpiredServerClaimDoesNotDispatchDirectoryListing() async throws {
-    let reported = expectation(description: "Expired claim was reported")
-    let idle = expectation(description: "Expired command queue was drained")
-    let claims = RequestCount()
-    let dispatched = RequestCount()
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [URLProtocolFixture.self]
-    let session = URLSession(configuration: configuration)
-    defer { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/hosts/register") {
-        connection.reply(
-          registeredHostResponse())
-      } else if path.hasSuffix("/next") {
-        if claims.next() == 1 {
-          connection.reply(
-            .object([
-              "status": .string("command"),
-              "command": .object([
-                "id": .string("expired"), "kind": .string("directories.list"),
-                "status": .string("running"), "hostId": .null, "hostName": .null,
-                "payload": .object(["path": .string("~")]), "timeoutMs": .number(1000),
-                "createdAt": .string("2026-10-07T00:00:00.000Z"),
-                "claimedAt": .string("2026-10-07T00:00:02.000Z"), "completedAt": .null,
-              ]),
-            ]))
-        } else {
-          connection.reply(.object(["status": .string("idle")]))
-          idle.fulfill()
-        }
-      } else if path.hasSuffix("/expired/complete") {
-        XCTAssertEqual(connection.body["status"].string, "failed")
-        XCTAssertEqual(connection.body["error"]["code"].string, "command_timeout")
-        connection.reply(.object([:]))
-        reported.fulfill()
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = HostRuntime(
-      api: APIClient(
-        baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(directoryLister: { _, _ in
-        _ = dispatched.next()
-        return .object(["status": .string("succeeded"), "result": .object([:])])
-      }),
-      installationId: UUID().uuidString, hostName: "Test Mac", version: "0.49.71",
-      notifications: NotificationBoundary(),
-      tokenProvider: { _ in "clerk-session" }, onChange: { _ in })
-    await runtime.start()
-    await fulfillment(of: [reported, idle], timeout: 3)
-    XCTAssertEqual(dispatched.value, 0)
-    await runtime.stop()
-  }
   func testAPIPreservesNonJSONErrorStatusAndResponseMetadata() async throws {
     let session = notificationTestSession()
     defer { session.invalidateAndCancel() }
@@ -1734,7 +943,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let api = APIClient(
       baseURL: URL(string: "https://api.example.test")!, version: "0.50.0", session: session)
     let response = try await api.authenticatedRequest(
-      ApiRoutes.computerUseHostCommandComplete(hostId: "host", commandId: "command"),
+      ApiRoutes.computerUseHostState(hostId: "host"),
       body: result, timeout: 1,
       tokenProvider: { force in force ? "fresh-session" : "cached-session" })
     XCTAssertEqual(response.status, 200)
@@ -1927,8 +1136,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.reply(.object([:]))
       } else if path.hasSuffix("/realtime-token") {
         connection.reply(.object(["keyName": .string("scoped-host-key")]))
-      } else if path.hasSuffix("/next") {
-        connection.reply(.object(["status": .string("idle")]))
       } else if path.hasSuffix("/stop") {
         connection.reply(.object([:]))
       } else {
@@ -1960,11 +1167,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
   }
 
   @MainActor
-  func testPresenceHostWaitsForNotificationRecoveryBeforeDispatching() async throws {
+  func testPresenceHostRecoversStateSyncAfterNotificationUnavailable() async throws {
     let unavailable = expectation(description: "Notification failure is shown as unavailable")
     let unavailableSeen = CompletionFlag()
-    let reported = expectation(description: "Recovery claims and reports the pending command")
-    let claims = RequestCount()
+    let recovered = expectation(description: "Reconnect synchronizes host state and returns online")
+    let recoveredSeen = CompletionFlag()
     let streamStarted = expectation(description: "Notification stream is ready for events")
     let notifications = NotificationBoundary(attachedOnStart: false, onStart: { streamStarted.fulfill() })
     let session = notificationTestSession()
@@ -1983,12 +1190,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         }
         connection.reply(.object([:]))
       } else if path.hasSuffix("/state") {
-        connection.reply(heartbeatResponse(pending: true))
-      } else if path.hasSuffix("/next") {
-        connection.reply(claims.next() == 1 ? commandResponse("after-notification-recovery") : .object(["status": .string("idle")]))
-      } else if path.hasSuffix("/complete") {
-        connection.reply(.object([:]))
-        reported.fulfill()
+        connection.reply(heartbeatResponse(pending: false))
       } else if path.hasSuffix("/stop") {
         connection.reply(.object([:]))
       } else {
@@ -2002,15 +1204,17 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         {
           unavailableSeen.finish()
           unavailable.fulfill()
+        } else if unavailableSeen.value && state.status == "online" && !recoveredSeen.value {
+          recoveredSeen.finish()
+          recovered.fulfill()
         }
       })
     await runtime.start()
     await fulfillment(of: [streamStarted], timeout: 3)
     await notifications.unavailable()
     await fulfillment(of: [unavailable], timeout: 3)
-    XCTAssertEqual(claims.value, 0)
     await notifications.reconnect()
-    await fulfillment(of: [reported], timeout: 4)
+    await fulfillment(of: [recovered], timeout: 4)
     await runtime.stop()
   }
 

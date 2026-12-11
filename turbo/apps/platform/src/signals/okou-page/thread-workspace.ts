@@ -18,7 +18,7 @@ import { apiClient$ } from "../api-client.ts";
 import { browseLocalDirectories$ } from "../desktop-local-transport.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
-import { resetSignal, waitLoopUntil } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 export type DesktopFolderPickerStep = "closed" | "devices" | "folders" | "path";
 
@@ -80,24 +80,6 @@ export const localFolderProjectEnabled$ = computed(async (get) => {
   return features[FeatureSwitchKey.RemoteDevices];
 });
 
-const BROWSE_POLL_INTERVAL_MS = 250;
-const BROWSE_POLL_DEADLINE_MS = 16_000;
-
-function mapDesktopBrowseErrorCode(
-  code: string,
-): WorkspaceDirectoryBrowseErrorCode {
-  if (code === "permission_denied") {
-    return "permission-denied";
-  }
-  if (code === "invalid_arguments") {
-    return "not-found";
-  }
-  if (code === "command_timeout" || code === "timeout") {
-    return "timeout";
-  }
-  return "failed";
-}
-
 function mapStartBrowseErrorCode(
   status: 403 | 404 | 409 | 503,
   code: string | undefined,
@@ -127,61 +109,9 @@ function previousListingForConnection(
   return current.previous;
 }
 
-type PollBrowseOutcome =
+type DirectoryBrowseOutcome =
   | { readonly ok: true; readonly listing: WorkspaceDirectoryListing }
   | { readonly ok: false; readonly code: WorkspaceDirectoryBrowseErrorCode };
-
-async function pollDirectoryListing(
-  client: ReturnType<(typeof apiClient$)["read"]>,
-  commandId: string,
-  signal: AbortSignal,
-): Promise<PollBrowseOutcome> {
-  const deadline = performance.now() + BROWSE_POLL_DEADLINE_MS;
-  let outcome: PollBrowseOutcome = { ok: false, code: "timeout" };
-
-  await waitLoopUntil(
-    async (loopSignal) => {
-      const polled = await accept(
-        client(chatThreadWorkspaceContract).getDirectoryListing({
-          params: { commandId },
-          fetchOptions: { signal: loopSignal },
-        }),
-        [200, 403, 404],
-        loopSignal,
-        { showErrorToast: false },
-      );
-      loopSignal.throwIfAborted();
-
-      if (polled.status !== 200) {
-        outcome = {
-          ok: false,
-          code: polled.status === 403 ? "access-required" : "failed",
-        };
-        return true;
-      }
-      if (polled.body.status === "succeeded") {
-        outcome = { ok: true, listing: polled.body.listing };
-        return true;
-      }
-      if (polled.body.status === "failed") {
-        outcome = {
-          ok: false,
-          code: mapDesktopBrowseErrorCode(polled.body.error.code),
-        };
-        return true;
-      }
-      if (performance.now() >= deadline) {
-        outcome = { ok: false, code: "timeout" };
-        return true;
-      }
-      return false;
-    },
-    BROWSE_POLL_INTERVAL_MS,
-    signal,
-  );
-
-  return outcome;
-}
 
 async function requestDirectoryPipeWake(
   apiClient: ReturnType<(typeof apiClient$)["read"]>,
@@ -208,7 +138,6 @@ async function requestDirectoryPipeWake(
 
 type OpenDirectoryPipeResult =
   | { readonly kind: "session"; readonly session: DirectoryPipeSession }
-  | { readonly kind: "legacy" }
   | {
       readonly kind: "error";
       readonly code: WorkspaceDirectoryBrowseErrorCode;
@@ -230,21 +159,11 @@ async function openDirectoryPipeSession(
   );
   signal.throwIfAborted();
 
-  if (created.status === 404) {
-    // Release 1 rollout fallback (App -> API): older API instances before
-    // /workspaces/directories/pipe ships return 404. Remove in Release 2.
-    return { kind: "legacy" };
-  }
   if (created.status !== 200) {
     return {
       kind: "error",
       code: mapStartBrowseErrorCode(created.status, created.body.error.code),
     };
-  }
-  if (created.body.mode === "legacy") {
-    // Release 1 rollout fallback (App -> Desktop/Gateway): hosts without
-    // directories.pipe keep using legacy computer_use_commands until Release 2.
-    return { kind: "legacy" };
   }
   return {
     kind: "session",
@@ -252,42 +171,10 @@ async function openDirectoryPipeSession(
   };
 }
 
-async function browseDirectoriesLegacy(
-  apiClient: ReturnType<(typeof apiClient$)["read"]>,
-  connectionId: string,
-  path: string | null,
-  signal: AbortSignal,
-): Promise<PollBrowseOutcome> {
-  const started = await accept(
-    apiClient(chatThreadWorkspaceContract).browseDirectories({
-      body: {
-        connectionId,
-        ...(path ? { path } : {}),
-      },
-      fetchOptions: { signal },
-    }),
-    [200, 403, 404, 409, 503],
-    signal,
-    { showErrorToast: false },
-  );
-  signal.throwIfAborted();
-
-  if (started.status !== 200) {
-    return {
-      ok: false,
-      code: mapStartBrowseErrorCode(started.status, started.body.error.code),
-    };
-  }
-  return pollDirectoryListing(apiClient, started.body.commandId, signal);
+interface DirectoryPipeBrowseResult {
+  readonly outcome: DirectoryBrowseOutcome;
+  readonly session: DirectoryPipeSession | null;
 }
-
-type DirectoryPipeBrowseAttempt =
-  | { readonly kind: "legacy"; readonly session: null }
-  | {
-      readonly kind: "outcome";
-      readonly outcome: PollBrowseOutcome;
-      readonly session: DirectoryPipeSession | null;
-    };
 
 async function browseDirectoriesOverPipe(
   apiClient: ReturnType<(typeof apiClient$)["read"]>,
@@ -295,7 +182,7 @@ async function browseDirectoriesOverPipe(
   connectionId: string,
   path: string | null,
   signal: AbortSignal,
-): Promise<DirectoryPipeBrowseAttempt> {
+): Promise<DirectoryPipeBrowseResult> {
   let session: DirectoryPipeSession | null = null;
   let reusedSession = false;
 
@@ -318,12 +205,8 @@ async function browseDirectoriesOverPipe(
         signal,
       );
       signal.throwIfAborted();
-      if (opened.kind === "legacy") {
-        return { kind: "legacy", session: null };
-      }
       if (opened.kind === "error") {
         return {
-          kind: "outcome",
           outcome: { ok: false, code: opened.code },
           session: null,
         };
@@ -343,7 +226,7 @@ async function browseDirectoriesOverPipe(
     signal.throwIfAborted();
 
     if (outcome.ok) {
-      return { kind: "outcome", outcome, session: currentSession };
+      return { outcome, session: currentSession };
     }
     if (outcome.transportFailed) {
       currentSession.close();
@@ -353,20 +236,17 @@ async function browseDirectoriesOverPipe(
         continue;
       }
       return {
-        kind: "outcome",
         outcome: { ok: false, code: outcome.code },
         session: null,
       };
     }
     return {
-      kind: "outcome",
       outcome: { ok: false, code: outcome.code },
       session: currentSession,
     };
   }
 
   return {
-    kind: "outcome",
     outcome: { ok: false, code: "failed" },
     session: null,
   };
@@ -424,11 +304,7 @@ function createBrowseDirectoryCommand(
       signal.throwIfAborted();
       set(pipeSessionState$, piped.session);
 
-      const outcome =
-        piped.kind === "legacy"
-          ? await browseDirectoriesLegacy(apiClient, connectionId, path, signal)
-          : piped.outcome;
-      signal.throwIfAborted();
+      const { outcome } = piped;
       set(
         browseState$,
         outcome.ok

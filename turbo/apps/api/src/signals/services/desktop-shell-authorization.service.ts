@@ -8,7 +8,6 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { remoteDeviceMode } from "./remote-device-access";
-import { computerUseCommands } from "@okouai/db/schema/computer-use-host";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { env } from "../../lib/env";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -16,10 +15,6 @@ import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishComputerUseAccessRevokedSafely } from "../external/realtime";
-import {
-  queuedShellCommandCondition,
-  queuedShellAccessDeniedValues,
-} from "./desktop-shell-grant";
 
 const HOUR_MS = 60 * 60 * 1000;
 type Owner = { readonly orgId: string; readonly userId: string };
@@ -275,7 +270,7 @@ export const retireDesktopShellAuthorization$ = command(
   ) => {
     const now = nowDate();
     const db = set(writeDb$);
-    const retired = db
+    const retiredRows = await db
       .update(desktopShellAuthorizations)
       .set({ status: action === "deny" ? "denied" : "revoked", updatedAt: now })
       .where(
@@ -293,24 +288,6 @@ export const retireDesktopShellAuthorization$ = command(
         id: desktopShellAuthorizations.id,
         computerUseHostId: desktopShellAuthorizations.computerUseHostId,
       });
-    const failed = db
-      .update(computerUseCommands)
-      .set(queuedShellAccessDeniedValues(now))
-      .where(
-        and(
-          eq(computerUseCommands.shellAuthorizationId, id),
-          eq(computerUseCommands.orgId, owner.orgId),
-          eq(computerUseCommands.userId, owner.userId),
-          queuedShellCommandCondition(),
-          sql`EXISTS (SELECT 1 FROM retired)`,
-        ),
-      );
-    const retiredRows = parseRawRows(
-      object({ id: uuid(), computer_use_host_id: uuid() }),
-      await db.execute(
-        sql`WITH retired AS (${retired.getSQL()}), failed AS (${failed.getSQL()}) SELECT id, computer_use_host_id FROM retired`,
-      ),
-    );
     signal.throwIfAborted();
     if (action === "revoke" && retiredRows[0]) {
       const [host] = await get(db$)
@@ -321,7 +298,7 @@ export const retireDesktopShellAuthorization$ = command(
         .from(computerUseHosts)
         .where(
           and(
-            eq(computerUseHosts.id, retiredRows[0].computer_use_host_id),
+            eq(computerUseHosts.id, retiredRows[0].computerUseHostId),
             eq(computerUseHosts.orgId, owner.orgId),
             eq(computerUseHosts.userId, owner.userId),
             eq(computerUseHosts.status, "online"),

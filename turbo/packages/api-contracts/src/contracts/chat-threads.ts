@@ -43,7 +43,6 @@ import {
 } from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
 import {
-  workspaceDirectoryListingSchema,
   type WorkspaceDirectoryEntry,
   type WorkspaceDirectoryListing,
 } from "./desktop-directories-schemas";
@@ -60,7 +59,6 @@ import {
   chatThreadServiceTierSchema,
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
-  chatThreadWorkspacePathSchema,
   chatThreadWorkspaceSchema,
   presentationGenerationTemplateRequestSchema,
   avatarGenerationOptionsSchema,
@@ -413,25 +411,6 @@ const chatThreadMetadataSchema = object({
 export type ComposerDraft = zInfer<typeof composerDraftSchema>;
 
 export { chatThreadWorkspaceSchema };
-
-export const workspaceDirectoryListingResponseSchema = discriminatedUnion(
-  "status",
-  [
-    object({ status: literal("queued") }),
-    object({ status: literal("running") }),
-    object({
-      status: literal("succeeded"),
-      listing: workspaceDirectoryListingSchema,
-    }),
-    object({
-      status: literal("failed"),
-      error: object({
-        code: string(),
-        message: string(),
-      }),
-    }),
-  ],
-);
 
 const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
@@ -1163,18 +1142,22 @@ export const chatThreadWorkspaceContract = c.router({
     },
     summary: "Set or remove a chat thread's Desktop folder workspace",
   },
-  browseDirectories: {
+  createDirectoryPipe: {
     method: "POST",
-    path: "/api/chat-threads/workspaces/directories",
+    path: "/api/chat-threads/workspaces/directories/pipe",
     headers: authHeadersSchema,
     body: object({
       connectionId: uuid(),
-      path: chatThreadWorkspacePathSchema.optional(),
     }).strict(),
     responses: {
       200: object({
-        commandId: uuid(),
-        status: literal("queued"),
+        mode: literal("pipe"),
+        pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
+        port: number().int().min(1).max(65_535),
+        exp: number().int().positive(),
+        clientSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        relayUrl: string().min(1),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,
@@ -1184,53 +1167,7 @@ export const chatThreadWorkspaceContract = c.router({
       503: apiErrorSchema,
     },
     summary:
-      "Start listing subdirectories on an authorized Desktop connection for workspace selection",
-  },
-  getDirectoryListing: {
-    method: "GET",
-    path: "/api/chat-threads/workspaces/directories/:commandId",
-    headers: authHeadersSchema,
-    pathParams: object({ commandId: uuid() }),
-    responses: {
-      200: workspaceDirectoryListingResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Read the status or result of a workspace directory listing",
-  },
-  createDirectoryPipe: {
-    method: "POST",
-    path: "/api/chat-threads/workspaces/directories/pipe",
-    headers: authHeadersSchema,
-    body: object({
-      connectionId: uuid(),
-    }).strict(),
-    responses: {
-      200: discriminatedUnion("mode", [
-        object({
-          mode: literal("pipe"),
-          pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
-          sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
-          port: number().int().min(1).max(65_535),
-          exp: number().int().positive(),
-          clientSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
-          relayUrl: string().min(1),
-        }),
-        object({
-          mode: literal("legacy"),
-        }),
-      ]),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary:
-      "Authorize a direct pipe session for browsing subdirectories on a Desktop or Gateway host, or indicate legacy queue fallback",
+      "Authorize a direct pipe session for browsing subdirectories on a Desktop or Gateway host",
   },
   wakeDirectoryPipe: {
     method: "POST",
@@ -1451,9 +1388,6 @@ export type ChatThreadComputerUseHostContract =
   typeof chatThreadComputerUseHostContract;
 export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
 export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
-export type WorkspaceDirectoryListingResponse = zInfer<
-  typeof workspaceDirectoryListingResponseSchema
->;
 export type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing };
 export type ChatThreadEventsContract = typeof chatThreadEventsContract;
 export type ChatThreadArtifactsContract = typeof chatThreadArtifactsContract;

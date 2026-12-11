@@ -4,10 +4,6 @@ import Foundation
 /// Lists subdirectories on the local computer for workspace selection without
 /// requiring Accessibility, Screen Recording, or Shell permissions.
 public struct DirectoryBrowser: Sendable {
-  public static let capabilities = [
-    ComputerUseCommandClaim.Command.Kind.directoriesList.rawValue
-  ]
-
   private let home: URL
   private let maxDirectories: Int
 

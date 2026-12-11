@@ -1,31 +1,22 @@
 use std::collections::{HashSet, VecDeque};
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ably_subscriber::{Event as AblyEvent, SubscribeConfig};
-use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
-use tokio::sync::{Mutex, Notify, RwLock};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, ClaimedCommand, CommandErrorPayload, CompleteCommandBody, HostPermissions,
-    HostRegisterBody, HostRegisterResponse, HostRuntimeBody, TokenManager,
+    ApiClient, ApiError, HostPermissions, HostRegisterBody, HostRegisterResponse, HostRuntimeBody,
+    TokenManager,
 };
-use crate::config::{GATEWAY_VERSION, ensure_private_dir, os_version_string};
-use crate::directories::{
-    DIRECTORIES_LIST_CAPABILITY, DIRECTORIES_PIPE_CAPABILITY, DirectoryBrowser,
-};
+use crate::config::{GATEWAY_VERSION, os_version_string};
+use crate::directories::{DIRECTORIES_PIPE_CAPABILITY, DirectoryBrowser};
 use crate::pipe_host::{
     PIPE_DIRECT_CAPABILITY, PipeHostConfig, PipeHostMode, parse_pipe_wake_payload,
     run_pipe_host_with_config, terminate_active_pipe_hosts,
 };
-use crate::shell::{SHELL_CAPABILITIES, ShellSessions};
 
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
 pub const PIPE_WAKE_EVENT: &str = "pipeWake";
@@ -81,29 +72,10 @@ pub struct GatewayRuntimeOptions {
     pub host_name: String,
     pub home_dir: PathBuf,
     pub allowed_dir: Option<PathBuf>,
-    pub audit_log_path: Option<PathBuf>,
     pub pipe_pids_dir: Option<PathBuf>,
-    pub gateway_bin: Option<PathBuf>,
     pub enable_shell: bool,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
-}
-
-fn append_audit_entry(path: &Path, entry: &Value) {
-    if let Some(parent) = path.parent()
-        && ensure_private_dir(parent).is_err()
-    {
-        return;
-    }
-    if let Ok(mut file) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(path)
-        && let Ok(line) = serde_json::to_string(entry)
-    {
-        let _ = writeln!(file, "{line}");
-    }
 }
 
 pub async fn run_gateway(
@@ -112,11 +84,6 @@ pub async fn run_gateway(
 ) -> Result<(), String> {
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;
-    let shell_permission_id = if options.enable_shell {
-        Some(Uuid::new_v4().to_string())
-    } else {
-        None
-    };
 
     // When `--no-shell` is enabled, confine directory browsing to `$HOME` by default
     // unless an explicit `--allow-dir` root is supplied.
@@ -128,15 +95,8 @@ pub async fn run_gateway(
         options.home_dir.clone(),
         dir_boundary,
     ));
-    let shells = ShellSessions::new(
-        options.home_dir.clone(),
-        options.gateway_bin.clone(),
-        shell_permission_id.clone(),
-    );
 
-    let capabilities = Arc::new(RwLock::new(supported_capabilities(
-        shell_permission_id.as_deref(),
-    )));
+    let capabilities = supported_capabilities(options.enable_shell);
     let os_version = os_version_string();
     let permissions = HostPermissions {
         accessibility: false,
@@ -150,13 +110,12 @@ pub async fn run_gateway(
         host_name: options.host_name.clone(),
         app_version: GATEWAY_VERSION.to_string(),
         os_version: os_version.clone(),
-        supported_capabilities: capabilities.read().await.clone(),
+        supported_capabilities: capabilities.clone(),
         permissions: permissions.clone(),
     };
 
     let registration = register_with_retry(&api, &register_body, &shutdown).await?;
     let Some(registration) = registration else {
-        shells.retire_all("host_stopped").await;
         if let Some(ref pids_dir) = options.pipe_pids_dir {
             terminate_active_pipe_hosts(pids_dir);
         }
@@ -167,7 +126,6 @@ pub async fn run_gateway(
     let generation = registration.connection_generation;
     let uses_presence = registration.liveness_mode.as_deref() == Some("presence");
     let channel_name = registration.command_notifications.channel_name.clone();
-    let event_name = registration.command_notifications.event_name.clone();
 
     tracing::info!(
         host_id = %host_id,
@@ -178,12 +136,11 @@ pub async fn run_gateway(
         "okou-gateway registered"
     );
 
-    let drain_notify = Arc::new(Notify::new());
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
     let direct_pipes = Arc::new(Mutex::new(DirectPipeRegistry::new(&runtime_cancel)));
 
-    // Start Ably presence + command notification subscription.
+    // Start Ably presence + realtime wake/revocation subscription.
     let mut ably_sub = {
         let api_for_token = api.clone();
         let host_id_for_ably = host_id.clone();
@@ -209,7 +166,7 @@ pub async fn run_gateway(
         } {
             Some(Ok(sub)) => Some(sub),
             Some(Err(err)) => {
-                tracing::warn!(error = %err, "Initial Ably connection failed; continuing with fallback polling");
+                tracing::warn!(error = %err, "Initial Ably connection failed; continuing with fallback heartbeat");
                 None
             }
             None => None,
@@ -220,16 +177,12 @@ pub async fn run_gateway(
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
         }
-        shells.retire_all("host_stopped").await;
         if let Some(ref pids_dir) = options.pipe_pids_dir {
             terminate_active_pipe_hosts(pids_dir);
         }
         let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
     }
-
-    // Trigger an initial drain so commands queued before attach are claimed promptly.
-    drain_notify.notify_one();
 
     // Optional heartbeat fallback when server is not in presence mode, or when
     // Ably failed to connect initially.
@@ -241,7 +194,6 @@ pub async fn run_gateway(
         let os_version_hb = os_version.clone();
         let caps_hb = capabilities.clone();
         let perms_hb = permissions.clone();
-        let drain_hb = drain_notify.clone();
         let cancel_hb = runtime_cancel.clone();
         let fatal_hb = fatal_tx.clone();
         Some(tokio::spawn(async move {
@@ -256,15 +208,11 @@ pub async fn run_gateway(
                             host_name: host_name_hb.clone(),
                             app_version: GATEWAY_VERSION.to_string(),
                             os_version: os_version_hb.clone(),
-                            supported_capabilities: caps_hb.read().await.clone(),
+                            supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),
                         };
                         match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
-                            Ok(resp) => {
-                                if resp.has_pending_commands {
-                                    drain_hb.notify_one();
-                                }
-                            }
+                            Ok(_) => {}
                             Err(err) if is_fatal_authority(&err) => {
                                 *fatal_hb.lock().await = Some(err.to_string());
                                 cancel_hb.cancel();
@@ -282,93 +230,8 @@ pub async fn run_gateway(
         None
     };
 
-    // Command drain worker: serializes command claims and completions (at most one running per host).
-    let drain_handle = {
-        let api_drain = api.clone();
-        let host_id_drain = host_id.clone();
-        let caps_drain = capabilities.clone();
-        let dirs_drain = directories.clone();
-        let shells_drain = shells.clone();
-        let audit_path_drain = options.audit_log_path.clone();
-        let notify_drain = drain_notify.clone();
-        let cancel_drain = runtime_cancel.clone();
-        let fatal_drain = fatal_tx.clone();
-
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = cancel_drain.cancelled() => break,
-                    _ = notify_drain.notified() => {}
-                }
-                while !cancel_drain.is_cancelled() {
-                    let claim_started = Instant::now();
-                    let current_caps = caps_drain.read().await.clone();
-                    match api_drain
-                        .claim_next_command(&host_id_drain, generation, &current_caps)
-                        .await
-                    {
-                        Ok(resp) if resp.status == "idle" => break,
-                        Ok(resp) => {
-                            let Some(cmd) = resp.command else {
-                                break;
-                            };
-                            let exec_started = Instant::now();
-                            let outcome =
-                                execute_command(&cmd, claim_started, &dirs_drain, &shells_drain)
-                                    .await;
-                            let duration_ms = exec_started.elapsed().as_millis();
-                            if let Some(ref audit_path) = audit_path_drain {
-                                record_command_audit(audit_path, &cmd, &outcome, duration_ms);
-                            }
-                            let complete_body = match outcome {
-                                Ok(result) => CompleteCommandBody {
-                                    connection_generation: generation,
-                                    status: "succeeded",
-                                    result: Some(result),
-                                    error: None,
-                                },
-                                Err(err) => CompleteCommandBody {
-                                    connection_generation: generation,
-                                    status: "failed",
-                                    result: None,
-                                    error: Some(err),
-                                },
-                            };
-                            if let Err(err) = api_drain
-                                .complete_command(&host_id_drain, &cmd.id, &complete_body)
-                                .await
-                            {
-                                if matches!(err, ApiError::Conflict) {
-                                    tracing::info!(command_id = %cmd.id, "Command already completed");
-                                } else if is_fatal_authority(&err) {
-                                    *fatal_drain.lock().await = Some(err.to_string());
-                                    cancel_drain.cancel();
-                                    break;
-                                } else {
-                                    tracing::warn!(command_id = %cmd.id, error = %err, "Failed to report command completion");
-                                }
-                            }
-                        }
-                        Err(err) if is_fatal_authority(&err) => {
-                            *fatal_drain.lock().await = Some(err.to_string());
-                            cancel_drain.cancel();
-                            break;
-                        }
-                        Err(err) => {
-                            tracing::warn!(error = %err, "Failed to claim next command");
-                            tokio::select! {
-                                _ = cancel_drain.cancelled() => break,
-                                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
-                            }
-                        }
-                    }
-                }
-            }
-        })
-    };
-
-    // Main event loop: forward Ably notifications into `drain_notify`, enforce
-    // immediate revocation signals, and report transitions.
+    // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
+    // termination, and presence transitions.
     if let Some(mut sub) = ably_sub {
         loop {
             tokio::select! {
@@ -380,33 +243,13 @@ pub async fn run_gateway(
                             let _ = api
                                 .report_connection_event(&host_id, generation, "ready", None)
                                 .await;
-                            drain_notify.notify_one();
                         }
                         Some(AblyEvent::Message(msg)) => {
                             if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
-                                tracing::warn!("Access revoked by server; retiring active shells and pipes");
-                                let new_perm = shells.retire_active_sessions("access_revoked").await;
+                                tracing::warn!("Access revoked by server; terminating active pipes");
                                 direct_pipes.lock().await.revoke_all(&runtime_cancel);
                                 if let Some(ref pids_dir) = options.pipe_pids_dir {
                                     terminate_active_pipe_hosts(pids_dir);
-                                }
-                                let updated_caps = supported_capabilities(new_perm.as_deref());
-                                *capabilities.write().await = updated_caps.clone();
-                                let sync_body = HostRuntimeBody {
-                                    installation_id: options.installation_id.clone(),
-                                    connection_generation: generation,
-                                    host_name: options.host_name.clone(),
-                                    app_version: GATEWAY_VERSION.to_string(),
-                                    os_version: os_version.clone(),
-                                    supported_capabilities: updated_caps,
-                                    permissions: permissions.clone(),
-                                };
-                                if let Err(err) = api.sync_host_state(&host_id, &sync_body).await
-                                    && is_fatal_authority(&err)
-                                {
-                                    *fatal_tx.lock().await = Some(err.to_string());
-                                    runtime_cancel.cancel();
-                                    break;
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
@@ -449,10 +292,6 @@ pub async fn run_gateway(
                                         tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
                                     }
                                 }
-                            } else if msg.name.as_deref().is_none()
-                                || msg.name.as_deref() == Some(event_name.as_str())
-                            {
-                                drain_notify.notify_one();
                             }
                         }
                         Some(AblyEvent::Disconnected { reason }) => {
@@ -483,8 +322,8 @@ pub async fn run_gateway(
         runtime_cancel.cancelled().await;
     }
 
-    // Graceful shutdown: retire shell sessions, stop active pipes, let in-flight command finish, then stop host.
-    shells.retire_all("host_stopped").await;
+    // Graceful shutdown: stop active pipes and report host stop.
+    direct_pipes.lock().await.revoke_all(&runtime_cancel);
     if let Some(ref pids_dir) = options.pipe_pids_dir {
         terminate_active_pipe_hosts(pids_dir);
     }
@@ -492,7 +331,6 @@ pub async fn run_gateway(
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
     }
-    let _ = drain_handle.await;
 
     if let Err(err) = api.stop_host(&host_id, generation).await {
         tracing::warn!(error = %err, "Failed to report host stop");
@@ -504,53 +342,10 @@ pub async fn run_gateway(
     Ok(())
 }
 
-fn record_command_audit(
-    audit_path: &Path,
-    cmd: &ClaimedCommand,
-    outcome: &Result<Value, CommandErrorPayload>,
-    duration_ms: u128,
-) {
-    let ts = Utc::now().to_rfc3339();
-    let entry = match outcome {
-        Ok(result) => {
-            let session = result.get("session");
-            json!({
-                "ts": ts,
-                "commandId": cmd.id,
-                "kind": cmd.kind,
-                "status": "succeeded",
-                "durationMs": duration_ms,
-                "sessionId": session.and_then(|s| s.get("id")).and_then(Value::as_str),
-                "cwd": session.and_then(|s| s.get("cwd")).and_then(Value::as_str),
-                "exitCode": session.and_then(|s| s.get("exitCode")).and_then(Value::as_i64),
-                "reason": result.get("reason").and_then(Value::as_str),
-            })
-        }
-        Err(err) => {
-            json!({
-                "ts": ts,
-                "commandId": cmd.id,
-                "kind": cmd.kind,
-                "status": "failed",
-                "durationMs": duration_ms,
-                "errorCode": err.code,
-            })
-        }
-    };
-    append_audit_entry(audit_path, &entry);
-}
-
-pub fn supported_capabilities(shell_permission_id: Option<&str>) -> Vec<String> {
-    let mut caps = vec![
-        DIRECTORIES_LIST_CAPABILITY.to_string(),
-        DIRECTORIES_PIPE_CAPABILITY.to_string(),
-    ];
-    if let Some(perm_id) = shell_permission_id {
+pub fn supported_capabilities(enable_shell: bool) -> Vec<String> {
+    let mut caps = vec![DIRECTORIES_PIPE_CAPABILITY.to_string()];
+    if enable_shell {
         caps.push(PIPE_DIRECT_CAPABILITY.to_string());
-        for &cap in SHELL_CAPABILITIES {
-            caps.push(cap.to_string());
-        }
-        caps.push(format!("shell.permission:{perm_id}"));
     }
     caps
 }
@@ -589,79 +384,4 @@ fn is_fatal_authority(err: &ApiError) -> bool {
             | ApiError::ConnectionInvalid
             | ApiError::UpgradeRequired { .. }
     )
-}
-
-async fn execute_command(
-    command: &ClaimedCommand,
-    claim_started: Instant,
-    directories: &DirectoryBrowser,
-    shells: &ShellSessions,
-) -> Result<Value, CommandErrorPayload> {
-    let budget = compute_command_budget(command, claim_started)?;
-    if budget.is_zero() {
-        return Err(CommandErrorPayload {
-            code: "command_timeout".to_string(),
-            message: "Operation expired before dispatch".to_string(),
-        });
-    }
-
-    if command.kind == DIRECTORIES_LIST_CAPABILITY {
-        let path = command
-            .payload
-            .get("path")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let dirs = directories.list(path.as_deref());
-        return dirs;
-    }
-
-    if SHELL_CAPABILITIES.contains(&command.kind.as_str()) {
-        return shells
-            .execute(&command.kind, command.payload.clone(), budget)
-            .await;
-    }
-
-    Err(CommandErrorPayload {
-        code: "unsupported_command".to_string(),
-        message: format!("Unsupported command: {}", command.kind),
-    })
-}
-
-fn compute_command_budget(
-    command: &ClaimedCommand,
-    claim_started: Instant,
-) -> Result<Duration, CommandErrorPayload> {
-    let timeout_ms = command.timeout_ms.unwrap_or(120_000);
-    if !(1_000..=120_000).contains(&timeout_ms) {
-        return Err(CommandErrorPayload {
-            code: "command_timeout".to_string(),
-            message: "Claim lacks a valid execution deadline; no action was dispatched".to_string(),
-        });
-    }
-    let created = DateTime::parse_from_rfc3339(&command.created_at)
-        .map(|dt| dt.with_timezone(&Utc))
-        .map_err(|_| CommandErrorPayload {
-            code: "command_timeout".to_string(),
-            message: "Claim lacks a valid execution deadline; no action was dispatched".to_string(),
-        })?;
-    let claimed = command
-        .claimed_at
-        .as_deref()
-        .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-        .map(|dt| dt.with_timezone(&Utc))
-        .unwrap_or(created);
-    if claimed < created {
-        return Err(CommandErrorPayload {
-            code: "command_timeout".to_string(),
-            message: "Claim lacks a valid execution deadline; no action was dispatched".to_string(),
-        });
-    }
-    let elapsed_before_claim = (claimed - created).to_std().unwrap_or(Duration::ZERO);
-    let transport = claim_started.elapsed();
-    let total = Duration::from_millis(timeout_ms);
-    let remaining = total
-        .saturating_sub(elapsed_before_claim)
-        .saturating_sub(transport);
-    let safety_margin = Duration::from_secs(1).min(remaining / 10);
-    Ok(remaining.saturating_sub(safety_margin))
 }

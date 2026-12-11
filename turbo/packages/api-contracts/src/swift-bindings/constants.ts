@@ -7,7 +7,6 @@ import {
   CLIENT_VERSION_HEADER,
 } from "../contracts/client-headers";
 import { DESKTOP_UPDATE_LINE_OKOU } from "../contracts/desktop-updates";
-import { ApiError } from "../contracts/errors";
 import {
   computerUseAccessChangedEvent,
   computerUsePipeWakeEvent,
@@ -63,11 +62,6 @@ export const swiftConstantBindings = [
     doc: [
       "The `:product` segment of the Desktop update, release, and download routes.",
     ],
-  },
-  {
-    swiftName: "apiErrorCodeConflict",
-    value: ApiError.CONFLICT.code,
-    doc: ["Error code of a `409` whose work was already recorded by the API."],
   },
   {
     swiftName: "computerUseWorkspacesChangedEvent",

@@ -180,20 +180,14 @@ import { codexDeviceAuthContract } from "./codex-device-auth";
 import { composerDraftContract as OriginalComposerDraftContract } from "../contracts/composer-draft";
 import { composerDraftContract } from "./composer-draft";
 import {
-  computerUseAuditEventsContract as OriginalComputerUseAuditEventsContract,
   computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
-  computerUseCommandContract as OriginalComputerUseCommandContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
-  computerUseWriteCommandContract as OriginalComputerUseWriteCommandContract,
 } from "../contracts/computer-use";
 import {
-  computerUseAuditEventsContract,
   computerUseAuthorizationRequestsContract,
-  computerUseCommandContract,
   computerUseHostsContract,
   computerUseSessionHostsContract,
-  computerUseWriteCommandContract,
 } from "./computer-use";
 import { connectedConnectorsContract as OriginalConnectedConnectorsContract } from "../contracts/connected-connectors";
 import { connectedConnectorsContract } from "./connected-connectors";
@@ -925,15 +919,12 @@ export const clientDescriptorContracts: readonly (readonly [
   [cloudflareAccessContract, OriginalCloudflareAccessContract],
   [codexDeviceAuthContract, OriginalCodexDeviceAuthContract],
   [composerDraftContract, OriginalComposerDraftContract],
-  [computerUseAuditEventsContract, OriginalComputerUseAuditEventsContract],
   [
     computerUseAuthorizationRequestsContract,
     OriginalComputerUseAuthorizationRequestsContract,
   ],
-  [computerUseCommandContract, OriginalComputerUseCommandContract],
   [computerUseHostsContract, OriginalComputerUseHostsContract],
   [computerUseSessionHostsContract, OriginalComputerUseSessionHostsContract],
-  [computerUseWriteCommandContract, OriginalComputerUseWriteCommandContract],
   [connectedConnectorsContract, OriginalConnectedConnectorsContract],
   [connectorAccountsContract, OriginalConnectorAccountsContract],
   [connectorCatalogContract, OriginalConnectorCatalogContract],

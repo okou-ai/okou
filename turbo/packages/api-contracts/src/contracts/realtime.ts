@@ -32,22 +32,12 @@ export type SessionOutputDelta = zInfer<typeof sessionOutputDeltaSchema>;
 export const computerUseCommandsChangedEvent = "commandsChanged";
 export const computerUseAccessChangedEvent = "accessChanged";
 export const computerUseAccessRevokedEvent = "accessRevoked";
-export const computerUseCommandResultChangedEvent = "resultChanged";
 export const computerUseWorkspacesChangedEvent = "workspacesChanged";
 export const computerUsePipeWakeEvent = "pipeWake";
 export {
   workspacesChangedEvent,
   workspaceSkillsChangedEvent,
 } from "../validators/workspaces";
-
-/** One command's result; unrelated user and host events are outside this scope. */
-export function computerUseCommandResultChannelName(
-  userId: string,
-  orgId: string,
-  commandId: string,
-): string {
-  return `computer-use-result:${userId}:${orgId}:${commandId}`;
-}
 
 export function computerUseHostChannelScope(
   userId: string,

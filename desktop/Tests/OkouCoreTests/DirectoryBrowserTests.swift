@@ -97,32 +97,4 @@ final class DirectoryBrowserTests: XCTestCase {
     XCTAssertEqual(reply["result"]["path"].string, "/")
     XCTAssertEqual(reply["result"]["parentPath"], .null)
   }
-
-  func testCommandExecutorRunsDirectoryListingWithoutGuiHelperOrShell() async throws {
-    let home = try makeFixture()
-    defer { try? FileManager.default.removeItem(at: home) }
-    try FileManager.default.createDirectory(
-      at: home.appendingPathComponent("project-a"), withIntermediateDirectories: true)
-
-    let executor = CommandExecutor(directories: DirectoryBrowser(home: home))
-    let capabilities = await executor.supportedCapabilities()
-    XCTAssertTrue(capabilities.contains("directories.list"))
-
-    let time = "2026-12-07T00:00:00.000Z"
-    let claim = ComputerUseCommandClaim.Command(
-      id: "dir-list-1",
-      kind: .directoriesList,
-      status: .running,
-      hostId: "host-1",
-      hostName: "Mac",
-      payload: .init(path: "~"),
-      timeoutMs: 15_000,
-      createdAt: time,
-      claimedAt: time,
-      completedAt: nil)
-    let response = await executor.execute(claim, claimStarted: .now)
-    XCTAssertEqual(response["status"].string, "succeeded")
-    let names = (response["result"]["directories"].array ?? []).compactMap { $0["name"].string }
-    XCTAssertEqual(names, ["project-a"])
-  }
 }

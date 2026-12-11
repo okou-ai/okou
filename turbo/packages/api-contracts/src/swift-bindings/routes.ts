@@ -31,12 +31,6 @@ export const swiftRouteBindings = [
     swiftName: "computerUseHostHeartbeat",
     route: computerUseSessionHostsContract.heartbeat,
   },
-  // Retain the installed 0.56.1 route in the compatibility inventory until the
-  // supported Desktop floor excludes it; the current native runtime never waits.
-  {
-    swiftName: "computerUseHostCommandWait",
-    route: computerUseSessionHostsContract.wait,
-  },
   {
     swiftName: "computerUseHostState",
     route: computerUseSessionHostsContract.state,
@@ -53,13 +47,12 @@ export const swiftRouteBindings = [
     swiftName: "computerUseHostStop",
     route: computerUseSessionHostsContract.stop,
   },
+  // Retain the installed 1.6.0 idle-shim route in the compatibility inventory
+  // until Release 3 raises the supported Desktop floor past 1.6.0; the current
+  // native runtime never polls commands/next.
   {
     swiftName: "computerUseHostCommandNext",
     route: computerUseSessionHostsContract.next,
-  },
-  {
-    swiftName: "computerUseHostCommandComplete",
-    route: computerUseSessionHostsContract.complete,
   },
   {
     swiftName: "computerUseHostWorkspaces",

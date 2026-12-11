@@ -29,13 +29,6 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/heartbeat")
   }
 
-  /// Wait for queued work without claiming or executing it
-  public static func computerUseHostCommandWait(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/commands/wait")
-  }
-
   /// Synchronize changed computer-use host state
   public static func computerUseHostState(hostId: String) -> ApiRoute {
     ApiRoute(
@@ -64,19 +57,12 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/stop")
   }
 
-  /// Claim a command using the current Clerk session
+  /// Release 2 compatibility shim for Desktop 1.6.0 and Gateway 1.5.0: validates host
+  /// authority/version floor and returns idle without reading the command queue
   public static func computerUseHostCommandNext(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/commands/next")
-  }
-
-  /// Report a claimed command using the current Clerk session
-  public static func computerUseHostCommandComplete(hostId: String, commandId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/commands"
-        + "/\(pathSegment(commandId))/complete")
   }
 
   /// List active workspaces assigned to this computer-use host

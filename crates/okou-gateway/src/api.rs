@@ -18,8 +18,6 @@ pub enum ApiError {
     Forbidden,
     #[error("Host connection is no longer valid")]
     ConnectionInvalid,
-    #[error("Command was already completed")]
-    Conflict,
     #[error("okou-gateway must be updated to {minimum_supported_version} or later")]
     UpgradeRequired { minimum_supported_version: String },
     #[error("HTTP {status}: {message}")]
@@ -165,47 +163,6 @@ pub struct HostRegisterResponse {
 pub struct HostHeartbeatResponse {
     pub ok: bool,
     pub host_id: String,
-    pub has_pending_commands: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NextCommandResponse {
-    pub status: String,
-    #[serde(default)]
-    pub command: Option<ClaimedCommand>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaimedCommand {
-    pub id: String,
-    pub kind: String,
-    #[serde(default)]
-    pub payload: Value,
-    #[serde(default)]
-    pub timeout_ms: Option<u64>,
-    pub created_at: String,
-    #[serde(default)]
-    pub claimed_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CommandErrorPayload {
-    pub code: String,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CompleteCommandBody {
-    pub connection_generation: i64,
-    pub status: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub result: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<CommandErrorPayload>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -494,16 +451,6 @@ impl ApiClient {
             .await
     }
 
-    pub async fn sync_host_state(
-        &self,
-        host_id: &str,
-        body: &HostRuntimeBody,
-    ) -> Result<HostHeartbeatResponse, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
-    }
-
     pub async fn fetch_realtime_token(
         &self,
         host_id: &str,
@@ -542,43 +489,6 @@ impl ApiClient {
         }
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
-            .await?;
-        if status.is_success() {
-            return Ok(());
-        }
-        Err(classify_error(status, &bytes))
-    }
-
-    pub async fn claim_next_command(
-        &self,
-        host_id: &str,
-        connection_generation: i64,
-        supported_capabilities: &[String],
-    ) -> Result<NextCommandResponse, ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/commands/next",
-            self.base_url
-        );
-        let payload = serde_json::json!({
-            "connectionGeneration": connection_generation,
-            "supportedCapabilities": supported_capabilities,
-        });
-        self.authed_post_json(&url, &payload, Duration::from_secs(10))
-            .await
-    }
-
-    pub async fn complete_command(
-        &self,
-        host_id: &str,
-        command_id: &str,
-        body: &CompleteCommandBody,
-    ) -> Result<(), ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/commands/{command_id}/complete",
-            self.base_url
-        );
-        let (status, bytes) = self
-            .authed_post_bytes(&url, body, Duration::from_secs(10))
             .await?;
         if status.is_success() {
             return Ok(());
@@ -661,11 +571,8 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
         .and_then(|env| env.error.as_ref())
         .and_then(|err| err.message.clone())
         .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_string());
-    if status == StatusCode::CONFLICT {
-        return match code {
-            Some("HOST_CONNECTION_INVALID") => ApiError::ConnectionInvalid,
-            _ => ApiError::Conflict,
-        };
+    if status == StatusCode::CONFLICT && code == Some("HOST_CONNECTION_INVALID") {
+        return ApiError::ConnectionInvalid;
     }
     ApiError::Http {
         status: status.as_u16(),

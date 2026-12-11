@@ -9,7 +9,7 @@ import {
   computerUseCommandsChangedEvent,
 } from "@okouai/api-contracts/contracts/realtime";
 
-import { conflict, notFound, providerUnavailable } from "../../lib/error";
+import { notFound, providerUnavailable } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import {
   organizationAuthContext$,
@@ -37,11 +37,9 @@ import {
   startComputerUseHost$,
   startGatewayComputerUseHost$,
   revokeGatewayComputerUseHost$,
-  waitForComputerUseHostCommands$,
   heartbeatComputerUseHost$,
   stopComputerUseHost$,
   claimNextComputerUseHostCommand$,
-  completeComputerUseHostCommand$,
 } from "../services/computer-use.service";
 import {
   listHostWorkspaceTargets$,
@@ -378,34 +376,6 @@ const heartbeat$ = command(
   },
 );
 
-const waitBody$ = bodyResultOf(contract.wait);
-const waitParams$ = pathParamsOf(contract.wait);
-const wait$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(waitParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(waitBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(
-      waitForComputerUseHostCommands$,
-      { ...params, ...body.data, ...auth.identity },
-      signal,
-    );
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    return {
-      status: 200 as const,
-      body: { hasPendingCommands: result.hasPendingCommands },
-    };
-  },
-);
-
 const stateBody$ = bodyResultOf(contract.state);
 const stateParams$ = pathParamsOf(contract.state);
 const state$ = command(
@@ -604,44 +574,7 @@ const next$ = command(
     if (result.status === "invalid_connection") {
       return invalidConnection;
     }
-    return result.status === "idle"
-      ? { status: 200 as const, body: { status: "idle" as const } }
-      : {
-          status: 200 as const,
-          body: { status: "command" as const, command: result.command },
-        };
-  },
-);
-
-const completeBody$ = bodyResultOf(contract.complete);
-const completeParams$ = pathParamsOf(contract.complete);
-const complete$ = command(
-  async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = get(completeParams$);
-    if (gatewayHostMismatch(auth, params.hostId)) {
-      return forbiddenHost;
-    }
-    const body = await get(completeBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(
-      completeComputerUseHostCommand$,
-      { ...params, ...body.data, ...auth.identity },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    if (result.status === "not_found") {
-      return notFound("Computer-use command not found");
-    }
-    if (result.status === "not_running") {
-      return conflict("Computer-use command is not running");
-    }
-    return { status: 200 as const, body: { ok: true as const } };
+    return { status: 200 as const, body: { status: "idle" as const } };
   },
 );
 
@@ -777,7 +710,6 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: hostRoute(register$) },
   { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
-  { route: contract.wait, handler: hostRoute(wait$) },
   { route: contract.state, handler: hostRoute(state$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
   { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
@@ -787,7 +719,6 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
     route: contract.next,
     handler: hostRoute(next$),
   },
-  { route: contract.complete, handler: hostRoute(complete$) },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {
     route: contract.syncPersonalSkills,

@@ -56,38 +56,6 @@ private final class SkillDirectoryWatcher: @unchecked Sendable {
   }
 }
 
-public struct CommandLog: Identifiable, Sendable {
-  public let id: String
-  public let kind: String
-  public let payload: JSONValue
-  public let startedAt: Date
-  public var completedAt: Date?
-  public var response: JSONValue?
-  public let threadId: String?
-  public let threadTitle: String?
-  public var status: String { response?["status"].string ?? "running" }
-
-  public init(
-    id: String,
-    kind: String,
-    payload: JSONValue,
-    startedAt: Date,
-    completedAt: Date? = nil,
-    response: JSONValue? = nil,
-    threadId: String? = nil,
-    threadTitle: String? = nil
-  ) {
-    self.id = id
-    self.kind = kind
-    self.payload = payload
-    self.startedAt = startedAt
-    self.completedAt = completedAt
-    self.response = response
-    self.threadId = threadId
-    self.threadTitle = threadTitle
-  }
-}
-
 public enum HostAuthorityFailure: Sendable {
   case authentication, permissionDenied, connectionInvalid
 }
@@ -97,21 +65,17 @@ public struct RuntimeState: Sendable {
   public var hostId: String?
   public var lastHeartbeat: Date?
   public var usesPresence = false
-  public var lastCommand: Date?
   public var lastError: String?
   public var authorityFailure: HostAuthorityFailure?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
   public var recoveryAttempt = 0
   public var retryAt: Date?
-  public var commands: [CommandLog] = []
   public var errors: [String] = []
   public var accessState: RemoteDeviceAccessState?
   public init() {}
-  public var busy: Bool { commands.contains { $0.response == nil } }
-  public var shouldDeferUpdate: Bool {
-    busy || lastCommand.map { Date().timeIntervalSince($0) < 1800 } == true
-  }
+  public var busy: Bool { false }
+  public var shouldDeferUpdate: Bool { false }
 }
 
 public actor HostRuntime {
@@ -155,10 +119,6 @@ public actor HostRuntime {
     var state: ApiRoute { ApiRoutes.computerUseHostState(hostId: hostId) }
     var realtimeToken: ApiRoute { ApiRoutes.computerUseHostRealtimeToken(hostId: hostId) }
     var stop: ApiRoute { ApiRoutes.computerUseHostStop(hostId: hostId) }
-    var nextCommand: ApiRoute { ApiRoutes.computerUseHostCommandNext(hostId: hostId) }
-    func complete(commandId: String) -> ApiRoute {
-      ApiRoutes.computerUseHostCommandComplete(hostId: hostId, commandId: commandId)
-    }
   }
   private var connection: Connection?
   private var heartbeatTask: Task<Void, Never>?
@@ -171,10 +131,6 @@ public actor HostRuntime {
   private var notificationTask: Task<Void, Never>?
   private var notificationReports: [UUID: Task<Void, Never>] = [:]
   private var notificationStops = 0
-  private var drainTask: Task<Void, Never>?
-  private var commandRetryTask: Task<Void, Never>?
-  private var pendingRefresh = false
-  private var commandRecoveryAttempt = 0
   private var workspaceSyncTask: Task<Void, Never>?
   private var pendingWorkspaceSync = false
   private var accessSyncTask: Task<Void, Never>?
@@ -182,7 +138,7 @@ public actor HostRuntime {
   private var skillWatcher: SkillDirectoryWatcher?
   private var watchedSkillPaths: [String] = []
   private enum RecoverySource: Equatable {
-    case registration, heartbeat, state, commands, notifications
+    case registration, heartbeat, state, notifications
   }
   private struct Recovery {
     let source: RecoverySource
@@ -272,7 +228,7 @@ public actor HostRuntime {
   }
   private func publish() async { await onChange(state) }
   public func start() async {
-    guard !running, stopTask == nil, notificationStops == 0, drainTask == nil else { return }
+    guard !running, stopTask == nil, notificationStops == 0 else { return }
     generation += 1
     state.authorityFailure = nil
     let current = generation
@@ -396,11 +352,9 @@ public actor HostRuntime {
   private func stopRuntime() async {
     acceptingCommands = false
     state.status = "stopping"
-    await executor.retireShellSessions()
+    await executor.terminateActivePipes()
     await publish()
     await stopNotifications()
-    // Keep heartbeats alive while an existing command drains; its Clerk
-    // session must remain available until the completion report has been sent.
     if connection == nil {
       running = false
       generation += 1
@@ -408,13 +362,6 @@ public actor HostRuntime {
     // A delayed registration owns its late-connection cleanup. Wait for that
     // request before allowing application termination to discard its result.
     _ = try? await registrationTask?.task.value
-    // Let an already claimed command finish and report before stopping its
-    // host. A stopped generation cannot claim or dispatch another action.
-    let draining = drainTask
-    await draining?.value
-    drainTask = nil
-    pendingRefresh = false
-    commandRecoveryAttempt = 0
     recoveries.removeAll()
     running = false
     generation += 1
@@ -506,14 +453,13 @@ public actor HostRuntime {
         guard (200..<300).contains(response.status) else {
           throw DesktopFailure("network_error", "Host state synchronization failed (HTTP \(response.status))")
         }
-        let result = try response.decode(ComputerUseHostHeartbeat.self)
+        _ = try response.decode(ComputerUseHostHeartbeat.self)
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
         await notifications.setAvailable(true, channelName: connection.channelName)
         guard running, generation == current else { return }
         lastAdvertisedState = advertised
         state.lastHeartbeat = Date()
         clearRecovery(.state)
-        if result.hasPendingCommands { requestCommandRefresh(generation: current, connection: connection) }
         await publish()
         attempt = 0
         if !pendingStateRefresh { return }
@@ -549,16 +495,13 @@ public actor HostRuntime {
         guard (200..<300).contains(response.status) else {
           throw DesktopFailure("network_error", "Heartbeat failed (HTTP \(response.status))")
         }
-        let heartbeat = try response.decode(ComputerUseHostHeartbeat.self)
+        _ = try response.decode(ComputerUseHostHeartbeat.self)
         heartbeatDiagnostics.finish(
           outcome: .recovered, requests: operation.requests, operation: operation)
         state.lastHeartbeat = Date()
         clearRecovery(.heartbeat)
         attempt = 0
         wait = 15
-        if heartbeat.hasPendingCommands {
-          requestCommandRefresh(generation: current, connection: connection)
-        }
         await publish()
       } catch is CancellationError { return } catch {
         let operation = await trace.snapshot()
@@ -593,9 +536,8 @@ public actor HostRuntime {
     heartbeatDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
     stateDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
     if response.status == 426 {
-      // Close admission without invalidating completion reports for claimed work.
       acceptingCommands = false
-      await executor.retireShellSessions()
+      await executor.terminateActivePipes()
       await stopNotifications()
       recordUpgradeRequirement(response)
       await publish()
@@ -625,8 +567,6 @@ public actor HostRuntime {
   private func stopNotifications() async {
     notificationStops += 1
     defer { notificationStops -= 1 }
-    commandRetryTask?.cancel()
-    commandRetryTask = nil
     notificationTask?.cancel()
     let task = notificationTask
     notificationTask = nil
@@ -672,15 +612,12 @@ public actor HostRuntime {
           notificationReady = true
           recoveries.removeAll { $0.source == .notifications }
           if connection.usesPresence { requestStateRefresh(generation: current, connection: connection) }
-          requestCommandRefresh(generation: current, connection: connection)
           requestWorkspaceSync(generation: current, connection: connection)
           requestAccessSync(generation: current, connection: connection)
           scheduleNotificationReport("ready", connection: connection)
-        case .refresh:
-          requestCommandRefresh(generation: current, connection: connection)
         case .pipeWake(let payload):
           // Launch direct pipe hosts concurrently in the background so multiple
-          // runs never block each other or the legacy command drain loop.
+          // runs never block each other.
           let executor = self.executor
           Task {
             _ = await executor.handlePipeWake(payload)
@@ -688,8 +625,7 @@ public actor HostRuntime {
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
         case .accessRevoked:
-          await executor.retireShellSessions(reason: "access_revoked")
-          await refreshAdvertisement()
+          await executor.terminateActivePipes()
           requestAccessSync(generation: current, connection: connection)
         case .workspacesChanged:
           requestWorkspaceSync(generation: current, connection: connection)
@@ -737,135 +673,6 @@ public actor HostRuntime {
     _ = try? await api.authenticatedRequest(
       ApiRoutes.computerUseHostConnectionEvent(hostId: connection.hostId),
       body: connection.body(.object(fields)), timeout: 3, tokenProvider: tokenProvider)
-  }
-  private func requestCommandRefresh(generation current: Int, connection: Connection) {
-    guard running, acceptingCommands, generation == current else { return }
-    guard !connection.usesPresence || notificationReady else { return }
-    pendingRefresh = true
-    guard drainTask == nil, commandRetryTask == nil else { return }
-    drainTask = Task { await self.drainCommands(generation: current, connection: connection) }
-  }
-  private func commandRequestRecovered(generation current: Int) async {
-    guard generation == current else { return }
-    guard recoveries.contains(where: { $0.source == .commands }) else { return }
-    clearRecovery(.commands)
-    await publish()
-  }
-  private func drainCommands(generation current: Int, connection: Connection) async {
-    defer { if generation == current { drainTask = nil } }
-    while running && acceptingCommands && generation == current {
-      guard !connection.usesPresence || notificationReady else { return }
-      do {
-        pendingRefresh = false
-        let claimStarted = ContinuousClock.now
-        let response = try await request(
-          connection.nextCommand, connection: connection,
-          body: .object(["supportedCapabilities": .strings(await executor.supportedCapabilities())]
-          ),
-          timeout: 5, generation: current)
-        if await rejectAuthority(response) { return }
-        guard (200..<300).contains(response.status) else {
-          throw DesktopFailure("network_error", "Command claim failed (HTTP \(response.status))")
-        }
-        let claim = try response.decode(ComputerUseCommandClaim.self)
-        await commandRequestRecovered(generation: current)
-        switch claim {
-        case .command(let command):
-          // A late successful claim still owns a completion report,
-          // even when logout/stop retired its local execution grant.
-          var result: JSONValue
-          if running && acceptingCommands && generation == current {
-            state.commands.insert(
-              CommandLog(
-                id: command.id, kind: command.kind.rawValue,
-                payload: try JSONValue(encoding: command.payload),
-                startedAt: Date(),
-                threadId: command.threadId,
-                threadTitle: command.threadTitle), at: 0)
-            state.commands = Array(state.commands.prefix(100))
-            state.lastCommand = Date()
-            await publish()
-            result = await executor.execute(command, claimStarted: claimStarted)
-            if let index = state.commands.firstIndex(where: { $0.id == command.id }) {
-              state.commands[index].response = result
-              state.commands[index].completedAt = Date()
-            }
-            state.lastCommand = Date()
-            await publish()
-          } else {
-            result =
-              DesktopFailure(
-                "command_timeout", "Host stopped before dispatch; no action was started"
-              ).response
-          }
-          try await complete(id: command.id, connection: connection, result: result)
-        case .idle:
-          commandRecoveryAttempt = 0
-          // No await between checking the sticky flag and retiring this task:
-          // a later actor callback observes nil and starts the next drain.
-          if !pendingRefresh { return }
-        }
-        guard running, acceptingCommands, generation == current else { return }
-        commandRecoveryAttempt = 0
-      } catch is CancellationError { return } catch {
-        guard running, acceptingCommands, generation == current else {
-          state.errors.insert(error.localizedDescription, at: 0)
-          state.errors = Array(state.errors.prefix(50))
-          await publish()
-          return
-        }
-        if await rejectAuthentication(error) { return }
-        commandRecoveryAttempt += 1
-        await recover(error, attempt: commandRecoveryAttempt, source: .commands)
-        pendingRefresh = true
-        let wait = delay(commandRecoveryAttempt)
-        commandRetryTask = Task {
-          do { try await Task.sleep(for: .seconds(wait)) } catch { return }
-          guard !Task.isCancelled, self.running, self.acceptingCommands, self.generation == current
-          else { return }
-          self.commandRetryTask = nil
-          self.requestCommandRefresh(generation: current, connection: connection)
-        }
-        return
-      }
-    }
-  }
-  private func complete(id: String, connection: Connection, result: JSONValue) async throws {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    var lastError: Error = DesktopFailure(
-      "network_error", "Command completion could not be reported")
-    for attempt in 0..<2 {
-      let remaining = ContinuousClock.now.duration(to: deadline).seconds
-      guard remaining > 0 else { break }
-      do {
-        let response = try await api.authenticatedRequest(
-          connection.complete(commandId: id), body: connection.body(result),
-          timeout: remaining, tokenProvider: tokenProvider)
-        if (200..<300).contains(response.status) { return }
-        if response.status == 409,
-          (try? response.decode(ApiError.self))?.error.code == ApiConstants.apiErrorCodeConflict
-        {
-          return
-        }
-        if await rejectAuthority(response) {
-          throw DesktopFailure(
-            "result_unconfirmed",
-            "Command may have executed, but its result could not be confirmed by the server")
-        }
-        lastError = DesktopFailure("network_error", "Completion failed (HTTP \(response.status))")
-      } catch {
-        if await rejectAuthentication(error) {
-          throw DesktopFailure(
-            "result_unconfirmed",
-            "Command may have executed, but its result could not be confirmed by the server")
-        }
-        lastError = error
-      }
-      if attempt == 0 && ContinuousClock.now.duration(to: deadline).seconds > 2 {
-        try await Task.sleep(for: .seconds(2))
-      }
-    }
-    throw lastError
   }
 
   private func requestWorkspaceSync(generation current: Int, connection: Connection) {

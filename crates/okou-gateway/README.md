@@ -5,9 +5,9 @@ Single-binary device host daemon for Linux and macOS (`linux-x86_64`, `linux-aar
 Provides Okou Desktop's device capabilities without requiring a GUI app or Node.js on the host:
 
 - **Per-host credential enrollment** (`okou-gateway login`): uses Clerk's OAuth 2.0 Device Authorization Grant (`okou:gateway:host` scope, no `offline_access`) strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/gateway.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
-- **Ably Presence & Realtime command/revocation notifications**: stays online via `presenceOnly` mode without high-frequency heartbeats and immediately terminates active PTY sessions and `pipe-host` processes on `accessRevoked`.
-- **Desktop Shell (`shell.*`)**: persistent interactive PTY sessions (`bash` and `zsh`) with fd-3 metadata hooks, atomic `0700`/`0600` temp files, local JSONL audit log (`~/.config/okou/audit.jsonl`), and session-scoped process cleanup that preserves detached `setsid` jobs until revoked or stopped.
-- **Directory browsing (`directories.list`)**: enables local-development directory binding (`--allow-dir <path>` restricts browsing to one root; `--no-shell` confines to `$HOME` by default).
+- **Ably Presence & Realtime wake/revocation notifications**: stays online via `presenceOnly` mode without high-frequency heartbeats, wakes direct pipes on `pipeWake`, and immediately terminates active pipe hosts on `accessRevoked`.
+- **Direct Remote Execution & File Transfer (`pipe.direct`)**: serves `okou remote exec`, `okou remote upload`/`download`, and loopback port forwarding over authenticated relay pipes without a legacy PTY command queue.
+- **Directory browsing (`directories.pipe`)**: enables local-development directory binding over direct pipes (`--allow-dir <path>` restricts browsing to one root; `--no-shell` confines to `$HOME` by default).
 - **Built-in Pipe host (`okou-gateway pipe-host`)**: loopback-only, single-port-authorized multiplexed WebSocket relay client reading its role- and port-signed `wss://` URL from `stdin` (never argv), with bounded receive-window backpressure.
 
 ## Install

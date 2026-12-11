@@ -9,7 +9,6 @@ path = "src/main.rs"
 
 [dependencies]
 ably-subscriber = { workspace = true }
-base64 = { workspace = true, features = ["std"] }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }
