@@ -113,6 +113,7 @@ scenarios = [
     ('guest-contracts', ['crates/guest-contracts/src/disk_cleanup.rs'], 'coverage', True, True, False, False),
     ('guest-api-contracts', ['crates/api-contracts/src/lib.rs'], 'coverage', True, True, False, False),
     ('runner-types', ['crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
+    ('gateway-only', ['crates/okou-gateway/src/pipe_host.rs'], 'coverage', False, False, False, False),
     ('rfb-client', ['crates/rfb-client/src/qemu_gssapi.rs'], 'coverage', True, True, False, True),
     ('kerberos-worker', ['crates/kerberos-worker/src/lib.rs'], 'coverage', True, True, True, True),
     ('vnc-admission', ['crates/runner-remote/src/vnc/authority.rs'], 'coverage', True, True, True, False),
@@ -134,6 +135,7 @@ scenarios = [
     ('qemu-producer', ['crates/rfb-client/tests/fixtures/prepare-qemu-gssapi-fixture.py'], 'coverage', True, True, False, True),
     ('qemu-download', ['.github/scripts/download-verified.sh'], 'coverage', True, True, False, False),
     ('fixture-only', [corpus], standalone, False, True, False, False),
+    ('desktop-generated', ['desktop/Okou/Core/Generated/ApiTypes.swift'], None, False, False, False, False),
     ('fixture-and-rust', [corpus, 'crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('fixture-and-ci', [corpus, '.github/workflows/crates.yml'], 'coverage', True, True, True, True),
     ('web-only', ['.github/scripts/tests/staging-workflow-test.sh'],
@@ -328,7 +330,7 @@ CHECK
     metadata = directory / 'metadata.json'
     names = ['ably-subscriber', 'api-contracts', 'runner', 'runner-types', 'runner-remote', 'sandbox-firecracker',
              'nbd-cow', 'guest-control-tests', 'xtask', 'rfb-client', 'kerberos-worker',
-             'kerberos-credentials', 'guest-agent', 'guest-contracts']
+             'kerberos-credentials', 'guest-agent', 'guest-contracts', 'okou-gateway']
     dependencies = {
         'runner': ['runner-types', 'rfb-client', 'runner-remote'],
         'runner-remote': ['runner-types', 'rfb-client'],
@@ -438,6 +440,15 @@ cat "$CARGO_METADATA_FIXTURE"
     for label, values, checks in scenario_results:
         contexts[label] = values
         pending_gate_checks.extend(checks)
+
+    gateway = contexts['gateway-only']
+    for name in ['check', 'check-docs']:
+        assert selected(name, gateway), f'gateway-only must select {name}'
+        for label in ['desktop-generated', 'fixture-only']:
+            assert not selected(name, contexts[label]), f'{label} must skip {name}'
+        pending_gate_checks.append((gateway, {name: 'skipped'}, False, f'gateway-only: {name} skipped'))
+    assert not selected('mitm-addon-packaged-control', gateway)
+    assert selected('api-contracts-rust-bindings', contexts['desktop-generated'])
 
     # Optional jobs may skip, but their failures must still fail the gate.
     unrelated = contexts['unrelated']
