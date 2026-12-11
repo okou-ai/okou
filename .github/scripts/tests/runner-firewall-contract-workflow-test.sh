@@ -21,7 +21,7 @@ consumer = next(step for step in jobs['detect']['steps'] if step.get('id') == 'r
 gate = jobs['ci-gate-crates']
 gate_step = next(step for step in gate['steps'] if step.get('name') == 'Validate CI results')
 standalone = 'runner-firewall-contract-test'
-corpus = 'turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json'
+corpus = 'turbo/packages/connectors/src/__tests__/firewall-semantics-contract.json'
 
 
 def run(args, cwd, env=None):
@@ -155,9 +155,9 @@ scenarios = [
     ('web-and-rust', ['.github/scripts/tests/staging-workflow-test.sh',
                       'crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('unrelated', ['README.md'], None, False, False, False, False),
-    ('firewall-semantics-fixture',
-     ['turbo/packages/connectors/src/__tests__/firewall-semantics-contract.json'],
-     standalone, False, True, False, False),
+    ('firewall-base-url-fixture',
+     ['turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json'],
+     'coverage', False, True, False, False),
 ]
 home_needed_labels = {
     'guest-agent', 'guest-contracts', 'guest-api-contracts', 'workspace-lock',
