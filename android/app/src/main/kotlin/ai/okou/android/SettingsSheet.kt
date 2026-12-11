@@ -557,10 +557,9 @@ private fun PagedSettingsSheetHeader(
     titleMaxLines: Int,
 ) {
     val target = frame.target
-    val segment = frame.segment
-    val release = segment?.predictiveCommit
+    val release = frame.segment?.predictiveCommit
     val outgoingRow = frame.outgoing?.takeIf { it.hasBack != target.hasBack }
-    val outgoingTitle = frame.outgoing?.takeIf { release == null && it.hasBack == target.hasBack }
+    val outgoingTitle = frame.outgoing?.takeIf { it.hasBack == target.hasBack }
     val rowModifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     SettingsSheetHeaderTransition(
         Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -568,41 +567,43 @@ private fun PagedSettingsSheetHeader(
             if (outgoingRow == null) null
             else {
                 {
-                    val motion =
-                        if (release == null) Modifier.workspacePageLayer(frame, outgoingRow)
-                        else Modifier.graphicsLayer {
-                            alpha =
-                                (1f - OkouMotion.Standard.transform(release.startProgress)) *
-                                    (1f - segment.progress.value)
-                        }
                     Row(
-                        motion.then(rowModifier)
+                        Modifier.workspacePageLayer(frame, outgoingRow, usePredictiveBack = false)
+                            .then(rowModifier)
                             .clearAndSetSemantics { hideFromAccessibility() },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (outgoingRow.hasBack) {
-                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            val fade =
+                                if (release == null) Modifier
+                                else
+                                    Modifier.graphicsLayer {
+                                        alpha =
+                                            1f -
+                                                OkouMotion.Standard.transform(release.startProgress)
+                                    }
+                            Box(fade.size(48.dp), contentAlignment = Alignment.Center) {
                                 Icon(painterResource(R.drawable.ic_arrow_back), null)
                             }
                         }
-                        if (release == null) {
-                            SettingsSheetHeading(outgoingRow.title, Modifier.weight(1f), titleMaxLines)
-                        }
+                        SettingsSheetHeading(outgoingRow.title, Modifier.weight(1f), titleMaxLines)
                     }
                 }
             },
     ) {
         Row(
-            (if (outgoingRow == null) Modifier else Modifier.workspacePageLayer(frame, target))
+            (if (outgoingRow == null) Modifier
+                else Modifier.workspacePageLayer(frame, target, usePredictiveBack = false))
                 .then(rowModifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (target.hasBack) {
                 val fade =
                     if (backGesture?.previousKey == null) Modifier
-                    else Modifier.graphicsLayer {
-                        alpha = 1f - OkouMotion.Standard.transform(backGesture.progress())
-                    }
+                    else
+                        Modifier.graphicsLayer {
+                            alpha = 1f - OkouMotion.Standard.transform(backGesture.progress())
+                        }
                 SettingsSheetBackButton(onBack, backEnabled, backFocus, fade)
             }
             SettingsSheetHeaderTransition(
@@ -613,7 +614,11 @@ private fun PagedSettingsSheetHeader(
                         {
                             SettingsSheetHeading(
                                 outgoingTitle.title,
-                                Modifier.workspacePageLayer(frame, outgoingTitle)
+                                Modifier.workspacePageLayer(
+                                        frame,
+                                        outgoingTitle,
+                                        usePredictiveBack = false,
+                                    )
                                     .clearAndSetSemantics { hideFromAccessibility() },
                                 titleMaxLines,
                             )
@@ -622,7 +627,7 @@ private fun PagedSettingsSheetHeader(
             ) {
                 val motion =
                     if (outgoingTitle == null) Modifier
-                    else Modifier.workspacePageLayer(frame, target)
+                    else Modifier.workspacePageLayer(frame, target, usePredictiveBack = false)
                 SettingsSheetHeading(
                     target.title,
                     motion.settingsSheetHeading(titleFocus),

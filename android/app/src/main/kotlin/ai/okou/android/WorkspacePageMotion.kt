@@ -334,11 +334,12 @@ internal class WorkspacePageFrame<T : Any>(
 internal fun <T : Any> Modifier.workspacePageLayer(
     frame: WorkspacePageFrame<T>,
     page: T,
+    usePredictiveBack: Boolean = true,
 ): Modifier {
     val segment = frame.segment ?: return this
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val exits = frame.pageKey(page) == frame.pageKey(segment.from)
-    val commit = segment.predictiveCommit
+    val commit = segment.predictiveCommit.takeIf { usePredictiveBack }
     if (commit != null) {
         return if (exits) {
             workspacePredictiveBackLayer(
