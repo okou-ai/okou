@@ -47,7 +47,7 @@ class ConversationFindTest {
                 listOf(
                     HistoryBlock(
                         HistoryBlockKind.Text,
-                        "At <time datetime=\"2026-02-02T18:30Z\">fallback</time>.",
+                        "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>.",
                     ),
                 ),
             )

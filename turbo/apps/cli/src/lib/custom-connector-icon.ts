@@ -7,6 +7,7 @@ import {
   customConnectorIconDataUrlSchema,
 } from "@okouai/api-contracts/validators/custom-connector-icon";
 import { imageSize } from "image-size";
+import photon from "@silvia-odwyer/photon-node";
 import type { PhotonImage } from "@silvia-odwyer/photon-node";
 
 type PhotonModule = typeof import("@silvia-odwyer/photon-node");
@@ -138,8 +139,6 @@ export async function readCustomConnectorIcon(path: string): Promise<string> {
   ) {
     throw new Error("Choose an icon between 32 and 4096 px on each side.");
   }
-  // The bundled CommonJS chunk exposes Photon's API through its default export.
-  const { default: photon } = await import("@silvia-odwyer/photon-node");
   let image: PhotonImage;
   try {
     image = photon.PhotonImage.new_from_byteslice(bytes);

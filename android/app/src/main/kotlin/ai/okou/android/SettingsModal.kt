@@ -2,8 +2,6 @@ package ai.okou.android
 
 import android.os.Build
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
@@ -88,6 +86,7 @@ internal fun SettingsModal(
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     secure: Boolean = false,
+    handleBackInContent: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     val window = currentWindowSizeDp()
@@ -104,14 +103,7 @@ internal fun SettingsModal(
                     securePolicy = securePolicy,
                 ),
         ) {
-            if (onBack != null) {
-                val imeVisible = WindowInsets.isImeVisible
-                val keyboard = LocalSoftwareKeyboardController.current
-                SettingsDialogBackHandler {
-                    if (imeVisible) keyboard?.hide()
-                    else if (dismissible && confirmDismiss?.invoke() != false) onBack()
-                }
-            }
+            if (!handleBackInContent) rememberSettingsModalBack(onBack, dismissible, confirmDismiss)
             val window = (LocalView.current.parent as DialogWindowProvider).window
             if (fullScreen) {
                 val lightSystemBars = !LocalOkouDarkMode.current
@@ -150,11 +142,12 @@ internal fun SettingsModal(
                         }
                     } else content(true)
                 }
-                if (snackbar == null) body()
+                // Keep the paged body mounted when a child changes its feedback placement.
+                if (snackbar == null && !handleBackInContent) body()
                 else
                     BoxWithConstraints(propagateMinConstraints = true) {
                         body()
-                        snackbar(maxWidth, false)
+                        snackbar?.invoke(maxWidth, false)
                     }
             }
         }
@@ -212,38 +205,52 @@ internal fun SettingsModal(
                     securePolicy = securePolicy,
                 ),
         ) {
-            val imeVisible = WindowInsets.isImeVisible
-            val keyboard = LocalSoftwareKeyboardController.current
-            val handleBack: () -> Unit = {
-                if (imeVisible) keyboard?.hide()
-                else if (dismissible && confirmDismiss?.invoke() != false) (onBack ?: onDismiss)()
+            if (!handleBackInContent || onBack == null) {
+                rememberSettingsModalBack(
+                    onBack ?: onDismiss.takeIf { confirmDismiss != null },
+                    dismissible,
+                    confirmDismiss,
+                )
             }
-            if (onBack == null) BackHandler(enabled = confirmDismiss != null, onBack = handleBack)
-            else SettingsSheetBackHandler(handleBack)
             content(false)
         }
     }
 }
 
 @Composable
-private fun SettingsSheetBackHandler(onBack: () -> Unit) {
-    val view = LocalView.current
-    val window = (view.parent as? DialogWindowProvider)?.window
-    if (Build.VERSION.SDK_INT >= 33 && window != null) {
-        val handleBack by rememberUpdatedState(onBack)
-        // A nested page changes within this dialog and leaves the sheet in its expanded state.
-        DisposableEffect(window) {
-            val dispatcher = window.onBackInvokedDispatcher
-            val callback = OnBackInvokedCallback { handleBack() }
-            dispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                callback,
-            )
-            onDispose { dispatcher.unregisterOnBackInvokedCallback(callback) }
-        }
-    } else {
-        SettingsDialogBackHandler(onBack)
+internal fun rememberSettingsModalBack(
+    onBack: (() -> Unit)?,
+    dismissible: Boolean,
+    confirmDismiss: (() -> Boolean)?,
+    pageKey: Any? = null,
+    parentKey: Any? = null,
+    animate: Boolean = true,
+): WorkspacePredictiveBackState? {
+    val canSeek = pageKey != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val imeVisible = onBack != null && WindowInsets.isImeVisible
+    val keyboard = if (imeVisible) LocalSoftwareKeyboardController.current else null
+    val confirmNavigation: () -> Boolean = {
+        if (imeVisible) {
+            keyboard?.hide()
+            false
+        } else dismissible && confirmDismiss?.invoke() != false
     }
+    val spec =
+        if (canSeek && parentKey != null && onBack != null && dismissible)
+            WorkspacePredictiveBackSpec(parentKey, onBack, confirmNavigation = confirmNavigation)
+        else null
+    if (spec == null && onBack != null) {
+        SettingsDialogBackHandler { if (confirmNavigation()) onBack() }
+    }
+    if (!canSeek) return null
+    // The handler resolves the modal's ComponentDialog owner from the view tree.
+    // Keep its release state through the first composition of the parent page.
+    return rememberWorkspacePredictiveBack(
+        pageKey,
+        enabled = animate,
+        spec = spec,
+        durationMillis = WorkspacePageMotion.Compact.durationMillis,
+    )
 }
 
 @Composable

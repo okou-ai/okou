@@ -48,27 +48,26 @@ internal class CachedCjkMarkdownParsers(
     private val includeSourceSpans: IncludeSourceSpans,
     private val normalizeInlineHtml: Boolean = false,
 ) {
-    private val standard: Parser by lazy {
-        Parser.builder().extensions(extensions).includeSourceSpans(includeSourceSpans).build()
-    }
+    private val standard: Parser by lazy { builder().build() }
 
     private val cjkEmphasis: Parser by lazy {
-        Parser.builder()
-            .extensions(extensions)
-            .includeSourceSpans(includeSourceSpans)
+        builder()
             .customInlineContentParserFactory(cjkEmphasisInlineParserFactory)
             .postProcessor(CjkDelimiterPostProcessor)
             .build()
     }
 
     private val cjkEmphasisAndStrike: Parser by lazy {
-        Parser.builder()
-            .extensions(extensions)
-            .includeSourceSpans(includeSourceSpans)
+        builder()
             .customInlineContentParserFactory(cjkEmphasisAndStrikeInlineParserFactory)
             .postProcessor(CjkDelimiterPostProcessor)
             .build()
     }
+
+    private fun builder(): Parser.Builder =
+        Parser.builder().extensions(extensions).includeSourceSpans(includeSourceSpans).also {
+            if (normalizeInlineHtml) it.customBlockParserFactory(ConversationLineBreakBlockFactory)
+        }
 
     fun parse(source: String): Node {
         val parser =
@@ -121,6 +120,7 @@ internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
         Parser.builder()
             .extensions(conversationMarkdownExtensions)
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+            .customBlockParserFactory(ConversationLineBreakBlockFactory)
             .customInlineContentParserFactory(
                 ConversationMarkdownLinks(source) {
                     parseWorkspaceSearchMarkdownDocument(source)

@@ -137,7 +137,7 @@ export function AuditEventRow({
   readonly event: AuditEvent;
   readonly formatters: AuditFormatters;
   readonly selected: boolean;
-  readonly onSelect: (eventId: string) => void;
+  readonly onSelect: (eventId: string, trigger: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const summary = useAuditEventPresentation(event, formatters);
@@ -154,8 +154,8 @@ export function AuditEventRow({
           resource: summary.resource.primary,
         },
       )}
-      onClick={() => {
-        onSelect(event.id);
+      onClick={(clickEvent) => {
+        onSelect(event.id, clickEvent.currentTarget);
       }}
       className={cn(
         "flex w-full items-center gap-3 border-t border-divider/40 px-4 py-2 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",

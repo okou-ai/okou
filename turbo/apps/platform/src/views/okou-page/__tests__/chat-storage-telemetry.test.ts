@@ -186,6 +186,71 @@ test("chat-idb-002 A returning workspace keeps the previous generation's records
   });
 });
 
+test("upgrading from the 33_000 cache generation clears stale project stores while preserving chat records", async () => {
+  const name = "vm0-chat-chat-list-user-789-chat-list-org-789";
+  const previousVersion = 33_000 + CURRENT_CHAT_EVENT_SCHEMA_VERSION;
+  const previous = await openDB(name, previousVersion, {
+    upgrade(db) {
+      const events = db.createObjectStore("chat_events", { keyPath: "id" });
+      events.createIndex("byThreadAndSeq", ["chatThreadId", "seqId"], {
+        unique: true,
+      });
+      db.createObjectStore("chat_thread_snapshot", { keyPath: "id" });
+      db.createObjectStore("chat_event_cursors", { keyPath: "threadId" });
+      db.createObjectStore("chat_thread_event_sync", { keyPath: "id" });
+      db.createObjectStore("chat_thread_events", { keyPath: "id" }).createIndex(
+        "bySeqId",
+        "seqId",
+        { unique: true },
+      );
+      db.createObjectStore("project_snapshot", { keyPath: "id" });
+      db.createObjectStore("project_events", { keyPath: "id" }).createIndex(
+        "bySeqId",
+        "seqId",
+        { unique: true },
+      );
+    },
+  });
+  const chatRecord = { id: "earlier-snapshot", title: "Ferry timetable" };
+  const staleProjectEvent = {
+    id: "0194b1a0-0000-7000-8000-000000000001",
+    seqId: 1,
+    projectId: "0194b1a0-0000-7000-8000-000000000002",
+    kind: "created",
+    name: "Stale migrated workspace",
+    createdAt: "2026-12-09T06:00:00.000Z",
+  };
+  const seed = previous.transaction(
+    ["chat_thread_snapshot", "project_snapshot", "project_events"],
+    "readwrite",
+  );
+  await seed.objectStore("chat_thread_snapshot").put(chatRecord);
+  await seed.objectStore("project_snapshot").put({
+    id: "current",
+    projects: [],
+    latestEventId: null,
+    latestSeqId: 0,
+  });
+  await seed.objectStore("project_events").put(staleProjectEvent);
+  await seed.done;
+  previous.close();
+
+  await setupPage({ ...settings, path: "/workflows" });
+  await screen.findByRole("heading", { name: "Workflows" });
+  const upgraded = await openDB(name);
+  try {
+    expect(upgraded.version).toBeGreaterThan(previousVersion);
+    await expect(
+      upgraded.get("chat_thread_snapshot", chatRecord.id),
+    ).resolves.toStrictEqual(chatRecord);
+    await expect(
+      upgraded.get("project_events", staleProjectEvent.id),
+    ).resolves.toBeUndefined();
+  } finally {
+    upgraded.close();
+  }
+});
+
 test("Opening a conversation with a failing local archive reports only the database operation", async () => {
   const original = new DOMException(
     "private cove diagnostic",

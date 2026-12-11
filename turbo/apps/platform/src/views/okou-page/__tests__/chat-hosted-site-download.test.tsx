@@ -81,42 +81,40 @@ test.each([
 test("downloads the remaining publication members while the first file is still pending", async () => {
   const browser = context.mocks.browser.blobDownload();
   const release = context.mocks.deferred<void>();
-  const requested = new Set<string>();
+  let released = false;
   servePublication(context);
   const files = [
     { path: "/index.html", body: entryHtml },
     { path: "/assets/site.css", body: stylesheet },
     { path: "/assets/cat.png", body: catPng },
   ];
-  for (const file of files) {
-    context.mocks.http.get(new URL(file.path, publication).href, async () => {
-      requested.add(file.path);
+  context.mocks.http.get(
+    new URL(`/.okou/download/${"a".repeat(48)}`, publication).href,
+    async ({ request }) => {
+      const file = files.find((member) => {
+        return member.path === new URL(request.url).searchParams.get("path");
+      })!;
       if (file.path === "/index.html") {
         await release.promise;
       }
+      if (file.path === "/assets/cat.png" && !released) {
+        released = true;
+        release.resolve();
+      }
       return new HttpResponse(file.body);
-    });
-  }
-  const panel = await downloadFromLink("/");
+    },
+  );
+  await downloadFromLink("/");
   try {
     await waitFor(() => {
-      expect(requested).toStrictEqual(
-        new Set(
-          files.map((file) => {
-            return file.path;
-          }),
-        ),
-      );
+      expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
     });
-    await expect(
-      findAction("button", "Download artifact", panel),
-    ).resolves.toHaveAttribute("aria-busy", "true");
   } finally {
-    release.resolve();
+    if (!released) {
+      released = true;
+      release.resolve();
+    }
   }
-  await waitFor(() => {
-    expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
-  });
   const archive = unzipSync(
     new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
   );
@@ -130,18 +128,26 @@ test("shows byte-weighted progress while a publication member is still streaming
   servePublication(context);
   const html = new TextEncoder().encode(entryHtml);
   const split = Math.floor(html.length / 2);
-  context.mocks.http.get(new URL("/index.html", publication).href, () => {
-    return new HttpResponse(
-      new ReadableStream<Uint8Array>({
-        async start(controller) {
-          controller.enqueue(html.slice(0, split));
-          await release.promise;
-          controller.enqueue(html.slice(split));
-          controller.close();
-        },
-      }),
-    );
-  });
+  context.mocks.http.get(
+    new URL(`/.okou/download/${"a".repeat(48)}`, publication).href,
+    ({ request }) => {
+      const path = new URL(request.url).searchParams.get("path");
+      return new HttpResponse(
+        path === "/index.html"
+          ? new ReadableStream<Uint8Array>({
+              async start(controller) {
+                controller.enqueue(html.slice(0, split));
+                await release.promise;
+                controller.enqueue(html.slice(split));
+                controller.close();
+              },
+            })
+          : path === "/assets/site.css"
+            ? stylesheet
+            : catPng,
+      );
+    },
+  );
   const panel = await downloadFromLink("/");
   try {
     const ring = await within(panel).findByRole("progressbar", {
@@ -219,14 +225,15 @@ test.each([
     );
   },
 );
-test("chat-hosted-site-download-013 the public page remains downloadable after its manifest returns not found", async () => {
+test("an unavailable publication reports failure without downloading its readable preview", async () => {
   const browser = context.mocks.browser.blobDownload();
+  captureDownloadFailure(context);
   servePublication(context, "missing");
   await downloadFromLink("/");
-  await waitFor(() => {
-    return expect(browser.downloads[0]?.filename).toBe("launch-site.html");
-  });
-  await expect(browser.downloads[0]!.blob!.text()).resolves.toBe(entryHtml);
+  await expect(
+    screen.findByText("Download failed"),
+  ).resolves.toBeInTheDocument();
+  expect(browser.downloads).toHaveLength(0);
 });
 test.each([
   ["chat-hosted-site-download-014", "/assets/cat.png", "directory"],

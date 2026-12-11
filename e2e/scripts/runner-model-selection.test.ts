@@ -77,6 +77,8 @@ test("runner behavioral E2E tests select the mock Codex profile", async () => {
       violations.push(`${file}: retries are reserved for live model cases`);
     }
     if (file === "run-t21-claude-runtime-regressions.bats") continue;
+    // The control ingress case sends a shell workload directly to the Runner.
+    if (file === "run-t27-ephemeral-task.bats") continue;
     if (!/^\s*runner_e2e_use_mock_codex_profile\s*$/m.test(source)) {
       violations.push(`${file}: select the mock Codex profile in setup`);
     }

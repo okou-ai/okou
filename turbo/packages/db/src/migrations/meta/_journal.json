@@ -4632,8 +4632,15 @@
     {
       "idx": 1740,
       "version": "7",
-      "when": 1796957371212,
-      "tag": "1740_custom_connector_icons",
+      "when": 1796957991464,
+      "tag": "1740_require_feishu_connection_org",
+      "breakpoints": true
+    },
+    {
+      "idx": 1741,
+      "version": "7",
+      "when": 1796961576478,
+      "tag": "1741_custom_connector_icons",
       "breakpoints": true
     }
   ]

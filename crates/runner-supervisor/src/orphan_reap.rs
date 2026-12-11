@@ -1,11 +1,14 @@
-//! Orphan active-run reconciliation for `runner start`.
+//! Orphan sandbox reconciliation for `runner start`.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sandbox::SandboxId;
+use tokio::sync::OwnedSemaphorePermit;
 use tracing::{info, warn};
+use uuid::Uuid;
 
+use crate::ephemeral_task::RetainedSandbox;
 use crate::idle_lifecycle::SharedIdlePool;
 use crate::ownership::{OwnershipTransitions, RunSandbox};
 use runner_host::process;
@@ -24,6 +27,107 @@ struct OrphanedActiveRunState {
     sandbox_id: SandboxId,
     absent_scans: u8,
     retained_budget: Option<crate::resource_budget::BudgetLease>,
+}
+
+/// Capacity stays charged to its physical owner after the request task exits.
+pub(crate) struct EphemeralLease {
+    pub(crate) sandbox_id: SandboxId,
+    pub(crate) task_id: Uuid,
+    pub(crate) _budget: crate::resource_budget::BudgetLease,
+    pub(crate) _slot: OwnedSemaphorePermit,
+}
+
+struct EphemeralOrphan {
+    lease: EphemeralLease,
+    sandbox: Option<RetainedSandbox>,
+    absent_scans: u8,
+}
+
+#[derive(Default)]
+pub(crate) struct OrphanedEphemeralSandboxes(BTreeMap<SandboxId, EphemeralOrphan>);
+
+impl OrphanedEphemeralSandboxes {
+    pub(crate) fn insert(&mut self, lease: EphemeralLease, sandbox: Option<RetainedSandbox>) {
+        warn!(task_id = %lease.task_id, sandbox_id = %lease.sandbox_id,
+            "retaining ephemeral sandbox capacity after uncertain teardown");
+        self.0.insert(
+            lease.sandbox_id,
+            EphemeralOrphan {
+                lease,
+                sandbox,
+                absent_scans: 0,
+            },
+        );
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn may_have_live_vms(&self) -> bool {
+        self.0.values().any(|orphan| {
+            orphan
+                .sandbox
+                .as_ref()
+                .is_none_or(|sandbox| !sandbox.is_stopped())
+        })
+    }
+
+    pub(crate) fn take_ready(&mut self) -> Vec<(EphemeralLease, RetainedSandbox)> {
+        self.0
+            .extract_if(.., |_, orphan| {
+                orphan
+                    .sandbox
+                    .as_ref()
+                    .is_some_and(RetainedSandbox::can_reconcile)
+            })
+            .filter_map(|(_, orphan)| orphan.sandbox.map(|sandbox| (orphan.lease, sandbox)))
+            .collect()
+    }
+
+    pub(crate) fn take_all(&mut self) -> impl Iterator<Item = (EphemeralLease, RetainedSandbox)> {
+        std::mem::take(&mut self.0)
+            .into_values()
+            .filter_map(|orphan| orphan.sandbox.map(|sandbox| (orphan.lease, sandbox)))
+    }
+
+    fn observe_processes(
+        &mut self,
+        firecrackers: &[process::FirecrackerProcessInfo],
+        discovery_incomplete: bool,
+        required_absent_scans: u8,
+    ) {
+        self.0.retain(|id, orphan| {
+            if orphan
+                .sandbox
+                .as_ref()
+                .is_some_and(RetainedSandbox::is_stopped)
+            {
+                return true;
+            }
+            if process::firecracker_process_exists_for_sandbox_id(firecrackers, &id.to_string()) {
+                orphan.absent_scans = 0;
+                return true;
+            }
+            if discovery_incomplete {
+                return true;
+            }
+            orphan.absent_scans = orphan.absent_scans.saturating_add(1);
+            if orphan.absent_scans < required_absent_scans {
+                return true;
+            }
+            if let Some(sandbox) = orphan.sandbox.as_mut() {
+                // Absence proves the VM is gone, but we still own its address
+                // until the old proxy policy is cleared.
+                sandbox.confirm_absent();
+                true
+            } else {
+                info!(task_id = %orphan.lease.task_id, sandbox_id = %id,
+                    "ephemeral sandbox absent; releasing retained capacity");
+                false
+            }
+        });
+    }
 }
 
 /// Runs whose outer task is gone but whose sandbox ownership is uncertain.
@@ -184,7 +288,8 @@ pub async fn reap_orphaned_active_runs(
     status: &StatusTracker,
     mode: OrphanReapMode,
 ) {
-    reap_orphaned_active_runs_inner(orphaned_active_runs, idle_pool, status, mode, None).await;
+    reap_orphaned_active_runs_inner(orphaned_active_runs, idle_pool, status, mode, None, None)
+        .await;
 }
 
 /// Deterministic process-discovery seam for cross-crate recovery tests.
@@ -202,22 +307,20 @@ pub async fn reap_orphaned_active_runs_with_discovery(
         status,
         mode,
         process_discovery_override,
+        None,
     )
     .await;
 }
 
-async fn reap_orphaned_active_runs_inner(
+pub(crate) async fn reap_orphaned_active_runs_inner(
     orphaned_active_runs: &OrphanedActiveRuns,
     idle_pool: &SharedIdlePool,
     status: &StatusTracker,
     mode: OrphanReapMode,
     process_discovery_override: Option<&OrphanReapProcessDiscovery>,
+    ephemeral: Option<&mut OrphanedEphemeralSandboxes>,
 ) {
     let records = orphaned_active_runs.snapshot();
-    if records.is_empty() {
-        return;
-    }
-
     reap_orphaned_active_run_records(
         orphaned_active_runs,
         idle_pool,
@@ -225,6 +328,7 @@ async fn reap_orphaned_active_runs_inner(
         records,
         mode,
         process_discovery_override,
+        ephemeral,
     )
     .await;
 }
@@ -236,48 +340,16 @@ async fn reap_orphaned_active_run_records(
     records: Vec<OrphanedActiveRun>,
     mode: OrphanReapMode,
     process_discovery_override: Option<&OrphanReapProcessDiscovery>,
+    ephemeral: Option<&mut OrphanedEphemeralSandboxes>,
 ) {
-    if records.is_empty() {
-        return;
-    }
-
-    let pool = idle_pool.lock().await;
-    let idle_snapshot = pool.status_snapshot();
-    let idle_owned_records: Vec<OrphanedActiveRun> = records
-        .iter()
-        .copied()
-        .filter(|record| pool.contains_sandbox_id(record.sandbox_id))
-        .collect();
-    drop(pool);
-    let mut non_idle_records = Vec::new();
-    let ownership = OwnershipTransitions::new(status);
-    let idle_owned_runs = idle_owned_records
-        .iter()
-        .copied()
-        .map(|record| RunSandbox::new(record.run_id, record.sandbox_id));
-    let reconciled_idle_runs = ownership
-        .orphan_reconciled_idle_owned(orphaned_active_runs, idle_owned_runs, idle_snapshot)
-        .await;
-    for run in reconciled_idle_runs {
-        info!(
-            run_id = %run.run_id(),
-            sandbox_id = %run.sandbox_id(),
-            "orphaned active run reconciled as idle-pool owned"
-        );
-    }
-    for record in records {
-        if idle_owned_records.contains(&record) {
-            continue;
-        } else {
-            non_idle_records.push(record);
-        }
-    }
-
-    if non_idle_records.is_empty() {
-        return;
-    }
-
-    if mode == OrphanReapMode::Immediate {
+    let non_idle_records =
+        reconcile_idle_runs(orphaned_active_runs, idle_pool, status, records).await;
+    if mode == OrphanReapMode::Immediate
+        || (non_idle_records.is_empty()
+            && ephemeral
+                .as_ref()
+                .is_none_or(|orphans| !orphans.may_have_live_vms()))
+    {
         return;
     }
 
@@ -302,6 +374,13 @@ async fn reap_orphaned_active_run_records(
         };
     let discovery_incomplete_for_current_runner =
         !proc_scan_complete || identity_incomplete_for_current_runner;
+    if let Some(ephemeral) = ephemeral {
+        ephemeral.observe_processes(
+            firecrackers,
+            discovery_incomplete_for_current_runner,
+            mode.absent_scans_before_remove(),
+        );
+    }
     reap_orphaned_active_runs_with_firecrackers(
         orphaned_active_runs,
         status,
@@ -311,6 +390,47 @@ async fn reap_orphaned_active_run_records(
         mode.absent_scans_before_remove(),
     )
     .await;
+}
+
+async fn reconcile_idle_runs(
+    orphaned_active_runs: &OrphanedActiveRuns,
+    idle_pool: &SharedIdlePool,
+    status: &StatusTracker,
+    records: Vec<OrphanedActiveRun>,
+) -> Vec<OrphanedActiveRun> {
+    if records.is_empty() {
+        return records;
+    }
+    let pool = idle_pool.lock().await;
+    let idle_snapshot = pool.status_snapshot();
+    let idle_owned_records: Vec<OrphanedActiveRun> = records
+        .iter()
+        .copied()
+        .filter(|record| pool.contains_sandbox_id(record.sandbox_id))
+        .collect();
+    drop(pool);
+    let mut non_idle_records = Vec::new();
+    let ownership = OwnershipTransitions::new(status);
+    let idle_owned_runs = idle_owned_records
+        .iter()
+        .copied()
+        .map(|record| RunSandbox::new(record.run_id, record.sandbox_id));
+    let reconciled_idle_runs = ownership
+        .orphan_reconciled_idle_owned(orphaned_active_runs, idle_owned_runs, idle_snapshot)
+        .await;
+    for run in reconciled_idle_runs {
+        info!(
+            run_id = %run.run_id(),
+            sandbox_id = %run.sandbox_id(),
+            "orphaned active run reconciled as idle-pool owned"
+        );
+    }
+    non_idle_records.extend(
+        records
+            .into_iter()
+            .filter(|record| !idle_owned_records.contains(record)),
+    );
+    non_idle_records
 }
 
 impl OrphanReapMode {

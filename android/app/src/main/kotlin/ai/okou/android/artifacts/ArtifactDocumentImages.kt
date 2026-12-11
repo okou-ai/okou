@@ -61,10 +61,18 @@ internal fun ArtifactDocumentLayers(
             captureDocumentPreview && documentId != null && !expanded && visit == null,
         predictiveBack =
             if (visit != null) WorkspacePredictiveBackSpec(DocumentPage, back) else null,
-        direction = { from, to ->
+        transition = { from, to ->
             when {
-                from == DocumentPage -> WorkspacePageDirection.Push
-                to == DocumentPage -> WorkspacePageDirection.Pop
+                from == DocumentPage && to is ArtifactPreviewVisit ->
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Push,
+                        to.opensImage && !expanded,
+                    )
+                to == DocumentPage && from is ArtifactPreviewVisit ->
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Pop,
+                        from.opensImage && !expanded,
+                    )
                 else -> null
             }
         },

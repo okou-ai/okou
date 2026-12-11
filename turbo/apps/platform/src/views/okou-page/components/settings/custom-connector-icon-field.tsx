@@ -79,7 +79,7 @@ export function CustomConnectorIconField({
               </span>
             ) : (
               <span
-                className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition-opacity group-hover/icon:opacity-100 group-has-[:focus-visible]/icon:opacity-100"
+                className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 group-hover/icon:opacity-100 group-has-[:focus-visible]/icon:opacity-100"
                 aria-hidden="true"
               >
                 <Pencil size={16} />

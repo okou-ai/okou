@@ -107,6 +107,33 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
+    fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
+        render(pageMotion = WorkspacePageMotion.ImageViewer)
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        try {
+            drag(progress = 0.05f)
+            compose.runOnIdle { back.backCompleted() }
+            awaitLivePage(0)
+            assertEquals(Color.Blue, pixel(0.5f))
+
+            // Start sampling from the first frame that visibly advances the release animation.
+            awaitPixel(0.5f) { it.blue in 0.8f..<1f }
+            compose.mainClock.advanceTimeBy(192)
+            val finishing = pixel(0.5f)
+            assertTrue(
+                "Expected the release fade to still be visible, saw $finishing",
+                finishing.blue > 0f,
+            )
+
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(Color.Red, pixel(0.5f))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun noOpBackReboundsAndAnotherGestureCanTakeOver() {
         render(allowPop = false)
         navigate(1)
@@ -283,6 +310,7 @@ internal class WorkspacePagePredictiveBackTest {
         fadeOnly: Boolean = false,
         previous: (Int) -> Int = { it - 1 },
         capture: (Int) -> Boolean = { true },
+        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
@@ -296,9 +324,12 @@ internal class WorkspacePagePredictiveBackTest {
                         viewport = viewport,
                         modifier =
                             Modifier.size(400.dp, 320.dp).background(Color.White).testTag("host"),
-                        direction = { from, to ->
-                            if (to > from) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop
+                        transition = { from, to ->
+                            WorkspacePageTransition(
+                                if (to > from) WorkspacePageDirection.Push
+                                else WorkspacePageDirection.Pop,
+                                pageMotion,
+                            )
                         },
                         retainBackPreviews = true,
                         captureBackPreview = capture(page),
@@ -338,10 +369,10 @@ internal class WorkspacePagePredictiveBackTest {
         pixel(0.5f) // Draw the destination before pushing it onto the preview stack.
     }
 
-    private fun drag(edge: Int = NavigationEvent.EDGE_LEFT) {
+    private fun drag(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.9f) {
         compose.runOnIdle {
             back.backStarted(NavigationEvent(swipeEdge = edge, progress = 0f))
-            back.backProgressed(NavigationEvent(swipeEdge = edge, progress = 0.9f))
+            back.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
         if (!compose.mainClock.autoAdvance) compose.mainClock.advanceTimeBy(64)
         compose.waitForIdle()

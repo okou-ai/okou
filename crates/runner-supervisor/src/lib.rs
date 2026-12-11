@@ -35,6 +35,7 @@ use runner_types::storage_fingerprints;
 pub mod activation;
 pub mod blank_pool;
 mod duration;
+mod ephemeral_task;
 pub mod finalizing_handoff;
 pub mod heartbeat;
 pub mod host_memory;

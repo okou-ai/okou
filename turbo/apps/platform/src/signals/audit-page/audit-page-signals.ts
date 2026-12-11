@@ -1,6 +1,7 @@
 import { auditEventsContract } from "@okouai/api-contracts/client/audit-events";
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { command, computed, state } from "ccstate";
+import { animationFrame } from "signal-timers";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
@@ -8,7 +9,7 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { replaceSearchParams$ } from "../route.ts";
-import { debounceCommand, resetSignal } from "../utils.ts";
+import { debounceCommand, onRef, resetSignal } from "../utils.ts";
 import {
   buildAuditFilterSearchParams,
   computeSinceIso,
@@ -42,7 +43,7 @@ const internalSearchInput$ = state("");
 const internalCursorStack$ = state<readonly string[]>([]);
 const internalAnchorMs$ = state(0);
 const internalSelectedEventId$ = state<string | null>(null);
-const internalDetailDismissed$ = state(false);
+const internalDetailTrigger$ = state<HTMLElement | null>(null);
 const internalObservedSession$ = state<string | null>(null);
 const internalObservedResources$ = state<
   ReadonlyMap<string, AuditResourceOption>
@@ -69,10 +70,6 @@ export const auditSearchInput$ = computed((get) => {
 
 export const auditSelectedEventId$ = computed((get) => {
   return get(internalSelectedEventId$);
-});
-
-export const auditDetailDismissed$ = computed((get) => {
-  return get(internalDetailDismissed$);
 });
 
 export const auditObservedResources$ = computed((get) => {
@@ -180,7 +177,7 @@ const applyFilters$ = command(
     set(internalCursorStack$, []);
     set(internalAnchorMs$, now());
     set(internalSelectedEventId$, null);
-    set(internalDetailDismissed$, false);
+    set(internalDetailTrigger$, null);
     if (syncUrl) {
       set(replaceSearchParams$, buildAuditFilterSearchParams(next));
     }
@@ -213,6 +210,8 @@ export const initializeAuditPageFromRoute$ = command(
 export const cancelAuditPageWork$ = command(({ set }) => {
   set(resetSearchDebounce$);
   set(resetFetchSignal$);
+  set(internalSelectedEventId$, null);
+  set(internalDetailTrigger$, null);
 });
 
 export const setAuditTypeFilter$ = command(
@@ -337,7 +336,7 @@ export const goToNextAuditPage$ = command(
   ({ get, set }, nextCursor: string, signal: AbortSignal) => {
     set(internalCursorStack$, [...get(internalCursorStack$), nextCursor]);
     set(internalSelectedEventId$, null);
-    set(internalDetailDismissed$, false);
+    set(internalDetailTrigger$, null);
     return set(fetchAuditPage$, signal);
   },
 );
@@ -350,17 +349,44 @@ export const goToPreviousAuditPage$ = command(
     }
     set(internalCursorStack$, stack.slice(0, -1));
     set(internalSelectedEventId$, null);
-    set(internalDetailDismissed$, false);
+    set(internalDetailTrigger$, null);
     return set(fetchAuditPage$, signal);
   },
 );
 
-export const selectAuditEvent$ = command(({ set }, eventId: string) => {
-  set(internalDetailDismissed$, false);
-  set(internalSelectedEventId$, eventId);
+export const selectAuditEvent$ = command(
+  ({ set }, eventId: string, trigger: HTMLElement) => {
+    set(internalDetailTrigger$, trigger);
+    set(internalSelectedEventId$, eventId);
+  },
+);
+
+export const closeAuditEventDetail$ = command(({ get, set }) => {
+  const trigger = get(internalDetailTrigger$);
+  set(internalSelectedEventId$, null);
+  set(internalDetailTrigger$, null);
+  // On narrow screens the shell restores the list before returning focus.
+  animationFrame(
+    () => {
+      if (get(internalSelectedEventId$) === null && trigger?.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+    },
+    { signal: get(pageSignal$) },
+  );
 });
 
-export const closeAuditEventDetail$ = command(({ set }) => {
-  set(internalSelectedEventId$, null);
-  set(internalDetailDismissed$, true);
-});
+export const auditEventDetailRef$ = onRef(
+  command(({ set }, element: HTMLElement, signal: AbortSignal) => {
+    element.focus({ preventScroll: true });
+    element.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          set(closeAuditEventDetail$);
+        }
+      },
+      { signal },
+    );
+  }),
+);

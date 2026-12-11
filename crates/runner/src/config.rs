@@ -164,6 +164,8 @@ pub struct SandboxConfig {
     pub concurrency_factor: f64,
     /// Maximum number of idle sandboxes to keep (0 = no limit, default: 0).
     pub max_idle: usize,
+    /// Concurrent disposable control tasks. Zero disables task admission.
+    pub max_concurrent_ephemeral: u16,
 }
 
 impl Default for SandboxConfig {
@@ -172,6 +174,7 @@ impl Default for SandboxConfig {
             max_concurrent: DEFAULT_MAX_CONCURRENT,
             concurrency_factor: DEFAULT_CONCURRENCY_FACTOR,
             max_idle: 0,
+            max_concurrent_ephemeral: 2,
         }
     }
 }

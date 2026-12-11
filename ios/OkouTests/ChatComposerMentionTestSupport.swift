@@ -40,6 +40,7 @@ final class MentionNavigationFixture: Sendable {
     http = ChatHTTPFixture { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       let path = request.url!.path
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       paths.value.withLock { $0.append(path) }
       switch path {
       case "/api/workflows/for-composer":

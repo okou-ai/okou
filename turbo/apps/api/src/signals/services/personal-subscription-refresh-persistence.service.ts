@@ -153,7 +153,9 @@ export const persistPersonalSubscriptionRefresh$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<PersonalSubscriptionMutationReceipt | null> => {
+  ): Promise<
+    (PersonalSubscriptionMutationReceipt & { readonly updatedAt: Date }) | null
+  > => {
     const encryptedWrites = await encryptPersonalSubscriptionSecretWrites(
       args.secretWrites,
       args.featureSwitchContext,
@@ -239,6 +241,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
       .select({
         id: updatedAccount.id,
         disconnectedAt: updatedAccount.disconnectedAt,
+        updatedAt: updatedAccount.updatedAt,
       })
       .from(updatedAccount)
       .where(gte(db.select({ count: count() }).from(upsertedSecrets), 0));

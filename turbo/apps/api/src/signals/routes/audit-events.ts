@@ -1,5 +1,20 @@
+import {
+  CONNECTOR_AUDIT_HISTORY_ACTIONS,
+  REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
+} from "@okouai/api-contracts/validators/audit-events";
 import { command } from "ccstate";
-import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   auditEventsContract,
   auditDetailsSchema,
@@ -40,6 +55,10 @@ function searchFilter(rawQuery: string | undefined) {
     ilike(sql`${auditEvents.details}->>'displayName'`, pattern),
     ilike(sql`${auditEvents.details}->>'operation'`, pattern),
     ilike(sql`${auditEvents.details}->>'permission'`, pattern),
+    sql`EXISTS (
+      SELECT 1 FROM jsonb_array_elements(${auditEvents.details}->'permissions') AS grant_detail
+      WHERE ${ilike(sql`grant_detail->>'permission'`, pattern)}
+    )`,
     ilike(sql`${auditEvents.details}->>'host'`, pattern),
     ilike(sql`${auditEvents.details}->>'reason'`, pattern),
     ilike(chatThreads.title, pattern),
@@ -57,6 +76,50 @@ function searchFilter(rawQuery: string | undefined) {
   );
 }
 
+/** Apply the write policy to historical rows before limiting or paginating. */
+function memberHistoryFilter() {
+  return and(
+    eq(auditEvents.outcome, "success"),
+    or(
+      and(
+        eq(auditEvents.type, "connector"),
+        inArray(auditEvents.action, CONNECTOR_AUDIT_HISTORY_ACTIONS),
+      ),
+      and(
+        eq(auditEvents.type, "remote_device"),
+        inArray(auditEvents.action, REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS),
+      ),
+    ),
+    or(
+      inArray(auditEvents.action, [
+        "account.connected",
+        "account.disconnected",
+      ]),
+      and(
+        eq(auditEvents.actorType, "user"),
+        isNull(auditEvents.runId),
+        or(
+          and(
+            eq(auditEvents.action, "permission.changed"),
+            sql`EXISTS (
+              SELECT 1 FROM jsonb_array_elements(${auditEvents.details}->'permissions') AS grant_detail
+              WHERE grant_detail->>'action' = 'allow'
+            )`,
+          ),
+          and(
+            inArray(auditEvents.action, [
+              "account.access_changed",
+              "device.access_changed",
+              "connection.access_changed",
+            ]),
+            sql`${auditEvents.details}->'allowed' = 'true'::jsonb`,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 const query$ = queryOf(auditEventsContract.list);
 
 type AuditListQuery = ReturnType<typeof query$.read>;
@@ -68,6 +131,7 @@ function buildAuditWhere(
 ) {
   return and(
     ownerWhere,
+    memberHistoryFilter(),
     query.type ? eq(auditEvents.type, query.type) : undefined,
     query.action ? eq(auditEvents.action, query.action) : undefined,
     query.outcome ? eq(auditEvents.outcome, query.outcome) : undefined,

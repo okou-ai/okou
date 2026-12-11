@@ -556,6 +556,29 @@ results stay at a fixed horizontal position at 100% scale with unclipped corners
 restores 100% opacity. Release fades from the current opacity to transparent
 over 120–250ms, proportional to the remaining distance.
 
+### In-place motion
+
+Use a 150ms (Short3) opacity transition for
+[share-selection chrome](../features/conversation.md#share-conversation),
+[workflow tab content](../features/workflows.md#catalog-and-detail) and
+[Workspace Search categories](../features/inbox.md#workspace-search). Keep
+the destination's layout stable during the animation. Share chrome uses
+decelerating entry and accelerating exit. Tab and category bodies use standard
+easing. A departing snapshot has no interactive content. Same-category
+keyword changes and Home list filters update directly.
+
+For [image viewer routes](../features/artifacts-and-sharing.md#image-viewer),
+use 200ms (Short4) with standard easing. Fade the viewer in over its stationary
+source while scaling from 98% to 100% about the center. On ordinary dismissal,
+reverse the same treatment over the restored source. Preserve the existing
+predictive Back treatment when a gesture owns the transition. Show the
+destination directly if its source pixels are unavailable.
+
+Apply these transitions to draw layers and settle directly on resize or at zero
+animation scale. Use immediate switching between wide detail peers. Fading a
+new live pane can expose the background during loading, and retaining the old
+pane's pixels can obscure the newly selected destination.
+
 ### Adaptive panel transitions
 
 Within a `SettingsSheet`, a child level and its parent use
@@ -578,6 +601,18 @@ row with the body. When both levels show Back, keep it stationary and
 transition the heading text. Keep the short-window full-screen Back visible
 during the transition. If the header must scroll with the content to keep
 controls reachable, replace the header and body in place.
+
+On Android 14 and later, a system Back gesture from a Chat Options or batch
+mail review child moves the body up to 20dp toward the logical end and fades
+it from 100% to 55% opacity using standard easing. Clip the motion and the
+retained parent preview to the body viewport. Fill missing preview pixels
+with the panel surface. Keep the panel frame, title and pinned footer steady
+during the drag. Fade the Back icon in its fixed slot when the parent has no
+Back icon, and keep full-screen Back visible. Cancellation restores the
+current body and icon from the dragged position. On release, reveal the live
+parent and finish the compact pop from the same position and opacity over
+120–200ms, proportional to the remaining distance. A scrolling header and
+zero animation scale settle directly.
 
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a

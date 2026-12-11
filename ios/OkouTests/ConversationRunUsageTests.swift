@@ -49,10 +49,12 @@ final class ConversationRunUsageTests: XCTestCase {
         try row(1, type: "input.prompt", text: "Question"), try row(2, text: "Answer"),
         try row(3, type: "run.completed")
       ],
-      usage: { _ in
-        reads.withLock { $0 += 1 }
-        return Self.response(total.withLock { $0 })
-      })
+      usage: .init(
+        runIDs: [Self.runID],
+        respond: { _ in
+          reads.withLock { $0 += 1 }
+          return Self.response(total.withLock { $0 })
+        }))
     var selected = false
     let conversation = fixture.conversation(isVisible: { selected })
     let usage = RunUsageProbe(conversation.runUsage, owner: self)
@@ -80,6 +82,7 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testHidingUsageCancelsOldReadBeforeSameRunIsShownAgain() async throws {
     let gate = UsageResponseGate(owner: self)
+    let cancelled = expectation(description: "The original usage HTTP request was cancelled")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       try requireRunUsageRequest(request, threadID: "thread", runIDs: [Self.runID])
@@ -87,7 +90,7 @@ final class ConversationRunUsageTests: XCTestCase {
         $0 += 1
         return $0
       }
-      if count == 1 { await gate.wait() }
+      if count == 1 { await gate.wait(observingCancellation: cancelled) }
       return Self.response(count == 1 ? 999 : 3)
     }
     let store = ConversationRunUsageStore(
@@ -97,10 +100,15 @@ final class ConversationRunUsageTests: XCTestCase {
     defer { store.close() }
     store.update(runIDs: [Self.runID])
     try await gate.started()
+    let resource = try XCTUnwrap(store.store.get(store.resources)[Self.runID])
+    let originalRead = try store.store.get(resource.value)
     store.update(runIDs: [])
     store.update(runIDs: [Self.runID])
     try await waitForBusinessResult { usage.states[Self.runID] == .available(Self.usage(3)) }
+    await fulfillment(of: [cancelled], timeout: 3)
     gate.release()
+    let result = await originalRead.result
+    XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
     XCTAssertEqual(usage.states[Self.runID], .available(Self.usage(3)))
     XCTAssertEqual(reads.withLock { $0 }, 2)
   }
@@ -113,7 +121,7 @@ final class ConversationRunUsageTests: XCTestCase {
         try row(4, type: "input.prompt", text: "Supplement"),
         try row(5, text: "More work"), try row(6, text: "Final reply"),
         try row(7, type: "run.cancelled")
-      ], usage: { _ in Self.response(8) })
+      ], usage: .init(runIDs: [Self.runID], respond: { _ in Self.response(8) }))
     let conversation = fixture.conversation()
     let usage = RunUsageProbe(conversation.runUsage, owner: self)
     defer { conversation.close() }
@@ -137,8 +145,8 @@ final class ConversationRunUsageTests: XCTestCase {
   func testOnlyVisibleRunsLoadAndWindowChangesReuseSettledReads() async throws {
     let reads = Mutex<[String]>([])
     var rows: [String] = []
-    for index in 0..<16 {
-      let runID = "run-\(index)"
+    let runIDs = (0..<16).map { "run-\($0)" }
+    for (index, runID) in runIDs.enumerated() {
       rows += [
         try row(index * 3 + 1, type: "input.prompt", text: "Question", runID: runID),
         try row(index * 3 + 2, text: "Answer", runID: runID),
@@ -147,11 +155,12 @@ final class ConversationRunUsageTests: XCTestCase {
     }
     let fixture = ConversationHistoryFixture(
       rows: rows,
-      usage: { request in
-        let body = try JSONDecoder().decode(UsageBody.self, from: chatRequestBody(request))
-        reads.withLock { $0 += body.chatEventIds }
-        return Self.response(5, runIDs: body.chatEventIds)
-      })
+      usage: .init(
+        runIDs: Set(runIDs),
+        respond: { ids in
+          reads.withLock { $0 += ids }
+          return Self.response(5, runIDs: ids)
+        }))
     let conversation = fixture.conversation()
     let usage = RunUsageProbe(conversation.runUsage, owner: self)
     defer { conversation.close() }
@@ -179,10 +188,12 @@ final class ConversationRunUsageTests: XCTestCase {
     let reads = Mutex(0)
     let fixture = ConversationHistoryFixture(
       rows: [try row(1, type: "input.prompt", text: "Question"), try row(2, text: "Answer")],
-      usage: { _ in
-        reads.withLock { $0 += 1 }
-        return response.withLock { $0 }
-      })
+      usage: .init(
+        runIDs: [Self.runID],
+        respond: { _ in
+          reads.withLock { $0 += 1 }
+          return response.withLock { $0 }
+        }))
     let conversation = fixture.conversation()
     let usage = RunUsageProbe(conversation.runUsage, owner: self)
     defer { conversation.close() }
@@ -216,9 +227,10 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testClosingScopeRejectsLateResponseAndOtherScopeKeepsItsOwnTotal() async throws {
     let gate = UsageResponseGate(owner: self)
+    let cancelled = expectation(description: "The original usage HTTP request was cancelled")
     let old = ChatHTTPFixture { request in
       try requireRunUsageRequest(request, threadID: "old-thread", runIDs: [Self.runID])
-      await gate.wait()
+      await gate.wait(observingCancellation: cancelled)
       return Self.response(999)
     }
     let store = ConversationRunUsageStore(
@@ -228,6 +240,8 @@ final class ConversationRunUsageTests: XCTestCase {
     defer { store.close() }
     store.update(runIDs: [Self.runID])
     try await gate.started()
+    let resource = try XCTUnwrap(store.store.get(store.resources)[Self.runID])
+    let originalRead = try store.store.get(resource.value)
     store.close()
     let other = ChatHTTPFixture { request in
       try requireRunUsageRequest(request, threadID: "new-thread", runIDs: [Self.runID])
@@ -239,7 +253,10 @@ final class ConversationRunUsageTests: XCTestCase {
     let nextUsage = RunUsageProbe(next, owner: self)
     defer { next.close() }
     next.update(runIDs: [Self.runID])
+    await fulfillment(of: [cancelled], timeout: 3)
     gate.release()
+    let result = await originalRead.result
+    XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
     try await waitForBusinessResult { nextUsage.states[Self.runID] == .available(Self.usage(3)) }
     XCTAssertTrue(usage.states.isEmpty)
   }
@@ -276,17 +293,18 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testLargeExpandedWindowBatchesAtContractLimitAndDeduplicatesRuns() async throws {
     let sizes = Mutex<[Int]>([])
+    let ids = (0..<205).map { "run-\($0)" }
+    let ownedIDs = Set(ids)
     let fixture = ChatHTTPFixture { request in
-      let body = try JSONDecoder().decode(UsageBody.self, from: chatRequestBody(request))
-      sizes.withLock { $0.append(body.chatEventIds.count) }
-      return Self.response(5, runIDs: body.chatEventIds)
+      let requested = try runUsageRequestIDs(request, threadID: "thread", allowedIDs: ownedIDs)
+      sizes.withLock { $0.append(requested.count) }
+      return Self.response(5, runIDs: requested)
     }
     let store = ConversationRunUsageStore(
       sync: ChatSync(client: fixture.client), threadID: "thread",
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     let usage = RunUsageProbe(store, owner: self)
     defer { store.close() }
-    let ids = (0..<205).map { "run-\($0)" }
     store.update(runIDs: ids + ids)
     try await waitForBusinessResult {
       usage.states.count == 205
@@ -321,13 +339,15 @@ final class ConversationRunUsageTests: XCTestCase {
   func testLeavingAnExpandedWindowEvictsOldReadsAndReusesTheRetainedRun() async throws {
     let reads = Mutex(0)
     let ids = (0..<205).map { String(format: "run-%03d", $0) }
+    let ownedIDs = Set(ids)
     let fixture = ChatHTTPFixture { request in
+      let requested = try runUsageRequestIDs(
+        request, threadID: "bounded-thread", allowedIDs: ownedIDs)
       let count = reads.withLock {
         $0 += 1
         return $0
       }
-      let body = try JSONDecoder().decode(UsageBody.self, from: chatRequestBody(request))
-      return Self.response(count > 3 ? 9 : 5, runIDs: body.chatEventIds)
+      return Self.response(count > 3 ? 9 : 5, runIDs: requested)
     }
     let store = ConversationRunUsageStore(
       sync: ChatSync(client: fixture.client), threadID: "bounded-thread",
@@ -358,7 +378,6 @@ final class ConversationRunUsageTests: XCTestCase {
   nonisolated private static func usage(_ credits: Int) -> ChatRunUsage {
     try! JSONDecoder().decode(ChatRunUsage.self, from: Data(receipt(credits).utf8))
   }
-  private struct UsageBody: Decodable { let chatEventIds: [String] }
 }
 
 private final class UsageResponseGate: Sendable {
@@ -374,6 +393,14 @@ private final class UsageResponseGate: Sendable {
     responses = pair.stream
     continuation = pair.continuation
     owner.addTeardownBlock { pair.continuation.finish() }
+  }
+
+  func wait(observingCancellation cancelled: XCTestExpectation) async {
+    await withTaskCancellationHandler {
+      await wait()
+    } onCancel: {
+      cancelled.fulfill()
+    }
   }
 
   func wait() async {

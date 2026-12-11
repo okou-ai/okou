@@ -1,5 +1,5 @@
 {
-  "id": "ce2f9f97-d0ba-4586-806e-9a23dc4336a9",
+  "id": "bdc483ea-69c1-4cda-8ab8-37e73e4e0790",
   "prevId": "bc042924-9dd9-4c32-87a6-f9a6ca63bcaf",
   "version": "7",
   "dialect": "postgresql",
@@ -15765,7 +15765,7 @@
           "name": "org_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "connector_id": {
           "name": "connector_id",
@@ -24997,12 +24997,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "icon_data_url": {
-          "name": "icon_data_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "prefix_templates": {
           "name": "prefix_templates",
           "type": "jsonb",
@@ -25161,10 +25155,6 @@
       },
       "policies": {},
       "checkConstraints": {
-        "chk_org_custom_connectors_icon_size": {
-          "name": "chk_org_custom_connectors_icon_size",
-          "value": "\"org_custom_connectors\".\"icon_data_url\" IS NULL OR octet_length(\"org_custom_connectors\".\"icon_data_url\") <= 174786"
-        },
         "chk_org_custom_connectors_slug": {
           "name": "chk_org_custom_connectors_slug",
           "value": "left(\"org_custom_connectors\".\"slug\", 1) = '_'"

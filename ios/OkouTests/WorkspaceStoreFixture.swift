@@ -31,6 +31,33 @@ let storeThreadID = "40000000-0000-4000-8000-000000000001"
 let storeRunID = "40000000-0000-4000-8000-000000000003"
 let storeDate = "2026-09-17T10:00:00.000Z"
 
+/// All list fixtures serve a snapshot with an empty event tail. Check shared operations before
+/// a scenario can record a request or release a waiter.
+func workspaceStoreFixture(
+  file: StaticString = #filePath, line: UInt = #line, handler: @escaping ChatHTTPFixture.Handler
+) -> ChatHTTPFixture {
+  ChatHTTPFixture(file: file, line: line) { request in
+    let path = request.url?.path ?? ""
+    switch path {
+    case "/api/chat-threads/snapshot":
+      try requireListSnapshotRead(request)
+    case "/api/chat-threads/events", "/api/indicators", "/api/chat-thread-drafts",
+      "/api/chat-threads/\(storeThreadID)/event-snapshot",
+      "/api/chat-threads/\(storeThreadID)/connector-selections",
+      "/api/chat-threads/\(storeThreadID)/metadata":
+      guard matchesChatRequest(request, method: "GET", path: path) else {
+        throw URLError(.unsupportedURL)
+      }
+    case "/api/chat/events/catch-up":
+      guard matchesChatRequest(request, method: "POST", path: path) else {
+        throw URLError(.unsupportedURL)
+      }
+    default: break
+    }
+    return try await handler(request)
+  }
+}
+
 func historyEvent(
   sequence: Int, type: String, payload: String = "null", id: String? = nil,
   runID: String? = storeRunID, revokesEventID: String? = nil
