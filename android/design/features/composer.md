@@ -293,10 +293,22 @@ Use the authorized chat directory shared with the Workflow reference
 picker. Private same-name items supersede shared ones. Official and
 shadowed items are excluded. Persist this directory and confirmed recent
 use by account and workspace, including empty. Refresh on opening and
-coalesce reads. Use local matching per keystroke. Apply revocation,
-deletion or scope change immediately. Keep the selected valid candidate
-and visible offset during background updates. A new user query starts
-at top.
+coalesce reads. Use local matching per keystroke. Once a query presents usable
+data, retain its complete directory and recent-use snapshot while that query
+remains unchanged. Background responses update the cache without changing
+visible candidate content, groups, order, highlight or scroll position.
+Typing or deleting changes the query and filters the latest available data,
+including when returning to an earlier query. A new query starts at top;
+closing and reopening the suggestions also uses the latest data. Scrolling,
+keyboard highlight and IME composition-range changes alone do not adopt a
+background response. With no snapshot, allow the first usable response to
+replace loading; a confirmed-empty snapshot is usable data. Apply the same
+rule to the shared Workflow reference picker and compact full-screen fallback,
+preserving committed-query behavior during uncommitted search composition.
+Retire retained presentation immediately on access denial or account,
+workspace or access-scope replacement. Ordinary catalog edits, deletions and
+recent-use changes wait for new input or a new visit; sending still confirms
+actual workflow availability.
 
 Match case-insensitively and rank exact command, prefix, contiguous
 command match, then in-order fuzzy command match or contiguous name or
@@ -649,6 +661,12 @@ position throughout.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
+  Hold background catalog and recent-use responses after cached candidates
+  appear, then release them without editing. Verify unchanged row text,
+  groups, order, positions and selection targets. Type and delete back to
+  the previous query, then close and reopen; each uses the latest cache.
+  Repeat in the full-screen picker, including composition-range changes,
+  unknown initial data, confirmed-empty data and access denial.
   Repeat selection and inside/outside-touch dismissal in For You, including
   a large-text app bar and the hidden-bar low-space layout. Lock a direction
   during submission/confirmation: retain the leading target and text start,

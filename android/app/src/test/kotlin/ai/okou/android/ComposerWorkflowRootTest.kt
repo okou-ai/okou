@@ -213,9 +213,20 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val input = readyInput()
             input.performClick().performTextInput("/")
             compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
+            val initialBounds = compose.onNodeWithText("/daily-digest").getUnclippedBoundsInRoot()
+            captureOwners()
             recent.countDown()
+            awaitConversation {
+                editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
+            }
+            compose.onNodeWithText("Recently used").assertDoesNotExist()
+            assertEquals(
+                initialBounds,
+                compose.onNodeWithText("/daily-digest").getUnclippedBoundsInRoot(),
+            )
+            input.performTextInput("r")
+            input.performTextReplacement("/")
             compose.waitUntilExactlyOneExists(hasText("Recently used"), 8_000)
-            compose.onNodeWithText("Recently used").assertIsDisplayed()
             input.performKeyInput {
                 pressKey(Key.DirectionDown)
                 pressKey(Key.Enter)
@@ -263,6 +274,13 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.onNodeWithTag("chat-options-button").performClick()
         compose.onNodeWithTag("chat-options-workflows").performScrollTo().performClick()
         val search = compose.onNodeWithTag("composer-workflow-search")
+        captureOwners()
+        awaitConversation {
+            editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
+        }
+        // This journey needs grouped rows. Start a new query after the initial read completes.
+        search.performClick().performTextInput("d")
+        search.performTextReplacement("")
         compose.waitUntilExactlyOneExists(hasText("Recently used"), 8_000)
         val searchBounds = search.getUnclippedBoundsInRoot()
         compose

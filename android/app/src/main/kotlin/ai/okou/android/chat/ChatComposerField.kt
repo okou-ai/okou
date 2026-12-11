@@ -381,7 +381,9 @@ internal fun ChatComposerField(
     val workflowCatalog = model.workflowCatalog
     val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
-        workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+        key(workflowCatalog) {
+            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+        }
     val canSuggest = editingEnabled && inputFocused && !dismissChatOptions
     val mentionToken =
         if (canSuggest && model.mentionSource != null) input.value.activeMentionToken(mentions)
@@ -397,10 +399,17 @@ internal fun ChatComposerField(
     val workflowOwner = remember(target.key) { Any() }
     var composerBounds by remember(target.key) { mutableStateOf(Rect.Zero) }
     val workflowQuery = workflowToken?.query.orEmpty()
+    val displayedWorkflowState =
+        if (workflowToken == null || input.value.sameDraftPosition(dismissedSuggestionInput))
+            workflowState
+        else
+            key(workflowCatalog, target.key, workflowToken) {
+                retainWorkflowSuggestions(workflowState)
+            }
     val workflowCandidates =
-        remember(workflowState.snapshot, workflowQuery, workflowToken != null) {
+        remember(displayedWorkflowState.snapshot, workflowQuery, workflowToken != null) {
             if (workflowToken == null) WorkflowCandidates()
-            else workflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
+            else displayedWorkflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
         }
     val workflowPosition = rememberLazyListState()
     var highlightedWorkflow by remember(target.key, workflowToken) { mutableStateOf<String?>(null) }
@@ -1017,7 +1026,7 @@ internal fun ChatComposerField(
                     ComposerWorkflowPopup(
                         workflowAnchor,
                         workflowHeight,
-                        workflowState,
+                        displayedWorkflowState,
                         workflowCandidates,
                         workflowPosition,
                         highlightedWorkflow,

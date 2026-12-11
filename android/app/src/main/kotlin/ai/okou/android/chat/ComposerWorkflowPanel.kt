@@ -8,7 +8,6 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -256,10 +255,10 @@ internal fun ComposerWorkflowPickerContent(
 ) {
     val committedQuery = pickerState.committedQuery
     if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
-    val state by catalog.state.collectAsStateWithLifecycle()
+    val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val displayedState =
-        key(pickerState, committedQuery) {
-            retainSearchResultsWhileComposing(state, pickerState.hasPendingInput)
+        key(catalog, pickerState, committedQuery) {
+            retainWorkflowSuggestions(state, pickerState.hasPendingInput)
         }
     val candidates =
         remember(displayedState.snapshot, committedQuery) {
@@ -334,11 +333,6 @@ private fun ComposerWorkflowRows(
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
-    val atStart = !position.canScrollBackward
-    LaunchedEffect(grouped) {
-        // The first recent response can add rows above an already visible catalog.
-        if (grouped && atStart && highlighted == null) position.requestScrollToItem(0)
-    }
     if (candidates.rows.isEmpty()) {
         val label =
             when {
