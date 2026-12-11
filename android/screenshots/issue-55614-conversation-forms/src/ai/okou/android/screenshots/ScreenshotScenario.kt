@@ -10,8 +10,24 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import android.app.UiModeManager
 import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +39,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import java.util.UUID
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
@@ -65,7 +83,7 @@ class ScreenshotScenario {
                 "android.permission.MODIFY_DAY_NIGHT_MODE",
             )
             if (narrow) {
-                shell("wm size 960x${if (short) 900 else 2160}")
+                shell("wm size 960x${if (short) 1020 else 2160}")
                 shell("wm density 480")
             }
             val scale = if (narrow) 2f else 1f
@@ -118,8 +136,14 @@ class ScreenshotScenario {
                         )
                     inConversation(api.composer, bankingBlock.originalUrl, mode, "banking") {
                         tap("Select accounts", reveal = true)
+                        if (short)
+                            awaitScrollableFooter("Personal banking access", R.string.banking_allow)
                         tap("Allow access", reveal = true)
-                        footer(R.string.banking_write_failed, R.string.banking_allow)
+                        footer(
+                            R.string.banking_write_failed,
+                            R.string.banking_allow,
+                            if (short) "banking-short-status.png" else null,
+                        )
                         shot("banking-$mode.png")
                     }
                 }
@@ -177,6 +201,11 @@ class ScreenshotScenario {
                     }
                     inConversation(api.composer, browserInputLink, mode, "browser") {
                         tap("Enter input", reveal = true)
+                        if (short)
+                            awaitScrollableFooter(
+                                "Complete your profile",
+                                R.string.browser_input_apply,
+                            )
                         if (mode == "light") {
                             tap("Apply input", reveal = true)
                             navigation.reveal(scroll, text(R.string.browser_input_field_invalid))
@@ -193,6 +222,7 @@ class ScreenshotScenario {
                             footer(
                                 R.string.browser_input_invalid,
                                 R.string.browser_input_check_website,
+                                "browser-short-status.png",
                             )
                         }
                         shot("browser-$mode.png")
@@ -210,9 +240,18 @@ class ScreenshotScenario {
                         "/elicitation/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?payload=$encoded&threadId=$CHAT_PERSONAL"
                     inConversation(api, link, mode, "elicitation") {
                         tap("Answer", reveal = true)
+                        if (short)
+                            awaitScrollableFooter(
+                                "Review export request",
+                                R.string.elicitation_submit,
+                            )
                         if (short || mode == "light") tap("Submit", reveal = true)
                         if (short)
-                            footer(R.string.elicitation_write_failed, R.string.elicitation_submit)
+                            footer(
+                                R.string.elicitation_write_failed,
+                                R.string.elicitation_submit,
+                                "elicitation-short-status.png",
+                            )
                         else if (mode == "light")
                             navigation.await(text(R.string.elicitation_required))
                         else if (narrow)
@@ -250,6 +289,10 @@ class ScreenshotScenario {
         form: String,
         body: () -> Unit,
     ) {
+        if (mode == "short") {
+            inShortWindow(api, link, form, body)
+            return
+        }
         val authentication = app.authentication as TestAuthentication
         val previousAuth = authentication.state.value
         val previousChats = app.chatService
@@ -300,15 +343,14 @@ class ScreenshotScenario {
             scenario = ActivityScenario.launch(MainActivity::class.java)
             scenario.onActivity { activity ->
                 val config = activity.resources.configuration
-                if (mode == "narrow" || mode == "short") {
+                if (mode == "narrow") {
                     check(config.densityDpi == 480 && config.fontScale == 2f) { config.toString() }
                     val bounds = activity.windowManager.currentWindowMetrics.bounds
                     check(bounds.width() == 960) { bounds.toString() }
-                    if (mode == "short") check(bounds.height() < 480 * 3) { bounds.toString() }
                 }
             }
             device.awaitChatList(app)
-            tap("Personal chat", reveal = mode == "short")
+            tap("Personal chat")
             body()
         } catch (failure: Throwable) {
             failures += failure
@@ -342,6 +384,115 @@ class ScreenshotScenario {
             )
         }
         MultipleFailureException.assertEmpty(failures)
+    }
+
+    private fun inShortWindow(
+        api: ComposerApiFixture,
+        link: String,
+        form: String,
+        body: () -> Unit,
+    ) {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val config = activity.resources.configuration
+                check(config.densityDpi == 480 && config.fontScale == 2f) { config.toString() }
+                val bounds = activity.windowManager.currentWindowMetrics.bounds
+                check(bounds.width() == 960 && bounds.height() == 1020) { bounds.toString() }
+                val block =
+                    checkNotNull(
+                        classifyConversationActionUrl(
+                            link,
+                            ConversationActionContext(CHAT_PERSONAL),
+                        ),
+                    )
+                activity.enableEdgeToEdge()
+                activity.setContent {
+                    OkouTheme(dark = false) {
+                        Surface {
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(16.dp),
+                            ) {
+                                when (block) {
+                                    is ConversationActionBlock.Banking -> {
+                                        val model = viewModel {
+                                            BankingActionModel(
+                                                checkNotNull(api.service.bankingActions),
+                                                api.service,
+                                                emptyFlow(),
+                                                {},
+                                                { throw it },
+                                            )
+                                        }
+                                        CompositionLocalProvider(
+                                            LocalBankingActions provides model,
+                                        ) {
+                                            BankingActionCard(block, "short-window")
+                                        }
+                                    }
+                                    is ConversationActionBlock.BrowserUserAction -> {
+                                        val model = viewModel {
+                                            BrowserUserActionModel(
+                                                checkNotNull(api.service.browserUserActions),
+                                                api.service,
+                                                emptyFlow(),
+                                                {},
+                                                { throw it },
+                                            )
+                                        }
+                                        CompositionLocalProvider(
+                                            LocalBrowserUserActions provides model,
+                                        ) {
+                                            BrowserUserActionCard(block.request, "short-window")
+                                        }
+                                    }
+                                    is ConversationActionBlock.Elicitation -> {
+                                        val model = viewModel {
+                                            ElicitationActionModel(
+                                                api.service,
+                                                { true },
+                                                MutableStateFlow(ConversationUiState()),
+                                                {},
+                                                { throw it },
+                                            )
+                                        }
+                                        CompositionLocalProvider(
+                                            LocalElicitationActions provides model,
+                                        ) {
+                                            ElicitationActionCard(block.request, "short-window")
+                                        }
+                                    }
+                                    else -> error("Unexpected request for $form")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            try {
+                body()
+            } catch (failure: Throwable) {
+                try {
+                    ScreenshotCapture.capture("$form-short-failure.png")
+                    TestStorage().openOutputFile("$form-short-hierarchy.xml").use {
+                        device.dumpWindowHierarchy(it)
+                    }
+                } catch (diagnostic: Throwable) {
+                    failure.addSuppressed(diagnostic)
+                }
+                throw failure
+            }
+        }
+    }
+
+    private fun awaitScrollableFooter(title: String, primary: Int) {
+        navigation.await(By.pkg(app.packageName).text(title))
+        navigation.await(By.pkg(app.packageName).desc(app.getString(R.string.back)))
+        check(device.findObjects(text(primary)).none { !it.visibleBounds.isEmpty }) {
+            "The footer should begin below the visible short-window body"
+        }
     }
 
     private fun close(scenario: ActivityScenario<MainActivity>?) {
@@ -395,8 +546,19 @@ class ScreenshotScenario {
 
     private fun text(label: Int) = By.pkg(app.packageName).text(app.getString(label))
 
-    private fun footer(status: Int, action: Int) {
+    private fun footer(status: Int, action: Int, shortStatusImage: String? = null) {
         navigation.reveal(scroll, text(status))
+        if (shortStatusImage != null) {
+            val back = navigation.await(By.pkg(app.packageName).desc(app.getString(R.string.back)))
+            val windowId = back.accessibilityNodeInfo.windowId
+            navigation.await(text(status)) { it.accessibilityNodeInfo.windowId == windowId }
+            shot(shortStatusImage)
+            val cancel = fullAction(app.getString(R.string.settings_cancel), reveal = true)
+            check(cancel.accessibilityNodeInfo.windowId == windowId)
+            val confirm = fullAction(app.getString(action), reveal = true)
+            check(confirm.accessibilityNodeInfo.windowId == windowId)
+            return
+        }
         val button = fullAction(app.getString(action), reveal = true).visibleBounds
         navigation.await(text(R.string.settings_cancel))
         val notice = navigation.await(text(status)).visibleBounds
