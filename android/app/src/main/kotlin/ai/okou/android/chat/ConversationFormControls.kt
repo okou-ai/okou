@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSelectionField
+import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.keyboardReadingScroll
@@ -23,20 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
@@ -130,32 +122,21 @@ internal fun ConversationFormSelect(
     issue: String?,
     items: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    var restoreFocus by remember { mutableStateOf(false) }
-    val input = LocalInputModeManager.current
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(expanded, enabled) {
-        if (!enabled) expanded = false
-        if (!expanded && restoreFocus) {
-            if (enabled && input.inputMode == InputMode.Keyboard) focus.requestFocus()
-            restoreFocus = false
-        }
-    }
     Box {
-        OkouOutlinedSelectionField(
-            label = label,
-            value = value,
+        SettingsTrigger(
             enabled = enabled,
-            isError = issue != null,
-            modifier = Modifier.focusRequester(focus).semantics { issue?.let { error(it) } },
-            onClick = {
-                restoreFocus = input.inputMode == InputMode.Keyboard
-                expanded = true
+            content = { close ->
+                WorkspaceMenu(items = items(close), close = close, showSelectedOnOpen = true)
             },
-        )
-        if (expanded && enabled) {
-            val close = { expanded = false }
-            WorkspaceMenu(items = items(close), close = close, showSelectedOnOpen = true)
+        ) { trigger, open ->
+            OkouOutlinedSelectionField(
+                label = label,
+                value = value,
+                modifier = trigger.semantics { issue?.let { error(it) } },
+                enabled = enabled,
+                isError = issue != null,
+                onClick = open,
+            )
         }
     }
     OkouFormFieldSupport(
