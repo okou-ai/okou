@@ -2062,7 +2062,8 @@ private fun renderHistoryMarkdownNode(
                                 it is Emphasis ||
                                     it is StrongEmphasis ||
                                     it is Strikethrough ||
-                                    it is SafeHtmlSpanNode
+                                    it is SafeHtmlSpanNode ||
+                                    it is MarkdownTimeNode
                             }
                 if (linkDepth > 0 || pending) {
                     append(node.raw)

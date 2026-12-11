@@ -2,15 +2,19 @@ package ai.okou.android.chat
 
 import kotlin.time.Instant
 import org.commonmark.ext.gfm.tables.TableCell
+import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.Block
 import org.commonmark.node.CustomNode
 import org.commonmark.node.HardLineBreak
-import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Image
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
+import org.commonmark.parser.block.AbstractBlockParserFactory
+import org.commonmark.parser.block.BlockStart
+import org.commonmark.parser.block.MatchedBlockParser
+import org.commonmark.parser.block.ParserState
 
 internal enum class SafeHtmlKind {
     Bold,
@@ -46,8 +50,27 @@ private val htmlAttribute =
     )
 private val isoInstant =
     Regex(
-        """([0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9])(?::([0-5][0-9])(?:\.([0-9]+))?)?(Z|[+-][0-9]{2}:[0-9]{2})""",
+        """([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])""",
     )
+
+internal object ConversationLineBreakBlockFactory : AbstractBlockParserFactory() {
+    override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
+        val start = state.nextNonSpaceIndex
+        val line = state.line.content
+        if (
+            line.getOrNull(start) != '<' ||
+                state.indent >= 4 ||
+                matchedBlockParser.matchedBlockParser.block is Paragraph ||
+                state.activeBlockParser.canHaveLazyContinuationLines() ||
+                !lineBreakTag.matches(line.subSequence(start, line.length).trimEnd())
+        ) {
+            return BlockStart.none()
+        }
+        // Keep a standalone break in the normal paragraph flow, before Type 7 can consume
+        // subsequent lines. CommonMark retains source spans and handles block interruptions.
+        return BlockStart.of(ParagraphParser()).atIndex(start)
+    }
+}
 
 // The renderer and search visitors should stay within CommonMark's inline nesting limit.
 private const val MaxInlineNesting = 100
@@ -57,9 +80,14 @@ private data class HtmlSpanTag(
     val closing: Boolean,
     val attributes: String,
 ) {
-    fun wrap(): Node? =
-        if (name == "time") MarkdownTimeNode(parseTimeAttribute(attributes))
-        else if (attributes.isBlank()) safeStyles[name]?.let(::SafeHtmlSpanNode) else null
+    val supportsFormatting: Boolean
+        get() = name == "time" || attributes.isBlank()
+
+    fun wrap(): Node? {
+        if (!supportsFormatting) return null
+        return if (name == "time") MarkdownTimeNode(parseTimeAttribute(attributes))
+        else safeStyles[name]?.let(::SafeHtmlSpanNode)
+    }
 }
 
 private data class OpenTag(val tag: HtmlSpanTag, val node: HtmlInline)
@@ -75,10 +103,11 @@ private fun Node.normalizeHtmlChildren(depth: Int) {
     while (child != null) {
         var next = child.next
         when (child) {
-            is HtmlBlock -> child.replaceLineBreakBlock()
             is HtmlInline -> {
                 val literal = child.literal
+                val previousLink = child.previous as? BareConversationLink
                 if (lineBreakTag.matches(literal)) {
+                    previousLink?.terminate()
                     // A Markdown soft wrap beside an explicit break should not indent the next
                     // line.
                     (child.previous as? SoftLineBreak)?.unlink()
@@ -94,6 +123,7 @@ private fun Node.normalizeHtmlChildren(depth: Int) {
                 } else {
                     val tag = htmlSpanTag(literal)
                     if (tag != null) {
+                        if (tag.supportsFormatting) previousLink?.terminate()
                         when {
                             tag.closing && skippedDepth > 0 -> skippedDepth--
                             tag.closing && openers.lastOrNull()?.tag?.name == tag.name ->
@@ -120,20 +150,6 @@ private fun Node.normalizeHtmlChildren(depth: Int) {
         }
         child = child.next
     }
-}
-
-private fun HtmlBlock.replaceLineBreakBlock() {
-    if (!literal.trimStart().startsWith("<br", ignoreCase = true)) return
-    val lines = literal.trimEnd('\n', '\r').lines()
-    if (!lines.all { lineBreakTag.matches(it.trim()) }) return
-    val paragraph = Paragraph().also { it.sourceSpans = sourceSpans }
-    for (index in lines.indices) {
-        val breakNode = HardLineBreak()
-        sourceSpans.getOrNull(index)?.let { breakNode.addSourceSpan(it) }
-        paragraph.appendChild(breakNode)
-    }
-    insertBefore(paragraph)
-    unlink()
 }
 
 private fun wrapHtmlSpan(open: OpenTag, closing: HtmlInline) {
@@ -179,19 +195,19 @@ private fun dateTimeAttribute(attributes: String): String? {
 private fun parseTimeAttribute(attributes: String): Long? {
     val value = dateTimeAttribute(attributes) ?: return null
     val parts = isoInstant.matchEntire(value) ?: return null
-    val normalized = buildString {
+    // Web accepts offsets beyond Kotlin Instant's ±18:00 limit. Parse the calendar at UTC
+    // and apply the validated offset separately. JavaScript Date also uses milliseconds.
+    val utc = buildString {
         append(parts.groupValues[1])
-        append(':')
-        append(parts.groupValues[2].ifEmpty { "00" })
-        parts.groups[3]?.let {
+        parts.groups[2]?.let {
             append('.')
-            append(value, it.range.first, minOf(it.range.last + 1, it.range.first + 9))
+            append(value, it.range.first, minOf(it.range.last + 1, it.range.first + 3))
         }
-        append(parts.groupValues[4])
+        append('Z')
     }
-    return try {
-        Instant.parse(normalized).toEpochMilliseconds()
-    } catch (_: IllegalArgumentException) {
-        null
-    }
+    val millis = Instant.parseOrNull(utc)?.toEpochMilliseconds() ?: return null
+    val offset = parts.groupValues[3]
+    if (offset == "Z") return millis
+    val offsetMillis = (offset.substring(1, 3).toInt() * 60 + offset.substring(4).toInt()) * 60_000L
+    return if (offset[0] == '+') millis - offsetMillis else millis + offsetMillis
 }

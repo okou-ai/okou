@@ -30,13 +30,17 @@ received, and show quota or model state in its own UI.
 ### Markdown formatting
 
 - **Safe inline HTML:** Render attribute-free `<br>` as a line break in
-  prose and table cells. Render paired `<b>` / `<strong>`, `<i>` / `<em>`,
+  prose and table cells. A standalone `<br>` at the start of a block keeps
+  its line break, and the next line follows normal Markdown parsing.
+  Render paired `<b>` / `<strong>`, `<i>` / `<em>`,
   `<s>` / `<del>`, `<sup>`, `<sub>`, and `<kbd>` as native text styles.
   Use 75% text size for superscript and subscript, and medium-weight
   monospace for keyboard labels. Keep code, escapes, unknown tags, and unsafe
   or malformed markup as literal text.
-- **Timestamps:** Render paired `<time datetime="…">` values with an explicit
-  ISO 8601 offset in the app locale, device time zone, and system hour cycle.
+- **Timestamps:** Render paired `<time datetime="…">` values in the app
+  locale, device time zone, and system hour cycle. Match Web's qualified
+  timestamp syntax with required seconds, optional fractional seconds, and
+  `Z` or a colon-separated offset from `-23:59` through `+23:59`.
   When the attribute is missing or invalid, show the content between the
   tags. Refresh display, Copy, and Find when the format changes. Workspace
   Search uses the original label so its match ranges map to the source.
@@ -47,8 +51,9 @@ received, and show quota or model state in its own UI.
   the color text itself. The swatch stays visible in light and dark themes
   and on highlighted or selected backgrounds.
 - **Extended links:** Show bare `www.` addresses as written, and open them
-  over HTTPS. Use the same punctuation and streaming boundaries as other
-  bare URLs. Open explicit `mailto:` links and `<user@example.com>` autolinks
+  over HTTPS when the domain has at least two labels after `www.`. Use the
+  same punctuation and streaming boundaries as other bare URLs. Open
+  explicit `mailto:` links and `<user@example.com>` autolinks
   in the system email app. Keep bare email addresses as plain text. In the
   share picker and preview, display the labels without activating links.
 
@@ -884,12 +889,15 @@ While an assistant reply is actively streaming, hold a bare URL at the stream
 tail as plain text until terminating whitespace (including Unicode spaces), an
 unmatched closing wrapper such as `)`, `）`, `]`, `}`, `>`, `】`, or `」`, a closing
 table pipe, or prose punctuation followed by whitespace arrives. Closed
-Markdown links and closed emphasis wrappers can promote immediately. Always
-re-evaluate a persisted replacement even when its text is unchanged so a final
-bare URL promotes without requiring a trailing boundary. Apply this rule to
-each reply's own stream state, including cards collected from earlier replies
-in a collapsed turn. Separate adjacent wrapped URLs and keep paired brackets
-inside a URL, including parentheses in paths and square brackets in IPv6 hosts.
+Markdown links and closed emphasis wrappers can promote immediately. A
+complete supported inline HTML tag directly after a bare URL also ends it.
+Inside a closed `<time>` wrapper, a bare URL in the visible fallback label
+can promote immediately. Always re-evaluate a persisted replacement even when
+its text is unchanged so a final bare URL promotes without requiring a trailing
+boundary. Apply this rule to each reply's own stream state, including cards
+collected from earlier replies in a collapsed turn. Separate adjacent wrapped
+URLs and keep paired brackets inside a URL, including parentheses in paths and
+square brackets in IPv6 hosts.
 
 Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
 from the label. Allow natural wrap. Open the chat or message target and restore
@@ -1845,13 +1853,19 @@ are reached through Find.
   standalone card omission), and `HorizontalDivider` rules in light and dark
   appearance, RTL, and 320dp at 200% font scale.
 - Verify inline HTML and line breaks in prose, tables, and copied replies.
+  Start a block with `<br>` followed by formatted text on the next line.
+  Verify the line break, formatting, and matching text in Find and Workspace
+  Search. While streaming, check link and card promotion as a complete
+  `<br>` or safe inline tag arrives and when a timestamp fallback closes.
   Verify that time labels refresh on time zone and hour-cycle changes,
   including inside emphasis and links, and that invalid timestamps keep
-  their labels. In light and dark themes, RTL, and at 320dp and 200% font
-  scale, verify swatches in replies, Find highlights and selected Share
-  rows. Check that code and escaped examples remain literal. Tap a bare
-  `www.` address and a Markdown email link, then verify the conversation
-  Snackbar on a device without an email handler.
+  their labels, including timestamps with omitted seconds or compact offsets.
+  In light and dark themes, RTL, and at 320dp and 200% font scale, verify
+  swatches in replies, Find highlights and selected Share rows. Check that code
+  and escaped examples remain literal. Tap a bare `www.example.com` address
+  and verify that `www.foo` stays plain text.
+  Tap a Markdown email link and verify the conversation Snackbar on a device
+  without an email handler.
 - Fail refreshes with cached workflows and confirmed empty or partial
   Related Chats. Verify the Snackbar order and retained content.
   Cover the list with a preview, fail another section, and verify that
