@@ -568,11 +568,16 @@ accelerating fade-out, and 128ms of decelerating fade-in. Mirror in RTL and
 reverse an interrupted return from the current progress.
 
 Only the active level receives touch, keyboard focus, accessibility actions,
-and Snackbar feedback during the transition. Keep the heading and footer
-with that level. When Back appears or disappears, fade it in its fixed slot
-in the sheet or centered dialog. Keep the short-window full-screen Back
-visible during the transition. If the header must scroll with the content
-to keep controls reachable, replace the body in place.
+and Snackbar feedback during the transition. Keep the footer with that
+level and draw the departing header without interactive controls or
+accessibility semantics. In sheets and centered dialogs, align a heading
+without Back to the 16dp panel start inset. Keep a 48dp minimum header row
+height at each depth so a one-line heading and body keep their vertical
+alignment. When Back appears or disappears, move and fade the whole header
+row with the body. When both levels show Back, keep it stationary and
+transition the heading text. Keep the short-window full-screen Back visible
+during the transition. If the header must scroll with the content to keep
+controls reachable, replace the header and body in place.
 
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a

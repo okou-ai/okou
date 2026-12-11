@@ -254,6 +254,62 @@ internal class WorkspacePageMotionTest {
     }
 
     @Test
+    fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
+        data class Page(val depth: Int, val title: String)
+
+        val active = mutableStateOf(Page(0, "Batch"))
+        var observed: WorkspacePageFrame<Page>? = null
+        compose.setContent {
+            val frame =
+                rememberWorkspacePageFrame(
+                    active.value,
+                    viewport.value,
+                    pageKey = { it.depth },
+                    transition = { from, to ->
+                        val direction =
+                            if (from.depth < to.depth) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop
+                        WorkspacePageTransition(direction, WorkspacePageMotion.Compact)
+                    },
+                )
+            SideEffect { observed = frame }
+            Column {
+                Text(frame.target.title)
+                frame.outgoing?.let { Text("Departing: ${it.title}") }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            fun show(page: Page) {
+                compose.runOnIdle { active.value = page }
+                repeat(2) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
+
+            show(Page(1, "Draft"))
+            val push = compose.runOnIdle { checkNotNull(observed?.segment) }
+            compose.mainClock.advanceTimeUntil(400) { push.progress.value >= 0.5f }
+            show(Page(1, "Sent email"))
+            assertTrue(compose.runOnIdle { observed?.segment === push })
+            compose.onNodeWithText("Sent email").assertExists()
+            compose.onNodeWithText("Departing: Batch").assertExists()
+
+            show(Page(0, "Batch"))
+            assertTrue(
+                "Back should reverse the existing transition",
+                compose.runOnIdle { observed?.segment === push },
+            )
+            compose.onNodeWithText("Departing: Sent email").assertExists()
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithText("Departing: Sent email").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun resizeAndZeroScaleSettleWithoutRetainingThePreviousPage() {
         render()
         val center = checkNotNull(marker(detail = false)).center

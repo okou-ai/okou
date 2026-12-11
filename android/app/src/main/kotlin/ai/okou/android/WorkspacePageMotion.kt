@@ -290,9 +290,8 @@ internal class WorkspacePageFrame<T : Any>(
     val viewport: IntSize,
     val segment: WorkspacePageSegment<T>? = null,
     val pageKey: (T) -> Any = { it },
+    val outgoing: T? = null,
 ) {
-    val outgoing: T? = segment?.let { if (pageKey(target) == pageKey(it.to)) it.from else it.to }
-
     val direction: WorkspacePageDirection?
         get() = segment?.let {
             if (pageKey(target) == pageKey(it.to)) it.direction
@@ -390,7 +389,7 @@ internal fun <T : Any> rememberWorkspacePageFrame(
                     WorkspacePageFrame(target, viewport, pageKey = pageKey)
                 // Keep the current segment when route inputs change within the same page.
                 targetKey == pageKey(current.target) ->
-                    WorkspacePageFrame(target, viewport, inFlight, pageKey)
+                    WorkspacePageFrame(target, viewport, inFlight, pageKey, current.outgoing)
                 else -> {
                     val next = transition(current.target, target)
                     val commit = release?.takeIf {
@@ -419,7 +418,15 @@ internal fun <T : Any> rememberWorkspacePageFrame(
                                     commit,
                                 )
                         }
-                    WorkspacePageFrame(target, viewport, segment, pageKey)
+                    // A reversal reuses the motion endpoints, but the outgoing page is the
+                    // latest active value. Its title can have changed since the push began.
+                    WorkspacePageFrame(
+                        target,
+                        viewport,
+                        segment,
+                        pageKey,
+                        outgoing = if (segment == null) null else current.target,
+                    )
                 }
             }
         }
