@@ -74,7 +74,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.ChatFollowupV2,
     FeatureSwitchKey.GoogleDrivePicker,
-    FeatureSwitchKey.ProjectArtifactMentions,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [

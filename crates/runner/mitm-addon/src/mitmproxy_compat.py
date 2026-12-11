@@ -15,11 +15,12 @@ from typing import Self
 import wsproto
 from mitmproxy import http, version
 from mitmproxy.connection import Connection
-from mitmproxy.proxy import commands, events, layer
+from mitmproxy.proxy import commands, events, layer, mode_specs
 from mitmproxy.proxy.layers import websocket
 from mitmproxy.proxy.layers.http import HttpStream, SendHttp
 from mitmproxy.proxy.layers.http._events import RequestHeaders
 from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook
+from mitmproxy.proxy.layers.modes import TransparentProxy
 from mitmproxy.proxy.server import ConnectionHandler
 from mitmproxy.proxy.utils import ReceiveBuffer
 
@@ -29,6 +30,7 @@ import managed_upload
 import managed_upload_runtime
 import model_websocket_usage
 import response_streaming
+import upstream_admission
 import websocket_framing
 import websocket_inspection
 import websocket_retention
@@ -42,6 +44,7 @@ _SUPPORTED_WSPROTO_VERSION = "1.3.2"
 _BRIDGE_MARKER_ATTRIBUTE = "_request_end_stream_bridge"
 _REQUEST_END_STREAM_METADATA = "_request_end_stream"
 _RESPONSE_INSPECTION_BRIDGE = "_response_inspection_bridge"
+_EPHEMERAL_TRANSPARENT_START_BRIDGE = "_ephemeral_transparent_start_bridge"
 _MANAGED_HEADERS_WAITING = "_okou_managed_headers_waiting"
 _INSPECTION_CHECKPOINTS: ContextVar[list[_InspectionHook] | None] = ContextVar(
     "response_inspection_checkpoints", default=None
@@ -118,9 +121,37 @@ def install_runtime_compatibility() -> None:
 
     _install_request_end_stream_bridge()
     _install_response_inspection_bridge()
+    _install_ephemeral_transparent_start_bridge()
     managed_upload_runtime.install()
     header_auth_response.install()
     websocket_framing.install_websocket_framing()
+
+
+def _install_ephemeral_transparent_start_bridge() -> None:
+    """Wait for client bytes on registered ephemeral transparent connections."""
+    native_finish_start = TransparentProxy.finish_start
+    if hasattr(native_finish_start, _EPHEMERAL_TRANSPARENT_START_BRIDGE):
+        return
+
+    def finish_start(self: TransparentProxy) -> layer.CommandGenerator[str | None]:
+        client = self.context.client
+        entry = upstream_admission.ephemeral_entry_for_client(client)
+        if (
+            entry is None
+            or not isinstance(client.proxy_mode, mode_specs.TransparentMode)
+            or client.transport_protocol != "tcp"
+        ):
+            return (yield from native_finish_start(self))
+
+        # The native eager open precedes all protocol and TLS hooks. Start its
+        # protocol selector without opening the destination for this one client.
+        upstream_admission.record_ephemeral_registration(client, entry)
+        self._handle_event = self.child_layer.handle_event
+        yield from self.child_layer.handle_event(events.Start())
+        return None
+
+    setattr(finish_start, _EPHEMERAL_TRANSPARENT_START_BRIDGE, True)
+    TransparentProxy.finish_start = finish_start
 
 
 class _CoalescingRequestBuffer(ReceiveBuffer):

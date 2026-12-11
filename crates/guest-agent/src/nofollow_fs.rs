@@ -33,7 +33,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
-use rustix::fs::{AtFlags, RawDir, SeekFrom, StatxFlags};
+use rustix::fs::{AtFlags, Mode, OFlags, RawDir, SeekFrom, StatxFlags};
 
 #[cfg(target_os = "linux")]
 const REMOVE_RAW_DIR_BUFFER_BYTES: usize = 4 * 1024;
@@ -79,6 +79,7 @@ pub(crate) struct RemovalOutcome {
 struct RemovalPolicy<'a> {
     filesystem: FileIdentity,
     protected: &'a [FileIdentity],
+    restore_owner_access: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -92,10 +93,7 @@ impl Dir {
     }
 
     pub(crate) fn read_dir(&self) -> io::Result<fs::ReadDir> {
-        fs::read_dir(PathBuf::from(format!(
-            "/proc/self/fd/{}",
-            self.0.as_raw_fd()
-        )))
+        fs::read_dir(proc_fd_path(&self.0))
     }
 
     pub(crate) fn try_clone(&self) -> io::Result<Self> {
@@ -143,12 +141,16 @@ impl Dir {
     }
 
     pub(crate) fn open_child_dir(&self, name: &OsStr) -> io::Result<Self> {
+        self.open_child_dir_with_access(name, libc::O_RDONLY)
+            .map(Self)
+    }
+
+    fn open_child_dir_with_access(&self, name: &OsStr, access: i32) -> io::Result<File> {
         open_child(
             &self.0,
             name,
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            access | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
-        .map(Self)
     }
 
     pub(crate) fn open_child_file(&self, name: &OsStr) -> io::Result<File> {
@@ -178,7 +180,7 @@ impl Dir {
 
     /// Create a fresh regular file without following or truncating an existing leaf.
     pub(crate) fn create_child_file(&self, name: &OsStr) -> io::Result<File> {
-        use rustix::fs::{Mode, OFlags, openat};
+        use rustix::fs::openat;
 
         let name = child_name_c_string(name)?;
         openat(
@@ -211,10 +213,38 @@ impl Dir {
         filesystem: FileIdentity,
         protected: &[FileIdentity],
     ) -> io::Result<u64> {
-        let outcome =
-            self.remove_children_except_while(excluded_names, filesystem, protected, &mut || {
-                Ok(true)
-            });
+        self.remove_children_to_completion(
+            excluded_names,
+            RemovalPolicy {
+                filesystem,
+                protected,
+                restore_owner_access: false,
+            },
+        )
+    }
+
+    /// Restore owner access as needed to empty a disposable tree. Return the
+    /// root identity for the caller to check before unlinking it.
+    pub(crate) fn remove_disposable_children(&self) -> io::Result<FileIdentity> {
+        let identity = self.identity()?;
+        restore_owner_access(&self.0)?;
+        self.remove_children_to_completion(
+            &[],
+            RemovalPolicy {
+                filesystem: identity,
+                protected: &[],
+                restore_owner_access: true,
+            },
+        )?;
+        Ok(identity)
+    }
+
+    fn remove_children_to_completion(
+        &self,
+        excluded_names: &[OsString],
+        policy: RemovalPolicy<'_>,
+    ) -> io::Result<u64> {
+        let outcome = self.remove_children_with_policy(excluded_names, policy, &mut || Ok(true));
         match outcome.error {
             Some(error) => Err(error),
             None => Ok(outcome.removed_entries),
@@ -230,12 +260,25 @@ impl Dir {
         protected: &[FileIdentity],
         keep_going: &mut impl FnMut() -> io::Result<bool>,
     ) -> RemovalOutcome {
+        self.remove_children_with_policy(
+            excluded_names,
+            RemovalPolicy {
+                filesystem,
+                protected,
+                restore_owner_access: false,
+            },
+            keep_going,
+        )
+    }
+
+    fn remove_children_with_policy(
+        &self,
+        excluded_names: &[OsString],
+        policy: RemovalPolicy<'_>,
+        keep_going: &mut impl FnMut() -> io::Result<bool>,
+    ) -> RemovalOutcome {
         let mut raw_dir_buffer = [MaybeUninit::<u8>::uninit(); REMOVE_RAW_DIR_BUFFER_BYTES];
         let mut removed_entries = 0;
-        let policy = RemovalPolicy {
-            filesystem,
-            protected,
-        };
         let mut stopped = false;
         let mut continue_removal = || {
             if stopped {
@@ -365,11 +408,16 @@ impl Dir {
         removed: &mut u64,
         keep_going: &mut impl FnMut() -> io::Result<bool>,
     ) -> io::Result<()> {
+        let access = if policy.restore_owner_access {
+            libc::O_PATH
+        } else {
+            libc::O_RDONLY
+        };
         for name in names {
             if !keep_going()? {
                 return Ok(());
             }
-            match self.open_child_dir(&name) {
+            match self.open_child_dir_with_access(&name, access) {
                 Ok(child) => {
                     let child_depth = depth
                         .checked_add(1)
@@ -380,7 +428,7 @@ impl Dir {
                                 "runtime cleanup directory depth exceeds limit",
                             )
                         })?;
-                    let identity = child.identity()?;
+                    let identity = file_identity(&child)?;
                     identity.ensure_same_mount(policy.filesystem)?;
                     if policy.protected.contains(&identity) {
                         return Err(io::Error::new(
@@ -388,6 +436,18 @@ impl Dir {
                             "refusing to remove a protected runtime directory",
                         ));
                     }
+                    let child = Self(if policy.restore_owner_access {
+                        restore_owner_access(&child)?;
+                        // Open the pinned inode even if its original name changed.
+                        File::from(rustix::fs::openat(
+                            &child,
+                            c".",
+                            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                            Mode::empty(),
+                        )?)
+                    } else {
+                        child
+                    });
                     let mut removed_children = 0;
                     child.remove_children(
                         &[],
@@ -423,6 +483,23 @@ impl Dir {
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn proc_fd_path(file: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+#[cfg(target_os = "linux")]
+fn restore_owner_access(file: &File) -> io::Result<()> {
+    let stat = rustix::fs::fstat(file)?;
+    let mode = Mode::from_raw_mode(stat.st_mode);
+    if stat.st_uid == rustix::process::geteuid().as_raw() && !mode.contains(Mode::RWXU) {
+        // fchmod cannot use an O_PATH descriptor. The proc fd path targets the
+        // verified inode even when its original name is replaced.
+        rustix::fs::chmod(proc_fd_path(file), mode | Mode::RWXU)?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
