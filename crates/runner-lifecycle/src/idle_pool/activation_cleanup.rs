@@ -660,6 +660,12 @@ async fn cleanup_phases(
         };
     }
     revalidate!();
+    // Failed required cleanup retains lock custody for recovery. Only this
+    // attempt owns the reclamation marker, so its waiters can fall back.
+    let mut _reclamation = owner
+        .prepared
+        .as_ref()
+        .and_then(PreparedHomeImagePromotion::begin_reclamation);
     if owner.prepared.is_none() && owner.promotion.is_some() {
         if owner.reclamation.is_none() {
             owner.reclamation = Some(
@@ -673,6 +679,10 @@ async fn cleanup_phases(
             );
             revalidate!();
         }
+        _reclamation = owner
+            .promotion
+            .as_ref()
+            .and_then(HomeImagePromotionContext::begin_reclamation);
         let sandbox = owner
             .sandbox
             .as_mut()

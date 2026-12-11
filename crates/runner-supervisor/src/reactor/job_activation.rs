@@ -24,6 +24,7 @@ use crate::executor::{
     BlankPoolSelection, RunnerPreSpawnPhase, RunnerPreSpawnTiming, validate_resume_session_id,
 };
 use crate::home_image_cache::HomeImagePreparePolicy;
+use crate::home_image_cache::snapshot::HomeCacheStateSnapshot;
 use crate::idle_lifecycle::SharedIdlePool;
 use crate::job_acceptance::{
     AcceptanceResources, SandboxAcceptedResource, rollback_sandbox_accepted_resource,
@@ -498,19 +499,35 @@ pub(super) fn home_prepare_policy_for_job(
     setup: &JobActivationSetup,
     ctx: &SpawnContext,
 ) -> HomeImagePreparePolicy {
-    if setup.required_home_source_run_id.is_some() {
-        HomeImagePreparePolicy::TryCacheWithoutLockWait
-    } else if ctx.exec_config.home_cache.is_some()
-        && setup.job.context().reuse_key().is_some_and(|key| {
-            ctx.home_cache_snapshot
-                .has_compatible_home_hint(key, &setup.profile_name)
-        })
-    {
+    select_home_prepare_policy(
+        &setup.job,
+        setup.required_home_source_run_id,
+        &setup.profile_name,
+        ctx.exec_config
+            .home_cache
+            .is_some()
+            .then_some(&ctx.home_cache_snapshot),
+    )
+}
+
+fn select_home_prepare_policy(
+    job: &ExecutionJob,
+    required_source: Option<RunId>,
+    profile: &str,
+    snapshot: Option<&HomeCacheStateSnapshot>,
+) -> HomeImagePreparePolicy {
+    if required_source.is_some() {
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+    } else if snapshot.is_some_and(|snapshot| {
+        job.context()
+            .reuse_key()
+            .is_some_and(|key| snapshot.has_compatible_home_hint(key, profile))
+    }) {
         HomeImagePreparePolicy::TryCacheWithLockWait
-    } else if setup.job.is_supplied() {
-        // Assigned direct work can check a ready home without waiting for an
-        // unknown owner; advisory inventory need not observe every publication.
-        HomeImagePreparePolicy::TryCacheWithoutLockWait
+    } else if job.is_supplied() {
+        // Advisory inventory can miss a Home that is about to be published
+        // by this Runner. Only wait for known local terminal work here.
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
     } else {
         HomeImagePreparePolicy::SkipCache
     }
@@ -579,6 +596,56 @@ async fn complete_without_sandbox(
         complete_execution_failure(job, cancellation, diagnostics, failure, ctx.spawn_ctx).await;
     rollback_sandbox_accepted_resource(resource, &acceptance_resources(ctx)).await;
     completion.flush_telemetry().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_fixtures::execution_context::execution_context_for_test;
+    use runner_types::types::{HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability};
+
+    #[test]
+    fn checkout_policy_selects_local_reclamation_for_supplied_and_source_bound_runs() {
+        let run_id = RunId::new_v4();
+        let source = RunId::new_v4();
+        let profile = "vm0/default";
+        let context = || {
+            let mut context = execution_context_for_test(run_id);
+            context.reuse_key = Some("thread:checkout-policy".into());
+            context
+        };
+        let local = ExecutionJob::local_with_active_input_source(run_id, context(), None).unwrap();
+        let supplied = ExecutionJob::supplied(context(), None);
+        let snapshot = HomeCacheStateSnapshot::new();
+        assert_eq!(
+            select_home_prepare_policy(&local, None, profile, Some(&snapshot)),
+            HomeImagePreparePolicy::SkipCache
+        );
+        assert_eq!(
+            select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+        );
+        snapshot.upsert_home_cache_state(
+            "physical-entry".into(),
+            HeldHomeState {
+                reuse_key: "thread:checkout-policy".into(),
+                last_completed_at: "2026-12-04T00:00:00Z".into(),
+                home_caches: vec![HomeCacheCapability {
+                    profile: profile.into(),
+                    home_affinity_version: HOME_AFFINITY_VERSION,
+                    source_run_id: source,
+                }],
+            },
+        );
+        assert_eq!(
+            select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheWithLockWait
+        );
+        assert_eq!(
+            select_home_prepare_policy(&supplied, Some(source), profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+        );
+    }
 }
 
 #[derive(Clone, Copy)]
