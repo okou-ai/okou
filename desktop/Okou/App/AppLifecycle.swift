@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var window: NSWindow!
   private var model: DesktopModel!
   private var statusItem: NSStatusItem!
+  private var defaultTrayImage: NSImage?
+  private var orangeTrayImage: NSImage?
   private var updater: SPUUpdater?
   private var updateDriver: DesktopUpdateDriver?
   private var updateInstalling = false
@@ -102,17 +104,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         forKey: Self.backgroundUpdateVersionKey)
       UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
       if backgroundUpdateVersion != model.version { showWindow() }
-      statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+      statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
       if let url = Bundle.main.url(forResource: "trayTemplate", withExtension: "png"),
         let image = NSImage(contentsOf: url)
       {
         image.isTemplate = true
         image.size = NSSize(width: 18, height: 18)
-        statusItem.button?.image = image
+        defaultTrayImage = image
+        orangeTrayImage = Self.tintedTrayImage(
+          from: image, color: NSColor(srgbRed: 1, green: 0.647, blue: 0, alpha: 1))
       } else {
-        statusItem.button?.image = NSImage(
+        defaultTrayImage = NSImage(
           systemSymbolName: "circle.dotted", accessibilityDescription: "Okou")
       }
+      updateStatusButton()
       model.didChange = { [weak self] in
         self?.scheduleMenus()
         self?.installPendingUpdateWhenIdle()
@@ -335,14 +340,110 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     item.isEnabled = enabled
     return item
   }
+  private static func tintedTrayImage(from template: NSImage, color: NSColor) -> NSImage {
+    let pointSize = NSSize(width: 18, height: 18)
+    let pixelSize = 36
+    guard
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pixelSize,
+        pixelsHigh: pixelSize,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0)
+    else { return template }
+    rep.size = pointSize
+    NSGraphicsContext.saveGraphicsState()
+    if let context = NSGraphicsContext(bitmapImageRep: rep) {
+      NSGraphicsContext.current = context
+      let rect = NSRect(origin: .zero, size: pointSize)
+      template.draw(in: rect)
+      color.setFill()
+      rect.fill(using: .sourceAtop)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    let image = NSImage(size: pointSize)
+    image.addRepresentation(rep)
+    image.isTemplate = false
+    return image
+  }
+  private static func formatClockTime(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm"
+    return formatter.string(from: date)
+  }
+  private func updateStatusButton() {
+    guard let button = statusItem?.button else { return }
+    let phase = model?.accessPhase ?? .off
+    switch phase {
+    case .off:
+      button.image = defaultTrayImage
+      button.imagePosition = .imageOnly
+      button.attributedTitle = NSAttributedString(string: "")
+      button.toolTip = "Okou"
+    case .always:
+      button.image = orangeTrayImage ?? defaultTrayImage
+      button.imagePosition = .imageOnly
+      button.attributedTitle = NSAttributedString(string: "")
+      button.toolTip = "Okou · Access allowed (Always)"
+    case .timed(_, _, let label):
+      button.image = orangeTrayImage ?? defaultTrayImage
+      button.imagePosition = .imageLeading
+      button.attributedTitle = NSAttributedString(
+        string: " \(label)",
+        attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)])
+      button.toolTip = "Okou · Access allowed (\(label))"
+    }
+  }
   private func installMenus() {
     guard model != nil else { return }
+    updateStatusButton()
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.addItem(
       item(
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
+    if model.online, let access = model.accessState {
+      let phase = access.phase(at: model.accessNow)
+      let accessItem = item(access.menuItemTitle(at: model.accessNow))
+      let submenu = NSMenu()
+      submenu.autoenablesItems = false
+      if case .timed(let expiresAt, _, _) = phase {
+        submenu.addItem(item("Until \(Self.formatClockTime(expiresAt))", enabled: false))
+        submenu.addItem(.separator())
+      }
+      submenu.addItem(
+        item(
+          RemoteDeviceAccessOption.hours1.menuActionTitle(currentlyOpen: phase.isOpen),
+          action: #selector(extendAccess1h), enabled: !model.accessUpdating))
+      submenu.addItem(
+        item(
+          RemoteDeviceAccessOption.hours2.menuActionTitle(currentlyOpen: phase.isOpen),
+          action: #selector(extendAccess2h), enabled: !model.accessUpdating))
+      submenu.addItem(
+        item(
+          RemoteDeviceAccessOption.hours24.menuActionTitle(currentlyOpen: phase.isOpen),
+          action: #selector(extendAccess24h), enabled: !model.accessUpdating))
+      let alwaysItem = item(
+        RemoteDeviceAccessOption.always.menuActionTitle(currentlyOpen: phase.isOpen),
+        action: #selector(allowAccessAlways), enabled: !model.accessUpdating)
+      alwaysItem.state = phase == .always ? .on : .off
+      submenu.addItem(alwaysItem)
+      if phase.isOpen {
+        submenu.addItem(.separator())
+        submenu.addItem(
+          item(
+            RemoteDeviceAccessOption.off.menuActionTitle(currentlyOpen: true),
+            action: #selector(turnOffAccess), enabled: !model.accessUpdating))
+      }
+      accessItem.submenu = submenu
+      menu.addItem(accessItem)
+    }
     menu.addItem(.separator())
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
     if model.ready {
@@ -468,8 +569,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
   @objc private func refreshStatus() {
+    model.refreshAccess()
     Task { await model.refreshPermissions() }
   }
+  @objc private func extendAccess1h() { model.setAccess(.hours1) }
+  @objc private func extendAccess2h() { model.setAccess(.hours2) }
+  @objc private func extendAccess24h() { model.setAccess(.hours24) }
+  @objc private func allowAccessAlways() { model.setAccess(.always) }
+  @objc private func turnOffAccess() { model.setAccess(.off) }
   @objc private func toggleAwake() { model.setKeepAwake(!model.keepAwake) }
   @objc private func toggleFloatingPreview() {
     model.setFloatingPreviewEnabled(!model.floatingPreviewEnabled)

@@ -40,6 +40,7 @@ import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$, type Db } from "../external/db";
 import {
   publishChatThreadDetailChangedSafely,
+  publishComputerUseAccessChangedSafely,
   publishComputerUseAccessRevokedSafely,
   publishPhoneUseDevicesChanged,
   publishRemoteDevicesChangedSafely,
@@ -314,6 +315,47 @@ function moveConnection(params$: typeof moveParams$) {
   });
 }
 
+const notifyDesktopHostsAccessChanged$ = command(
+  async (
+    { get },
+    input: {
+      readonly owner: RemoteDeviceOwner;
+      readonly deviceId: string;
+      readonly revoked: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const hosts = await get(db$)
+      .select({
+        id: computerUseHosts.id,
+        connectionGeneration: computerUseHosts.connectionGeneration,
+      })
+      .from(computerUseHosts)
+      .where(
+        and(
+          eq(computerUseHosts.remoteDeviceId, input.deviceId),
+          eq(computerUseHosts.orgId, input.owner.orgId),
+          eq(computerUseHosts.userId, input.owner.userId),
+          eq(computerUseHosts.status, "online"),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      );
+    signal.throwIfAborted();
+    for (const host of hosts) {
+      const target = {
+        userId: input.owner.userId,
+        orgId: input.owner.orgId,
+        hostId: host.id,
+        connectionGeneration: host.connectionGeneration,
+      };
+      if (input.revoked) {
+        publishComputerUseAccessRevokedSafely(target);
+      }
+      publishComputerUseAccessChangedSafely(target);
+    }
+  },
+);
+
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.setAccess));
@@ -368,31 +410,12 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!row) {
     return missing;
   }
-  if (body.data.mode === "denied") {
-    const hosts = await get(db$)
-      .select({
-        id: computerUseHosts.id,
-        connectionGeneration: computerUseHosts.connectionGeneration,
-      })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.remoteDeviceId, deviceId),
-          eq(computerUseHosts.orgId, owner.orgId),
-          eq(computerUseHosts.userId, owner.userId),
-          eq(computerUseHosts.status, "online"),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      );
-    signal.throwIfAborted();
-    for (const host of hosts) {
-      publishComputerUseAccessRevokedSafely({
-        userId: owner.userId,
-        orgId: owner.orgId,
-        hostId: host.id,
-        connectionGeneration: host.connectionGeneration,
-      });
-    }
+  if (changed || body.data.mode === "denied") {
+    await set(
+      notifyDesktopHostsAccessChanged$,
+      { owner, deviceId, revoked: body.data.mode === "denied" },
+      signal,
+    );
   }
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();
@@ -585,6 +608,13 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
     )[0];
   signal.throwIfAborted();
   if (row) {
+    if (changed) {
+      await set(
+        notifyDesktopHostsAccessChanged$,
+        { owner, deviceId: body.data.deviceId, revoked: false },
+        signal,
+      );
+    }
     await Promise.all([
       publishChatThreadDetailChangedSafely(owner.userId, threadId),
       publishRemoteDevicesChangedSafely(owner),

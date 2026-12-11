@@ -51,6 +51,10 @@ final class DesktopModel: ObservableObject {
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
   @Published var runtime = RuntimeState()
+  @Published var accessNow = Date()
+  @Published var accessUpdating = false
+  @Published var accessError: String?
+  private var accessTickerTask: Task<Void, Never>?
   @Published var error: String?
   @Published var busy = false
   @Published var developerToolsAvailable = false
@@ -93,6 +97,8 @@ final class DesktopModel: ObservableObject {
       && signedIn && organization != nil && permissionsReady && !compatibility.required
   }
   var online: Bool { ["online", "connecting", "recovering", "stopping"].contains(runtime.status) }
+  var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
+  var accessPhase: RemoteDeviceAccessPhase { accessState?.phase(at: accessNow) ?? .off }
   var logEntries: [CommandLogEntry] {
     let entries = CommandLogEntry.buildTimeline(
       commands: runtime.commands,
@@ -147,6 +153,7 @@ final class DesktopModel: ObservableObject {
       version: version,
       notifications: AblyCommandNotifications(),
       enableWorkspaceIndexing: true,
+      enableRemoteAccessSync: true,
       helpersDirectory: Self.helpersDirectoryURL,
       tokenProvider: { [weak self] forceRefresh in
         guard let self else { throw CancellationError() }
@@ -156,7 +163,13 @@ final class DesktopModel: ObservableObject {
         guard let self else { return }
         let newlyRejected = state.updateRequired && !self.runtime.updateRequired
         let authorityChanged = state.authorityFailure != self.runtime.authorityFailure
+        let accessChanged =
+          state.accessState != self.runtime.accessState || state.status != self.runtime.status
         self.runtime = state
+        if accessChanged {
+          self.accessNow = Date()
+          self.scheduleAccessTick()
+        }
         if authorityChanged, let failure = state.authorityFailure {
           self.sessionCoordinator?.authorityRejected(failure)
         }
@@ -249,7 +262,10 @@ final class DesktopModel: ObservableObject {
             shellSessionCount = await executor.shells.count()
             refreshRemoteActivity()
             ticks += 1
-            if ticks % 6 == 0 { await sessionCoordinator.synchronize() }
+            if ticks % 6 == 0 {
+              await sessionCoordinator.synchronize()
+              await host.refreshAccessState()
+            }
           } catch { return }
         }
       }
@@ -338,6 +354,47 @@ final class DesktopModel: ObservableObject {
   func synchronizeSession() async {
     guard sessionStarted else { return }
     await sessionCoordinator.synchronize()
+    accessNow = Date()
+    scheduleAccessTick()
+    didChange?()
+    await host.refreshAccessState()
+  }
+  func refreshAccess() {
+    accessNow = Date()
+    scheduleAccessTick()
+    didChange?()
+    Task { await self.host.refreshAccessState() }
+  }
+  func setAccess(_ option: RemoteDeviceAccessOption) {
+    guard !accessUpdating else { return }
+    accessUpdating = true
+    accessError = nil
+    didChange?()
+    Task {
+      defer {
+        self.accessUpdating = false
+        self.didChange?()
+      }
+      do {
+        _ = try await self.host.updateAccess(option)
+        self.accessNow = Date()
+        self.scheduleAccessTick()
+      } catch {
+        self.accessError = error.localizedDescription
+      }
+    }
+  }
+  private func scheduleAccessTick() {
+    accessTickerTask?.cancel()
+    accessTickerTask = nil
+    guard let delay = accessState?.nextRefreshDelay(at: accessNow) else { return }
+    accessTickerTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+      self.accessNow = Date()
+      self.didChange?()
+      self.scheduleAccessTick()
+    }
   }
   func signIn() {
     perform {
@@ -537,6 +594,8 @@ final class DesktopModel: ObservableObject {
     compatibilityTask?.cancel()
     authTask?.cancel()
     refreshTask?.cancel()
+    accessTickerTask?.cancel()
+    accessTickerTask = nil
     remoteActivityRefreshTask?.cancel()
     remoteActivityWatcher?.stop()
     remoteActivityWatcher = nil

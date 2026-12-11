@@ -53,7 +53,7 @@ struct DesktopView: View {
               VStack(spacing: 16) {
                 if model.ready {
                   hero.frame(
-                    height: model.developerToolsEnabled ? 370 : max(460, geometry.size.height - 20))
+                    height: model.developerToolsEnabled ? 460 : max(460, geometry.size.height - 20))
                 } else {
                   accountCard
                   permissionCard
@@ -253,6 +253,9 @@ struct DesktopView: View {
           }
           .font(.system(size: 12.5)).foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
           .padding(.top, 6)
+          if let access = model.accessState {
+            remoteAccessCard(access).padding(.top, 20)
+          }
         } else {
           Button {
             model.goOnline()
@@ -264,6 +267,84 @@ struct DesktopView: View {
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
       footerBar
+    }
+  }
+  private func remoteAccessCard(_ access: RemoteDeviceAccessState) -> some View {
+    let phase = access.phase(at: model.accessNow)
+    let accent = Color(red: 0.706, green: 0.325, blue: 0.035)
+    return VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Circle()
+          .fill(phase.isOpen ? brand : Color(red: 0.604, green: 0.639, blue: 0.686))
+          .frame(width: 7, height: 7)
+        Group {
+          switch phase {
+          case .timed(_, _, let label):
+            HStack(spacing: 0) {
+              Text("Access allowed · ").foregroundStyle(foreground)
+              Text(label)
+                .foregroundStyle(accent)
+            }
+          case .always:
+            HStack(spacing: 0) {
+              Text("Access allowed · ").foregroundStyle(foreground)
+              Text("Always").foregroundStyle(accent)
+            }
+          case .off:
+            Text("Access off")
+              .foregroundStyle(muted)
+          }
+        }
+        .font(.system(size: 12.5, weight: .semibold))
+        .monospacedDigit()
+        Spacer()
+        if phase.isOpen {
+          AccessActionChip(
+            label: "Turn off",
+            style: .ghost,
+            disabled: model.accessUpdating
+          ) {
+            model.setAccess(.off)
+          }
+        }
+      }
+      Rectangle().fill(foreground.opacity(0.07)).frame(height: 1 / displayScale)
+      HStack(spacing: 6) {
+        Text(phase.isOpen ? "Extend to" : "Allow for")
+          .font(.system(size: 12))
+          .foregroundStyle(muted)
+        Spacer()
+        ForEach(
+          [
+            RemoteDeviceAccessOption.hours1,
+            .hours2,
+            .hours24,
+            .always,
+          ], id: \.self
+        ) { option in
+          AccessActionChip(
+            label: option.shortLabel,
+            style: option == .always && phase == .always ? .active : .neutral,
+            disabled: model.accessUpdating
+          ) {
+            model.setAccess(option)
+          }
+        }
+      }
+      if let accessError = model.accessError {
+        Text(accessError)
+          .font(.system(size: 11.5))
+          .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149))
+          .lineLimit(2)
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
+    .frame(maxWidth: 380)
+    .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 14))
+    .overlay {
+      RoundedRectangle(cornerRadius: 14).stroke(
+        foreground.opacity(0.09), lineWidth: 1 / displayScale)
     }
   }
   private var footerBar: some View {
@@ -1479,6 +1560,70 @@ private struct LogActionButtonStyle: ButtonStyle {
       }
   }
 }
+private struct AccessActionChip: View {
+  enum Style {
+    case neutral
+    case active
+    case ghost
+  }
+
+  let label: String
+  let style: Style
+  let disabled: Bool
+  let action: () -> Void
+  @State private var hovered = false
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    Button(action: action) {
+      Text(label)
+        .font(.system(size: 11.5, weight: style == .ghost ? .medium : .semibold))
+        .padding(.horizontal, style == .ghost ? 7 : 10)
+        .frame(height: style == .ghost ? 22 : 25)
+        .foregroundStyle(foregroundColor)
+        .background(backgroundColor, in: RoundedRectangle(cornerRadius: 7))
+        .overlay {
+          if style != .ghost {
+            RoundedRectangle(cornerRadius: 7).stroke(borderColor, lineWidth: 1 / displayScale)
+          }
+        }
+    }
+    .buttonStyle(.plain)
+    .disabled(disabled)
+    .opacity(disabled ? 0.5 : 1)
+    .onHover { hovered = $0 }
+  }
+
+  private var foregroundColor: Color {
+    switch style {
+    case .active: return Color(red: 0.604, green: 0.302, blue: 0)
+    case .neutral: return foreground
+    case .ghost: return hovered ? foreground : muted
+    }
+  }
+
+  private var backgroundColor: Color {
+    switch style {
+    case .active:
+      return Color(red: 1, green: 0.969, blue: 0.929)
+    case .neutral:
+      return hovered
+        ? Color(red: 0.955, green: 0.958, blue: 0.964)
+        : Color(red: 0.976, green: 0.980, blue: 0.984)
+    case .ghost:
+      return hovered ? Color(red: 0.976, green: 0.980, blue: 0.984) : .clear
+    }
+  }
+
+  private var borderColor: Color {
+    switch style {
+    case .active: return Color(red: 0.992, green: 0.729, blue: 0.455)
+    case .neutral: return foreground.opacity(hovered ? 0.16 : 0.10)
+    case .ghost: return .clear
+    }
+  }
+}
+
 private struct GoOnlineButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 22).frame(

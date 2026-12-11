@@ -12,6 +12,7 @@ import {
   computerUseHostChannelScope,
   computerUseHostChannelName,
   computerUseCommandsChangedEvent,
+  computerUseAccessChangedEvent,
   computerUseAccessRevokedEvent,
   computerUseWorkspacesChangedEvent,
   computerUseCommandResultChannelName,
@@ -372,6 +373,34 @@ export function publishComputerUseWorkspacesChangedSafely(target: {
         .publish(computerUseWorkspacesChangedEvent, null),
       (error) => {
         L.warn("Unable to publish computer-use workspaces change", {
+          error,
+          channelName,
+        });
+      },
+    ),
+  );
+}
+
+/** Notify an online host immediately when its remote device access changes. */
+export function publishComputerUseAccessChangedSafely(target: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly hostId: string;
+  readonly connectionGeneration: number;
+}): void {
+  const channelName = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  waitUntil(
+    tapError(
+      ablyClient()
+        .channels.get(channelName)
+        .publish(computerUseAccessChangedEvent, null),
+      (error) => {
+        L.warn("Unable to publish computer-use access change", {
           error,
           channelName,
         });
