@@ -129,6 +129,11 @@ internal class ConversationHandoffModel(
     val state = mutable.asStateFlow()
     private val refreshAgain = mutableSetOf<ConversationHandoff>()
     private val active = mutableMapOf<ConversationHandoff, Int>()
+    private val recent = RecentConversationEntries<ConversationHandoff>()
+
+    init {
+        for (request in recovered.keys) pruneInactive(request)
+    }
 
     internal fun recoveryEntries(): Map<ConversationHandoff, Entry> = buildMap {
         for ((request, entry) in mutable.value) {
@@ -141,12 +146,18 @@ internal class ConversationHandoffModel(
     fun activate(request: ConversationHandoff) {
         val count = active[request] ?: 0
         active[request] = count + 1
-        if (count == 0) refresh(request)
+        if (count == 0) {
+            recent.remove(request)
+            refresh(request)
+        }
     }
 
     fun deactivate(request: ConversationHandoff) {
         val count = active[request] ?: return
-        if (count == 1) active.remove(request) else active[request] = count - 1
+        if (count == 1) {
+            active.remove(request)
+            pruneInactive(request)
+        } else active[request] = count - 1
     }
 
     fun refreshWallet() {
@@ -206,6 +217,7 @@ internal class ConversationHandoffModel(
                 fail(request, entry, failure)
             } finally {
                 if (refreshAgain.remove(request)) refresh(request)
+                pruneInactive(request)
             }
         }
     }
@@ -271,6 +283,7 @@ internal class ConversationHandoffModel(
                 }
             } finally {
                 if (refreshAgain.remove(request)) refresh(request)
+                pruneInactive(request)
             }
         }
     }
@@ -297,6 +310,27 @@ internal class ConversationHandoffModel(
     }
 
     private fun put(request: ConversationHandoff, entry: Entry) {
+        recent.remove(request)
         mutable.update { it + (request to entry) }
+    }
+
+    private fun pruneInactive(request: ConversationHandoff) {
+        val entries = mutable.value
+        val entry = entries[request] ?: return
+        if (request in active || request in refreshAgain || entry.busy || entry.followupUnconfirmed)
+            return
+        val retain =
+            request is ConversationHandoff.Plan && entry.result != null ||
+                request is ConversationHandoff.Consent && entry.consentId != null ||
+                when (entry.result?.status) {
+                    HandoffStatus.Continued,
+                    HandoffStatus.Expired,
+                    HandoffStatus.Failed,
+                    HandoffStatus.Stopped,
+                    HandoffStatus.Unavailable -> true
+                    else -> false
+                }
+        val evicted = recent.keyToEvict(request, retain) ?: return
+        mutable.value = entries - evicted
     }
 }

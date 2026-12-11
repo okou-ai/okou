@@ -14,10 +14,13 @@ import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowTab
+import ai.okou.android.state.WorkspaceNavigation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.TimeMark
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -58,6 +62,22 @@ internal data class WorkflowState(
 }
 
 internal data class WorkflowReadStart(val workflowId: String, val startedAt: TimeMark)
+
+internal enum class WorkflowDraftOutcome {
+    Pending,
+    Ready,
+    Failed,
+}
+
+internal data class WorkflowDraftHandoff(
+    val requestId: Long,
+    val workflowId: String?,
+    val originNavigation: WorkspaceNavigation,
+    val useOriginTab: WorkflowTab?,
+    val promoteManageConnectors: Boolean,
+    val draftReturn: WorkflowDraftReturn?,
+    val outcome: WorkflowDraftOutcome = WorkflowDraftOutcome.Pending,
+)
 
 private fun WorkflowState.editingFor(detail: WorkflowDetail?): WorkflowEditSession? = detail?.let {
     val session = editing ?: return null
@@ -113,6 +133,10 @@ internal constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(WorkflowState())
     internal val state = mutable.asStateFlow()
+    private val mutableDraftHandoff = MutableStateFlow<WorkflowDraftHandoff?>(null)
+    internal val draftHandoff = mutableDraftHandoff.asStateFlow()
+    private var draftHandoffJob: Job? = null
+    private var nextDraftHandoffId = 0L
     private val scopeUpdates = MutableStateFlow(0L)
     private val readClock = monotonicTimeSource(monotonicMillis)
     private var visible = false
@@ -129,6 +153,66 @@ internal constructor(
     private var detailLoad: Job? = null
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
+
+    internal fun startDraftHandoff(
+        workflowId: String?,
+        originNavigation: WorkspaceNavigation,
+        useOriginTab: WorkflowTab?,
+        promoteManageConnectors: Boolean,
+        draftReturn: WorkflowDraftReturn?,
+        prefill: suspend () -> ComposerPrefillResult,
+    ): Boolean {
+        if (!authorized() || draftHandoff.value != null) return false
+        val request =
+            WorkflowDraftHandoff(
+                ++nextDraftHandoffId,
+                workflowId,
+                originNavigation,
+                useOriginTab,
+                promoteManageConnectors,
+                draftReturn,
+            )
+        mutableDraftHandoff.value = request
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val outcome =
+                        when (prefill()) {
+                            ComposerPrefillResult.Ready -> WorkflowDraftOutcome.Ready
+                            ComposerPrefillResult.NetworkFailed,
+                            ComposerPrefillResult.Unavailable -> WorkflowDraftOutcome.Failed
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) {
+                        mutableDraftHandoff.compareAndSet(request, request.copy(outcome = outcome))
+                    }
+                } finally {
+                    mutableDraftHandoff.compareAndSet(request, null)
+                    if (draftHandoffJob === currentCoroutineContext()[Job]) draftHandoffJob = null
+                }
+            }
+        draftHandoffJob = job
+        job.start()
+        return true
+    }
+
+    internal fun consumeDraftHandoff(requestId: Long): WorkflowDraftHandoff? {
+        val result = draftHandoff.value ?: return null
+        if (result.requestId != requestId || result.outcome == WorkflowDraftOutcome.Pending)
+            return null
+        return result.takeIf { authorized() && mutableDraftHandoff.compareAndSet(it, null) }
+    }
+
+    internal fun cancelDraftHandoff(): WorkflowDraftHandoff? {
+        val cancelled = mutableDraftHandoff.getAndUpdate { null }
+        draftHandoffJob?.cancel()
+        draftHandoffJob = null
+        return cancelled
+    }
+
+    override fun onCleared() {
+        cancelDraftHandoff()
+    }
 
     internal fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {
         if (visible == open) return

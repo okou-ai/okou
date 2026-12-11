@@ -25,7 +25,6 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
@@ -85,6 +84,7 @@ import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.ConnectorVisibilityLifecycle
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.connectors.rememberConnectorPermissionTime
 import ai.okou.android.foryou.ForYouDirectionMinHeight
@@ -142,6 +142,7 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowDetailHost
+import ai.okou.android.workflows.WorkflowDraftOutcome
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
@@ -207,7 +208,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -215,7 +215,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
 import kotlin.time.Clock
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -686,16 +685,12 @@ internal fun OkouApp(
         !showingDirectConnector &&
             (connectorsCatalogOpen || connectorsAllSearchOpen || hubSelectedConnectorSlug != null)
     val connectorsOpen = connectorsHubOpen || showingDirectConnector
+    ConnectorVisibilityLifecycle(connectors, connectorsOpen)
     LaunchedEffect(connectors, connectorsOpen, connectorsCatalogOpen) {
         connectors?.setOpen(connectorsOpen, loadBrowse = connectorsCatalogOpen)
     }
-    DisposableEffect(connectors) { onDispose { connectors?.setOpen(false) } }
-    LifecycleStartEffect(connectors, connectorsOpen) {
-        if (connectorsOpen) connectors?.resume()
-        onStopOrDispose { if (connectorsOpen) connectors?.pause() }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (connectorsOpen) connectors?.resume()
+    if (connectorsOpen) {
+        DisposableEffect(connectors) { onDispose { connectors?.setOpen(false) } }
     }
     val selectedConnector = directConnectorSlug ?: hubSelectedConnectorSlug
     val connectorPermissionsOpen =
@@ -1036,8 +1031,8 @@ internal fun OkouApp(
     val chatFilterFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val searchEntryFocus = remember { FocusRequester() }
-    var handoff by remember { mutableStateOf<Job?>(null) }
-    var handoffPending by remember { mutableStateOf(false) }
+    val draftHandoff = workflows?.draftHandoff?.collectAsStateWithLifecycle()?.value
+    val handoffPending = draftHandoff != null
     var workflowDraftError by remember { mutableStateOf<WorkflowDraftError?>(null) }
     var searchEntryFocused by remember { mutableStateOf(false) }
     var restoreSearchFocus by remember { mutableStateOf(false) }
@@ -1089,9 +1084,22 @@ internal fun OkouApp(
         connectors?.select(null)
     }
 
+    fun clearWorkflowDraftReturn(draftReturn: WorkflowDraftReturn?) {
+        if (
+            workflowRoute.mode == WorkflowsMode.Directory &&
+                draftReturn?.restoreFocus == true &&
+                workflowRoute.draftReturn == draftReturn
+        ) {
+            workflowRoute = workflowRoute.copy(draftReturn = null)
+        }
+    }
+
+    fun cancelWorkflowDraftHandoff() {
+        clearWorkflowDraftReturn(workflows?.cancelDraftHandoff()?.draftReturn)
+    }
+
     fun clearHubWorkflowSelection() {
-        handoff?.cancel()
-        handoff = null
+        cancelWorkflowDraftHandoff()
         workflowOpeningRow = null
         if (workflowRoute.mode == WorkflowsMode.Directory && workflowRoute.id != null) {
             removeSavedWorkflowDetail(workflowRoute.id)
@@ -1198,8 +1206,7 @@ internal fun OkouApp(
         preserveArtifactPage: Boolean = false,
         artifactId: String? = navigation.artifacts?.searchResultId ?: artifactPage.selectedId,
     ) {
-        handoff?.cancel()
-        handoff = null
+        cancelWorkflowDraftHandoff()
         pendingHubDiscard = null
         pendingPermissionExit = null
         previousArtifactQuery = ArtifactQuery()
@@ -1224,8 +1231,6 @@ internal fun OkouApp(
     fun closeSearchNow() {
         cancelNotificationRouting()
         releaseSearchFocus()
-        handoff?.cancel()
-        handoff = null
         val artifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
         resetHubTransientState(artifactId = artifactId)
         activeHubSearch.reset(
@@ -1325,8 +1330,7 @@ internal fun OkouApp(
     }
 
     fun closeWorkflows(restoreSource: Boolean = true) {
-        handoff?.cancel()
-        handoff = null
+        cancelWorkflowDraftHandoff()
         workflowConnectionReturn = null
         val closedId = workflowRoute.id
         val previous = workflowChatReturns.lastOrNull().takeIf { restoreSource }
@@ -2014,74 +2018,75 @@ internal fun OkouApp(
         draftReturn: WorkflowDraftReturn? = null,
     ) {
         val activeComposer = composer ?: return
-        if (!workspaceReady || handoffPending) return
-        cancelNotificationRouting()
+        val activeWorkflows = workflows ?: return
+        if (!workspaceReady) return
         val useOriginTab =
             workflowRoute.tab.takeIf { draftReturn?.action == WorkflowDraftAction.Use }
         val promoteManageConnectors = managingChatConnectors
         val originNavigation =
             if (promoteManageConnectors) navigation.copy(search = SearchRoute.Open) else navigation
-        handoffPending = true
+        val started =
+            activeWorkflows.startDraftHandoff(
+                workflowId,
+                originNavigation,
+                useOriginTab,
+                promoteManageConnectors,
+                draftReturn,
+            ) {
+                activeComposer.prefillNew(prefix)
+            }
+        if (!started) return
+        cancelNotificationRouting()
         if (draftReturn?.restoreFocus == true)
             workflowRoute = workflowRoute.copy(draftReturn = draftReturn)
         workflowDraftError = null
-        handoff = scope.launch {
-            try {
-                when (activeComposer.prefillNew(prefix)) {
-                    ComposerPrefillResult.Ready -> {
-                        handoff = null
-                        if (promoteManageConnectors) promoteManageConnectorsToOpenSearch()
-                        if (chatFromWorkflows) {
-                            finishWorkflowArtifactSource(restore = false)
-                            replaceWorkflowReturns(emptyList())
-                        }
-                        originNavigation.artifacts
-                            ?.takeIf { it.sourceId != null }
-                            ?.let { source ->
-                                (source.searchResultId ?: artifactPage.selectedId)?.let { id ->
-                                    artifacts?.retainSourcePreview()
-                                    hubArtifacts.suspendForWorkflowDraft(id)
-                                    artifacts?.showArtifactVisit(null)
-                                }
-                            }
-                        clearConversationLinks()
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        conversations.open(ComposerTarget().key)
-                        workflowOrigin = originNavigation
-                        restoreModelAccountsFailureId = null
-                        navigation =
-                            navigation.copy(
-                                target = WorkspaceTarget.NewChat(null),
-                                settings = null,
-                                settingsReturnDirectly = false,
-                                search = SearchRoute.Closed,
-                                artifacts = null,
-                                searchMessageAnchor = null,
-                            )
-                        changeWorkflowRoute(
-                            workflowRoute.copy(
-                                mode = WorkflowsMode.Chat,
-                                tab = useOriginTab ?: workflowRoute.tab,
-                                draftReturn = draftReturn,
-                            ),
-                        )
-                    }
-                    ComposerPrefillResult.NetworkFailed,
-                    ComposerPrefillResult.Unavailable -> {
-                        workflowDraftError =
-                            WorkflowDraftError(workflowId, R.string.workflow_draft_unavailable)
-                    }
-                }
-            } finally {
-                if (
-                    draftReturn?.restoreFocus == true &&
-                        workflowRoute.mode == WorkflowsMode.Directory
-                )
-                    workflowRoute = workflowRoute.copy(draftReturn = null)
-                handoffPending = false
-            }
+    }
+
+    LaunchedEffect(workflows, workspaceReady, draftHandoff?.requestId, draftHandoff?.outcome) {
+        if (!workspaceReady || draftHandoff == null) return@LaunchedEffect
+        val result = workflows.consumeDraftHandoff(draftHandoff.requestId) ?: return@LaunchedEffect
+        if (result.outcome == WorkflowDraftOutcome.Failed) {
+            workflowDraftError =
+                WorkflowDraftError(result.workflowId, R.string.workflow_draft_unavailable)
+            clearWorkflowDraftReturn(result.draftReturn)
+            return@LaunchedEffect
         }
+        if (result.promoteManageConnectors) promoteManageConnectorsToOpenSearch()
+        if (chatFromWorkflows) {
+            finishWorkflowArtifactSource(restore = false)
+            replaceWorkflowReturns(emptyList())
+        }
+        result.originNavigation.artifacts
+            ?.takeIf { it.sourceId != null }
+            ?.let { source ->
+                (source.searchResultId ?: artifactPage.selectedId)?.let { id ->
+                    artifacts?.retainSourcePreview()
+                    hubArtifacts.suspendForWorkflowDraft(id)
+                    artifacts?.showArtifactVisit(null)
+                }
+            }
+        clearConversationLinks()
+        focus.clearFocus()
+        keyboard?.hide()
+        conversations.open(ComposerTarget().key)
+        workflowOrigin = result.originNavigation
+        restoreModelAccountsFailureId = null
+        navigation =
+            navigation.copy(
+                target = WorkspaceTarget.NewChat(null),
+                settings = null,
+                settingsReturnDirectly = false,
+                search = SearchRoute.Closed,
+                artifacts = null,
+                searchMessageAnchor = null,
+            )
+        changeWorkflowRoute(
+            workflowRoute.copy(
+                mode = WorkflowsMode.Chat,
+                tab = result.useOriginTab ?: workflowRoute.tab,
+                draftReturn = result.draftReturn,
+            ),
+        )
     }
 
     val provisionalChats = list.acceptedNewChats

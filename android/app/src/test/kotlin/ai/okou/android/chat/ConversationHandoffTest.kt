@@ -87,6 +87,35 @@ class ConversationHandoffTest {
     }
 
     @Test
+    fun planSnapshotsAreBoundedAndARecentlyRevisitedPlanStillDetectsBillingChanges() = runTest {
+        var result = HandoffResult(HandoffStatus.Open, tier = "free")
+        var invalidations = 0
+        val model =
+            ConversationHandoffModel(
+                this,
+                { result },
+                ChatActionContinuation(TestChatComposerService()),
+                {},
+                { throw it },
+                { invalidations++ },
+            )
+        val plans = (1..65).map { ConversationHandoff.Plan("https://app.okou.ai/?plan=$it") }
+        fun visit(plan: ConversationHandoff.Plan) {
+            model.activate(plan)
+            runCurrent()
+            model.deactivate(plan)
+        }
+        plans.take(64).forEach(::visit)
+        visit(plans.first())
+        visit(plans.last())
+        assertEquals(64, model.state.value.size)
+        assertNull(model.state.value[plans[1]])
+        result = result.copy(tier = "pro")
+        visit(plans.first())
+        assertEquals(1, invalidations)
+    }
+
+    @Test
     fun walletStatusReadUsesRetryAfterAndStopsAtTheSharedRetryLimit() = runTest {
         val request = ConversationHandoff.Spend(spend, thread)
         val attempts = mutableListOf<Long>()

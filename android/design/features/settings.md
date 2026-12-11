@@ -108,7 +108,10 @@ ordinary read results. Independent visible reads for accounts and quota,
 balance, and mail still use their own boundaries.
 
 Apply edits optimistically and keep ordinary pending preferences in
-memory until confirmation. Persist appearance edits immediately.
+memory until confirmation. Preserve pending preferences when switching between
+workspaces in the same sign-in or recovering from temporary unavailability.
+Discard them when the sign-in ends, or for any workspace whose access is lost.
+Persist appearance edits immediately.
 Coalesce consecutive writes of one option to the latest remaining value.
 Settle only the submitted edit and preserve subsequent edits. Bounded
 retry applies to safe failures. On refusal, exhaustion or unknown result

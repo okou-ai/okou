@@ -330,7 +330,7 @@ class SessionModel(
         }
     }
 
-    private fun retire(reauthorizing: Boolean = false) {
+    private fun retire(reauthorizing: Boolean = false, retainWorkspaceMemory: Boolean = true) {
         val state = mutable.value
         val ready = state.ready
         val opened = state.opening as? OpeningWorkspace.Authorized
@@ -369,7 +369,7 @@ class SessionModel(
         } else {
             actionRecovery = null
         }
-        if (identity != null) {
+        if (retainWorkspaceMemory && identity != null) {
             val key = identity.userId to identity.workspaceId
             val filter = (ready?.chats ?: opened?.chats ?: cached?.chats)?.uiState?.value?.filter
             if (filter != null) workspaceFilters[key] = filter
@@ -398,6 +398,33 @@ class SessionModel(
             retiredWorkspace?.close()
         } finally {
             retiredPresentation?.clear()
+        }
+    }
+
+    private fun clearWorkspaceMemory() {
+        workspaceFilters.clear()
+        pendingPreferences.clear()
+    }
+
+    private fun evictWorkspaceMemory(identity: WorkspaceIdentity) {
+        val key = identity.userId to identity.workspaceId
+        workspaceFilters.remove(key)
+        pendingPreferences.remove(key)
+    }
+
+    private fun evictUserWorkspaceMemory(userId: String) {
+        workspaceFilters.keys.removeAll { it.first == userId }
+        pendingPreferences.keys.removeAll { it.first == userId }
+    }
+
+    private fun pruneNonMemberWorkspaces(userId: String, memberships: List<WorkspaceMembership>) {
+        if (workspaceFilters.isEmpty() && pendingPreferences.isEmpty()) return
+        val allowed = memberships.mapTo(mutableSetOf()) { it.id }
+        workspaceFilters.keys.removeAll { (user, workspace) ->
+            user == userId && workspace !in allowed
+        }
+        pendingPreferences.keys.removeAll { (user, workspace) ->
+            user == userId && workspace !in allowed
         }
     }
 
@@ -616,6 +643,12 @@ class SessionModel(
             }
         val previousSession = observed?.session
         val previousIdentity = mutable.value.ready?.identity ?: mutable.value.opening?.identity
+        val signInReset =
+            !snapshot.failed &&
+                snapshot.initialized &&
+                (session == null || (!snapshot.complete && !session.choosingWorkspace))
+        val replacedSignIn = previousSession != null && !session.sameSignIn(previousSession)
+        val resetWorkspaceMemory = signInReset || replacedSignIn
         if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
         if (previousSession != null) {
             val sessionEnded =
@@ -661,6 +694,7 @@ class SessionModel(
             mutableNotificationSwitchFailureId.value = null
         }
         observed = snapshot
+        if (resetWorkspaceMemory) clearWorkspaceMemory()
         retire(
             reauthorizing =
                 snapshot.complete &&
@@ -669,6 +703,7 @@ class SessionModel(
                     session.active &&
                     session.sameSignIn(previousSession) &&
                     session.workspaceId == previousSession?.workspaceId,
+            retainWorkspaceMemory = !resetWorkspaceMemory,
         )
         when {
             snapshot.failed ->
@@ -836,6 +871,7 @@ class SessionModel(
                     }
                 requireCurrent(ticket, snapshot)
                 membershipsComplete = fastAccess == null
+                if (membershipsComplete) pruneNonMemberWorkspaces(session.userId, memberships)
                 val membership = initialIdentity?.let { identity ->
                     memberships.firstOrNull { it.id == identity.workspaceId }
                 }
@@ -843,6 +879,7 @@ class SessionModel(
                 if (initialIdentity == null || role == null) {
                     actionRecovery = null
                     initialIdentity?.let {
+                        evictWorkspaceMemory(it)
                         composerJournal.discardFirstInputs(it)
                         instructionsDrafts.forgetWorkspace(it)
                     }
@@ -955,6 +992,12 @@ class SessionModel(
                                 ConnectorModel(
                                     service,
                                     authorized = { current(ticket, snapshot) },
+                                    onAccountChanged = { slug, connectionId ->
+                                        entries.connectors?.invalidateExternalChange(
+                                            slug,
+                                            connectionId,
+                                        )
+                                    },
                                     sessionFailure = { workspaceFailure(ticket, snapshot, it) },
                                 )
                             }
@@ -975,7 +1018,7 @@ class SessionModel(
                                     )
                                 },
                                 onConnectorChanged = { slug, connectionId ->
-                                    entries.connectors?.chatOptions?.invalidate(slug, connectionId)
+                                    entries.connectors?.invalidateExternalChange(slug, connectionId)
                                 },
                             )
                         }
@@ -1009,6 +1052,12 @@ class SessionModel(
                                 ConnectorModel(
                                     it,
                                     authorized = { current(ticket, snapshot) },
+                                    onAccountChanged = { slug, connectionId ->
+                                        entries.connectors?.invalidateExternalChange(
+                                            slug,
+                                            connectionId,
+                                        )
+                                    },
                                     sessionFailure = { error ->
                                         workspaceFailure(ticket, snapshot, error)
                                     },
@@ -1123,12 +1172,9 @@ class SessionModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (
-                    current(ticket, snapshot) &&
-                        checkingFrom != null &&
-                        mutable.value.checkingWorkspace &&
-                        error !is ApiFailure.UpdateRequired
-                ) {
+                if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error))
+                    return@launch
+                if (checkingFrom != null && mutable.value.checkingWorkspace) {
                     retire()
                     publishSessionState(
                         checkingFrom.copy(
@@ -1136,9 +1182,7 @@ class SessionModel(
                             entryFailure = SessionEntryFailure.Check,
                         ),
                     )
-                } else if (
-                    current(ticket, snapshot) && !workspaceFailure(ticket, snapshot, error)
-                ) {
+                } else {
                     val picker = entrySelection?.picker
                     if (picker != null) {
                         restoreEntryPicker(picker)
@@ -1329,12 +1373,13 @@ class SessionModel(
                 }
             requireCurrent(ticket, snapshot)
             membershipsComplete = true
+            pruneNonMemberWorkspaces(session.userId, memberships)
             if (memberships.none { it.id == session.workspaceId }) {
                 session.workspaceIdentity()?.let {
                     composerJournal.discardFirstInputs(it)
                     instructionsDrafts.forgetWorkspace(it)
                 }
-                retire()
+                retire(retainWorkspaceMemory = false)
                 publishSessionState(
                     SessionUiState(generation, SessionStage.ChooseWorkspace, memberships),
                 )
@@ -1640,12 +1685,20 @@ class SessionModel(
             instructionsDrafts.forgetWorkspace(it)
         }
         if (stage == SessionStage.AccessRemoved) {
+            val session = snapshot.session
+            if (error is ApiFailure.Unauthenticated) {
+                if (session == null) clearWorkspaceMemory()
+                else evictUserWorkspaceMemory(session.userId)
+            } else {
+                session?.workspaceIdentity()?.let(::evictWorkspaceMemory)
+            }
             incomingShares?.clear()
             cancelNotificationSwitch()
             mutableNotificationSwitchFailureId.value = null
             notificationTaps?.clear()
         }
-        retire(reauthorizing = stage == SessionStage.Unavailable)
+        val reauthorizing = stage == SessionStage.Unavailable
+        retire(reauthorizing = reauthorizing, retainWorkspaceMemory = reauthorizing)
         publishSessionState(SessionUiState(generation, stage))
         return true
     }

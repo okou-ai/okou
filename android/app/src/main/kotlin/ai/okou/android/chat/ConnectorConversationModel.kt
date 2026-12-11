@@ -145,6 +145,7 @@ internal constructor(
     private val refreshAgain = mutableSetOf<String>()
     private val followups = mutableMapOf<String, Job>()
     private val permissionExpiries = mutableMapOf<String, Job>()
+    private val recent = RecentConversationEntries<String>()
     private var authorizationNavigationEpoch = 0
 
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
@@ -167,6 +168,7 @@ internal constructor(
     }
 
     init {
+        for (id in recoveredEntries.keys) pruneInactive(id)
         viewModelScope.launch {
             invalidations.collect { change ->
                 for (id in visible.keys) {
@@ -231,13 +233,13 @@ internal constructor(
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
                     clearAuthorizationPanel()
-                    onConnectorChanged(requested.slug, connectionId)
                     val confirmed = entry.copy(connectedAccountId = connectionId)
                     if (requested.connectionId == null && entry.request.prompt != null) {
                         complete(id, confirmed, recheck = true)
                     } else {
                         complete(id, confirmed)
                     }
+                    pruneInactive(id)
                 } else if (!panel.presented) {
                     closeAuthorization()
                 }
@@ -247,6 +249,7 @@ internal constructor(
 
     internal fun activate(id: String, request: ConnectorConversationRequest) {
         if (!visible.enter(id)) return
+        recent.remove(id)
         if (request.action is MemberApproval) {
             val entry = mutable.value.entries[id]
             if (entry?.request == request) put(id, entry)
@@ -256,7 +259,10 @@ internal constructor(
 
     internal fun deactivate(id: String) {
         visible.leave(id)
-        if (id !in visible.keys) permissionExpiries.remove(id)?.cancel()
+        if (id !in visible.keys) {
+            permissionExpiries.remove(id)?.cancel()
+            pruneInactive(id)
+        }
     }
 
     private fun prepare(id: String, request: ConnectorConversationRequest) {
@@ -356,6 +362,7 @@ internal constructor(
         if (refreshAgain.remove(id) && id in visible.keys) {
             prepare(id, request)
         }
+        pruneInactive(id)
     }
 
     private suspend fun followupRecorded(id: String, request: ConnectorConversationRequest) =
@@ -474,7 +481,9 @@ internal constructor(
 
     internal fun closeAuthorization() {
         if (authorization.uiState.value.action?.canDismissConversationPanel == false) return
+        val id = mutable.value.authorizing?.entryId
         clearAuthorizationPanel()
+        id?.let(::pruneInactive)
     }
 
     private fun clearAuthorizationPanel() {
@@ -770,7 +779,37 @@ internal constructor(
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))
         }
+        recent.remove(id)
         if (now != null) schedulePermissionExpiry(id, settled, now)
+    }
+
+    private fun pruneInactive(id: String) {
+        val snapshot = mutable.value
+        val entry = snapshot.entries[id] ?: return
+        if (
+            id in visible.keys ||
+                id == snapshot.authorizing?.entryId ||
+                id in followups ||
+                id in refreshAgain
+        )
+            return
+        val retain =
+            when (entry.phase) {
+                Phase.Reading,
+                Phase.CheckingPolicy,
+                Phase.Applying,
+                Phase.Continuing,
+                Phase.ApplyFailed,
+                Phase.FollowupUnconfirmed -> return
+                Phase.Applied,
+                Phase.Sent,
+                Phase.Unavailable -> true
+                Phase.Initial,
+                Phase.Ready,
+                Phase.ReadFailed -> entry.selectedDuration != null || entry.defaultAccountMismatch
+            }
+        val evicted = recent.keyToEvict(id, retain) ?: return
+        mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
     }
 
     private fun List<PermissionRow>.withActiveGrants(now: Instant): List<PermissionRow> {
