@@ -130,6 +130,8 @@ Firewall and auth context
 - ``PUBLIC_DESTINATION_BODY_ADMISSION``: opaque count/byte reservation for a
   large body kept buffered for publicDestination authorization. Written before
   buffering; released on request failure/cancellation or terminal response/error.
+- ``EPHEMERAL_BODY_ADMISSION``: count/byte reservation for an open ephemeral
+  request. Selects contiguous native buffering and is released on response/error.
 - ``MANAGED_OPENROUTER_UPLOAD``: streamed policy/framing owner. Releases its
   parser at declared-length completion or failure and its final byte at true
   EOF. Native transport pending state releases independently of response life.
@@ -270,6 +272,7 @@ AUTH_URL_REWRITE: Final = "auth_url_rewrite"
 AUTH_BASE_FORWARD_ADMISSION: Final = "auth_base_forward_admission"
 AWS_SIGV4_BODY_ADMISSION: Final = "aws_sigv4_body_admission"
 PUBLIC_DESTINATION_BODY_ADMISSION: Final = "public_destination_body_admission"
+EPHEMERAL_BODY_ADMISSION: Final = "ephemeral_body_admission"
 # Owned by managed_openrouter and its streamed upload lifecycle.
 MANAGED_OPENROUTER_UPLOAD: Final = "managed_openrouter_upload"
 AWS_SIGV4_REQUEST_INSPECTION: Final = "aws_sigv4_request_inspection"

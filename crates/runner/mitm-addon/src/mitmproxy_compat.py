@@ -10,6 +10,7 @@ See the compatibility policy in docs/runner/mitm-addon-contracts.md.
 import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Self
 
 import wsproto
 from mitmproxy import http, version
@@ -20,7 +21,9 @@ from mitmproxy.proxy.layers.http import HttpStream, SendHttp
 from mitmproxy.proxy.layers.http._events import RequestHeaders
 from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook
 from mitmproxy.proxy.server import ConnectionHandler
+from mitmproxy.proxy.utils import ReceiveBuffer
 
+import flow_metadata_keys as metadata_keys
 import header_auth_response
 import managed_upload
 import managed_upload_runtime
@@ -120,6 +123,29 @@ def install_runtime_compatibility() -> None:
     websocket_framing.install_websocket_framing()
 
 
+class _CoalescingRequestBuffer(ReceiveBuffer):
+    """Retain payload bytes independently of the number of native DATA events."""
+
+    def __init__(self) -> None:
+        self._body = bytearray()
+
+    def __iadd__(self, data: bytes) -> Self:
+        self._body.extend(data)
+        return self
+
+    def __len__(self) -> int:
+        return len(self._body)
+
+    def __bool__(self) -> bool:
+        return bool(self._body)
+
+    def __bytes__(self) -> bytes:
+        return bytes(self._body)
+
+    def clear(self) -> None:
+        self._body.clear()
+
+
 def _install_request_end_stream_bridge() -> None:
     """Expose RequestHeaders.end_stream to the matching public hook once.
 
@@ -156,6 +182,10 @@ def _install_request_end_stream_bridge() -> None:
                         command_generator.close()
                         yield from header_auth_response.send(self)
                         return
+                    if metadata_keys.EPHEMERAL_BODY_ADMISSION in command.flow.metadata:
+                        # ReceiveBuffer keeps one entry per DATA event, even for
+                        # empty frames that add nothing to the byte reservation.
+                        self.request_body_buf = _CoalescingRequestBuffer()
                 else:
                     completion = yield command
                 if isinstance(command, SendHttp) and isinstance(command.event, RequestHeaders):

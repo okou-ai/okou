@@ -671,6 +671,14 @@ def _mark_local_requestheaders_response(flow: http.HTTPFlow) -> None:
 
 _EPHEMERAL_OBSERVATION = "_ephemeral_observation"
 _HTTP_SWITCHING_PROTOCOLS = 101
+_MAX_EPHEMERAL_REQUEST_BODY_BYTES = 1024 * 1024
+_MAX_EPHEMERAL_ADMITTED_REQUESTS = 16
+_MAX_EPHEMERAL_ADMITTED_BODY_BYTES = 8 * 1024 * 1024
+_ephemeral_body_budget = request_body_admission.RequestBodyAdmissionBudget(
+    metadata_key=metadata_keys.EPHEMERAL_BODY_ADMISSION,
+    negative_size_message="ephemeral request body size cannot be negative",
+    already_attached_message="ephemeral request-body admission is already attached",
+)
 
 
 def _ephemeral_classification(
@@ -689,6 +697,52 @@ def _deny_ephemeral_request(
     flow.response = http_local_responses.make_local_json_response(
         flow, 403, {"error": "ephemeral_denied", "reason": reason}
     )
+
+
+def _prepare_ephemeral_requestheaders(
+    flow: http.HTTPFlow,
+    classification: request_classification.EphemeralClassification,
+    *,
+    request_end_stream: bool | None,
+) -> None:
+    # Request-phase authorization checks the live registration and trailers
+    # before native forwarding or credential injection.
+    flow.request.stream = False
+    if flow.error is not None:
+        return
+    if isinstance(classification, request_classification.EphemeralDenied):
+        reason = classification.reason
+    else:
+        body_check = request_body_admission.check_request_headers(
+            flow,
+            request_end_stream=request_end_stream,
+            max_body_bytes=_MAX_EPHEMERAL_REQUEST_BODY_BYTES,
+            method_allows_missing_content_length=True,
+        )
+        if body_check.kind == "too_large":
+            reason = "request_body_too_large"
+        elif body_check.kind == "length_required":
+            reason = "request_body_length_required"
+        elif request_end_stream is True:
+            return
+        else:
+            try:
+                admission = _ephemeral_body_budget.reserve(
+                    body_check.observed_size,
+                    max_admitted_count=_MAX_EPHEMERAL_ADMITTED_REQUESTS,
+                    max_admitted_body_bytes=_MAX_EPHEMERAL_ADMITTED_BODY_BYTES,
+                )
+            except (
+                request_body_admission.RequestBodyAdmissionCountSaturatedError,
+                request_body_admission.RequestBodyAdmissionByteSaturatedError,
+            ):
+                reason = "request_body_admission_saturated"
+            else:
+                admission.transfer_to_flow(flow)
+                return
+
+    _deny_ephemeral_request(flow, classification.entry, reason)
+    _mark_local_requestheaders_response(flow)
 
 
 def http_connect(flow: http.HTTPFlow) -> None:
@@ -739,6 +793,7 @@ def _handle_ephemeral_request(
 
 
 def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
+    _ephemeral_body_budget.release_from_flow(flow)
     observation = flow.metadata.pop(_EPHEMERAL_OBSERVATION, None)
     if observation is not None and flow.response is not None:
         client_ip, registration, index = observation
@@ -780,10 +835,7 @@ def _requestheaders(flow: http.HTTPFlow) -> Awaitable[None] | None:
 
     ephemeral = _ephemeral_classification(flow)
     if ephemeral is not None:
-        flow.request.stream = False
-        if flow.error is None and isinstance(ephemeral, request_classification.EphemeralDenied):
-            _deny_ephemeral_request(flow, ephemeral.entry, ephemeral.reason)
-            _mark_local_requestheaders_response(flow)
+        _prepare_ephemeral_requestheaders(flow, ephemeral, request_end_stream=request_end_stream)
         return None
 
     codex_model_catalog_cache.capture_and_strip_prefetch_marker(flow)
