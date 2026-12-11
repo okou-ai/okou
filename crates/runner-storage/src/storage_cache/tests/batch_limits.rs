@@ -457,6 +457,10 @@ async fn ordered_payload_len_matches_vectored_encoding_and_bounds() {
     let manifest = b"{}";
     let encoded = pending.inline_ordered_input(manifest, &prepared).unwrap();
     assert_eq!(
+        PendingGuestArchives::default().ordered_payload_len(manifest.len(), &prepared),
+        None
+    );
+    assert_eq!(
         pending.ordered_payload_len(manifest.len(), &prepared),
         Some(encoded.payload_len())
     );
