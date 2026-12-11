@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.127.0](https://github.com/okou-ai/okou/compare/android-v0.126.0...android-v0.127.0) (2026-12-11)
+
+
+### Features
+
+* **android:** show bounced email status ([#55586](https://github.com/okou-ai/okou/issues/55586)) ([97af1f0](https://github.com/okou-ai/okou/commit/97af1f0e08c3ac43dae73ff4afe2140e3bd1bf46))
+
+
+### Bug Fixes
+
+* **android:** align paged sheet headings without back ([#55547](https://github.com/okou-ai/okou/issues/55547)) ([1736d53](https://github.com/okou-ai/okou/commit/1736d532a55f17ba1418700f8c7f2104c718020f))
+* **android:** preserve wide and connector permissions back motion ([#55566](https://github.com/okou-ai/okou/issues/55566)) ([9ea89a7](https://github.com/okou-ai/okou/commit/9ea89a74b90072ed312f8e169fc4aeec510b44d9))
+
 ## [0.126.0](https://github.com/okou-ai/okou/compare/android-v0.125.0...android-v0.126.0) (2026-12-11)
 
 

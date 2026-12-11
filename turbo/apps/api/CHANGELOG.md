@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.20.1](https://github.com/okou-ai/okou/compare/api-v3.20.0...api-v3.20.1) (2026-12-11)
+
+
+### Refactoring
+
+* **api:** retire task invoice draft projections ([#55530](https://github.com/okou-ai/okou/issues/55530)) ([078dd9e](https://github.com/okou-ai/okou/commit/078dd9e61dc774709ef52cf51ea4f1eee6dcef34))
+* **billing:** drop retired billing attribution storage and legacy jwt fallback ([#55583](https://github.com/okou-ai/okou/issues/55583)) ([30c769c](https://github.com/okou-ai/okou/commit/30c769ce90d0b8c3eb5cd4d77f4515bf9fbd1886))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.17.0
+    * @okouai/connectors bumped to 3.32.2
+    * @okouai/core bumped to 8.938.4
+    * @okouai/db bumped to 3.9.3
+    * @okouai/pi-agent-runtime bumped to 1.54.22
+
 ## [3.20.0](https://github.com/okou-ai/okou/compare/api-v3.19.1...api-v3.20.0) (2026-12-11)
 
 
