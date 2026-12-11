@@ -52,7 +52,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
-    FeatureSwitchKey.MarkdownTableReader,
     FeatureSwitchKey.MarkdownFootnotes,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -71,6 +70,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.MarkdownTableReader,
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.StrictModelProviderFirewall,
     FeatureSwitchKey.RemoteDevices,
