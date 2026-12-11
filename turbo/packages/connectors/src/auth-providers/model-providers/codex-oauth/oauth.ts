@@ -1,15 +1,18 @@
-import { number, object, string } from "zod";
+import { number, object, string, union } from "zod";
 import { throwOAuthError } from "../../oauth/error";
 import { reportedOAuthScopes } from "../../oauth/scope";
 
 const CHATGPT_OAUTH_ISSUER = "https://auth.openai.com";
 
 const CHATGPT_OAUTH_TOKEN_URL = `${CHATGPT_OAUTH_ISSUER}/oauth/token`;
+const MAX_UPSTREAM_CODE_LENGTH = 64;
+const VALIDATION_REFUSAL_PATTERN = /could not validate your refresh token/i;
 
 export type ChatgptRefreshErrorCode =
   | "refresh_token_expired"
   | "refresh_token_reused"
   | "refresh_token_invalidated"
+  | "invalid_grant"
   | "refresh_token_other";
 
 export function isTerminalChatgptRefreshErrorCode(
@@ -17,11 +20,13 @@ export function isTerminalChatgptRefreshErrorCode(
 ): errorCode is
   | "refresh_token_expired"
   | "refresh_token_reused"
-  | "refresh_token_invalidated" {
+  | "refresh_token_invalidated"
+  | "invalid_grant" {
   return (
     errorCode === "refresh_token_expired" ||
     errorCode === "refresh_token_reused" ||
-    errorCode === "refresh_token_invalidated"
+    errorCode === "refresh_token_invalidated" ||
+    errorCode === "invalid_grant"
   );
 }
 
@@ -33,15 +38,17 @@ export function isTerminalChatgptRefreshErrorCode(
 export interface ChatgptRefreshError extends Error {
   readonly name: "ChatgptRefreshError";
   readonly code: ChatgptRefreshErrorCode;
+  readonly upstreamCode: string | null;
 }
 
 function createChatgptRefreshError(
   code: ChatgptRefreshErrorCode,
+  upstreamCode: string | null,
   message: string,
 ): ChatgptRefreshError {
   const err = new Error(message);
   err.name = "ChatgptRefreshError";
-  Object.assign(err, { code });
+  Object.assign(err, { code, upstreamCode });
   return err as ChatgptRefreshError;
 }
 
@@ -71,11 +78,41 @@ const refreshResponseSchema = object({
 });
 
 const refreshErrorBodySchema = object({
-  error: object({
-    code: string().optional(),
-    message: string().optional(),
-  }).optional(),
+  error: union([
+    string(),
+    object({
+      code: string().nullish(),
+      message: string().optional(),
+    }),
+  ]).optional(),
+  error_description: string().optional(),
 });
+
+function sanitizeUpstreamCode(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return trimmed.length > MAX_UPSTREAM_CODE_LENGTH
+    ? trimmed.slice(0, MAX_UPSTREAM_CODE_LENGTH)
+    : trimmed;
+}
+
+function classifyChatgptRefreshErrorCode(
+  upstreamCode: string | null,
+  message: string | undefined,
+): ChatgptRefreshErrorCode {
+  if (isTerminalChatgptRefreshErrorCode(upstreamCode)) {
+    return upstreamCode;
+  }
+  if (
+    upstreamCode === "refresh_token_invalid" ||
+    (message !== undefined && VALIDATION_REFUSAL_PATTERN.test(message))
+  ) {
+    return "refresh_token_invalidated";
+  }
+  return "refresh_token_other";
+}
 
 /**
  * Refresh a ChatGPT access token. Refresh tokens rotate on each call -
@@ -102,22 +139,28 @@ export async function refreshChatgptToken(
   if (response.status === 401) {
     const body = await response.text();
     let code: ChatgptRefreshErrorCode = "refresh_token_other";
+    let upstreamCode: string | null = null;
     let message = body;
     try {
       const parsed = refreshErrorBodySchema.parse(JSON.parse(body));
-      const errCode = parsed.error?.code;
-      if (
-        errCode === "refresh_token_expired" ||
-        errCode === "refresh_token_reused" ||
-        errCode === "refresh_token_invalidated"
-      ) {
-        code = errCode;
+      let parsedMessage: string | undefined;
+      if (typeof parsed.error === "string") {
+        upstreamCode = sanitizeUpstreamCode(parsed.error);
+        parsedMessage = parsed.error_description ?? parsed.error;
+      } else if (parsed.error) {
+        upstreamCode = sanitizeUpstreamCode(parsed.error.code);
+        parsedMessage = parsed.error.message;
       }
-      message = parsed.error?.message ?? body;
+      code = classifyChatgptRefreshErrorCode(upstreamCode, parsedMessage);
+      message = parsedMessage ?? body;
     } catch {
       // body wasn't JSON - keep raw text as message, code stays "refresh_token_other"
     }
-    throw createChatgptRefreshError(code, `ChatGPT refresh failed: ${message}`);
+    throw createChatgptRefreshError(
+      code,
+      upstreamCode,
+      `ChatGPT refresh failed: ${message}`,
+    );
   }
 
   if (!response.ok) {

@@ -27,14 +27,11 @@ describe("agentRuns ownership", () => {
 
     const { agentRuns: runtimeAgentRuns } =
       await import("../runtime/agent-run");
-    const { billingRunAttribution: runtimeBillingRunAttribution } =
-      await import("../runtime/billing-run-attribution");
     const { chatThreads: runtimeChatThreads } =
       await import("../runtime/chat-thread");
     const { chatResponseFeedback } =
       await import("../schema/chat-response-feedback");
     expect(schema.agentRuns).toBe(runtimeAgentRuns);
-    expect(schema.billingRunAttribution).toBe(runtimeBillingRunAttribution);
     expect(schema).not.toHaveProperty("conversations");
     expect(runtimeAgentRuns).not.toHaveProperty("sessionId");
     expect(

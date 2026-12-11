@@ -120,21 +120,21 @@ internal class WorkspacePageMotionTest {
 
     @Test
     fun phoneContextualHubAndConnectorDetailPushThenPopInOrder() {
-        val pane = mutableStateOf(WorkspacePhonePane.Detail)
+        val pane = mutableStateOf(WorkspacePane.Detail)
         renderContextualConnectorPanes(pane)
         val center = checkNotNull(marker(detail = false)).center
         compose.mainClock.autoAdvance = false
         try {
             val path =
                 listOf(
-                    WorkspacePhonePane.ContextualHub to WorkspacePageDirection.Push,
-                    WorkspacePhonePane.HubDetail to WorkspacePageDirection.Push,
-                    WorkspacePhonePane.ContextualHub to WorkspacePageDirection.Pop,
-                    WorkspacePhonePane.Detail to WorkspacePageDirection.Pop,
+                    WorkspacePane.ContextualHub to WorkspacePageDirection.Push,
+                    WorkspacePane.HubDetail to WorkspacePageDirection.Push,
+                    WorkspacePane.ContextualHub to WorkspacePageDirection.Pop,
+                    WorkspacePane.Detail to WorkspacePageDirection.Pop,
                 )
             for ((destination, direction) in path) {
                 compose.runOnIdle { pane.value = destination }
-                val directory = destination == WorkspacePhonePane.ContextualHub
+                val directory = destination == WorkspacePane.ContextualHub
                 val entering = markerInMotion(detail = directory, center)
                 assertTrue(
                     "Expected $destination to enter in $direction from $entering toward $center",
@@ -150,17 +150,17 @@ internal class WorkspacePageMotionTest {
 
     @Test
     fun phoneContextualPushReversesInRtlAndSettlesDirectlyAtZeroScale() {
-        val pane = mutableStateOf(WorkspacePhonePane.Detail)
+        val pane = mutableStateOf(WorkspacePane.Detail)
         renderContextualConnectorPanes(pane, LayoutDirection.Rtl)
         val settled = checkNotNull(marker(detail = false))
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { pane.value = WorkspacePhonePane.ContextualHub }
+            compose.runOnIdle { pane.value = WorkspacePane.ContextualHub }
             val entering = markerInMotion(detail = true, settled.center)
             assertTrue(entering.center < settled.center)
             compose.mainClock.advanceTimeBy(48)
 
-            compose.runOnIdle { pane.value = WorkspacePhonePane.Detail }
+            compose.runOnIdle { pane.value = WorkspacePane.Detail }
             compose.mainClock.advanceTimeByFrame()
             val reversing = checkNotNull(marker(detail = true))
             assertTrue(reversing.center < settled.center)
@@ -172,7 +172,7 @@ internal class WorkspacePageMotionTest {
             assertEquals(settled, marker(detail = false))
 
             compose.runOnIdle { scale.floatValue = 0f }
-            compose.runOnIdle { pane.value = WorkspacePhonePane.ContextualHub }
+            compose.runOnIdle { pane.value = WorkspacePane.ContextualHub }
             compose.mainClock.advanceTimeUntil(100) { activeDetail }
             assertNull(
                 "The retiring detail should be gone on the first directory frame",
@@ -248,6 +248,62 @@ internal class WorkspacePageMotionTest {
             compose.mainClock.advanceTimeBy(250)
             assertEquals(settled, marker(detail = false))
             assertNull(marker(detail = true))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
+        data class Page(val depth: Int, val title: String)
+
+        val active = mutableStateOf(Page(0, "Batch"))
+        var observed: WorkspacePageFrame<Page>? = null
+        compose.setContent {
+            val frame =
+                rememberWorkspacePageFrame(
+                    active.value,
+                    viewport.value,
+                    pageKey = { it.depth },
+                    transition = { from, to ->
+                        val direction =
+                            if (from.depth < to.depth) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop
+                        WorkspacePageTransition(direction, WorkspacePageMotion.Compact)
+                    },
+                )
+            SideEffect { observed = frame }
+            Column {
+                Text(frame.target.title)
+                frame.outgoing?.let { Text("Departing: ${it.title}") }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            fun show(page: Page) {
+                compose.runOnIdle { active.value = page }
+                repeat(2) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
+
+            show(Page(1, "Draft"))
+            val push = compose.runOnIdle { checkNotNull(observed?.segment) }
+            compose.mainClock.advanceTimeUntil(400) { push.progress.value >= 0.5f }
+            show(Page(1, "Sent email"))
+            assertTrue(compose.runOnIdle { observed?.segment === push })
+            compose.onNodeWithText("Sent email").assertExists()
+            compose.onNodeWithText("Departing: Batch").assertExists()
+
+            show(Page(0, "Batch"))
+            assertTrue(
+                "Back should reverse the existing transition",
+                compose.runOnIdle { observed?.segment === push },
+            )
+            compose.onNodeWithText("Departing: Sent email").assertExists()
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithText("Departing: Sent email").assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -569,11 +625,11 @@ internal class WorkspacePageMotionTest {
     }
 
     private fun renderContextualConnectorPanes(
-        pane: MutableState<WorkspacePhonePane>,
+        pane: MutableState<WorkspacePane>,
         direction: LayoutDirection = LayoutDirection.Ltr,
     ) {
         compose.setContent {
-            val directory = pane.value == WorkspacePhonePane.ContextualHub
+            val directory = pane.value == WorkspacePane.ContextualHub
             SideEffect { activeDetail = directory }
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 WorkspaceTwoPaneLayout(
@@ -581,7 +637,7 @@ internal class WorkspacePageMotionTest {
                     showList = directory,
                     showDetail = !directory,
                     contextualHub = directory,
-                    hubDetail = pane.value == WorkspacePhonePane.HubDetail,
+                    hubDetail = pane.value == WorkspacePane.HubDetail,
                     composerKey = "draft",
                     modifier =
                         Modifier.size(320.dp, 240.dp)

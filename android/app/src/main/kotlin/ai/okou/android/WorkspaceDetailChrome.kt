@@ -195,101 +195,118 @@ internal fun WorkspaceTwoPaneLayout(
     hubImagePreview: Boolean = false,
     composerKey: String? = null,
     captureDetailBackPreview: Boolean = false,
+    showingFullCode: Boolean = false,
     animateNavigation: Boolean = true,
     predictiveBack: WorkspacePredictiveBackSpec? = null,
     startPreview: WorkspaceBackPreview? = null,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
+    val expandedCode = listWidth != null && showingFullCode && !showList
     val target =
         when {
-            showList && contextualHub -> WorkspacePhonePane.ContextualHub
-            showList -> WorkspacePhonePane.Start
-            hubDetail && hubImagePreview -> WorkspacePhonePane.ImagePreview
-            hubDetail -> WorkspacePhonePane.HubDetail
-            else -> WorkspacePhonePane.Detail
+            expandedCode -> WorkspacePane.ExpandedCode
+            showList && contextualHub -> WorkspacePane.ContextualHub
+            showList -> WorkspacePane.Start
+            hubDetail && hubImagePreview -> WorkspacePane.ImagePreview
+            hubDetail -> WorkspacePane.HubDetail
+            else -> WorkspacePane.Detail
         }
     val viewport = currentWindowSizeDp()
-    val gesture =
-        if (listWidth == null) {
-            rememberWorkspacePredictiveBack(target, animateNavigation, predictiveBack)
-        } else null
+    val gesture = rememberWorkspacePredictiveBack(target, animateNavigation, predictiveBack)
     val frame =
         rememberWorkspacePageFrame(
-            WorkspacePhonePage(target, composerKey),
+            WorkspacePage(target, composerKey),
             viewport,
-            enabled = animateNavigation && listWidth == null,
-            pageKey = WorkspacePhonePage::pane,
+            enabled = animateNavigation,
+            pageKey = WorkspacePage::pane,
             predictiveBack = gesture,
-            transition = ::workspacePhoneTransition,
+            transition = { from, to ->
+                when {
+                    listWidth == null -> workspacePhoneTransition(from, to)
+                    // A window-sized exit survives the detail pane shrinking on close.
+                    from.pane == WorkspacePane.ExpandedCode &&
+                        to.pane == WorkspacePane.Start &&
+                        !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
+                    else -> null
+                }
+            },
         )
     val snapshots =
         rememberWorkspaceSnapshots(
             target,
             frame.outgoing?.pane,
-            enabled = animateNavigation && listWidth == null,
+            enabled =
+                animateNavigation &&
+                    (listWidth == null ||
+                        expandedCode ||
+                        frame.outgoing?.pane == WorkspacePane.ExpandedCode),
             viewport = viewport,
-            retainBackPreviews = listWidth == null,
+            retainBackPreviews = listWidth == null || expandedCode,
             captureBackPreview =
-                target.start || (target == WorkspacePhonePane.Detail && captureDetailBackPreview),
+                target.start ||
+                    expandedCode ||
+                    (target == WorkspacePane.Detail && captureDetailBackPreview),
             sharedBackPreview = startPreview,
             direction = frame.direction,
-            underlayKey = gesture?.previousKey,
+            underlayKey = gesture.previousKey,
         )
-    val recordPhoneSnapshot = snapshots.recordModifier
     Box(modifier.fillMaxSize().clipToBounds().workspaceBackUnderlay(gesture, snapshots.underlay)) {
         WorkspacePageExit(frame, snapshots.outgoing)
-        if (showList) {
-            val pane =
-                if (listWidth == null) Modifier.fillMaxSize()
-                else Modifier.width((listWidth - 1).dp).fillMaxHeight().align(Alignment.CenterStart)
-            Box(
-                pane
-                    .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
-                    .then(recordPhoneSnapshot),
-            ) {
-                list(Modifier.fillMaxSize())
+        Box(
+            Modifier.fillMaxSize()
+                .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
+                .then(
+                    if (listWidth == null || expandedCode) snapshots.recordModifier else Modifier,
+                ),
+        ) {
+            if (showList) {
+                val pane =
+                    if (listWidth == null) Modifier.fillMaxSize()
+                    else
+                        Modifier.width((listWidth - 1).dp)
+                            .fillMaxHeight()
+                            .align(Alignment.CenterStart)
+                Box(pane) { list(Modifier.fillMaxSize()) }
             }
-        }
-        if (listWidth != null && showList) {
-            VerticalDivider(
-                modifier = Modifier.align(Alignment.CenterStart).offset(x = (listWidth - 1).dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-        }
-        if (showDetail) {
-            Box(
-                Modifier.fillMaxSize()
-                    .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp)
-                    .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
-                    .then(recordPhoneSnapshot),
-            ) {
-                detail(Modifier.fillMaxSize())
+            if (listWidth != null && showList) {
+                VerticalDivider(
+                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (listWidth - 1).dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            }
+            if (showDetail) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp),
+                ) {
+                    detail(Modifier.fillMaxSize())
+                }
             }
         }
     }
 }
 
-internal enum class WorkspacePhonePane(val start: Boolean) {
+internal enum class WorkspacePane(val start: Boolean) {
     Start(true),
     ContextualHub(true),
     Detail(false),
     HubDetail(false),
+    ExpandedCode(false),
     ImagePreview(false),
 }
 
-private data class WorkspacePhonePage(val pane: WorkspacePhonePane, val composerKey: String?)
+private data class WorkspacePage(val pane: WorkspacePane, val composerKey: String?)
 
 private fun workspacePhoneTransition(
-    from: WorkspacePhonePage,
-    to: WorkspacePhonePage,
+    from: WorkspacePage,
+    to: WorkspacePage,
 ): WorkspacePageTransition? {
     val direction =
         when {
-            from.pane == WorkspacePhonePane.Detail && to.pane == WorkspacePhonePane.ContextualHub ->
+            from.pane == WorkspacePane.Detail && to.pane == WorkspacePane.ContextualHub ->
                 WorkspacePageDirection.Push
-            from.pane == WorkspacePhonePane.ContextualHub &&
-                to.pane == WorkspacePhonePane.Detail -> {
+            from.pane == WorkspacePane.ContextualHub && to.pane == WorkspacePane.Detail -> {
                 // A search result can leave the contextual hub for a different conversation.
                 if (from.composerKey == null || from.composerKey != to.composerKey) return null
                 WorkspacePageDirection.Pop
@@ -300,6 +317,6 @@ private fun workspacePhoneTransition(
         }
     return artifactPreviewTransition(
         direction,
-        from.pane == WorkspacePhonePane.ImagePreview || to.pane == WorkspacePhonePane.ImagePreview,
+        from.pane == WorkspacePane.ImagePreview || to.pane == WorkspacePane.ImagePreview,
     )
 }

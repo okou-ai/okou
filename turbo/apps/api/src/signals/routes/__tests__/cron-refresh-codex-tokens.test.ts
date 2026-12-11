@@ -441,4 +441,82 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       lastRefreshErrorCode: null,
     });
   });
+
+  it("marks accounts for reconnect and stops retrying on 401 refresh-token validation refusals", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    mockNow(BASE_TIME);
+    const app = await setupApp({ context, routes, isolatePg: true });
+    const cronClient = app(cronRefreshCodexTokensContract);
+
+    const expSoonSeconds = Math.floor((now() + 2 * HOUR_MS) / 1000);
+    const member = {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+    };
+    const accountId = await connectCodexMember(app, {
+      ...member,
+      accountId: `acct_invalid_validation_${randomUUID()}`,
+      email: "invalid-validation@example.test",
+      accessToken: encodeJwt({ exp: expSoonSeconds, jti: "at_invalid_val" }),
+      refreshToken: `rt_invalid_val_${randomUUID()}`,
+      expSeconds: expSoonSeconds,
+    });
+
+    let refreshCount = 0;
+    server.use(
+      http.post(CODEX_REFRESH_URL, () => {
+        refreshCount += 1;
+        return HttpResponse.json(
+          {
+            error: {
+              message:
+                "Could not validate your refresh token. Please try signing in again.",
+            },
+          },
+          { status: 401 },
+        );
+      }),
+    );
+
+    const firstRun = await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(firstRun.body).toStrictEqual({
+      checked: 1,
+      groups: 1,
+      refreshed: 0,
+      updatedAccounts: 0,
+      reconnectMarked: 1,
+      failedGroups: 0,
+    });
+    expect(refreshCount).toBe(1);
+
+    const [listed] = await listCodexProviders(app, member);
+    expect(listed).toMatchObject({
+      id: accountId,
+      needsReconnect: true,
+      lastRefreshErrorCode: "refresh_token_invalidated",
+    });
+
+    // Subsequent hourly cron runs must not retry an account already marked for reconnect.
+    const secondRun = await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(secondRun.body).toStrictEqual({
+      checked: 0,
+      groups: 0,
+      refreshed: 0,
+      updatedAccounts: 0,
+      reconnectMarked: 0,
+      failedGroups: 0,
+    });
+    expect(refreshCount).toBe(1);
+  });
 });

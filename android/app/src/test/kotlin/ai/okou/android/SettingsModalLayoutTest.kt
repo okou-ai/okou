@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarDuration
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -48,7 +50,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -58,6 +62,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -182,6 +187,7 @@ class SettingsModalLayoutTest {
     fun sheetReplacesPeerContentInPlaceAndMirrorsCompactDrillDownInRtl() {
         val step = mutableStateOf("Preview")
         val scale = mutableFloatStateOf(1f)
+        val limitedHeight = mutableStateOf(false)
         compose.setContent {
             val page = step.value
             val height = if (page == "Preview") 96.dp else 216.dp
@@ -191,9 +197,15 @@ class SettingsModalLayoutTest {
                     LocalPlatformAnimationScale provides scale,
                 ) {
                     SettingsSheet(
-                        title = "Share",
+                        title = "$page heading",
                         onDismiss = {},
-                        modifier = Modifier.testTag("share-sheet"),
+                        modifier =
+                            Modifier.testTag("share-sheet")
+                                .heightIn(
+                                    max = if (limitedHeight.value) 130.dp else Dp.Unspecified,
+                                ),
+                        actions = { Text("Done", Modifier.height(48.dp)) },
+                        pinActions = true,
                         contentKey = page,
                         animateSize = true,
                         navigationDepth = if (page == "Access") 1 else 0,
@@ -208,7 +220,10 @@ class SettingsModalLayoutTest {
         val preview = compose.onNodeWithText("Preview")
         val link = compose.onNodeWithText("Link")
         val access = compose.onNodeWithText("Access")
+        val linkHeading = compose.onNodeWithText("Link heading")
+        val accessHeading = compose.onNodeWithText("Access heading")
         fun sheetHeight() = sheet.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun headingEnd() = sheet.getUnclippedBoundsInRoot().right - 16.dp
         val previewLeft = preview.getUnclippedBoundsInRoot().left
         val previewHeight = sheetHeight()
 
@@ -229,6 +244,7 @@ class SettingsModalLayoutTest {
             show("Link")
             preview.assertDoesNotExist()
             assertEquals(previewLeft, link.getUnclippedBoundsInRoot().left)
+            assertEquals(headingEnd(), linkHeading.getUnclippedBoundsInRoot().right)
             drawFrames(3)
             val growingHeight = sheetHeight()
             compose.mainClock.advanceTimeBy(250)
@@ -241,8 +257,10 @@ class SettingsModalLayoutTest {
 
             show("Access")
             link.assertDoesNotExist()
+            linkHeading.assertDoesNotExist()
             val pushOffset = linkBounds.left - access.getUnclippedBoundsInRoot().left
             assertTrue(pushOffset > 0.dp && pushOffset <= 20.dp)
+            assertEquals(headingEnd() - pushOffset, accessHeading.getUnclippedBoundsInRoot().right)
             compose.mainClock.advanceTimeBy(200)
             assertEquals(linkBounds, access.getUnclippedBoundsInRoot())
 
@@ -263,12 +281,25 @@ class SettingsModalLayoutTest {
             preview.assertDoesNotExist()
             assertEquals(linkBounds, access.getUnclippedBoundsInRoot())
             assertEquals(settledHeight, sheetHeight())
+
+            compose.runOnIdle {
+                scale.floatValue = 1f
+                limitedHeight.value = true
+            }
+            drawFrames(3)
+            compose
+                .onNode(hasScrollAction() and hasAnyDescendant(hasText("Access heading")))
+                .assertExists()
+            show("Link")
+            assertEquals(headingEnd(), linkHeading.getUnclippedBoundsInRoot().right)
+            assertEquals(linkBounds.left, link.getUnclippedBoundsInRoot().left)
         } finally {
             compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h820dp")
     fun sheetSubpageMotionKeepsOutgoingDrawingAndUsesActiveHeightAndBack() {
         val detail = mutableStateOf(false)
         val scale = mutableFloatStateOf(1f)
@@ -294,7 +325,7 @@ class SettingsModalLayoutTest {
                         } else {
                             TextButton(
                                 onClick = { detail.value = true },
-                                modifier = Modifier.height(216.dp),
+                                modifier = Modifier.height(216.dp).testTag("options-body"),
                             ) {
                                 Text("Open details")
                             }
@@ -307,8 +338,14 @@ class SettingsModalLayoutTest {
         val sheet = compose.onNodeWithTag("options-sheet")
         val open = compose.onNodeWithText("Open details")
         val back = compose.onNodeWithContentDescription("Back")
+        val options = compose.onNodeWithText("Options")
+        val details = compose.onNodeWithText("Details")
         val optionsBounds = sheet.getUnclippedBoundsInRoot()
-        val titleStart = compose.onNodeWithText("Options").getUnclippedBoundsInRoot().left
+        val titleBounds = options.getUnclippedBoundsInRoot()
+        val detailTitleStart = titleBounds.left + 48.dp
+        val bodyGap =
+            compose.onNodeWithTag("options-body").getUnclippedBoundsInRoot().top - titleBounds.top
+        assertEquals(optionsBounds.left + 16.dp, titleBounds.left)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
         fun drawFrames(count: Int) {
@@ -327,13 +364,21 @@ class SettingsModalLayoutTest {
                 assertEquals(setOf(true), mounted)
             }
             open.assertDoesNotExist()
+            options.assertDoesNotExist()
+            back.assertExists()
             val detailBounds = sheet.getUnclippedBoundsInRoot()
+            val pushingTitle = details.getUnclippedBoundsInRoot()
+            assertTrue(
+                pushingTitle.left > detailTitleStart &&
+                    pushingTitle.left <= detailTitleStart + 20.dp,
+            )
             assertTrue(
                 detailBounds.bottom - detailBounds.top < optionsBounds.bottom - optionsBounds.top,
             )
             assertEquals(
-                titleStart,
-                compose.onNodeWithText("Details").getUnclippedBoundsInRoot().left,
+                bodyGap,
+                compose.onNodeWithText("Detail body").getUnclippedBoundsInRoot().top -
+                    pushingTitle.top,
             )
 
             back.performClick()
@@ -341,6 +386,7 @@ class SettingsModalLayoutTest {
             open.assertExists()
             back.assertDoesNotExist()
             compose.onNodeWithText("Detail body").assertDoesNotExist()
+            details.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(200)
             compose.runOnIdle { assertEquals(setOf(false), mounted) }
             assertEquals(optionsBounds, sheet.getUnclippedBoundsInRoot())
@@ -350,9 +396,60 @@ class SettingsModalLayoutTest {
             drawFrames(3)
             compose.runOnIdle { assertEquals(setOf(true), mounted) }
             assertEquals(detailBounds, sheet.getUnclippedBoundsInRoot())
+            assertEquals(detailTitleStart, details.getUnclippedBoundsInRoot().left)
             back.assertExists()
         } finally {
             compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() {
+        val detail = mutableStateOf(false)
+        val backFocus = FocusRequester()
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.setContent {
+                val showingDetail = detail.value
+                OkouTheme(false) {
+                    SettingsSheet(
+                        title = if (showingDetail) "Accounts" else "Connectors",
+                        onDismiss = {},
+                        showBack = true,
+                        onBack = if (showingDetail) ({ detail.value = false }) else null,
+                        backFocus = backFocus,
+                        contentKey = showingDetail,
+                        navigationDepth = if (showingDetail) 2 else 1,
+                    ) {
+                        TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
+                    }
+                }
+            }
+            val back = compose.onNodeWithContentDescription("Back")
+            val overviewTitle = compose.onNodeWithText("Connectors")
+            val detailTitle = compose.onNodeWithText("Accounts")
+            val backBounds = back.getUnclippedBoundsInRoot()
+            val titleStart = overviewTitle.getUnclippedBoundsInRoot().left
+            compose.runOnIdle { backFocus.requestFocus() }
+            back.assertIsFocused()
+
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Open accounts").performClick()
+            repeat(5) { compose.mainClock.advanceTimeByFrame() }
+            overviewTitle.assertDoesNotExist()
+            back.assertIsFocused()
+            assertEquals(backBounds, back.getUnclippedBoundsInRoot())
+            val enteringStart = detailTitle.getUnclippedBoundsInRoot().left
+            assertTrue(enteringStart > titleStart && enteringStart <= titleStart + 20.dp)
+
+            compose.mainClock.advanceTimeBy(200)
+            back.assertIsFocused()
+            assertEquals(backBounds, back.getUnclippedBoundsInRoot())
+            assertEquals(titleStart, detailTitle.getUnclippedBoundsInRoot().left)
+        } finally {
+            compose.mainClock.autoAdvance = true
+            input.setInTouchMode(true)
         }
     }
 

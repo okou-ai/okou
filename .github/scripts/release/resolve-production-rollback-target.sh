@@ -180,6 +180,7 @@ readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-
 readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-remote-toggles-independent-api
 readonly CHAT_THREAD_LEGACY_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-legacy-columns-independent-api
+readonly BILLING_LEDGER_AGENT_RUNS_INDEPENDENT_API_PATH=.github/rollback-floors/billing-ledger-agent-runs-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1206,6 +1207,23 @@ if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" origin/mai
 fi
 if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the chat-thread legacy columns retirement: ${chat_thread_legacy_columns_floor}."
+fi
+
+# #55487 stopped all SQL reads and writes of billing_run_attribution,
+# usage_event.{billing_run_id, billing_anchor_at, billing_context}, and
+# usage_event_hourly_rollup.{run_id, billing_run_id, billing_anchor_at,
+# billing_context}. Earlier APIs still name those dropped objects in SQL.
+if ! billing_ledger_agent_runs_floor=$(git show "origin/main:${BILLING_LEDGER_AGENT_RUNS_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the billing-ledger agent_runs-independent rollback floor from main."
+fi
+if [[ ! "$billing_ledger_agent_runs_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid billing-ledger agent_runs-independent rollback floor."
+fi
+if ! git merge-base --is-ancestor "$billing_ledger_agent_runs_floor" origin/main; then
+  fail "Billing-ledger agent_runs-independent rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$billing_ledger_agent_runs_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the billing-ledger agent_runs decoupling: ${billing_ledger_agent_runs_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

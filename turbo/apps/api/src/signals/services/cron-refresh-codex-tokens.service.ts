@@ -5,6 +5,7 @@ import {
   isTerminalChatgptRefreshErrorCode,
   refreshChatgptToken,
 } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
+import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
 import {
   modelProviderAccounts,
   modelProviderAccountSecrets,
@@ -327,6 +328,23 @@ const persistCodexGroupRefresh$ = command(
   },
 );
 
+function resolveTerminalCodexRefreshErrorCode(error: unknown): string | null {
+  if (
+    isChatgptRefreshError(error) &&
+    isTerminalChatgptRefreshErrorCode(error.code)
+  ) {
+    return error.code;
+  }
+  if (
+    isOAuthProviderHttpError(error) &&
+    error.status === 400 &&
+    error.oauthError === "invalid_grant"
+  ) {
+    return "invalid_grant";
+  }
+  return null;
+}
+
 const refreshCodexGroup$ = command(
   async (
     { set },
@@ -356,15 +374,13 @@ const refreshCodexGroup$ = command(
 
     if (!refreshResult.ok) {
       const { error } = refreshResult;
-      if (
-        isChatgptRefreshError(error) &&
-        isTerminalChatgptRefreshErrorCode(error.code)
-      ) {
+      const terminalErrorCode = resolveTerminalCodexRefreshErrorCode(error);
+      if (terminalErrorCode) {
         const rejected = await set(
           markCodexGroupRejected$,
           {
             members: args.members,
-            errorCode: error.code,
+            errorCode: terminalErrorCode,
           },
           signal,
         );
@@ -378,6 +394,17 @@ const refreshCodexGroup$ = command(
       }
       L.warn("Scheduled Codex token refresh failed", {
         accountCount: args.members.length,
+        ...(isChatgptRefreshError(error)
+          ? {
+              errorCode: error.code,
+              upstreamErrorCode: error.upstreamCode,
+            }
+          : isOAuthProviderHttpError(error)
+            ? {
+                httpStatus: error.status,
+                upstreamErrorCode: error.oauthError ?? null,
+              }
+            : {}),
         error: error instanceof Error ? error.message : String(error),
       });
       return {

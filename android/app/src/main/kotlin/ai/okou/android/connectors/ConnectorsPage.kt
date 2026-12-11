@@ -11,6 +11,7 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
+import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
@@ -87,12 +88,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
+import kotlin.time.Instant
 
 internal data class ConnectorCatalogSections(
     val connected: List<ConnectorEntry>,
@@ -136,11 +139,11 @@ internal fun DirectConnectorDetailScreen(
     ownsVisibility: Boolean = true,
     initialPermissions: Boolean = false,
     handleSystemBack: Boolean = true,
+    state: ConnectorUiState =
+        model?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() },
+    permissionTime: Instant? = null,
     close: () -> Unit,
 ) {
-    val modelState = model?.uiState?.collectAsStateWithLifecycle()
-    val pending = remember { ConnectorUiState() }
-    val state = modelState?.value ?: pending
     val detailAnnouncements = remember(model) { PaneReadAnnouncements() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -179,6 +182,7 @@ internal fun DirectConnectorDetailScreen(
         startupRecovery = startupRecovery,
         initialAccountId = initialAccountId,
         initialPermissions = initialPermissions,
+        permissionTime = permissionTime,
         onBack = ::closeDetail,
         onCloseInitialAccount = ::closeDetail,
         modifier =
@@ -207,6 +211,8 @@ internal fun ConnectorDetailHost(
     initialPermissions: Boolean = false,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
+    viewport: IntSize = currentWindowSizeDp(),
+    permissionTime: Instant? = null,
 ) {
     SideEffect {
         detailAnnouncements.retain(
@@ -243,9 +249,24 @@ internal fun ConnectorDetailHost(
                 }
             var permissionsOpen by rememberConnectorPermissionsOpen(selected)
             val showPermissions = permissionsOpen || initialPermissions
+            val current = matchingState ?: ConnectorUiState()
+            val now =
+                if (showPermissions) {
+                    permissionTime ?: rememberConnectorPermissionTime(current.permissionGrants.data)
+                } else null
+            val canApply = now?.let(current::permissionSavePlan) != null
+            val guardedBack = canApply || current.permissionSave == ConnectorPermissionSave.Saving
             val permissionsFocus = remember { FocusRequester() }
             val detailScroll = rememberScrollState()
             var restorePermissionsFocus by remember { mutableStateOf(false) }
+            fun closePermissions() {
+                model?.hidePermissions(selected)
+                if (initialPermissions) onBack()
+                else {
+                    permissionsOpen = false
+                    restorePermissionsFocus = true
+                }
+            }
             if (showPermissions && model != null && matchingState != null) {
                 DisposableEffect(model, selected) {
                     model.showPermissions()
@@ -275,27 +296,27 @@ internal fun ConnectorDetailHost(
             }
             WorkspacePageHost(
                 target = showPermissions,
-                viewport = currentWindowSizeDp(),
+                viewport = viewport,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                 enabled = !initialPermissions,
+                retainBackPreviews = !initialPermissions,
+                captureBackPreview = !showPermissions,
+                predictiveBack =
+                    if (showPermissions && !initialPermissions && !guardedBack) {
+                        WorkspacePredictiveBackSpec(false, ::closePermissions)
+                    } else null,
                 direction = { _, opening ->
                     if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
                 },
             ) {
-                val current = matchingState ?: ConnectorUiState()
                 if (showPermissions) {
                     ConnectorPermissionsScreen(
                         model,
                         current,
                         actionsEnabled,
-                        onClose = {
-                            model?.hidePermissions(selected)
-                            if (initialPermissions) onBack()
-                            else {
-                                permissionsOpen = false
-                                restorePermissionsFocus = true
-                            }
-                        },
+                        now = checkNotNull(now),
+                        canApply = canApply,
+                        onClose = ::closePermissions,
                         pendingExit = pendingPermissionExit,
                         onDismissPendingExit = dismissPermissionExit,
                     )

@@ -86,6 +86,7 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.connectors.rememberConnectorPermissionTime
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
@@ -697,6 +698,14 @@ internal fun OkouApp(
         if (connectorsOpen) connectors?.resume()
     }
     val selectedConnector = directConnectorSlug ?: hubSelectedConnectorSlug
+    val connectorPermissionsOpen =
+        connectorState.slug == selectedConnector && connectorState.permissionsOpen
+    val initialConnectorPermissions =
+        workflowConnectorVisit == null && chatConnectorVisit?.openPermissions == true
+    val directPermissionTime =
+        if (initialConnectorPermissions && connectorState.slug == directConnectorSlug) {
+            rememberConnectorPermissionTime(connectorState.permissionGrants.data)
+        } else null
     LaunchedEffect(connectors, connectorsOpen, selectedConnector) {
         if (connectorsOpen) connectors?.select(selectedConnector)
     }
@@ -836,6 +845,7 @@ internal fun OkouApp(
                 !showingFind &&
                 inlineArtifactLink == null
         }
+    val expandedCode = listWidth != null && codeVisit?.expanded == true
     val showList =
         when {
             codeVisit != null -> listWidth != null && !codeVisit.expanded
@@ -2494,17 +2504,20 @@ internal fun OkouApp(
         handoffPending || workflowInput?.value?.let { it.editing != null || it.writing } == true
     val settingsPredictiveBackEnabled =
         !directTool && settings != null && settings != SettingsDestination.Instructions
-    val searchPredictiveBackEnabled =
+    val searchOwnsFallbackBack =
         searchActive &&
+            (listWidth == null || navigation.search == SearchRoute.Open || managingChatConnectors)
+    val searchPredictiveBackEnabled =
+        searchOwnsFallbackBack &&
             selectedHubDetail == null &&
             !managingChatConnectors &&
             showList &&
             activeShare == null &&
             codeVisit == null &&
-            findVisit == null &&
+            // Wide Search still owns Back when Find has results or an open match.
+            (listWidth != null || findVisit == null) &&
             resourcesId == null &&
             inlineArtifactLink == null &&
-            (listWidth == null || navigation.search == SearchRoute.Open) &&
             workflowInput?.value?.let { !it.writing && it.editing?.draft?.changed != true } != false
     DisposableEffect(defaultModel, visibleConversationId != null) {
         defaultModel?.showConversation(visibleConversationId != null)
@@ -2681,11 +2694,13 @@ internal fun OkouApp(
         DirectConnectorDetailScreen(
             model = connectors,
             slug = page.slug,
+            state = connectorState,
             actionsEnabled = workspaceReady,
             startupRecovery = startupRecovery.takeIf { chats == null },
             initialAccountId = page.accountId,
             ownsVisibility = false,
             initialPermissions = page.openPermissions,
+            permissionTime = directPermissionTime,
             handleSystemBack = false,
             close = ::leaveDirectConnector,
         )
@@ -3159,9 +3174,7 @@ internal fun OkouApp(
                     if (workflowConnectorVisit != null && opensWorkflowDirectly(workflowRoute))
                         workflowDepth + 1
                     else workspaceDepth + 1,
-                    openPermissions =
-                        workflowConnectorVisit == null &&
-                            chatConnectorVisit?.openPermissions == true,
+                    openPermissions = initialConnectorPermissions,
                 )
             showingDirectWorkflow -> WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
             settings != null ->
@@ -3234,10 +3247,6 @@ internal fun OkouApp(
                 },
         )
     val detailViewport = IntSize(window.width - (listWidth.takeIf { showList } ?: 0), window.height)
-    val searchOwnsFallbackBack =
-        settings == null &&
-            searchActive &&
-            (listWidth == null || navigation.search == SearchRoute.Open || managingChatConnectors)
     fun contextualBackKey(): Any? {
         if (linkedFrom != null) {
             val origin = linkedFrom.navigation
@@ -3277,7 +3286,8 @@ internal fun OkouApp(
         else
             when (detailPage) {
                 is WorkspaceDetailPage.FullCode ->
-                    WorkspacePredictiveBackSpec(mainDetailPage.key, ::closeCodeReader)
+                    if (expandedCode) null
+                    else WorkspacePredictiveBackSpec(mainDetailPage.key, ::closeCodeReader)
                 is WorkspaceDetailPage.InlineArtifact ->
                     WorkspacePredictiveBackSpec(
                         detailPage.ownerKey,
@@ -3309,46 +3319,54 @@ internal fun OkouApp(
                     } else null
                 is WorkspaceDetailPage.Hub -> null
             }
-    val phonePredictiveBack =
+    val panePredictiveBack =
         when {
+            expandedCode -> WorkspacePredictiveBackSpec(WorkspacePane.Start, ::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
-                WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::closeHubArtifactDetail)
-            phoneHubBack == HubDetailKind.Connector ->
+                WorkspacePredictiveBackSpec(WorkspacePane.Start, ::closeHubArtifactDetail)
+            phoneHubBack == HubDetailKind.Connector && !connectorPermissionsOpen ->
                 WorkspacePredictiveBackSpec(
-                    if (managingChatConnectors) WorkspacePhonePane.ContextualHub
-                    else WorkspacePhonePane.Start,
+                    if (managingChatConnectors) WorkspacePane.ContextualHub
+                    else WorkspacePane.Start,
                     ::closeHubConnectorDetail,
                 )
             phoneHubBack == HubDetailKind.Workflow &&
                 !managingChatConnectors &&
                 !workflowGuardActive ->
-                WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::closeHubWorkflowDetail)
+                WorkspacePredictiveBackSpec(WorkspacePane.Start, ::closeHubWorkflowDetail)
             phonePage &&
                 searchActive &&
                 managingChatConnectors &&
                 selectedHubDetail == null &&
                 !workflowGuardActive ->
-                WorkspacePredictiveBackSpec(WorkspacePhonePane.Detail, ::closeSearch)
-            phoneDetailReturnsToStart ->
-                WorkspacePredictiveBackSpec(WorkspacePhonePane.Start, ::back)
+                WorkspacePredictiveBackSpec(WorkspacePane.Detail, ::closeSearch)
+            phoneDetailReturnsToStart -> WorkspacePredictiveBackSpec(WorkspacePane.Start, ::back)
             else -> null
         }
     val outerPredictiveBack =
         when (screen) {
             is WorkspaceScreen.DirectConnector -> {
+                val permissionsOwnBack =
+                    if (screen.openPermissions) {
+                        directPermissionTime != null &&
+                            (connectorState.permissionSave == ConnectorPermissionSave.Saving ||
+                                connectorState.permissionSavePlan(directPermissionTime) != null)
+                    } else connectorPermissionsOpen
                 val parent =
                     if (workflowConnectorVisit != null && opensWorkflowDirectly(workflowRoute))
                         WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
                     else WorkspaceScreen.Workspace(workspaceDepth)
-                WorkspacePredictiveBackSpec(
-                    parent.key,
-                    onBack = {
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        connectors?.select(null)
-                        leaveDirectConnector()
-                    },
-                )
+                if (permissionsOwnBack) null
+                else
+                    WorkspacePredictiveBackSpec(
+                        parent.key,
+                        onBack = {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            connectors?.select(null)
+                            leaveDirectConnector()
+                        },
+                    )
             }
             is WorkspaceScreen.DirectWorkflow ->
                 if (!workflowGuardActive) {
@@ -3391,9 +3409,10 @@ internal fun OkouApp(
     BackHandler(
         !directTool &&
             outerPredictiveBack == null &&
-            phonePredictiveBack == null &&
+            panePredictiveBack == null &&
             detailPredictiveBack == null &&
             !searchPredictiveBackEnabled &&
+            !connectorPermissionsOpen &&
             !hubWorkflowHandlesBack &&
             (codeVisit != null ||
                 settings != null ||
@@ -3464,8 +3483,9 @@ internal fun OkouApp(
                         newChat != null &&
                         detailConversationId == null &&
                         detailPage == mainDetailPage,
+                showingFullCode = codeVisit != null,
                 animateNavigation = animateNavigation,
-                predictiveBack = phonePredictiveBack,
+                predictiveBack = panePredictiveBack,
                 startPreview = phoneStartPreview,
                 list = { listModifier ->
                     val transition =
@@ -3954,6 +3974,7 @@ internal fun OkouApp(
                         detailViewport,
                         animate =
                             animateNavigation &&
+                                !expandedCode &&
                                 !conversationMissing &&
                                 !lostInMemoryArtifactPreview,
                         captureBackPreview =
@@ -4079,6 +4100,7 @@ internal fun OkouApp(
                                         onBack = ::closeHubConnectorDetail,
                                         pendingPermissionExit = pendingPermissionExit,
                                         dismissPermissionExit = { pendingPermissionExit = null },
+                                        viewport = detailViewport,
                                     )
                                 }
                                 HubDetailKind.Artifact -> {

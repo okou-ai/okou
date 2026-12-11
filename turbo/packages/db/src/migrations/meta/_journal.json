@@ -4621,6 +4621,13 @@
       "when": 1796952332544,
       "tag": "1738_drop_runtime_agent_runs_fks",
       "breakpoints": true
+    },
+    {
+      "idx": 1739,
+      "version": "7",
+      "when": 1796953619719,
+      "tag": "1739_drop_retired_billing_attribution_and_ledger_columns",
+      "breakpoints": true
     }
   ]
 }

@@ -22,8 +22,6 @@ import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
 import * as mailNotificationSchema from "./schema/mail-notification";
-import * as billingRunAttributionSchema from "./runtime/billing-run-attribution";
-import { billingAttributionBackfill } from "./schema/billing-run-attribution";
 import * as activeAgentRunSchema from "./schema/active-agent-run";
 import * as proactiveScheduleSchema from "./schema/proactive-schedule";
 import * as agentSuggestionSchema from "./schema/feed-item";
@@ -267,8 +265,6 @@ export const schema = {
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
   ...connectorOauthStateSchema,
   ...mcpElicitationSchema,
-  ...billingRunAttributionSchema,
-  billingAttributionBackfill,
   ...dataRouterRequestSchema,
   ...usageEventSchema,
   ...xResourceUsageSchema,

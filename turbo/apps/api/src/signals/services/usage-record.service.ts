@@ -71,7 +71,7 @@ function tokenExpr(usage: FinalizedUsageRelation) {
 
 /**
  * Grouping identity for a usage row, resolved directly from `thread_id` on the
- * finalized usage ledger without requiring `agent_runs` or `billing_run_attribution`.
+ * finalized usage ledger without requiring `agent_runs`.
  * The live `chat_threads` row decides whether the bill still groups by that
  * thread, so deleted threads and pre-Release-1 unbackfilled hourly rollups
  * (with `thread_id IS NULL`) naturally collapse into the `Unavailable thread` row.
