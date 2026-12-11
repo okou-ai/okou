@@ -123,7 +123,7 @@ function ForYouUnreadIndicator({ unread }: { readonly unread: boolean }) {
     <span className="flex size-4 shrink-0 items-center justify-center">
       {unread && (
         <>
-          <ChatThreadStateIndicator state="unread" rowIndex={0} />
+          <ChatThreadStateIndicator state="unread" />
           <ChatThreadStateText state="unread" />
         </>
       )}

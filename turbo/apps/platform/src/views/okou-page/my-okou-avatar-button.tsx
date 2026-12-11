@@ -9,10 +9,8 @@ import { detach, Reason } from "../../signals/utils.ts";
 export function MyOkouAvatarButton({
   size,
   className,
-  animated = true,
 }: {
   size: number;
-  animated?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -34,7 +32,6 @@ export function MyOkouAvatarButton({
     >
       <OkouMessageAvatar
         size={size}
-        animated={animated}
         className={cn(
           "transition-opacity group-hover/avatar:opacity-80",
           className,

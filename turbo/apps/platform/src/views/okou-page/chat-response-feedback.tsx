@@ -57,6 +57,7 @@ function FeedbackThanks() {
       <OkouAvatar
         size={28}
         mood="happy"
+        motion="animated"
         background={false}
         className="origin-bottom motion-safe:animate-response-feedback-thanks"
       />

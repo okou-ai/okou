@@ -1,13 +1,11 @@
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   okouMessageAvatarStill,
-  okouMessageAvatarAnimatedAvif,
-  okouMessageAvatarAnimated,
   platformOkouWordmarkLightImg,
 } from "../../../lib/static-assets.ts";
 import {
@@ -121,7 +119,7 @@ test("shared-thread-presentation-005 keeps literal prompt emphasis beside a safe
 });
 
 test.each([false, true])(
-  "only the newest shared reply offers motion (name line: %s)",
+  "every shared reply shows Okou's still portrait (name line: %s)",
   async (nameLine) => {
     context.mocks.api(sharedThreadsContract.get, ({ respond }) => {
       return respond(
@@ -160,23 +158,10 @@ test.each([false, true])(
     const latest = (await screen.findByText("Latest reply")).closest(
       '[data-role="assistant"]',
     );
-    await waitFor(() => {
-      const sources = latest?.querySelectorAll(
-        'source[media="(prefers-reduced-motion: no-preference)"]',
-      );
-      expect(sources).toHaveLength(2);
-      expect(sources?.[0]).toHaveAttribute("type", "image/avif");
-      expect(sources?.[0]).toHaveAttribute(
-        "srcset",
-        okouMessageAvatarAnimatedAvif,
-      );
-      expect(sources?.[1]).toHaveAttribute("srcset", okouMessageAvatarAnimated);
-    });
     expect(first?.querySelector("img")).toHaveAttribute(
       "src",
       okouMessageAvatarStill,
     );
-    expect(first?.querySelector("picture")).toBeNull();
     expect(latest?.querySelector("img")).toHaveAttribute(
       "src",
       okouMessageAvatarStill,

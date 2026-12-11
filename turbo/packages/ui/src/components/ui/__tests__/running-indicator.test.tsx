@@ -75,7 +75,7 @@ describe("RunningIndicator", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps the center and ripple layers concentric", () => {
+  it("keeps the dot and ripple layers concentric", () => {
     render(<RunningIndicator data-testid="running-indicator" />);
 
     const indicator = screen.getByTestId("running-indicator");
@@ -90,9 +90,7 @@ describe("RunningIndicator", () => {
       );
     }
 
-    const centerKeyframes = getCssBlock("@keyframes running-indicator-center");
     const rippleKeyframes = getCssBlock("@keyframes running-indicator-ripple");
-    expect(centerKeyframes).not.toMatch(/transform:(?![^;]*translate\()/);
     expect(rippleKeyframes).not.toMatch(/transform:(?![^;]*translate\()/);
   });
 
@@ -111,21 +109,22 @@ describe("RunningIndicator", () => {
     }
   });
 
-  it("keeps a distinct resting state before animations start", () => {
+  it("rests the dot and starts the ripple from its first frame", () => {
     render(<RunningIndicator data-testid="running-indicator" />);
 
-    const [center, ripple] = screen.getByTestId("running-indicator").children;
-    expect(center).toHaveClass(
-      "[transform:translate(-50%,-50%)_scale(0.64)]",
-      "opacity-[0.34]",
+    const [dot, ripple] = screen.getByTestId("running-indicator").children;
+    expect(dot).toHaveClass(
+      "[transform:translate(-50%,-50%)_scale(0.76)]",
+      "opacity-[0.43]",
     );
     expect(ripple).toHaveClass(
       "[transform:translate(-50%,-50%)_scale(0.8)]",
       "opacity-0",
+      "animate-running-indicator-ripple",
     );
   });
 
-  it("keeps both layers of separately mounted indicators on one timeline", () => {
+  it("keeps separately mounted indicators on one timeline", () => {
     const onAnimationStart = vi.fn();
     render(
       <RunningIndicator
@@ -135,102 +134,32 @@ describe("RunningIndicator", () => {
     );
     const first = screen.getByTestId("first-running");
     const outerAnimation = mockAnimation(first, 125);
-    for (const layer of first.children) {
-      const animation = mockAnimation(layer, 125);
-      fireEvent.animationStart(layer);
-      expect(animation.startTime).toBe(0);
-    }
-    expect(onAnimationStart).toHaveBeenCalledTimes(2);
+    const firstRipple = first.children[1]!;
+    const firstAnimation = mockAnimation(firstRipple, 125);
+    fireEvent.animationStart(firstRipple);
+    expect(firstAnimation.startTime).toBe(0);
+    expect(onAnimationStart).toHaveBeenCalledTimes(1);
     expect(outerAnimation.startTime).toBe(125);
 
     render(<RunningIndicator data-testid="second-running" />);
-    for (const layer of screen.getByTestId("second-running").children) {
-      const animation = mockAnimation(layer, 725);
-      fireEvent.animationStart(layer);
-      expect(animation.startTime).toBe(0);
-    }
+    const secondRipple = screen.getByTestId("second-running").children[1]!;
+    const secondAnimation = mockAnimation(secondRipple, 725);
+    fireEvent.animationStart(secondRipple);
+    expect(secondAnimation.startTime).toBe(0);
   });
 
-  it.each([0, 1 / 12])(
-    "realigns recreated animations without remounting at offset %s",
-    (phaseOffset) => {
-      render(
-        <RunningIndicator
-          data-testid="running-indicator"
-          phaseOffset={phaseOffset}
-        />,
-      );
-      const indicator = screen.getByTestId("running-indicator");
+  it("realigns a recreated animation without remounting", () => {
+    render(<RunningIndicator data-testid="running-indicator" />);
+    const ripple = screen.getByTestId("running-indicator").children[1]!;
 
-      for (const layer of indicator.children) {
-        const initialAnimation = mockAnimation(layer, 125);
-        fireEvent.animationStart(layer);
-        expect(initialAnimation.startTime).toBe(0);
+    const initialAnimation = mockAnimation(ripple, 125);
+    fireEvent.animationStart(ripple);
+    expect(initialAnimation.startTime).toBe(0);
 
-        // Hiding and showing an ancestor creates a new CSS animation on the
-        // same element, rather than mounting a new RunningIndicator.
-        const restartedAnimation = mockAnimation(layer, 975);
-        fireEvent.animationStart(layer);
-        expect(restartedAnimation.startTime).toBe(0);
-      }
-    },
-  );
-
-  it.each([
-    { offset: 0, delay: 0 },
-    { offset: 1 / 12, delay: -11 / 12 },
-    { offset: 13 / 12, delay: -11 / 12 },
-    { offset: 6406 / 12, delay: -1 / 6 },
-  ])("enters the wave immediately for offset $offset", ({ offset, delay }) => {
-    render(
-      <RunningIndicator data-testid="running-indicator" phaseOffset={offset} />,
-    );
-    const indicator = screen.getByTestId("running-indicator");
-    const phase = Number(
-      indicator.style.getPropertyValue("--running-indicator-phase"),
-    );
-    expect(phase).toBeCloseTo(delay);
-    expect(phase).toBeGreaterThan(-1);
-    expect(phase).toBeLessThanOrEqual(0);
-    expect(indicator).not.toHaveAttribute("phaseOffset");
-  });
-
-  it("follows a new row position without remounting or losing caller styles", () => {
-    const { rerender } = render(
-      <RunningIndicator
-        data-testid="running-indicator"
-        phaseOffset={1 / 12}
-        className="ml-1"
-        style={{ opacity: 0.5 }}
-      />,
-    );
-    const indicator = screen.getByTestId("running-indicator");
-    const animations = Array.from(indicator.children, (layer) => {
-      const animation = mockAnimation(layer, 975);
-      fireEvent.animationStart(layer);
-      return animation;
-    });
-    rerender(
-      <RunningIndicator
-        data-testid="running-indicator"
-        phaseOffset={3 / 12}
-        className="ml-1"
-        style={{ opacity: 0.5 }}
-      />,
-    );
-    expect(screen.getByTestId("running-indicator")).toBe(indicator);
-    expect(
-      Number(indicator.style.getPropertyValue("--running-indicator-phase")),
-    ).toBe(-0.75);
-    expect(indicator.style.opacity).toBe("0.5");
-    expect(indicator).toHaveClass("ml-1");
-    for (const animation of animations) {
-      expect(animation.startTime).toBe(0);
-    }
-    rerender(<RunningIndicator data-testid="running-indicator" />);
-    expect(screen.getByTestId("running-indicator")).toBe(indicator);
-    expect(
-      Number(indicator.style.getPropertyValue("--running-indicator-phase")),
-    ).toBe(0);
+    // Hiding and showing an ancestor creates a new CSS animation on the same
+    // element, rather than mounting a new RunningIndicator.
+    const restartedAnimation = mockAnimation(ripple, 975);
+    fireEvent.animationStart(ripple);
+    expect(restartedAnimation.startTime).toBe(0);
   });
 });

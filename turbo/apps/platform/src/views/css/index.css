@@ -209,6 +209,9 @@
      reach them through `animate-*` rather than an `animation` shorthand; their
      keyframes stay below in this stylesheet. */
   --animate-thinking-in: okou-thinking-in 0.3s ease-out;
+  /* The thinking mark's breath. Only the image's transform moves, so the
+     compositor scales the mark it rasterized once. */
+  --animate-thinking-mark: okou-thinking-mark 2.8s ease-in-out infinite;
   --animate-chat-skeleton-reveal: okou-chat-skeleton-reveal 0s 100ms forwards;
 
   /* Shimmer sweep for the thinking label, on the same contract. */
@@ -756,6 +759,16 @@ body {
     opacity: 1;
     filter: blur(0);
     transform: translateY(0);
+  }
+}
+
+@keyframes okou-thinking-mark {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
   }
 }
 

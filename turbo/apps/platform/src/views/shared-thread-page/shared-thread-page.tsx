@@ -142,16 +142,13 @@ function useAnimatedOkouAvatar(): boolean {
 
 function SharedAssistantAvatar({
   assistantName,
-  animated,
 }: {
   readonly assistantName: string;
-  readonly animated: boolean;
 }) {
   // The shared avatar brings its own frame, so it replaces the image frame
   // rather than sitting inside it.
   return useAnimatedOkouAvatar() ? (
     <OkouMessageAvatar
-      animated={animated}
       size={36}
       alt={assistantName}
       data-shared-assistant-avatar=""
@@ -173,10 +170,8 @@ function SharedAssistantAvatar({
 
 function SharedAssistantNameLine({
   assistantName,
-  animated,
 }: {
   readonly assistantName: string;
-  readonly animated: boolean;
 }) {
   const animatedAvatar = useAnimatedOkouAvatar();
   return (
@@ -185,7 +180,7 @@ function SharedAssistantNameLine({
       className={CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS}
     >
       {animatedAvatar ? (
-        <OkouMessageAvatar animated={animated} size={28} />
+        <OkouMessageAvatar size={28} />
       ) : (
         <span className={CHAT_THREAD_ASSISTANT_NAME_LINE_AVATAR_FRAME_CLASS}>
           <AvatarFromUrl
@@ -302,12 +297,10 @@ function SharedUserGroup({ group }: { readonly group: SharedMessageGroup }) {
 
 function SharedAssistantGroup({
   assistantName,
-  animated,
   group,
   richContent,
 }: {
   readonly assistantName: string;
-  readonly animated: boolean;
   readonly group: SharedMessageGroup;
   readonly richContent?: SharedThreadRichContentSignals;
 }) {
@@ -332,15 +325,9 @@ function SharedAssistantGroup({
         }
       >
         {nameLine ? (
-          <SharedAssistantNameLine
-            assistantName={assistantName}
-            animated={animated}
-          />
+          <SharedAssistantNameLine assistantName={assistantName} />
         ) : (
-          <SharedAssistantAvatar
-            assistantName={assistantName}
-            animated={animated}
-          />
+          <SharedAssistantAvatar assistantName={assistantName} />
         )}
         <div
           className={cn(
@@ -568,11 +555,6 @@ function SharedThreadTranscript({
   readonly groups: readonly SharedMessageGroup[];
   readonly richContent?: SharedThreadRichContentSignals;
 }) {
-  const latestAssistant = groups
-    .filter((group) => {
-      return group.role === "assistant";
-    })
-    .at(-1);
   return (
     <div className="relative min-h-0 flex-1 isolate">
       <div
@@ -596,7 +578,6 @@ function SharedThreadTranscript({
                   key={group.key}
                   assistantName={assistantName}
                   group={group}
-                  animated={group === latestAssistant}
                   richContent={richContent}
                 />
               );

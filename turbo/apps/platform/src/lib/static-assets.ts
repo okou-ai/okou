@@ -51,15 +51,9 @@ export const platformPreviewMessagePdfFontUrls = Object.freeze({
 
 // The still is the idle portrait at t = 0, where the head is upright. The idle
 // hero frame (t = 1.2 s) tilts the head, which reads as a crooked Okou on
-// every finished reply.
+// every reply.
 export const okouMessageAvatarStill = platformStaticAssetUrl(
   "views/okou-page/assets/okou-avatar/still-03b2c9a3000b.webp",
-);
-export const okouMessageAvatarAnimatedAvif = platformStaticAssetUrl(
-  "views/okou-page/assets/okou-avatar/idle-2025fdf1ed37.avif",
-);
-export const okouMessageAvatarAnimated = platformStaticAssetUrl(
-  "views/okou-page/assets/okou-avatar/idle-e3e2058fcf50.webp",
 );
 
 export const platformOkouWordmarkDarkImg =

@@ -259,8 +259,6 @@
      individual `translate`/`scale` properties, which would compose on top of
      the animation instead of being replaced by it. */
   --duration-running-indicator: 2400ms;
-  --animate-running-indicator-center: running-indicator-center
-    var(--duration-running-indicator) cubic-bezier(0.33, 0, 0.66, 1) infinite;
   --animate-running-indicator-ripple: running-indicator-ripple
     var(--duration-running-indicator) ease-out infinite;
 
@@ -1033,18 +1031,6 @@
   }
   50% {
     opacity: 0.7;
-  }
-}
-
-@keyframes running-indicator-center {
-  0%,
-  100% {
-    transform: translate(-50%, -50%) scale(0.64);
-    opacity: 0.34;
-  }
-  52% {
-    transform: translate(-50%, -50%) scale(0.88);
-    opacity: 0.52;
   }
 }
 

@@ -171,13 +171,11 @@ function ProjectMenu({
   project,
   touch,
   indicator,
-  rowIndex,
   expanded,
 }: {
   project: Project;
   touch: boolean;
   indicator: ProjectIndicatorState | null;
-  rowIndex: number;
   expanded: boolean;
 }) {
   const { t } = useTranslation();
@@ -221,7 +219,7 @@ function ProjectMenu({
               data-testid="project-state-indicator"
               className="flex items-center justify-center md:group-hover/project:hidden group-focus-visible/project-menu:hidden md:group-data-[popup-open]/project-menu:hidden"
             >
-              <ChatThreadStateIndicator state={indicator} rowIndex={rowIndex} />
+              <ChatThreadStateIndicator state={indicator} />
             </span>
             <Ellipsis className="hidden md:group-hover/project:block group-focus-visible/project-menu:block md:group-data-[popup-open]/project-menu:block" />
           </>
@@ -295,12 +293,10 @@ function ProjectActions({
   touch,
   layout,
   indicator,
-  rowIndex,
   expanded,
   active,
 }: ProjectRowProps & {
   indicator: ProjectIndicatorState | null;
-  rowIndex: number;
   expanded: boolean;
   active: boolean;
 }) {
@@ -354,7 +350,6 @@ function ProjectActions({
         project={project}
         touch={touch}
         indicator={indicator}
-        rowIndex={rowIndex}
         expanded={expanded}
       />
     </div>
@@ -442,13 +437,11 @@ function ProjectTrigger({
 /** A Project's row folds its chats and links to its home. */
 export function ProjectRow({
   row,
-  rowIndex,
   touch,
   layout,
 }: {
   readonly row: ProjectChatThreadListRow;
   /** The row's position in the whole chat list. */
-  readonly rowIndex: number;
   readonly touch: boolean;
   readonly layout: ProjectRowLayout;
 }) {
@@ -479,7 +472,6 @@ export function ProjectRow({
         touch={touch}
         layout={layout}
         indicator={indicator}
-        rowIndex={rowIndex}
         expanded={expanded}
         active={active}
       />

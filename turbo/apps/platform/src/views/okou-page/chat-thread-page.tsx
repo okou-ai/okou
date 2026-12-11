@@ -3058,7 +3058,6 @@ function ChatThreadRow({
     statusTailEvents,
     stackFirstOnPrevious,
     holdsStatusRow,
-    animateAvatar,
     dateDividers,
     modelChanges,
   } = useGet(row.model$);
@@ -3089,7 +3088,6 @@ function ChatThreadRow({
       {assistantDate ? <ChatThreadDateDivider divider={assistantDate} /> : null}
       <SelectablePagedGroupRow
         group={group}
-        animateAvatar={animateAvatar}
         thread={thread}
         modelChanges={modelChanges}
         stackFirstOnPrevious={stackFirstOnPrevious}
@@ -4071,7 +4069,7 @@ function ThinkingLoader() {
         alt=""
         // The 48px asset has a 4px inset. A 17px canvas makes its visible
         // mark match the perceived size of the 16px line icons.
-        className="size-[17px] max-w-none shrink-0"
+        className="size-[17px] max-w-none shrink-0 motion-safe:animate-thinking-mark"
       />
     </span>
   );
@@ -5940,7 +5938,6 @@ function PagedGroupRow({
   group,
   thread,
   modelChanges,
-  animateAvatar,
   stackFirstOnPrevious = false,
   dateDividers,
   runWorkSection,
@@ -5950,7 +5947,6 @@ function PagedGroupRow({
   group: ChatEventGroup;
   thread: ChatPanelSignals;
   modelChanges: ReadonlyMap<string, RunModelChange>;
-  animateAvatar: boolean;
   stackFirstOnPrevious?: boolean;
   dateDividers: ReadonlyMap<string, ChatDateDivider>;
   runWorkSection?: RunWorkSectionControl;
@@ -5970,7 +5966,6 @@ function PagedGroupRow({
   }
   return (
     <PagedAssistantGroup
-      animateAvatar={animateAvatar}
       group={group}
       thread={thread}
       modelChanges={modelChanges}
@@ -6005,7 +6000,6 @@ function SelectablePagedGroupRow({
   group,
   thread,
   modelChanges,
-  animateAvatar,
   stackFirstOnPrevious,
   dateDividers,
   runWorkSection,
@@ -6032,7 +6026,6 @@ function SelectablePagedGroupRow({
   );
   const content = (
     <PagedGroupRow
-      animateAvatar={animateAvatar}
       group={displayGroup}
       thread={thread}
       modelChanges={modelChanges}
@@ -7707,7 +7700,6 @@ type RunWorkSectionControl = Omit<RunWorkSection, "key"> & {
 };
 
 type PagedAssistantGroupProps = {
-  readonly animateAvatar: boolean;
   readonly group: ChatEventGroup;
   readonly thread: ChatPanelSignals;
   readonly modelChanges: ReadonlyMap<string, RunModelChange>;
@@ -7982,7 +7974,6 @@ function PagedAssistantGroup({
   group,
   thread,
   modelChanges,
-  animateAvatar,
   runWorkSection,
   statusRow,
   statusTailEvents,
@@ -8041,11 +8032,7 @@ function PagedAssistantGroup({
         {nameLine ? (
           <AssistantNameLine />
         ) : (
-          <MyOkouAvatarButton
-            size={36}
-            animated={animateAvatar}
-            className="size-7 @[900px]:size-9"
-          />
+          <MyOkouAvatarButton size={36} className="size-7 @[900px]:size-9" />
         )}
         <div
           className={cn(

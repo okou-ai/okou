@@ -44,8 +44,10 @@ export const emptyUsageImg = pageAssetUrl(
 export const emptySearchImg = pageAssetUrl(
   "assets/empty-search-scene-8550feac8ee3.webp",
 );
+// A still SVG: the thinking row animates the image's transform instead, so
+// the mark is rasterized once rather than on every frame.
 export const thinkingBrandMotionImg = pageAssetUrl(
-  "assets/okou-thinking-mark-textured-dd139799c2a2.svg",
+  "assets/okou-thinking-mark-textured-still-b3f5e71a0cec.svg",
 );
 export const computerUseIllustrationImg = pageAssetUrl(
   "assets/computer-use-illustration-eecea534a3ac.png?v=568fa471",

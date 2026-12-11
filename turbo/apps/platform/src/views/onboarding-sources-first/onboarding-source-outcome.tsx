@@ -199,7 +199,7 @@ export function OnboardingSourceOutcome({
   );
 }
 
-/** Okou at the head of the outcome card: the animated avatar once it is on. */
+/** Okou at the head of the outcome card: the design-system avatar once it is on. */
 function OnboardingOkouAvatar() {
   const animatedAvatar =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.OkouAnimatedAvatar] ===

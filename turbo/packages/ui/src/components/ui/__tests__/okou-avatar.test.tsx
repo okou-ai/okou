@@ -42,7 +42,9 @@ describe("OkouAvatar", () => {
   });
 
   it("serves animated AVIF with WebP fallback for motion-safe viewers and still WebP fallback", () => {
-    const { container } = render(<OkouAvatar size={56} mood="idle" />);
+    const { container } = render(
+      <OkouAvatar size={56} mood="idle" motion="animated" />,
+    );
 
     const sources = container.querySelectorAll(
       'picture > source[media="(prefers-reduced-motion: no-preference)"]',
@@ -67,7 +69,12 @@ describe("OkouAvatar", () => {
 
   it("serves animated transparent happy AVIF with WebP fallback when animated without background", () => {
     const { container } = render(
-      <OkouAvatar size={28} mood="happy" background={false} />,
+      <OkouAvatar
+        size={28}
+        mood="happy"
+        motion="animated"
+        background={false}
+      />,
     );
 
     const sources = container.querySelectorAll(

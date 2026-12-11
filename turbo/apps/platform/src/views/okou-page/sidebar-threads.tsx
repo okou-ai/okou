@@ -350,7 +350,6 @@ function ChatThreadRenameMenuItem({
 
 type ChatThreadMenuProps = {
   signals: SidebarChatThreadItemSignals;
-  rowIndex: number;
   touch?: boolean;
 };
 
@@ -391,10 +390,9 @@ function ChatThreadMenuButton({
 
 function ChatThreadMenuGlyph({
   signals,
-  rowIndex,
   className,
   ...props
-}: ComponentProps<"span"> & Pick<ChatThreadMenuProps, "signals" | "rowIndex">) {
+}: ComponentProps<"span"> & Pick<ChatThreadMenuProps, "signals">) {
   const isPinned = useGet(signals.pinned$);
   const indicatorState = useLastResolved(signals.indicatorState$) ?? null;
 
@@ -418,10 +416,7 @@ function ChatThreadMenuGlyph({
             className="flex items-center justify-center md:group-hover:hidden group-focus-visible/thread-menu:hidden md:group-data-[popup-open]/thread-menu:hidden"
           >
             {showStateIndicator ? (
-              <ChatThreadStateIndicator
-                state={indicatorState}
-                rowIndex={rowIndex}
-              />
+              <ChatThreadStateIndicator state={indicatorState} />
             ) : (
               <Pin size={17} className="opacity-70" />
             )}
@@ -440,7 +435,6 @@ function ChatThreadMenuGlyph({
 
 function ChatThreadMenuTrigger({
   signals,
-  rowIndex,
   touch = false,
 }: ChatThreadMenuProps) {
   const { t } = useTranslation();
@@ -450,9 +444,7 @@ function ChatThreadMenuTrigger({
       render={<ChatThreadMenuButton signals={signals} touch={touch} />}
     >
       <Tooltip>
-        <TooltipTrigger
-          render={<ChatThreadMenuGlyph signals={signals} rowIndex={rowIndex} />}
-        />
+        <TooltipTrigger render={<ChatThreadMenuGlyph signals={signals} />} />
         <TooltipContent side="bottom">
           <p className="text-xs">
             {t(($) => {
@@ -520,11 +512,7 @@ function ChatThreadMenuItems({
   );
 }
 
-function ChatThreadMenu({
-  signals,
-  rowIndex,
-  touch = false,
-}: ChatThreadMenuProps) {
+function ChatThreadMenu({ signals, touch = false }: ChatThreadMenuProps) {
   const projectDialog = useGet(projectDialog$);
 
   const menuOpenChanged = useSet(projectThreadMenuOpenChanged$);
@@ -535,11 +523,7 @@ function ChatThreadMenu({
           menuOpenChanged(signals.threadId, open, details.trigger);
         }}
       >
-        <ChatThreadMenuTrigger
-          signals={signals}
-          rowIndex={rowIndex}
-          touch={touch}
-        />
+        <ChatThreadMenuTrigger signals={signals} touch={touch} />
         <DropdownMenuContent
           align="end"
           className={chatThreadMenuContentClassName(touch)}
@@ -773,12 +757,10 @@ function ChatThreadItemRenameForm({
 export function ChatThreadItem({
   signals,
   shortcutNumber,
-  rowIndex,
   touch = false,
 }: {
   signals: SidebarChatThreadItemSignals;
   shortcutNumber: number | undefined;
-  rowIndex: number;
   touch?: boolean;
 }) {
   return (
@@ -798,7 +780,7 @@ export function ChatThreadItem({
           touch ? "h-14 w-12" : "h-8 w-8",
         )}
       >
-        <ChatThreadMenu signals={signals} rowIndex={rowIndex} touch={touch} />
+        <ChatThreadMenu signals={signals} touch={touch} />
       </div>
     </div>
   );
@@ -1726,21 +1708,17 @@ export function ChatThreadsSection({
 
 function ChatThreadListRowContent({
   row,
-  index,
   touch,
   layout,
   shortcuts,
 }: {
   row: SidebarChatThreadRow;
-  index: number;
   touch: boolean;
   layout: ProjectRowLayout;
   shortcuts: boolean;
 }) {
   if (row.kind === "project") {
-    return (
-      <ProjectRow row={row} rowIndex={index} touch={touch} layout={layout} />
-    );
+    return <ProjectRow row={row} touch={touch} layout={layout} />;
   }
   if (row.kind !== "thread") {
     return <ProjectStatusRow row={row} layout={layout} />;
@@ -1748,7 +1726,6 @@ function ChatThreadListRowContent({
   return (
     <ChatThreadItem
       signals={row.signals}
-      rowIndex={index}
       // Number shortcuts address the chats outside Projects.
       shortcutNumber={
         shortcuts && row.listIndex !== null && row.listIndex < 9
@@ -1877,7 +1854,6 @@ function ChatThreadListRowGroup({
       >
         <ChatThreadListRowContent
           row={row}
-          index={index}
           touch={touch}
           layout={layout}
           shortcuts={shortcuts}

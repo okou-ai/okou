@@ -42,8 +42,10 @@ interface OkouAvatarProps extends Omit<
   /** Avatar mood. Defaults to `idle`. */
   mood?: OkouAvatarMood;
   /**
-   * `animated` serves the animated AVIF (with animated WebP fallback) when
-   * reduced motion is not requested; `static` serves the still WebP frame.
+   * `static` (the default) serves the still WebP frame. `animated` serves the
+   * animated AVIF (with animated WebP fallback) when reduced motion is not
+   * requested; the browser decodes and repaints it every frame, so keep it to
+   * short-lived moments rather than an avatar that stays on screen.
    */
   motion?: "animated" | "static";
   /** Show the brand texture behind the figure. Defaults to true. */
@@ -55,7 +57,7 @@ interface OkouAvatarProps extends Omit<
 function OkouAvatar({
   size,
   mood = "idle",
-  motion = "animated",
+  motion = "static",
   background = true,
   label,
   className,

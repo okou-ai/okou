@@ -67,25 +67,17 @@ export function useChatThreadsTitleLabels() {
   };
 }
 
-// One spatial cycle spans 12 rows: 200ms per row at the existing 2.4s cadence.
-const RUNNING_INDICATOR_WAVE_ROWS = 12;
-
 /**
  * The state glyph a chat list row rests on. A folded Project draws the same
- * glyph for the chats it hides, so `rowIndex` is the row's position in the
- * whole list: running rows of either kind then breathe as one wave.
+ * glyph for the chats it hides.
  */
 export function ChatThreadStateIndicator({
   state,
-  rowIndex,
 }: {
   readonly state: SidebarChatThreadIndicatorState;
-  readonly rowIndex: number;
 }) {
   if (state === "running") {
-    return (
-      <RunningIndicator phaseOffset={rowIndex / RUNNING_INDICATOR_WAVE_ROWS} />
-    );
+    return <RunningIndicator />;
   }
   if (state === "muted") {
     return <BellOff size={16} className="opacity-35" />;
@@ -134,7 +126,7 @@ export function ChatThreadStateText({
 }
 
 /**
- * Whether the default artwork gives way to the animated design-system avatar.
+ * Whether the default artwork gives way to the design-system avatar.
  *
  * The avatar slot uses the brand artwork for the default drawing.
  */
@@ -153,19 +145,16 @@ function OkouAvatarInSlot({
   alt,
   className,
   size,
-  motion,
   "data-testid": testId,
 }: {
   alt: string;
   className: string;
   size?: number;
-  motion?: "animated" | "static";
   "data-testid"?: string;
 }) {
   return (
     <OkouAvatar
       size={size}
-      motion={motion}
       label={alt === "" ? undefined : alt}
       className={cn(className, "rounded-none")}
       data-testid={testId}

@@ -20,8 +20,9 @@ export function ShimmerText({
         // repaint inside the label. The `-webkit-` clip stays beside
         // `bg-clip-text` because Tailwind emits only the unprefixed property.
         // Chromium treats the two as aliases, so dropping the prefixed one is
-        // a browser-support decision rather than a styling change.
-        "h-auto min-w-0 flex-1 animate-shimmer truncate bg-shimmer-text bg-clip-text [background-size:200%_100%] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] [contain:paint]",
+        // a browser-support decision rather than a styling change. With
+        // reduced motion the label is plain muted text: no band, no repaint.
+        "h-auto min-w-0 flex-1 truncate text-muted-foreground/80 [contain:paint] motion-safe:animate-shimmer motion-safe:bg-shimmer-text motion-safe:bg-clip-text motion-safe:[background-size:200%_100%] motion-safe:[-webkit-background-clip:text] motion-safe:[-webkit-text-fill-color:transparent]",
         className,
       )}
       aria-label={ariaLabel}
