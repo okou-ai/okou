@@ -3,9 +3,15 @@ import { desktopShellAuthorizationContract as contract } from "@okouai/api-contr
 import { authRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 
-// Shell no longer needs its own approval: Remote Device access, or the
-// computer selected for the chat, covers it. These routes stay only because
-// installed iOS apps still call them.
+// Shell has no approval of its own: Remote Device access covers it. These
+// routes answer as Remote Device mode always has, for older clients that
+// still request or show Shell approvals.
+// N2: remove, with the contract. Gates (docs/fallback.md section 7):
+// - old app -> API: installed iOS builds read and act on Shell cards; an iOS
+//   build without them is live and the client-version floor excludes older
+//   builds.
+// - old runner/sandbox: CLIs from before the legacy pipe commands were
+//   removed call `create`; those instances have drained.
 const unavailable$ = computed(() => {
   return {
     status: 404 as const,
