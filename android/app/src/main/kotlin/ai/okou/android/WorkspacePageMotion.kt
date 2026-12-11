@@ -441,8 +441,12 @@ internal fun <T : Any> rememberWorkspacePageFrame(
         LaunchedEffect(segment, targetKey) {
             val end = if (targetKey == pageKey(segment.to)) 1f else 0f
             val remaining = abs(end - segment.progress.value)
-            val duration = segment.motion.durationMillis
             val commit = segment.predictiveCommit
+            // The shorter image transition applies to ordinary opens and closes.
+            val duration =
+                if (commit != null && segment.motion == WorkspacePageMotion.ImageViewer)
+                    OkouMotion.Medium1
+                else segment.motion.durationMillis
             segment.progress.animateTo(
                 end,
                 tween(
