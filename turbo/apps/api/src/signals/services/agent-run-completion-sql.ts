@@ -19,10 +19,7 @@ import {
   uuid,
   type infer as zInfer,
 } from "zod";
-import {
-  pgTextDecoder,
-  zodDriverValueDecoder,
-} from "../../lib/db-structured-result";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
   copyWorkflowTaskFact,
   workflowRewardCompletedEventInsert,
@@ -46,10 +43,7 @@ const completionRunColumns = Object.freeze({
   orgId: activeAgentRuns.orgId,
   userId: activeAgentRuns.userId,
   chatThreadId: activeAgentRuns.chatThreadId,
-  // Matches the initial completion read for rows admitted before the mirror.
-  status: sql`COALESCE(${activeAgentRuns.status}, 'pending')`
-    .mapWith(pgTextDecoder)
-    .as("status"),
+  status: activeAgentRuns.status,
   cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
   triggerSource: activeAgentRuns.triggerSource,
   launchSnapshot: activeAgentRuns.launchSnapshot,

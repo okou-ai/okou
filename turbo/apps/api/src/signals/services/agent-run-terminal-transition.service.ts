@@ -83,6 +83,10 @@ function cancellationResult(
   runnerCancellationChanged: boolean,
   alreadyCancelled: boolean,
 ): CancelRunResult {
+  // Launch always writes the prompt with the active row.
+  if (run.prompt === null) {
+    throw new Error(`Active Run ${run.runId} has no launch prompt`);
+  }
   return {
     apiStartTime,
     runId: run.runId,
@@ -101,7 +105,7 @@ function cancellationResult(
       triggerSource: run.triggerSource,
       orgId: run.orgId,
       userId: run.userId,
-      prompt: run.prompt ?? "",
+      prompt: run.prompt,
       status: "cancelled",
       failureReason: null,
       modelProvider: run.modelProvider,

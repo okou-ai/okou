@@ -6,7 +6,7 @@ import {
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
 import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { output } from "zod";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
@@ -95,13 +95,27 @@ function terminalEventJoin(runId: string) {
   );
 }
 
+function activeRunOwner(owner: Owner) {
+  return and(
+    eq(activeAgentRuns.runId, owner.runId),
+    eq(activeAgentRuns.orgId, owner.orgId),
+    eq(activeAgentRuns.userId, owner.userId),
+  );
+}
+
 /**
- * The admitted window of a Run that still holds its active row. Its terminal
- * chat event bounds the window even while a cancelled or timed-out Run keeps
- * the row until its Runner reports completion.
+ * The admitted window of a Run, as at most one row. While the Run holds its
+ * active row, that row starts the window; its terminal chat event bounds it
+ * even while a cancelled or timed-out Run keeps the row until its Runner
+ * reports completion. Once the row is gone, the claimed turn input (written
+ * with `chat_events.id === runId` in the Run's launch statement) starts it.
+ * Completion publishes the terminal event no earlier than the Run's terminal
+ * transition, so usage reported shortly after completion is still admitted.
+ * No terminal event yet leaves the window open.
  */
-export function xUsageActiveRunQuery(owner: Owner) {
-  return new QueryBuilder()
+export function xUsageRunQuery(owner: Owner) {
+  const qb = new QueryBuilder();
+  const active = qb
     .select({
       createdAt: sql`${activeAgentRuns.createdAt}`
         .mapWith(activeAgentRuns.createdAt)
@@ -109,29 +123,14 @@ export function xUsageActiveRunQuery(owner: Owner) {
       completedAt: sql`${terminalEvent.createdAt}`
         .mapWith(nullableDriverValueDecoder(terminalEvent.createdAt))
         .as("run_completed_at"),
-      threadId: activeAgentRuns.chatThreadId,
+      threadId: sql`${activeAgentRuns.chatThreadId}`
+        .mapWith(nullableDriverValueDecoder(activeAgentRuns.chatThreadId))
+        .as("run_thread_id"),
     })
     .from(activeAgentRuns)
     .leftJoin(terminalEvent, terminalEventJoin(owner.runId))
-    .where(
-      and(
-        eq(activeAgentRuns.runId, owner.runId),
-        eq(activeAgentRuns.orgId, owner.orgId),
-        eq(activeAgentRuns.userId, owner.userId),
-      ),
-    )
-    .as("x_usage_active_run");
-}
-
-/**
- * The admitted window of a Run whose active row is gone. Launch writes the
- * claimed turn input with `chat_events.id === runId` in the same statement as
- * the Run, and completion publishes the terminal event no earlier than the
- * Run's terminal transition. Usage reported shortly after completion is
- * therefore still admitted. No terminal event yet leaves the window open.
- */
-export function xUsageClaimedRunQuery(owner: Owner) {
-  return new QueryBuilder()
+    .where(activeRunOwner(owner));
+  const claimed = qb
     .select({
       createdAt: sql`${chatEvents.createdAt}`
         .mapWith(chatEvents.createdAt)
@@ -139,7 +138,9 @@ export function xUsageClaimedRunQuery(owner: Owner) {
       completedAt: sql`${terminalEvent.createdAt}`
         .mapWith(nullableDriverValueDecoder(terminalEvent.createdAt))
         .as("run_completed_at"),
-      threadId: chatEvents.chatThreadId,
+      threadId: sql`${chatEvents.chatThreadId}`
+        .mapWith(nullableDriverValueDecoder(chatEvents.chatThreadId))
+        .as("run_thread_id"),
     })
     .from(chatEvents)
     .leftJoin(terminalEvent, terminalEventJoin(owner.runId))
@@ -149,9 +150,15 @@ export function xUsageClaimedRunQuery(owner: Owner) {
         eq(chatEvents.runId, owner.runId),
         eq(chatEvents.orgId, owner.orgId),
         eq(chatEvents.userId, owner.userId),
+        notExists(
+          qb
+            .select({ runId: activeAgentRuns.runId })
+            .from(activeAgentRuns)
+            .where(activeRunOwner(owner)),
+        ),
       ),
-    )
-    .as("x_usage_claimed_run");
+    );
+  return active.unionAll(claimed).as("x_usage_run");
 }
 
 /** Model usage follows the Run's signed launch-time BYOK decision. */

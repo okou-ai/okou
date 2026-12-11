@@ -33,6 +33,10 @@ BEGIN
   PERFORM run.id FROM public.agent_runs AS run
   WHERE run.chat_thread_id = p_thread_id
   ORDER BY run.id FOR NO KEY UPDATE;
+  -- Active rows precede the Thread, as in native-session binding.
+  PERFORM active.run_id FROM public.active_agent_runs AS active
+  WHERE active.chat_thread_id = p_thread_id
+  ORDER BY active.run_id FOR NO KEY UPDATE;
   PERFORM sequence.chat_thread_id FROM public.chat_event_sequences AS sequence
   WHERE sequence.chat_thread_id = p_thread_id FOR UPDATE;
 

@@ -3,50 +3,20 @@ import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
 import { command } from "ccstate";
 import { settle } from "../utils";
 import type { SandboxAuth } from "../../types/auth";
-import { writeDb$, type Db } from "../external/db";
+import { writeDb$ } from "../external/db";
 import { xResourceClockQuery } from "./x-resource-usage-lifecycle";
 import {
   type UsageBody,
   XResourceUsageError,
   orderedUsageSources,
   checkObservationTimes,
-  xUsageActiveRunQuery,
-  xUsageClaimedRunQuery,
+  xUsageRunQuery,
   billableXUsage,
   usageSourceRetryQuery,
   checkUsageSourceRetries,
   xUsageResourceClaims,
   resourceUsagePublicationSql,
 } from "./x-resource-usage-values";
-
-type XUsageTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
-/**
- * Plain reads, no explicit row lock. Admission re-reads the Run with the
- * database clock before its final check, so a terminal event committed during
- * the transaction narrows the admitted window; one that commits later is
- * serially after this admission (every observation is at or before that clock
- * sample). `usage_event.run_id` has no foreign key: a Run whose active row and
- * claimed input are both gone is reported as 404 by this re-read.
- */
-async function readXUsageRun(
-  tx: XUsageTx,
-  owner: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly runId: string;
-  },
-) {
-  const [active] = await tx.select().from(xUsageActiveRunQuery(owner));
-  if (active) {
-    return active;
-  }
-  const [claimed] = await tx.select().from(xUsageClaimedRunQuery(owner));
-  if (!claimed) {
-    throw new XResourceUsageError(404, "Run not found");
-  }
-  return claimed;
-}
 
 /** Complete batch ownership precedes resource claims; publication is one finite SQL commit. */
 export const ingestXResourceUsage$ = command(
@@ -63,7 +33,13 @@ export const ingestXResourceUsage$ = command(
       // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: ordered source reservations, global resource claims, and billable winner quantities must commit or roll back together; single-statement alternative: one snapshot cannot read committed conflict receipts or fresh Run completion after native waits, so later READ COMMITTED clock and Run checks must reject the whole batch without leaving claims or placeholders.
       db.transaction(
         async (tx) => {
-          const run = await readXUsageRun(tx, actor);
+          // Plain read, no row lock. The re-read after the clock sample
+          // enforces a terminal event committed during this transaction; one
+          // committed later is serially after this admission.
+          const [run] = await tx.select().from(xUsageRunQuery(actor));
+          if (!run) {
+            throw new XResourceUsageError(404, "Run not found");
+          }
           const [before] = await tx.select().from(xResourceClockQuery());
           checkObservationTimes(before?.at, events, run);
           signal.throwIfAborted();
@@ -125,7 +101,12 @@ export const ingestXResourceUsage$ = command(
           // back together. The Run is re-read after the clock sample so a
           // completion committed during this transaction is enforced here.
           const [claimedAt] = await tx.select().from(xResourceClockQuery());
-          const current = await readXUsageRun(tx, actor);
+          // `usage_event.run_id` has no foreign key: a Run whose window
+          // sources are both gone is rejected here.
+          const [current] = await tx.select().from(xUsageRunQuery(actor));
+          if (!current) {
+            throw new XResourceUsageError(404, "Run not found");
+          }
           checkObservationTimes(claimedAt?.at, events, current);
           // Zero results keep resource claims but no usage receipt, matching existing replay semantics.
           await tx.execute(resourceUsagePublicationSql(claims, reads));
