@@ -2351,8 +2351,8 @@
     },
     "mail": {
       "batch": {
-        "bouncedCount_many": "{{count}} respinte",
         "bouncedCount_one": "{{count}} respinta",
+        "bouncedCount_many": "{{count}} respinte",
         "bouncedCount_other": "{{count}} respinte",
         "collapseAll": "Comprimi tutto",
         "collapseEmail": "Comprimi {{subject}}",

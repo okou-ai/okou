@@ -2351,8 +2351,8 @@
     },
     "mail": {
       "batch": {
-        "bouncedCount_many": "{{count}} devolvidos",
         "bouncedCount_one": "{{count}} devolvido",
+        "bouncedCount_many": "{{count}} devolvidos",
         "bouncedCount_other": "{{count}} devolvidos",
         "collapseAll": "Recolher tudo",
         "collapseEmail": "Recolher {{subject}}",
