@@ -334,6 +334,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description: "Allow adding a personal Google AI subscription.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.CodexSubscriptionUltrafast]: {
     maintainer: "ethan@okou.ai",
