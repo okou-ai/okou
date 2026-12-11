@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
@@ -209,6 +210,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val find = compose.onNodeWithTag("conversation_find")
         val findQuery = compose.onNodeWithTag("conversation_find_query")
         val back = PredictiveBackGesture(compose)
+        // Search seeks only after Home has drawn a compatible preview.
+        compose.onRoot().captureToImage()
         entry.performClick()
         search.performTextReplacement("personal")
         compose.onNodeWithContentDescription("Chat actions").performClick()
@@ -234,6 +237,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
             .performClick()
         val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+        compose.onRoot().captureToImage()
         entry.performClick()
         val hitBounds = hit.getUnclippedBoundsInRoot()
         back.assertShrinks(search)
