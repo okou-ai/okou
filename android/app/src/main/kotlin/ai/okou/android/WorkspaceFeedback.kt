@@ -695,9 +695,7 @@ internal fun WorkspaceFeedbackHost(
     val input = LocalInputModeManager.current
     val focused = remember(state) { mutableStateOf<SnackbarData?>(null) }
     val current = state.currentSnackbarData
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(current, interactive) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedWhenInteractive(current) {
         val previous = focused.value
         if (previous != null && previous !== current) {
             focused.value = null

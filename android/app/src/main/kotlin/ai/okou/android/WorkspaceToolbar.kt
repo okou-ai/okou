@@ -378,13 +378,15 @@ internal fun WorkspaceToolbarActions(
             else filterFocus
         menu = null
     }
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(menu, activeMenu, showFilter, hasUpdate, interactive) {
+    LaunchedEffect(menu, activeMenu) {
         if (menu != null && activeMenu == null) {
             if (menu == WorkspaceMenuPage.Overflow && restoreMenuAnchor)
                 restoreMenuFocus = settingsFocus
             menu = null
-        } else if (interactive && menu == null && restoreMenuFocus != null) {
+        }
+    }
+    LaunchedWhenInteractive(menu, showFilter, hasUpdate, restoreMenuFocus) {
+        if (menu == null && restoreMenuFocus != null) {
             val target =
                 if (restoreMenuFocus === filterFocus && (!showFilter || hasUpdate)) settingsFocus
                 else restoreMenuFocus
@@ -611,9 +613,8 @@ internal fun WorkspaceToolFilterButton(
             )
         }
     }
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(menu, restoreFocus, enabled, interactive) {
-        if (interactive && !menu && restoreFocus) {
+    LaunchedWhenInteractive(menu, restoreFocus, enabled) {
+        if (!menu && restoreFocus) {
             restoreFocus = false
             if (enabled) focusRequester.requestFocus()
         }

@@ -3,8 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -38,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -713,21 +713,19 @@ internal fun ConversationFind(
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
     val mailModel = LocalMailDrafts.current
-    if (LocalDestinationInteractive.current) {
-        if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
-        LaunchedEffect(visit, cacheDirectory, mailModel) {
-            visit.search(
-                cacheDirectory,
-                timeFormats = snapshotFlow { timeFormat },
-                mailLinks = mailModel?.findMailLinks ?: flowOf(null),
-            )
-        }
-        ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
-        LaunchedEffect(visit) {
-            if (visit.focusOnEntry && inputFocus.requestFocus()) {
-                visit.entryFocused()
-                keyboard?.show()
-            }
+    if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
+    LaunchedWhileInteractive(visit, cacheDirectory, mailModel) {
+        visit.search(
+            cacheDirectory,
+            timeFormats = snapshotFlow { timeFormat },
+            mailLinks = mailModel?.findMailLinks ?: flowOf(null),
+        )
+    }
+    ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
+    LaunchedWhenInteractive(visit) {
+        if (visit.focusOnEntry && inputFocus.requestFocus()) {
+            visit.entryFocused()
+            keyboard?.show()
         }
     }
     val keyword = visit.keyword

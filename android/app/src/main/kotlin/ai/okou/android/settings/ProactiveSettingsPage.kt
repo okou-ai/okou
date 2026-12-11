@@ -1,6 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -34,7 +34,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -99,15 +98,13 @@ internal fun ProactiveSettingsPage(
         model?.show()
         onPauseOrDispose { model?.hidePage() }
     }
-    if (LocalDestinationInteractive.current) {
-        LaunchedEffect(preferences, model) {
-            val preferences = preferences ?: return@LaunchedEffect
-            preferences.uiState
-                .map { it.timezoneConfirmation }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { model?.refresh() }
-        }
+    LaunchedWhileInteractive(preferences, model) {
+        val preferences = preferences ?: return@LaunchedWhileInteractive
+        preferences.uiState
+            .map { it.timezoneConfirmation }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { model?.refresh() }
     }
 
     val pending = remember { ProactiveSettingState() }

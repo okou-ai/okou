@@ -2716,9 +2716,8 @@ internal fun OkouApp(
         if (linkedWorkflowId != null) {
             val state = input ?: WorkflowState()
             val failure = state.detailFailure.takeIf { state.detail == null }
-            val interactive = LocalDestinationInteractive.current
-            LaunchedEffect(linkedWorkflowId, failure, interactive) {
-                if (interactive && failure != null) {
+            LaunchedWhenInteractive(linkedWorkflowId, failure) {
+                if (failure != null) {
                     if (failure == WorkflowReadFailure.Unavailable)
                         unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
                     val threadId =
@@ -2964,9 +2963,12 @@ internal fun OkouApp(
     }
     val detailActions: @Composable () -> Unit = {
         if (queueCount > 0) {
-            val queueInteractive = LocalDestinationInteractive.current
-            LaunchedEffect(controlThreadId, queueOpen, queueInteractive) {
-                if (queueInteractive && !queueOpen && restoreQueueTrigger?.value == true) {
+            LaunchedWhenInteractive(
+                controlThreadId,
+                queueOpen,
+                restoreQueueTrigger?.value == true,
+            ) {
+                if (!queueOpen && restoreQueueTrigger?.value == true) {
                     restoreQueueTrigger.value = false
                     if (returnInputMode.inputMode == InputMode.Keyboard) {
                         queueTrigger.requestFocus()
@@ -3066,16 +3068,14 @@ internal fun OkouApp(
                 },
             dismissToken = composerOverlayDismiss,
         )
-        val interactive = LocalDestinationInteractive.current
-        LaunchedEffect(restoreConversationActionsFocus, interactive) {
-            if (interactive && restoreConversationActionsFocus && actionableThread != null) {
+        LaunchedWhenInteractive(restoreConversationActionsFocus, actionableThread != null) {
+            if (restoreConversationActionsFocus && actionableThread != null) {
                 restoreConversationActionsFocus = false
                 resourcesFocus.requestFocus()
             }
         }
     }
     val toolbarActions: @Composable () -> Unit = {
-        val interactive = LocalDestinationInteractive.current
         key(shareEpoch) {
             WorkspaceToolbarActions(
                 showFilter = true,
@@ -3103,15 +3103,15 @@ internal fun OkouApp(
                     },
             )
         }
-        if (interactive && namePresentation?.restoreCreationFocus == true) {
-            LaunchedEffect(namePresentation) {
+        if (namePresentation?.restoreCreationFocus == true) {
+            LaunchedWhenInteractive(namePresentation) {
                 val anchor = if (updateToolbarAction == null) chatFilterFocus else settingsFocus
                 anchor.requestFocus()
                 namePresentation.finishCreationFocus()
             }
         }
-        LaunchedEffect(restoreSettingsFocus, interactive) {
-            if (interactive && restoreSettingsFocus) {
+        LaunchedWhenInteractive(restoreSettingsFocus) {
+            if (restoreSettingsFocus) {
                 restoreSettingsFocus = false
                 settingsFocus.requestFocus()
             }
@@ -3157,11 +3157,8 @@ internal fun OkouApp(
                     else ({ detailActions() }),
             )
         }
-        val interactive = LocalDestinationInteractive.current
-        var focusedShareClose by remember(shareVisit) { mutableStateOf(false) }
-        LaunchedEffect(shareVisit, interactive) {
-            if (interactive && shareVisit != null && restoreShareFocus && !focusedShareClose) {
-                focusedShareClose = true
+        LaunchedWhenInteractive(shareVisit) {
+            if (shareVisit != null && restoreShareFocus) {
                 shareCloseFocus.requestFocus()
             }
         }
@@ -3573,9 +3570,11 @@ internal fun OkouApp(
                                             },
                                             openSearch = ::openSearch,
                                         )
-                                        val entryInteractive = LocalDestinationInteractive.current
-                                        LaunchedEffect(chatFromWorkflows, entryInteractive) {
-                                            if (entryInteractive && restoreSearchFocus) {
+                                        LaunchedWhenInteractive(
+                                            chatFromWorkflows,
+                                            restoreSearchFocus,
+                                        ) {
+                                            if (restoreSearchFocus) {
                                                 restoreSearchFocus = false
                                                 searchEntryFocus.requestFocus()
                                             }
@@ -4238,11 +4237,9 @@ internal fun OkouApp(
                         if (resourcesId != null && chatArtifacts != null) {
                             val history = checkNotNull(chats).history
                             val conversation by history.uiState.collectAsStateWithLifecycle()
-                            if (LocalDestinationInteractive.current) {
-                                LifecycleStartEffect(history, resourcesId) {
-                                    history.invalidate(resourcesId)
-                                    onStopOrDispose {}
-                                }
+                            InteractiveLifecycleStartEffect(history, resourcesId) {
+                                history.invalidate(resourcesId)
+                                onStopOrDispose {}
                             }
                             val availableChats =
                                 remember(list.threads) {

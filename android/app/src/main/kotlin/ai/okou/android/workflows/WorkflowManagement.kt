@@ -1,6 +1,8 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.FormFieldValidation
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
@@ -245,18 +247,16 @@ internal fun WorkflowRuleRow(
                     WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                     else -> null
                 }
-            val interactive = LocalDestinationInteractive.current
-            LaunchedEffect(
-                interactive,
+            LaunchedWhenInteractive(
                 showSeparateConnection,
                 restoreConnectionFocus,
                 toggleEnabled,
+                restoreToggleFocus,
             ) {
-                if (!interactive) return@LaunchedEffect
                 if (restoreConnectionFocus && actionsEnabled) {
                     val target =
                         if (showSeparateConnection && canOpenConnection) recoveryFocus
-                        else if (toggleEnabled) toggleFocus else return@LaunchedEffect
+                        else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
                     if (target.requestFocus()) onConnectionFocusRestored()
                 } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
             }
@@ -456,9 +456,12 @@ internal fun WorkflowEditor(
             model.clearRejectedEdit(editing, issue)
         }
     }
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(interactive, showConnectionAction, saveEnabled, restoreConnectionFocus) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedWhenInteractive(
+        showConnectionAction,
+        saveEnabled,
+        restoreConnectionFocus,
+        restoreSaveFocus,
+    ) {
         if (restoreConnectionFocus && !state.writing) {
             val target =
                 when {
@@ -1019,10 +1022,9 @@ private fun Modifier.workflowRuleControlFocus(
     control: WorkflowRuleControl,
     fieldFocus: WorkflowFieldFocus,
 ): Modifier {
-    val interactive = LocalDestinationInteractive.current
     val requester = remember { FocusRequester() }
-    LaunchedEffect(control, fieldFocus, interactive) {
-        if (interactive && !fieldFocus.discarding) fieldFocus.restoreControl(control, requester)
+    LaunchedWhenInteractive(control, fieldFocus) {
+        if (!fieldFocus.discarding) fieldFocus.restoreControl(control, requester)
     }
     return focusRequester(requester).onFocusChanged {
         if (it.isFocused) fieldFocus.rememberControl(control)
@@ -1099,11 +1101,15 @@ private fun WorkflowField(
                 }
             },
         )
-        val interactive = LocalDestinationInteractive.current
-        LaunchedEffect(input, fieldFocus, interactive) {
-            if (!interactive || fieldFocus.discarding) return@LaunchedEffect
-            fieldFocus.restore(input, requester)
-            input.collectFocusedSelection({ focused }) { fieldFocus.rememberSelection(input, it) }
+        LaunchedWhenInteractive(input, fieldFocus) {
+            if (!fieldFocus.discarding) fieldFocus.restore(input, requester)
+        }
+        LaunchedWhileInteractive(input, fieldFocus) {
+            if (!fieldFocus.discarding) {
+                input.collectFocusedSelection({ focused }) {
+                    fieldFocus.rememberSelection(input, it)
+                }
+            }
         }
     }
 }

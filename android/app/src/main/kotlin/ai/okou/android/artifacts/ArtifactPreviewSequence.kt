@@ -1,7 +1,9 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
@@ -25,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -46,7 +47,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 
@@ -192,11 +192,9 @@ internal fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalDestinationInteractive.current) {
-        LifecycleStartEffect(model, visit) {
-            model.setActive(true, showCatalog = false)
-            onStopOrDispose { model.setActive(false) }
-        }
+    InteractiveLifecycleStartEffect(model, visit) {
+        model.setActive(true, showCatalog = false)
+        onStopOrDispose { model.setActive(false) }
     }
     ArtifactPreviewSequence(
         model,
@@ -242,41 +240,38 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    val interactive = LocalDestinationInteractive.current
-    if (interactive) {
-        LaunchedEffect(model, visit, selectedEntry, settledPage) {
-            if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
-            visit.selectedIndex = settledPage
-            model.select(selected, selectedEntry.item)
+    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
+        if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
+        visit.selectedIndex = settledPage
+        model.select(selected, selectedEntry.item)
+    }
+    LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
+        model.prepareNeighbors(visit, settledPage, currentStarted)
+    }
+    LaunchedWhileInteractive(model, visit, pager) {
+        snapshotFlow {
+            EdgePosition(
+                model.active,
+                pager.isScrollInProgress,
+                pager.settledPage,
+                visit.entries.size,
+                visit.edge,
+                visit.nextCursor,
+                visit.receivedPage != null,
+            )
         }
-        LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
-            model.prepareNeighbors(visit, settledPage, currentStarted)
-        }
-        LaunchedEffect(model, visit, pager) {
-            snapshotFlow {
-                EdgePosition(
-                    model.active,
-                    pager.isScrollInProgress,
-                    pager.settledPage,
-                    visit.entries.size,
-                    visit.edge,
-                    visit.nextCursor,
-                    visit.receivedPage != null,
-                )
-            }
-                .collect { edge ->
-                    if (edge.status == ArtifactPreviewEdge.Denied) {
-                        onBack()
-                    } else if (edge.active && !edge.moving) {
-                        when {
-                            edge.received -> visit.applyAppend()
-                            !edge.atEnd -> visit.clearEdgeFailure()
-                            edge.cursor != null && edge.status == ArtifactPreviewEdge.Idle ->
-                                model.loadPreviewEdge(visit)
-                        }
+            .collect { edge ->
+                if (edge.status == ArtifactPreviewEdge.Denied) {
+                    onBack()
+                } else if (edge.active && !edge.moving) {
+                    when {
+                        edge.received -> visit.applyAppend()
+                        !edge.atEnd -> visit.clearEdgeFailure()
+                        edge.cursor != null && edge.status == ArtifactPreviewEdge.Idle ->
+                            model.loadPreviewEdge(visit)
                     }
                 }
-        }
+            }
     }
     if (visit.edge == ArtifactPreviewEdge.Denied) return
     fun sourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
@@ -427,43 +422,19 @@ internal fun ArtifactPreviewSequence(
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
                                     val focusOnEntry = remember { !restoreSourceFocus }
-                                    var entryFocusHandled by
-                                        remember(viewportFocus) {
-                                            mutableStateOf(false)
-                                        }
-                                    val needsEntryFocus = focusOnEntry && !entryFocusHandled
-                                    val focusForUnavailable =
-                                        source == null && preview?.problem.isImageUnavailable
-                                    var unavailableFocusHandled by
-                                        remember(viewportFocus, focusForUnavailable) {
-                                            mutableStateOf(false)
-                                        }
-                                    val needsUnavailableFocus =
-                                        focusForUnavailable && !unavailableFocusHandled
                                     val focusForMissingSource =
                                         source == null &&
-                                            restoreSourceFocus &&
-                                            (preview?.problem.isImageUnavailable ||
-                                                preview?.info != null)
-                                    if (
-                                        interactive &&
-                                            (needsEntryFocus ||
-                                                needsUnavailableFocus ||
-                                                focusForMissingSource)
-                                    ) {
-                                        LaunchedEffect(
-                                            viewportFocus,
-                                            needsEntryFocus,
-                                            needsUnavailableFocus,
-                                            focusForMissingSource,
-                                        ) {
-                                            if (viewportFocus.requestFocus()) {
-                                                entryFocusHandled = true
-                                                if (focusForUnavailable) {
-                                                    unavailableFocusHandled = true
-                                                }
-                                                if (focusForMissingSource) finishSourceReturn()
-                                            }
+                                            (((!focusOnEntry || restoreSourceFocus) &&
+                                                preview?.problem.isImageUnavailable) ||
+                                                (restoreSourceFocus && preview?.info != null))
+                                    if (focusOnEntry) {
+                                        LaunchedWhenInteractive(viewportFocus) {
+                                            viewportFocus.requestFocus()
+                                        }
+                                    }
+                                    if (focusForMissingSource) {
+                                        LaunchedWhenInteractive(viewportFocus) {
+                                            if (viewportFocus.requestFocus()) finishSourceReturn()
                                         }
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {

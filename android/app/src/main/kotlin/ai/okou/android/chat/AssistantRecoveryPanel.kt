@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.R
@@ -124,10 +124,9 @@ fun AssistantRecoveryPanel(
     if (openModelAccounts != null) {
         val openFocus = remember { FocusRequester() }
         var openFocused by remember { mutableStateOf(false) }
-        val restoreFocus =
-            LocalDestinationInteractive.current && restoreOpenModelAccountsFocus != null
+        val restoreFocus = restoreOpenModelAccountsFocus != null
         val onFocusRestored by rememberUpdatedState(restoreOpenModelAccountsFocus)
-        LaunchedEffect(restoreFocus) {
+        LaunchedWhileInteractive(restoreFocus) {
             if (restoreFocus) {
                 withFrameNanos {}
                 if (openFocus.requestFocus()) onFocusRestored?.invoke()

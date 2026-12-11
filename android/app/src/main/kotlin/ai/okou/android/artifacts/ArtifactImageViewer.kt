@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouMotion
@@ -362,27 +363,19 @@ internal fun ImageViewerPage(
                 else description
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            val restoreFailureFocus = onFailureFocusRestored != null
-            var entryFocusHandled by remember(focus) { mutableStateOf(false) }
-            var unavailableFocusHandled by remember(focus, unavailable) { mutableStateOf(false) }
-            val needsEntryFocus = focusOnEntry != null && !entryFocusHandled
-            val needsUnavailableFocus = unavailable && !unavailableFocusHandled
-            if (
-                LocalDestinationInteractive.current &&
-                    (needsEntryFocus || needsUnavailableFocus || restoreFailureFocus)
-            ) {
-                LaunchedEffect(focus, restoreFailureFocus, needsUnavailableFocus, needsEntryFocus) {
-                    val wantsEntryFocus = needsEntryFocus && focusOnEntry()
-                    if (
-                        (restoreFailureFocus || needsUnavailableFocus || wantsEntryFocus) &&
-                            focus.requestFocus()
-                    ) {
-                        entryFocusHandled = true
-                        if (unavailable) unavailableFocusHandled = true
-                        onFailureFocusRestored?.invoke()
-                    } else if (needsEntryFocus && !wantsEntryFocus) {
-                        entryFocusHandled = true
-                    }
+            if (focusOnEntry != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focusOnEntry()) focus.requestFocus()
+                }
+            }
+            if (onFailureFocusRestored != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onFailureFocusRestored()
+                }
+            }
+            if (unavailable && focusOnEntry == null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onFailureFocusRestored?.invoke()
                 }
             }
             Modifier.focusRequester(focus).focusable().semantics {
@@ -495,9 +488,8 @@ internal fun ImageViewerToolbar(
     val hasActions = onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(interactive, restoreSourceFocus, hasActions) {
-        if (interactive && restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
+    LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
+        if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
@@ -866,19 +858,14 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    var entryFocusHandled by remember(focus) { mutableStateOf(false) }
-    val needsEntryFocus = focusOnEntry != null && !entryFocusHandled
-    if (
-        LocalDestinationInteractive.current && (needsEntryFocus || onViewportFocusRestored != null)
-    ) {
-        LaunchedEffect(focus, onViewportFocusRestored != null, needsEntryFocus) {
-            if (
-                (onViewportFocusRestored != null || (needsEntryFocus && focusOnEntry())) &&
-                    focus.requestFocus()
-            ) {
-                entryFocusHandled = true
-                onViewportFocusRestored?.invoke()
-            }
+    if (focusOnEntry != null) {
+        LaunchedWhenInteractive(focus) {
+            if (focusOnEntry()) focus.requestFocus()
+        }
+    }
+    if (onViewportFocusRestored != null) {
+        LaunchedWhenInteractive(focus) {
+            if (focus.requestFocus()) onViewportFocusRestored()
         }
     }
     // ZoomImage resets its transform when the painter size changes. Draw the incoming image

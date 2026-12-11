@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
@@ -15,7 +16,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -85,11 +85,9 @@ internal fun ArtifactDocumentLayers(
                 viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
                     model.documentImageModel(visit)
                 }
-            if (interactive) {
-                LifecycleStartEffect(viewer) {
-                    viewer.setActive(true, showCatalog = false)
-                    onStopOrDispose { viewer.setActive(false) }
-                }
+            InteractiveLifecycleStartEffect(viewer) {
+                viewer.setActive(true, showCatalog = false)
+                onStopOrDispose { viewer.setActive(false) }
             }
             val page = rememberArtifactPageState()
             ArtifactPreviewSequence(

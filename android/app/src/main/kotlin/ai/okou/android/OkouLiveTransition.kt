@@ -25,9 +25,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -44,7 +44,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LifecycleStartStopEffectScope
+import androidx.lifecycle.compose.LifecycleStopOrDisposeEffectResult
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 
 internal val LocalDestinationInteractive = compositionLocalOf { true }
 
@@ -53,8 +58,66 @@ internal fun LiveDestinationBackHandler(enabled: Boolean = true, onBack: () -> U
     BackHandler(enabled && LocalDestinationInteractive.current, onBack)
 }
 
-private class EntryLifecycleOwner : LifecycleOwner {
+/**
+ * Runs [block] once per [keys] once this destination is interactive.
+ *
+ * When mounted inactive (for example, as a predictive-back underlay), execution suspends until
+ * interactivity is granted and cancels if the layer disposes first. Once launched, toggling
+ * interactivity off and back on does not restart [block].
+ */
+@Composable
+internal fun LaunchedWhenInteractive(
+    vararg keys: Any?,
+    block: suspend CoroutineScope.() -> Unit,
+) {
+    val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
+    val latestBlock by rememberUpdatedState(block)
+    LaunchedEffect(*keys) {
+        if (!interactive) {
+            snapshotFlow { interactive }.first { it }
+        }
+        latestBlock(this)
+    }
+}
+
+/**
+ * Runs [block] while this destination is interactive, cancelling immediately when it becomes
+ * inactive and restarting if interactivity returns.
+ */
+@Composable
+internal fun LaunchedWhileInteractive(
+    vararg keys: Any?,
+    block: suspend CoroutineScope.() -> Unit,
+) {
+    if (LocalDestinationInteractive.current) {
+        LaunchedEffect(*keys, block = block)
+    }
+}
+
+/**
+ * Runs a [LifecycleStartEffect] only while this destination is interactive so
+ * [Lifecycle.State.STARTED] predictive-back underlays do not claim shared model ownership.
+ */
+@Composable
+internal fun InteractiveLifecycleStartEffect(
+    vararg keys: Any?,
+    effects: LifecycleStartStopEffectScope.() -> LifecycleStopOrDisposeEffectResult,
+) {
+    if (LocalDestinationInteractive.current) {
+        LifecycleStartEffect(*keys, effects = effects)
+    }
+}
+
+private class EntryLifecycleOwner(initialState: Lifecycle.State) : LifecycleOwner {
     override val lifecycle = LifecycleRegistry(this)
+
+    init {
+        if (
+            initialState != Lifecycle.State.INITIALIZED && initialState != Lifecycle.State.DESTROYED
+        ) {
+            lifecycle.currentState = initialState
+        }
+    }
 
     fun moveTo(state: Lifecycle.State) {
         if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
@@ -70,7 +133,7 @@ private class EntryLifecycleOwner : LifecycleOwner {
 @Composable
 internal fun ScopedEntryLifecycleOwner(maxState: Lifecycle.State, content: @Composable () -> Unit) {
     val parent = LocalLifecycleOwner.current.lifecycle
-    val owner = remember(parent) { EntryLifecycleOwner() }
+    val owner = remember(parent) { EntryLifecycleOwner(minOf(parent.currentState, maxState)) }
     DisposableEffect(parent, owner) {
         onDispose { owner.moveTo(Lifecycle.State.DESTROYED) }
     }
@@ -85,6 +148,10 @@ internal fun ScopedEntryLifecycleOwner(maxState: Lifecycle.State, content: @Comp
     CompositionLocalProvider(LocalLifecycleOwner provides owner, content = content)
 }
 
+private class FocusPresence {
+    var hasFocus = false
+}
+
 @Composable
 private fun LiveTransitionLayer(
     active: Boolean,
@@ -95,9 +162,9 @@ private fun LiveTransitionLayer(
 ) {
     val interactive = active && LocalDestinationInteractive.current
     val focus = LocalFocusManager.current
-    var hasFocus by remember { mutableStateOf(false) }
+    val focusPresence = remember { FocusPresence() }
     LaunchedEffect(interactive) {
-        if (!interactive && hasFocus) focus.clearFocus(force = true)
+        if (!interactive && focusPresence.hasFocus) focus.clearFocus(force = true)
     }
     val inactive =
         if (interactive) Modifier
@@ -115,7 +182,7 @@ private fun LiveTransitionLayer(
     Box(
         modifier
             .then(inactive)
-            .onFocusChanged { hasFocus = it.hasFocus }
+            .onFocusChanged { focusPresence.hasFocus = it.hasFocus }
             .focusProperties {
                 canFocus = false
                 if (!interactive) onEnter = { cancelFocusChange() }

@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
@@ -280,8 +281,8 @@ internal fun WorkflowDetailHost(
                     (handleRootBack && (!wide || route.id != null))),
         onBack = ::back,
     )
-    LaunchedEffect(interactive, pendingDiscardAction != null, editing != null, detail != null) {
-        if (interactive && pendingDiscardAction != null && (editing == null || detail == null)) {
+    LaunchedWhenInteractive(pendingDiscardAction != null, editing != null, detail != null) {
+        if (pendingDiscardAction != null && (editing == null || detail == null)) {
             onClearPendingDiscard()
         }
     }
@@ -619,10 +620,9 @@ internal fun WorkflowCatalogBody(
             keyword.isNotEmpty() &&
             rows.isEmpty() &&
             !keepCreateFocus
-    val interactive = LocalDestinationInteractive.current
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(interactive, restoreCreateFocus, hideCatalogHeader, canNavigate) {
-        if (!interactive || !restoreCreateFocus) return@LaunchedEffect
+    LaunchedWhenInteractive(restoreCreateFocus, hideCatalogHeader, canNavigate) {
+        if (!restoreCreateFocus) return@LaunchedWhenInteractive
         if (hideCatalogHeader) {
             if (
                 canNavigate &&
@@ -1089,9 +1089,7 @@ private fun WorkflowDetailPane(
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
                 detail.canAddAutomation)
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(
-        interactive,
+    LaunchedWhenInteractive(
         targetRuleId,
         targetRuleIndex,
         connectionFeedback,
@@ -1099,15 +1097,14 @@ private fun WorkflowDetailPane(
         tabsHeight,
         topClearance,
     ) {
-        if (!interactive) return@LaunchedEffect
         if (targetRuleId == null) {
             ruleRevealed = false
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
-        if (tabsHeight == 0) return@LaunchedEffect
+        if (tabsHeight == 0) return@LaunchedWhenInteractive
         if (targetRuleIndex < 0) {
             if (!detail.canAddAutomation) onEditorFocusRestored()
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
         val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
         if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
@@ -1408,13 +1405,11 @@ internal fun rememberWorkflowReturnFocus(
     enabled: Boolean,
     onFocusRestored: () -> Unit,
 ): WorkflowActionFocus {
-    val interactive = LocalDestinationInteractive.current
     val input = LocalInputModeManager.current
     val focus = remember(input) { WorkflowActionFocus(input) }
-    LaunchedEffect(interactive, restoreFocus, enabled) {
+    LaunchedWhenInteractive(restoreFocus, enabled) {
         if (
-            interactive &&
-                restoreFocus &&
+            restoreFocus &&
                 enabled &&
                 (input.inputMode != InputMode.Keyboard || focus.requester.requestFocus())
         ) {

@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
@@ -26,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -90,10 +90,8 @@ internal fun ArtifactDetailPane(
         } else null
     val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
-    if (LocalDestinationInteractive.current) {
-        LaunchedEffect(model, selectedId, gallery) {
-            if (gallery == null) model?.select(selectedId)
-        }
+    LaunchedWhenInteractive(model, selectedId, gallery) {
+        if (gallery == null) model?.select(selectedId)
     }
 
     if (selectedId != null) {
@@ -405,11 +403,10 @@ internal class ArtifactPreviewBackFocus {
     fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
         var restore by remember { mutableStateOf(isFocused) }
-        val interactive = LocalDestinationInteractive.current
-        val latestInteractive by rememberUpdatedState(interactive)
+        val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
         val requester = remember { FocusRequester() }
-        LaunchedEffect(requester, interactive) {
-            if (interactive && restore) {
+        LaunchedWhenInteractive(requester) {
+            if (restore) {
                 restore = false
                 requester.requestFocus()
             }

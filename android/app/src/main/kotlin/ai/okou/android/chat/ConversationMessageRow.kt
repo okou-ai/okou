@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
@@ -1014,10 +1014,9 @@ internal fun Modifier.conversationFindHighlight(
     val focus = remember { FocusRequester() }
     val reveal = highlight.reveal
     val currentReveal by rememberUpdatedState(reveal)
-    val interactive = LocalDestinationInteractive.current
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    if (reveal != null && interactive) {
-        LaunchedEffect(highlight.target) {
+    if (reveal != null) {
+        LaunchedWhileInteractive(highlight.target) {
             val bounds = snapshotFlow {
                 coordinates?.takeIf { it.isAttached }
             }

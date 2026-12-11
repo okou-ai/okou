@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouCircularProgressIndicator
@@ -534,29 +535,25 @@ private fun WorkspaceSettingsContent(
         } else returnFocus.page = page.takeIf { it == focused }
         open(page)
     }
-    LaunchedEffect(
+    LaunchedWhenInteractive(
         destination,
         settings,
         waitingForSettings,
         developerOptionsUnavailable,
-        interactive,
     ) {
         if (
-            interactive &&
-                destination in
-                    setOf(
-                        SettingsDestination.DeveloperOptions,
-                        SettingsDestination.FeatureSwitches,
-                    ) &&
-                (developerOptionsUnavailable || (settings == null && !waitingForSettings))
+            destination in
+                setOf(
+                    SettingsDestination.DeveloperOptions,
+                    SettingsDestination.FeatureSwitches,
+                ) && (developerOptionsUnavailable || (settings == null && !waitingForSettings))
         ) {
             returnFocus.featureSwitches = false
             returnFocus.page = SettingsDestination.Account
             open(SettingsDestination.Overview)
         }
     }
-    LaunchedEffect(destination, interactive) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedWhenInteractive(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
             returnFocus.featureSwitches = false
@@ -860,9 +857,8 @@ private fun InstructionsSetting(
     val instructionsFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(instructionsOpen, enabled, interactive) {
-        if (interactive && !instructionsOpen && restoreFocus && enabled) {
+    LaunchedWhenInteractive(instructionsOpen, enabled, restoreFocus) {
+        if (!instructionsOpen && restoreFocus && enabled) {
             restoreFocus = false
             instructionsFocus.requestFocus()
         }
@@ -978,9 +974,8 @@ private fun WorkspaceAvatar(
             WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
         }
     }
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(restoreFocus, enabled, interactive) {
-        if (interactive && restoreFocus && enabled) {
+    LaunchedWhenInteractive(restoreFocus, enabled) {
+        if (restoreFocus && enabled) {
             destinationFocus.requestFocus()
             onRestored()
         }

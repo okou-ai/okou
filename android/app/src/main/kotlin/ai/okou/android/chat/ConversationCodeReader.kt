@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -448,8 +448,7 @@ private fun ConversationFullCode(
     val code =
         rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
     val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(retire, interactive) { if (retire && interactive) back() }
+    LaunchedWhenInteractive(retire) { if (retire) back() }
     FullCodePage(
         code.takeUnless { missing },
         wide,
@@ -484,16 +483,11 @@ private fun FullCodePage(
     var expansionFocused by remember { mutableStateOf(false) }
     val selection = remember { mutableStateOf(TextRange.Zero) }
     var selectionBeforeToggle by remember { mutableStateOf<TextRange?>(null) }
-    val interactive = LocalDestinationInteractive.current
-    var focusedOnEntry by remember(backFocus) { mutableStateOf(false) }
-    LaunchedEffect(backFocus, interactive) {
-        if (interactive && !focusedOnEntry) {
-            focusedOnEntry = true
-            if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
-        }
+    LaunchedWhenInteractive(backFocus) {
+        if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
     }
-    LaunchedEffect(wide, interactive) {
-        if (interactive && !wide && expansionFocused) {
+    LaunchedWhenInteractive(wide, expansionFocused) {
+        if (!wide && expansionFocused) {
             expansionFocused = false
             backFocus.requestFocus()
         }

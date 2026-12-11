@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
@@ -223,9 +224,8 @@ internal fun ChatComposerField(
         destinationPanel = ComposerDestinationPanel.Picker
     }
     val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
-    LaunchedEffect(destinationPanel == null, interactive) {
-        if (!interactive) return@LaunchedEffect
-        val (original, restoreIme) = destinationReturn ?: return@LaunchedEffect
+    LaunchedWhenInteractive(destinationPanel == null, destinationReturn) {
+        val (original, restoreIme) = destinationReturn ?: return@LaunchedWhenInteractive
         if (destinationPanel == null) {
             withFrameNanos {}
             editorFocus.requestFocus()
@@ -349,7 +349,7 @@ internal fun ChatComposerField(
     val maximumTextHeight =
         if (shortWindow) minimumTextHeight
         else maxOf(minimumTextHeight, (window.height * 0.3f).dp.coerceIn(48.dp, 160.dp))
-    var restoreFocusOnResize by remember(shortWindow) { mutableStateOf(inputFocused) }
+    val restoreFocusOnResize = remember(shortWindow) { inputFocused }
     val currentShortWindow by rememberUpdatedState(shortWindow)
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
@@ -364,13 +364,13 @@ internal fun ChatComposerField(
             open(attachment)
         }
     }
-    LaunchedEffect(target.key, hasDraft, dismissOverlaysToken, interactive) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedWhenInteractive(target.key, hasDraft, dismissOverlaysToken, uploadedAttachmentReturn) {
         if (dismissOverlaysToken > 0) {
             uploadedAttachmentReturn = null
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
-        val restore = uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedEffect
+        val restore =
+            uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedWhenInteractive
         withFrameNanos {}
         if (restore.focused && editAvailable) {
             editorFocus.requestFocus()
@@ -465,9 +465,8 @@ internal fun ChatComposerField(
             compactMention = CompactSuggestionVisit(token, current, imeVisible)
         }
     }
-    LaunchedEffect(restoreSuggestionKeyboard, interactive) {
-        if (!interactive) return@LaunchedEffect
-        val wasVisible = restoreSuggestionKeyboard ?: return@LaunchedEffect
+    LaunchedWhenInteractive(restoreSuggestionKeyboard) {
+        val wasVisible = restoreSuggestionKeyboard ?: return@LaunchedWhenInteractive
         if (editingEnabled && editorFocus.requestFocus() && wasVisible) keyboard?.show()
         restoreSuggestionKeyboard = null
     }
@@ -606,8 +605,8 @@ internal fun ChatComposerField(
         val request = attachmentConfirmation ?: return@LaunchedEffect
         if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
     }
-    LaunchedEffect(restoreSendFocus, interactive) {
-        if (interactive && restoreSendFocus) {
+    LaunchedWhenInteractive(restoreSendFocus) {
+        if (restoreSendFocus) {
             withFrameNanos {}
             if (sendEnabled) sendFocus.requestFocus() else editorFocus.requestFocus()
             restoreSendFocus = false
@@ -640,22 +639,22 @@ internal fun ChatComposerField(
             openUploaded(tapped.reference)
         } else request.unavailable()
     }
-    LaunchedEffect(returnImage, attachments.isEmpty(), interactive) {
-        if (interactive && returnImage != null && attachments.isEmpty()) {
+    LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
+        if (returnImage != null && attachments.isEmpty()) {
             attachmentOptionsFocus.requestFocus()
             returnImage = null
         }
     }
-    LaunchedEffect(restoreKeyboard, interactive) {
-        if (interactive && restoreKeyboard) {
+    LaunchedWhenInteractive(restoreKeyboard) {
+        if (restoreKeyboard) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
             restoreKeyboard = false
         }
     }
-    LaunchedEffect(target, followup, hasDraft, interactive) {
-        if (!interactive || followup == null || !hasDraft) return@LaunchedEffect
+    LaunchedWhenInteractive(target, followup, hasDraft) {
+        if (followup == null || !hasDraft) return@LaunchedWhenInteractive
         val editor = latestInput
         val previous = editor.value
         val spans = model.uiState.value.mentions(target)
@@ -670,17 +669,11 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var openedFocus by remember(target.key, focusOnOpen) { mutableStateOf(false) }
-    LaunchedEffect(target.key, focusOnOpen, hasDraft, interactive) {
-        if (interactive && focusOnOpen && !openedFocus && hasDraft) {
-            if (editAvailable && uploadedAttachmentReturn == null) {
-                withFrameNanos {}
-                openedFocus = true
-                editorFocus.requestFocus()
-                keyboard?.show()
-            } else {
-                openedFocus = true
-            }
+    LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
+        if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
+            withFrameNanos {}
+            editorFocus.requestFocus()
+            keyboard?.show()
         }
     }
     if (interactive) {
@@ -993,11 +986,8 @@ internal fun ChatComposerField(
                                 }
                             },
                         )
-                        if (interactive && restoreFocusOnResize) {
-                            LaunchedEffect(editorFocus) {
-                                restoreFocusOnResize = false
-                                editorFocus.requestFocus()
-                            }
+                        if (restoreFocusOnResize) {
+                            LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
                     FilledIconButton(

@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -148,8 +149,8 @@ internal fun ArtifactPreview(
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
     val focusActive = active && LocalDestinationInteractive.current
-    LaunchedEffect(focusActive, source?.id, restoreSourceFocus) {
-        if (focusActive && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+    LaunchedWhenInteractive(active, source?.id, restoreSourceFocus) {
+        if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
@@ -159,8 +160,8 @@ internal fun ArtifactPreview(
     }
     val returnToTitle =
         website && preview.problem.isImageUnavailable && (browserReturned || browserFocused)
-    LaunchedEffect(focusActive, browserUrl, browserReturned, returnToTitle) {
-        if (!focusActive) return@LaunchedEffect
+    LaunchedWhenInteractive(active, browserUrl, browserReturned, returnToTitle) {
+        if (!active) return@LaunchedWhenInteractive
         val restored =
             when {
                 returnToTitle -> titleFocus.requestFocus()
@@ -463,6 +464,7 @@ private fun PreviewContent(
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
+    val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     val colors = MaterialTheme.colorScheme
     when {
@@ -496,7 +498,7 @@ private fun PreviewContent(
                     content,
                     problem.takeUnless { documentVisible },
                     showLoading,
-                    active,
+                    interactiveActive,
                 ) {
                     documentVisible = it
                 }
@@ -542,7 +544,7 @@ private fun PreviewContent(
                                 Modifier.height(AudioPreviewHeight)
                             else Modifier.aspectRatio(PreviewAspectRatio),
                         ),
-                    announce = active,
+                    announce = interactiveActive,
                 )
             }
     }

@@ -4,8 +4,9 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -62,7 +63,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -82,12 +82,10 @@ internal fun ChatArtifactLinkPreview(
         model.state.value.preview(id)?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalDestinationInteractive.current) {
-        LifecycleStartEffect(model, link) {
-            model.select(link)
-            model.setActive(true, showCatalog = false)
-            onStopOrDispose { model.setActive(false) }
-        }
+    InteractiveLifecycleStartEffect(model, link) {
+        model.select(link)
+        model.setActive(true, showCatalog = false)
+        onStopOrDispose { model.setActive(false) }
     }
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
@@ -149,38 +147,36 @@ internal fun ChatArtifactResources(
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
-    if (LocalDestinationInteractive.current) {
-        LaunchedEffect(unavailable) {
-            if (unavailable != null) {
-                page.selectedId = null
-                page.openingRow = null
-                page.catalogOpening = null
-                page.restoreSourceArtifactId = null
-                model.showArtifactVisit(null)
-            }
+    LaunchedWhenInteractive(unavailable) {
+        if (unavailable != null) {
+            page.selectedId = null
+            page.openingRow = null
+            page.catalogOpening = null
+            page.restoreSourceArtifactId = null
+            model.showArtifactVisit(null)
         }
-        LifecycleStartEffect(model, threadId) {
-            model.setActive(true, query)
-            onStopOrDispose { model.setActive(false) }
-        }
-        LaunchedEffect(model, selected, gallery) {
-            if (gallery == null) model.select(selected)
-        }
-        LaunchedEffect(model, threadId, workflowIds) {
-            model.relatedWorkflowIds(threadId, workflowIds)
-        }
-        LaunchedEffect(focusReturn, resourceFocusKey, selected) {
-            if (selected == null && resourceFocusKey != null) {
-                focusReturn.returningFrom(
-                    resourceFocusKey,
-                    inputMode.inputMode,
-                    keyboardOnly = false,
-                    previousIndex = page.openingRow?.index,
-                    rowOffset = page.openingRow?.offset,
-                )
-                page.openingRow = null
-                onResourceFocusTaken()
-            }
+    }
+    InteractiveLifecycleStartEffect(model, threadId) {
+        model.setActive(true, query)
+        onStopOrDispose { model.setActive(false) }
+    }
+    LaunchedWhenInteractive(model, selected, gallery) {
+        if (gallery == null) model.select(selected)
+    }
+    LaunchedWhenInteractive(model, threadId, workflowIds) {
+        model.relatedWorkflowIds(threadId, workflowIds)
+    }
+    LaunchedWhenInteractive(focusReturn, resourceFocusKey, selected) {
+        if (selected == null && resourceFocusKey != null) {
+            focusReturn.returningFrom(
+                resourceFocusKey,
+                inputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = page.openingRow?.index,
+                rowOffset = page.openingRow?.offset,
+            )
+            page.openingRow = null
+            onResourceFocusTaken()
         }
     }
 

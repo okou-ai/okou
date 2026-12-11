@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
@@ -141,16 +141,16 @@ internal fun ConversationTriggerSource(
                     .then(staticFocus),
         )
     }
-    val interactive = LocalDestinationInteractive.current
-    if (restore && interactive) {
-        LaunchedEffect(key) {
+    if (restore) {
+        LaunchedWhenInteractive(key) {
             if (focus.requestFocus()) links.restored()
         }
     }
-    LaunchedEffect(key, navigable, interactive) {
-        if (navigable) {
-            heldNavigableFocus = false
-        } else if (heldNavigableFocus && interactive) {
+    LaunchedEffect(key, navigable) {
+        if (navigable) heldNavigableFocus = false
+    }
+    LaunchedWhenInteractive(key, navigable, heldNavigableFocus) {
+        if (!navigable && heldNavigableFocus) {
             if (!restore) focus.requestFocus()
             heldNavigableFocus = false
         }

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
@@ -90,8 +91,7 @@ internal fun ObserveMailBatchSwitch(model: MailDraftModel) {
 internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss: () -> Unit) {
     ObserveMailBatchSwitch(model)
     val capability by model.batchSwitch.collectAsStateWithLifecycle()
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(model, id, interactive) { if (interactive) model.retryBatchSwitch() }
+    LaunchedWhenInteractive(model, id) { model.retryBatchSwitch() }
     SettingsSheet(
         title = stringResource(R.string.mail_review_batch),
         onDismiss = dismiss,
@@ -238,9 +238,8 @@ internal fun MailReviewCard(
             else entry?.unavailable != true && entry?.draft?.status != MailDraftStatus.DELETED
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(links?.restoreKey, enabled, interactive) {
-        if (interactive && links?.restoreKey == focusKey) {
+    LaunchedWhenInteractive(links?.restoreKey, enabled) {
+        if (links?.restoreKey == focusKey) {
             if (keyboard) focus.requestFocus()
             links.restored()
         }
@@ -389,10 +388,11 @@ internal fun MailReviewPanel(
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
     var openedBatch by remember(review) { mutableStateOf(batch != null) }
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(review, batch != null, batchEntry?.unavailable, interactive) {
+    LaunchedEffect(review, batch != null) {
         if (batch != null) openedBatch = true
-        else if (interactive && batchEntry?.unavailable == true && !openedBatch)
+    }
+    LaunchedWhenInteractive(review, batch != null, batchEntry?.unavailable) {
+        if (batch == null && batchEntry?.unavailable == true && !openedBatch)
             (onUnavailable ?: dismiss)()
     }
     val backFocus = remember { FocusRequester() }

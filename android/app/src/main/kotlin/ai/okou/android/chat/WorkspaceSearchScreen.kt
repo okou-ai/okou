@@ -4,6 +4,8 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
@@ -148,9 +150,8 @@ internal fun WorkspaceHubSearchField(
     onInputFocusGained: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(focusOnEntry, interactive) {
-        if (focusOnEntry && interactive) {
+    LaunchedWhenInteractive(focusOnEntry) {
+        if (focusOnEntry) {
             inputFocus.requester.requestFocus()
             keyboard?.show()
             onFocused()
@@ -810,10 +811,10 @@ private fun SearchResults(
     val interactive = LocalDestinationInteractive.current
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
-    if (interactive && missingMessageChats.isNotEmpty()) {
+    if (missingMessageChats.isNotEmpty()) {
         val latestMissingChats by rememberUpdatedState(missingMessageChats)
         val latestListConfirmation by rememberUpdatedState(list.confirmedAt)
-        LaunchedEffect(keyword, messageHits) {
+        LaunchedWhileInteractive(keyword, messageHits) {
             // Composition can hide a snapshot that briefly contained a matched chat.
             snapshotFlow { latestListConfirmation to (latestMissingChats - unresolvedChats) }
                 .collect { (_, chats) ->
@@ -1036,19 +1037,17 @@ private fun SearchResults(
         }
     }
     val waitingForAnchor = anchor?.let { waitingForResult(it.key) } == true
-    if (interactive) {
-        LaunchedEffect(anchor, items, waitingForAnchor, pendingFocus) {
-            if (anchor != null) {
-                val index = items.indexOfFirst { it.key == anchor.key }.takeIf { it >= 0 }
-                // Use the selected result as the position if its former anchor is still loading.
-                if (
-                    index != null ||
-                        !waitingForAnchor ||
-                        pendingFocus != null && items.any { it.key == pendingFocus }
-                ) {
-                    val fallback = anchor.index.coerceAtMost(items.lastIndex).takeIf { it >= 0 }
-                    search.restorePosition(index ?: fallback)
-                }
+    LaunchedWhenInteractive(anchor, items, waitingForAnchor, pendingFocus) {
+        if (anchor != null) {
+            val index = items.indexOfFirst { it.key == anchor.key }.takeIf { it >= 0 }
+            // Use the selected result as the position if its former anchor is still loading.
+            if (
+                index != null ||
+                    !waitingForAnchor ||
+                    pendingFocus != null && items.any { it.key == pendingFocus }
+            ) {
+                val fallback = anchor.index.coerceAtMost(items.lastIndex).takeIf { it >= 0 }
+                search.restorePosition(index ?: fallback)
             }
         }
     }

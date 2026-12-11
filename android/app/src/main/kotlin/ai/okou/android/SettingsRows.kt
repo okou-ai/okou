@@ -413,9 +413,8 @@ internal fun SettingsTrigger(
             }
         }
     }
-    if (showContent) content { open = false }
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(
+    if (showContent && LocalDestinationInteractive.current) content { open = false }
+    LaunchedWhenInteractive(
         open,
         enabled,
         visible,
@@ -423,14 +422,13 @@ internal fun SettingsTrigger(
         fallbackFocus,
         awaitFallbackFocus,
         inputMode,
-        interactive,
+        restoreFocus,
     ) {
-        if (!interactive) return@LaunchedEffect
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false
             val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
-            if (waitingMode == null) return@LaunchedEffect
+            if (waitingMode == null) return@LaunchedWhenInteractive
             if (waitingMode != inputMode) {
                 pendingFallback.inputMode = null
             } else if (fallbackFocus != null) {

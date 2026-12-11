@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRow
@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -89,7 +88,6 @@ internal fun WorkspaceSearchDirectoryEntries(
     val titleStyle = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
     val input = LocalInputModeManager.current
-    val interactive = LocalDestinationInteractive.current
     // Directory rows own their horizontal insets. Reserve the same width when sizing the cards.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val contentWidth = maxWidth - 32.dp
@@ -115,8 +113,8 @@ internal fun WorkspaceSearchDirectoryEntries(
                         entryModifier
                             .focusRequester(focusRequester)
                             .testTag("search_directory_${entry.type.name}")
-                    if (interactive && enabled && returnType == entry.type) {
-                        LaunchedEffect(Unit) {
+                    if (enabled && returnType == entry.type) {
+                        LaunchedWhenInteractive(Unit) {
                             if (input.inputMode == InputMode.Keyboard) focusRequester.requestFocus()
                             onReturnHandled()
                         }

@@ -180,7 +180,7 @@ internal fun DirectConnectorDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (ownsVisibility) {
+    if (ownsVisibility && LocalDestinationInteractive.current) {
         ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
             model?.setFilter(null)

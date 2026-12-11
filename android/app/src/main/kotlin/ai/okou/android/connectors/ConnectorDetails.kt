@@ -2,7 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -226,9 +226,8 @@ internal fun ConnectorDetails(
 
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
-    val interactive = LocalDestinationInteractive.current
-    LaunchedEffect(interactive, action?.result, action?.busy, confirmedAccountLabel) {
-        if (!interactive || action == null || action.busy) return@LaunchedEffect
+    LaunchedWhenInteractive(action?.result, action?.busy, confirmedAccountLabel) {
+        if (action == null || action.busy) return@LaunchedWhenInteractive
         when (action.result) {
             ConnectorResult.Disconnected -> {
                 if (panel == ConnectorPanel.Account && accountId == action.target.connectionId) {
@@ -320,8 +319,8 @@ internal fun ConnectorDetails(
                         panel = ConnectorPanel.Account
                     }
                 }
-                LaunchedEffect(interactive, restoreAccountFocus, account?.id) {
-                    if (interactive && restoreAccountFocus && account != null) {
+                LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
+                    if (restoreAccountFocus && account != null) {
                         restoreAccountFocus = false
                         accountFocus.requestFocus()
                     }
@@ -498,15 +497,14 @@ internal fun ConnectorDetails(
                                     model.prepareDisconnect(displayedAccount.id)
                                 },
                             )
-                            LaunchedEffect(
-                                interactive,
+                            LaunchedWhenInteractive(
                                 restoreActionFocus,
                                 confirmingDisconnect,
                                 canModify,
                             ) {
-                                if (!interactive) return@LaunchedEffect
-                                val target = restoreActionFocus ?: return@LaunchedEffect
-                                if (confirmingDisconnect || !canModify) return@LaunchedEffect
+                                val target = restoreActionFocus ?: return@LaunchedWhenInteractive
+                                if (confirmingDisconnect || !canModify)
+                                    return@LaunchedWhenInteractive
                                 restoreActionFocus = null
                                 if (
                                     target === primaryAccountFocus &&

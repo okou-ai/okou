@@ -1,0 +1,612 @@
+package ai.okou.android
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewState
+import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.VideoViewerPage
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.BankingActionCard
+import ai.okou.android.chat.BankingActionModel
+import ai.okou.android.chat.BankingApiFixture
+import ai.okou.android.chat.BankingCardKey
+import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.ConversationHistoryService
+import ai.okou.android.chat.ConversationRoute
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalBankingActions
+import ai.okou.android.chat.bankingBlock
+import ai.okou.android.chat.bankingRequest
+import ai.okou.android.chat.bankingStatusFixture
+import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.DirectConnectorDetailScreen
+import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.job
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class OkouLiveTransitionEffectsTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+    private val input = DirectNavigationEventInput()
+    private var showingDetail by mutableStateOf(true)
+
+    @Test
+    fun launchedWhenInteractiveRunsOnceAndDoesNotRestartOnInteractivityReversal() {
+        var interactive by mutableStateOf(true)
+        var key by mutableIntStateOf(1)
+        var runs = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                LaunchedWhenInteractive(key) { runs++ }
+            }
+        }
+
+        compose.runOnIdle { assertEquals(1, runs) }
+
+        compose.runOnIdle { interactive = false }
+        compose.waitForIdle()
+        compose.runOnIdle { interactive = true }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, runs) }
+
+        compose.runOnIdle { key = 2 }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(2, runs) }
+    }
+
+    @Test
+    fun launchedWhenInteractiveDefersOnUnderlayCancelsOnDragCancelAndRunsOnceOnCommit() {
+        var runs = 0
+        renderUnderlay { LaunchedWhenInteractive(Unit) { runs++ } }
+
+        drag()
+        compose.runOnIdle { assertEquals(0, runs) }
+
+        compose.runOnIdle { input.backCancelled() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(0, runs) }
+
+        drag()
+        compose.runOnIdle { assertEquals(0, runs) }
+
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, runs) }
+    }
+
+    @Test
+    fun launchedWhileInteractiveCancelsWhenInactiveAndRestartsWhenInteractiveReturns() {
+        var interactive by mutableStateOf(true)
+        var starts = 0
+        var active = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                LaunchedWhileInteractive(Unit) {
+                    starts++
+                    active = true
+                    try {
+                        awaitCancellation()
+                    } catch (cancelled: CancellationException) {
+                        active = false
+                        throw cancelled
+                    }
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertTrue(active)
+        }
+
+        compose.runOnIdle { interactive = false }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertFalse(active)
+        }
+
+        compose.runOnIdle { interactive = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(2, starts)
+            assertTrue(active)
+        }
+    }
+
+    @Test
+    fun scopedEntryLifecycleOwnerExposesInitialStateOnFirstCompositionFrame() {
+        val observedResumed = mutableListOf<Lifecycle.State>()
+        val observedStarted = mutableListOf<Lifecycle.State>()
+        compose.setContent {
+            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                observedResumed += LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+            }
+            ScopedEntryLifecycleOwner(Lifecycle.State.STARTED) {
+                observedStarted += LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+            }
+        }
+
+        compose.runOnIdle {
+            assertTrue(observedResumed.isNotEmpty())
+            assertFalse(Lifecycle.State.INITIALIZED in observedResumed)
+            assertEquals(Lifecycle.State.RESUMED, observedResumed.first())
+
+            assertTrue(observedStarted.isNotEmpty())
+            assertFalse(Lifecycle.State.INITIALIZED in observedStarted)
+            assertEquals(Lifecycle.State.STARTED, observedStarted.first())
+        }
+    }
+
+    @Test
+    fun conversationRouteVisibleFalsePausesChildLifecycleResumeEffect() {
+        val promptId = "10000000-0000-4000-8000-000000000001"
+        val failedId = "10000000-0000-4000-8000-000000000002"
+        val historyService =
+            object : ConversationHistoryService {
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyArchive(url: String): List<HistoryEvent> =
+                    error("No archive")
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    if (cursor.seqId >= 2L) return HistoryPage(emptyList(), cursor, false)
+                    return HistoryPage(
+                        listOf(
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    promptId,
+                                    1,
+                                    threadId,
+                                    type = "input.prompt",
+                                    payload =
+                                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Try again"}]}}""",
+                                ),
+                            ),
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    failedId,
+                                    2,
+                                    threadId,
+                                    type = "run.failed",
+                                    payload = """{"error":"Failed reply"}""",
+                                ),
+                            ),
+                        ),
+                        HistoryCursor(failedId, 2),
+                        false,
+                    )
+                }
+
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState = ReadState(CHAT_DATE)
+            }
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val storage =
+            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
+        val lease = storage.open(identity) { true }
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val history =
+            ConversationHistoryModel(
+                historyService,
+                lease,
+                scope,
+                { true },
+                { throw AssertionError(it) },
+                {},
+                Dispatchers.IO,
+            )
+        val chat =
+            ConfirmedChat(
+                id = CHAT_PERSONAL,
+                title = "Personal chat",
+                sortAt = CHAT_DATE,
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        var routeVisible by mutableStateOf(false)
+        var resumedCount = 0
+        var active = false
+        try {
+            compose.runOnIdle { history.open(chat) }
+            compose.setContent {
+                MaterialTheme {
+                    ConversationRoute(
+                        model = history,
+                        threadId = CHAT_PERSONAL,
+                        list =
+                            ChatListUiState(
+                                confirmedAt = 1L,
+                                threads = listOf(chat),
+                                threadsByRecency = listOf(chat),
+                            ),
+                        visible = routeVisible,
+                        recovery = {
+                            LifecycleResumeEffect(Unit) {
+                                resumedCount++
+                                active = true
+                                onPauseOrDispose { active = false }
+                            }
+                            Text("Recovery")
+                        },
+                    )
+                }
+            }
+            compose.waitUntil(5_000) {
+                compose.runOnIdle { history.uiState.value.phase == HistoryPhase.Ready }
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(0, resumedCount)
+                assertFalse(active)
+            }
+
+            compose.runOnIdle { routeVisible = true }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(1, resumedCount)
+                assertTrue(active)
+            }
+
+            compose.runOnIdle { routeVisible = false }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(1, resumedCount)
+                assertFalse(active)
+            }
+        } finally {
+            scope.cancel()
+            lease.close()
+        }
+    }
+
+    @Test
+    fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(connected = false)
+            val store = ViewModelStore()
+            val model = compose.runOnIdle {
+                ViewModelProvider.create(
+                        store,
+                        viewModelFactory {
+                            initializer {
+                                BankingActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    emptyFlow(),
+                                    {},
+                                    { throw it },
+                                )
+                            }
+                        },
+                    )[BankingActionModel::class]
+            }
+            val cardKey =
+                BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
+            var interactive by mutableStateOf(false)
+            try {
+                compose.runOnIdle { model.activate(cardKey, bankingRequest) }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { model.state.value.status != null }
+                }
+                compose.runOnIdle { model.startConnect(cardKey) }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { model.state.value.connectLaunch != null }
+                }
+
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalDestinationInteractive provides interactive,
+                            LocalBankingActions provides model,
+                        ) {
+                            BankingActionCard(bankingBlock, "message")
+                        }
+                    }
+                }
+                compose.waitForIdle()
+
+                compose.runOnIdle {
+                    assertNotNull(model.state.value.connectLaunch)
+                    assertNull(shadowOf(compose.activity).nextStartedActivity)
+                }
+
+                compose.runOnIdle { interactive = true }
+                compose.waitForIdle()
+
+                compose.runOnIdle {
+                    assertNull(model.state.value.connectLaunch)
+                    assertEquals(
+                        "https://connect.finicity.com/fixture",
+                        shadowOf(compose.activity).nextStartedActivity?.dataString,
+                    )
+                }
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun settingsTriggerDoesNotMountSheetWhileInactive() {
+        var interactive by mutableStateOf(true)
+        var sheetMounted = false
+        var mountCount = 0
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    SettingsTrigger(
+                        content = {
+                            DisposableEffect(Unit) {
+                                mountCount++
+                                sheetMounted = true
+                                onDispose { sheetMounted = false }
+                            }
+                            Text("Sheet")
+                        },
+                    ) { modifier, open ->
+                        Button(onClick = open, modifier = modifier.testTag("open-trigger")) {
+                            Text("Open")
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("open-trigger").performClick()
+        compose.runOnIdle {
+            assertEquals(1, mountCount)
+            assertTrue(sheetMounted)
+        }
+
+        compose.runOnIdle { interactive = false }
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(sheetMounted) }
+
+        compose.runOnIdle { interactive = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(2, mountCount)
+            assertTrue(sheetMounted)
+        }
+    }
+
+    @Test
+    fun directConnectorDetailWithOwnVisibilityDoesNotClaimModelWhileInactive() {
+        ConnectorApiFixture().use { fixture ->
+            val model = compose.runOnIdle {
+                ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() }
+            }
+            val modelJob = model.viewModelScope.coroutineContext.job
+            try {
+                renderUnderlay {
+                    DirectConnectorDetailScreen(
+                        model = model,
+                        slug = "github",
+                        ownsVisibility = true,
+                        close = {},
+                    )
+                }
+
+                drag()
+                compose.runOnIdle {
+                    assertFalse(model.isForeground)
+                    assertNull(model.uiState.value.slug)
+                }
+
+                compose.runOnIdle { input.backCancelled() }
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    assertFalse(model.isForeground)
+                    assertNull(model.uiState.value.slug)
+                }
+
+                drag()
+                compose.runOnIdle { input.backCompleted() }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { model.isForeground && model.uiState.value.slug == "github" }
+                }
+            } finally {
+                compose.activityRule.scenario.close()
+                compose.runOnUiThread { model.viewModelScope.cancel() }
+                compose.waitUntil(5_000) { modelJob.isCompleted }
+            }
+        }
+    }
+
+    @Test
+    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            var interactive by mutableStateOf(true)
+            var preserve by mutableStateOf(false)
+            var mountRead = false
+            val preview =
+                ArtifactPreviewState(
+                    id = "video-1",
+                    item = ArtifactItem("video-1", "Clip", ArtifactKind.Video, null),
+                    problem = ArtifactProblem.Unavailable,
+                )
+            compose.setContent {
+                MaterialTheme {
+                    LiveTransitionContent(
+                        updateTransition(true, label = "Video viewer layer"),
+                        enterMillis = 0,
+                        enterDelayMillis = 0,
+                        exitMillis = 0,
+                        modifier = Modifier.size(360.dp, 640.dp),
+                        liveState = interactive,
+                        enabled = false,
+                    ) {
+                        Column(Modifier.fillMaxSize()) {
+                            Button(onClick = {}, modifier = Modifier.testTag("sibling")) {
+                                Text("Sibling")
+                            }
+                            VideoViewerPage(
+                                preview = preview,
+                                model = null,
+                                description = "Clip",
+                                modifier = Modifier.size(360.dp, 400.dp),
+                                active = true,
+                                paging = false,
+                                autoPlay = false,
+                                animationScale = 0f,
+                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
+                                focusForPaging = true,
+                                preserveEntryFocus = {
+                                    // Simulate focus reservation changing between mount and effect.
+                                    if (!mountRead) {
+                                        mountRead = true
+                                        false
+                                    } else {
+                                        preserve
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { preserve = true }
+            compose.waitForIdle()
+
+            val sibling = compose.onNodeWithTag("sibling")
+            sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            sibling.assertIsFocused()
+
+            compose.runOnIdle {
+                preserve = false
+                interactive = false
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { interactive = true }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Clip").assertIsNotFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    private fun renderUnderlay(underlay: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            MaterialTheme {
+                LivePageHost(
+                    showingDetail,
+                    IntSize(360, 640),
+                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    predictiveBack =
+                        if (showingDetail) {
+                            LivePredictiveBackSpec(false) { showingDetail = false }
+                        } else null,
+                    transition = { _, to ->
+                        WorkspacePageTransition(
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                        )
+                    },
+                ) { detail ->
+                    if (detail) {
+                        Box(Modifier.fillMaxSize().background(Color.Blue).testTag("detail"))
+                    } else {
+                        underlay()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drag() {
+        compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backProgressed(
+                NavigationEvent(progress = 0.72f, swipeEdge = NavigationEvent.EDGE_LEFT),
+            )
+        }
+        compose.waitForIdle()
+    }
+}
