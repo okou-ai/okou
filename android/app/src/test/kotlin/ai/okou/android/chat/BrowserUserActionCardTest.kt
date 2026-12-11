@@ -6,12 +6,17 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlI
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlOptionsItem
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import ai.okou.android.api.generated.BrowserUserActionResponseState
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -52,6 +57,7 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class BrowserUserActionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val dark = mutableStateOf(false)
 
     @Test
     fun protectedSheetMasksPasswordsAndDropsEditsOnDismissal() {
@@ -263,6 +269,51 @@ class BrowserUserActionCardTest {
         }
     }
 
+    @Test
+    fun inputStatusColorsDistinguishRejectionFromReadFailureUnconfirmedWriteAndExpiry() {
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        BrowserUserActionFixture().use { api ->
+            fun verify(label: String, role: (ColorScheme) -> Color) {
+                compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
+                for (isDark in listOf(false, true)) {
+                    compose.runOnIdle { dark.value = isDark }
+                    val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, isDark)
+                    compose
+                        .onNodeWithText(label, useUnmergedTree = true)
+                        .assertIsDisplayed()
+                        .assertTextColor(role(colors))
+                }
+            }
+
+            api.readFailure = MockResponse().setResponseCode(422)
+            render(api, changes) { BrowserUserActionCard(browserInputRequest, "card") }
+            verify("Couldn’t check this request.") { it.onSurfaceVariant }
+
+            api.readFailure = null
+            api.cancel = { MockResponse().setResponseCode(400) }
+            compose.runOnIdle {
+                assertTrue(
+                    changes.tryEmit(
+                        ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
+                    ),
+                )
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Cancel").performClick()
+            verify("Couldn’t update this request. Try again.") { it.error }
+
+            api.cancel = { MockResponse().setResponseCode(503) }
+            compose.onNodeWithText("Cancel").performClick()
+            verify("Couldn’t confirm the change. Check status before trying again.") {
+                it.onSurfaceVariant
+            }
+            api.readFailure = MockResponse().setResponseCode(410)
+            compose.onNodeWithText("Check status").assertIsEnabled().performClick()
+            verify("This browser input request expired.") { it.onSurfaceVariant }
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+        }
+    }
+
     private fun render(
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
@@ -290,7 +341,7 @@ class BrowserUserActionCardTest {
                         { throw it },
                     )
                 }
-            OkouTheme(dark = false) {
+            OkouTheme(dark = dark.value) {
                 CompositionLocalProvider(LocalBrowserUserActions provides model, content = content)
             }
         }

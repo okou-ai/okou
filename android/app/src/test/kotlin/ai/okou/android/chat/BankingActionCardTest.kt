@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -317,6 +319,10 @@ class BankingActionCardTest {
             try {
                 render(api, store)
                 compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                compose
+                    .onNodeWithText("Bank connection needs repair.", useUnmergedTree = true)
+                    .assertTextColor(colors.error)
                 compose.onNodeWithText("Manage").performClick()
                 compose.onNodeWithText("Other Bank").assertIsDisplayed()
                 compose.onNodeWithText("Revoke").performClick()
@@ -345,6 +351,10 @@ class BankingActionCardTest {
             try {
                 render(api, store)
                 compose.waitUntilAtLeastOneExists(hasText("Couldn’t load banking access."), 5_000)
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                compose
+                    .onNodeWithText("Couldn’t load banking access.", useUnmergedTree = true)
+                    .assertTextColor(colors.onSurfaceVariant)
                 compose.onNodeWithText("Try again").assertDoesNotExist()
                 compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                 api.readStatus = 403
@@ -589,6 +599,15 @@ class BankingActionCardTest {
                     hasText("Couldn’t confirm the follow-up. Check status before continuing."),
                     5_000,
                 )
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                compose
+                    .onNode(
+                        hasText(
+                            "Couldn’t confirm the follow-up. Check status before continuing.",
+                        ) and hasAnyAncestor(hasTestTag("banking-action-card")),
+                        useUnmergedTree = true,
+                    )
+                    .assertTextColor(colors.onSurfaceVariant)
                 compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
                 api.readStatus = 200
                 api.status = bankingStatusFixture(granted = true)

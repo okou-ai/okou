@@ -88,11 +88,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         } else if (notice != null) {
             RecoveryNote(
                 stringResource(notice),
-                error =
-                    entry.failed ||
-                        canOpenProviderWithoutStatus ||
-                        showUnconfirmed ||
-                        status == HandoffStatus.Failed,
+                error = notice == R.string.handoff_wallet_failed,
                 announced = true,
             )
         }

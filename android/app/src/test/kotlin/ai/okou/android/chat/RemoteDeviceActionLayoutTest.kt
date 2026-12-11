@@ -277,7 +277,10 @@ class RemoteDeviceActionLayoutTest {
         }
         val allow = compose.onNodeWithText("Allow for 1 hour")
         allow.performClick()
-        compose.onNodeWithText("Couldn’t reach Okou.").assertIsDisplayed()
+        compose
+            .onNodeWithText("Couldn’t reach Okou.", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextColor(resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).error)
 
         compose.runOnIdle {
             devices = emptyList()
@@ -326,8 +329,9 @@ class RemoteDeviceActionLayoutTest {
                 }
             }
         }
-        val failure = compose.onNodeWithText("Couldn’t check this request.")
-        failure.assertIsDisplayed()
+        val failure = compose.onNodeWithText("Couldn’t check this request.", useUnmergedTree = true)
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        failure.assertIsDisplayed().assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Try again").assertDoesNotExist()
 
         compose.runOnIdle {
