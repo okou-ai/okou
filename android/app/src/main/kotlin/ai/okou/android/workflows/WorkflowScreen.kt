@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
@@ -40,7 +41,6 @@ import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -265,7 +265,7 @@ internal fun WorkflowDetailHost(
             !editing.draft.changed &&
             !state.writing &&
             !handoffPending
-    BackHandler(
+    LiveDestinationBackHandler(
         enabled =
             handleSystemBack &&
                 !cleanEditorBack &&

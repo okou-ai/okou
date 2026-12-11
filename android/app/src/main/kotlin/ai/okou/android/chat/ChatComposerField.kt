@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -19,7 +21,6 @@ import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -210,6 +211,7 @@ internal fun ChatComposerField(
     val editorFocus = remember(editorKey) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
+    val interactive = LocalDestinationInteractive.current
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
@@ -221,7 +223,8 @@ internal fun ChatComposerField(
         destinationPanel = ComposerDestinationPanel.Picker
     }
     val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
-    LaunchedEffect(destinationPanel == null) {
+    LaunchedEffect(destinationPanel == null, interactive) {
+        if (!interactive) return@LaunchedEffect
         val (original, restoreIme) = destinationReturn ?: return@LaunchedEffect
         if (destinationPanel == null) {
             withFrameNanos {}
@@ -361,7 +364,8 @@ internal fun ChatComposerField(
             open(attachment)
         }
     }
-    LaunchedEffect(target.key, hasDraft, dismissOverlaysToken) {
+    LaunchedEffect(target.key, hasDraft, dismissOverlaysToken, interactive) {
+        if (!interactive) return@LaunchedEffect
         if (dismissOverlaysToken > 0) {
             uploadedAttachmentReturn = null
             return@LaunchedEffect
@@ -461,7 +465,8 @@ internal fun ChatComposerField(
             compactMention = CompactSuggestionVisit(token, current, imeVisible)
         }
     }
-    LaunchedEffect(restoreSuggestionKeyboard) {
+    LaunchedEffect(restoreSuggestionKeyboard, interactive) {
+        if (!interactive) return@LaunchedEffect
         val wasVisible = restoreSuggestionKeyboard ?: return@LaunchedEffect
         if (editingEnabled && editorFocus.requestFocus() && wasVisible) keyboard?.show()
         restoreSuggestionKeyboard = null
@@ -477,7 +482,7 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestInput.value
     }
-    if (suggestionOpen && workflowOverlay != null) {
+    if (interactive && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }
@@ -546,7 +551,10 @@ internal fun ChatComposerField(
         if (keyboardWasVisible && !imeVisible && suggestionOpen) dismissSuggestions()
         keyboardWasVisible = imeVisible
     }
-    BackHandler(enabled = suggestionOpen && !imeVisible, onBack = ::dismissSuggestions)
+    LiveDestinationBackHandler(
+        enabled = suggestionOpen && !imeVisible,
+        onBack = ::dismissSuggestions,
+    )
     val latestAttachments by rememberUpdatedState(attachments)
     var requestedImage by remember(target, draftKey) { mutableStateOf<DraftImageRequest?>(null) }
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
@@ -598,8 +606,8 @@ internal fun ChatComposerField(
         val request = attachmentConfirmation ?: return@LaunchedEffect
         if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
     }
-    LaunchedEffect(restoreSendFocus) {
-        if (restoreSendFocus) {
+    LaunchedEffect(restoreSendFocus, interactive) {
+        if (interactive && restoreSendFocus) {
             withFrameNanos {}
             if (sendEnabled) sendFocus.requestFocus() else editorFocus.requestFocus()
             restoreSendFocus = false
@@ -632,22 +640,22 @@ internal fun ChatComposerField(
             openUploaded(tapped.reference)
         } else request.unavailable()
     }
-    LaunchedEffect(returnImage, attachments.isEmpty()) {
-        if (returnImage != null && attachments.isEmpty()) {
+    LaunchedEffect(returnImage, attachments.isEmpty(), interactive) {
+        if (interactive && returnImage != null && attachments.isEmpty()) {
             attachmentOptionsFocus.requestFocus()
             returnImage = null
         }
     }
-    LaunchedEffect(restoreKeyboard) {
-        if (restoreKeyboard) {
+    LaunchedEffect(restoreKeyboard, interactive) {
+        if (interactive && restoreKeyboard) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
             restoreKeyboard = false
         }
     }
-    LaunchedEffect(target, followup, hasDraft) {
-        if (followup == null || !hasDraft) return@LaunchedEffect
+    LaunchedEffect(target, followup, hasDraft, interactive) {
+        if (!interactive || followup == null || !hasDraft) return@LaunchedEffect
         val editor = latestInput
         val previous = editor.value
         val spans = model.uiState.value.mentions(target)
@@ -662,24 +670,32 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(target.key, focusOnOpen, hasDraft) {
-        if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
+    LaunchedEffect(target.key, focusOnOpen, hasDraft, interactive) {
+        if (
+            interactive &&
+                focusOnOpen &&
+                hasDraft &&
+                editAvailable &&
+                uploadedAttachmentReturn == null
+        ) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
         }
     }
-    DisposableEffect(model, target, lifecycle) {
-        fun open() {
-            model.open(target)
-            if (submitInPlace == null) model.observe(target)
+    if (interactive) {
+        DisposableEffect(model, target, lifecycle) {
+            fun open() {
+                model.open(target)
+                if (submitInPlace == null) model.observe(target)
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) open()
+            }
+            lifecycle.addObserver(observer)
+            open()
+            onDispose { lifecycle.removeObserver(observer) }
         }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) open()
-        }
-        lifecycle.addObserver(observer)
-        open()
-        onDispose { lifecycle.removeObserver(observer) }
     }
     val cardOutline = 1.dp
     val focusOutline = 2.dp
@@ -977,7 +993,7 @@ internal fun ChatComposerField(
                                 }
                             },
                         )
-                        if (restoreFocusOnResize) {
+                        if (interactive && restoreFocusOnResize) {
                             LaunchedEffect(editorFocus) { editorFocus.requestFocus() }
                         }
                     }

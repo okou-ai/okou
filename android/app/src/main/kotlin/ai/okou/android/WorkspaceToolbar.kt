@@ -227,7 +227,6 @@ internal fun WorkspaceListSearchToolbar(
     field: @Composable (Modifier, Boolean) -> Unit,
     actions: @Composable () -> Unit,
     liveSearch: Boolean = transition.targetState,
-    previews: WorkspaceSearchPreviews? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
     val expansion =
@@ -242,7 +241,7 @@ internal fun WorkspaceListSearchToolbar(
         listWidth = listWidth,
         expansion = { if (reducedMotion) (if (liveSearch) 1f else 0f) else expansion.value },
         leading = {
-            WorkspaceTransitionSnapshotHost(
+            LiveTransitionContent(
                 transition = transition,
                 enterMillis = 150,
                 enterDelayMillis = 60,
@@ -252,7 +251,6 @@ internal fun WorkspaceListSearchToolbar(
                         .testTag("workspace_search_leading"),
                 contentAlignment = Alignment.Center,
                 liveState = liveSearch,
-                homePreview = previews?.leading,
             ) { search ->
                 if (search) searchBack()
                 else if (avatar != null) avatar()
@@ -267,7 +265,7 @@ internal fun WorkspaceListSearchToolbar(
             }
         },
         field = { modifier ->
-            WorkspaceTransitionSnapshotHost(
+            LiveTransitionContent(
                 transition = transition,
                 enterMillis = 150,
                 enterDelayMillis = 60,
@@ -278,23 +276,19 @@ internal fun WorkspaceListSearchToolbar(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.CenterStart,
-                fillMaxSize = false,
                 liveState = liveSearch,
-                homePreview = previews?.entryField,
             ) { search ->
                 field(Modifier.fillMaxWidth(), search)
             }
         },
         actions = { modifier ->
-            WorkspaceTransitionVisibilitySnapshotHost(
+            LiveTransitionVisibility(
                 transition = transition,
-                visible = { !it },
                 enterMillis = 150,
                 enterDelayMillis = 100,
                 exitMillis = WorkspacePageExitMillis,
                 modifier = modifier,
                 liveVisible = !liveSearch,
-                homePreview = previews?.actions,
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -633,7 +627,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
-    if (items.isEmpty()) return
+    if (items.isEmpty() || !LocalDestinationInteractive.current) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =

@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -32,7 +33,6 @@ import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -86,7 +86,7 @@ internal fun ChatArtifactLinkPreview(
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
-    BackHandler(enabled = handleSystemBack, onBack = onClose)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
@@ -207,7 +207,7 @@ internal fun ChatArtifactResources(
             else -> ResourcesPage.List
         }
     val showingPreview = destination is ResourcesPage.Preview
-    BackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
+    LiveDestinationBackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
     WorkspacePageHost(
         destination,
         viewport,

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
+import ai.okou.android.LiveTransitionContent
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -11,7 +12,6 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
-import ai.okou.android.WorkspaceTransitionSnapshotHost
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.shareLinkScopeLabel
@@ -279,14 +279,14 @@ internal fun ConversationShareChrome(
     conversationId: String?,
     sharing: Boolean,
     alignment: Alignment,
-    content: @Composable () -> Unit,
+    content: @Composable (Boolean) -> Unit,
 ) {
     val viewport = LocalWindowInfo.current.containerSize
     val transition =
         key(conversationId, viewport) {
             updateTransition(sharing, label = "Conversation share selection")
         }
-    WorkspaceTransitionSnapshotHost(
+    LiveTransitionContent(
         transition,
         enterMillis = OkouMotion.Short3,
         enterDelayMillis = 0,
@@ -294,9 +294,8 @@ internal fun ConversationShareChrome(
         contentAlignment = alignment,
         fillMaxSize = false,
         enabled = conversationId != null,
-    ) {
-        content()
-    }
+        content = content,
+    )
 }
 
 @Composable

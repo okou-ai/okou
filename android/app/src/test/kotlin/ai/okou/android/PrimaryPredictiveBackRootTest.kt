@@ -92,7 +92,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun phoneSearchKeepsTheHomePreviewAfterReturningFromAChatResult() {
+    fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val input = startOnList()
         val titleBounds = compose.onNodeWithText("Personal chat").fetchSemanticsNode().boundsInRoot
         val home = compose.onRoot().captureToImage().toPixelMap()
@@ -139,7 +139,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun recreatedSearchKeepsItsToolbarAndQueryDuringBack() {
+    fun recreatedSearchRevealsHomeAndKeepsItsQueryDuringBack() {
         startOnList()
         compose.onNodeWithTag("workspace_search_entry").performClick()
         compose.onNodeWithTag("chat_search_query").performTextReplacement("personal")
@@ -152,8 +152,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val expanded = query.getUnclippedBoundsInRoot()
         val input = attachBackInput()
         drag(input)
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
         query.assertTextContains("personal")
+        compose.onNodeWithTag("chat_list").assertDoesNotExist()
         compose.runOnIdle { input.backCompleted() }
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
     }

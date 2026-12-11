@@ -89,6 +89,7 @@ internal fun SettingsModal(
     handleBackInContent: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {

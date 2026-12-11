@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
@@ -399,8 +400,10 @@ internal fun ConversationRoute(
         val timelineFocus = remember { FocusRequester() }
         val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
         val inputMode = LocalInputModeManager.current
+        val interactive = LocalDestinationInteractive.current
         var returnFromKeyboardQueue by remember { mutableStateOf(false) }
-        LaunchedEffect(queueOpen) {
+        LaunchedEffect(queueOpen, interactive) {
+            if (!interactive) return@LaunchedEffect
             if (
                 !queueOpen &&
                     queue.isEmpty() &&
@@ -940,7 +943,7 @@ internal fun ConversationRoute(
                 ?: artifactCardFocusTurn(sourceFocus)
                 ?: triggerFocusMessage(restoringLink)
                 ?: markdownLinkFocusReply(restoringLink)
-        if (returnMessage != null && readingReady) {
+        if (interactive && returnMessage != null && readingReady) {
             LaunchedEffect(sourceFocus, visibleTimeline) {
                 val index = visibleTimeline.indexOfFirst {
                     it is ConversationMessage && it.includes(returnMessage)
@@ -962,7 +965,7 @@ internal fun ConversationRoute(
         val visibleArtifacts =
             if (returnMessage != null && !readingReady) artifactActions?.copy(restoreKey = null)
             else artifactActions
-        if (codeReading != null && returningCode != null && readingReady) {
+        if (interactive && codeReading != null && returningCode != null && readingReady) {
             LaunchedEffect(returningCode, timeline) {
                 val index = timeline.indexOfFirst {
                     it is ConversationMessage && it.includes(returningCode.target.messageId)

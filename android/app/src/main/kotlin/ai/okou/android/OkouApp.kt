@@ -145,7 +145,6 @@ import ai.okou.android.workflows.WorkflowDetailHost
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -235,7 +234,7 @@ private sealed interface WorkspaceScreen {
                 is Workspace -> "workspace"
                 is DirectConnector -> "direct-connector:$slug:$accountId:$openPermissions"
                 is DirectWorkflow -> "direct-workflow:${route.id}"
-                is Settings -> "settings-${page.name}"
+                is Settings -> "settings-${page.overviewKey().name}"
             }
 
     data class Workspace(override val depth: Int) : WorkspaceScreen
@@ -262,6 +261,9 @@ private sealed interface WorkspaceScreen {
                     }
     }
 }
+
+private fun SettingsDestination.overviewKey() =
+    if (this == SettingsDestination.Instructions) SettingsDestination.Overview else this
 
 private fun workspaceScreenDirection(
     from: WorkspaceScreen,
@@ -2713,8 +2715,9 @@ internal fun OkouApp(
         if (linkedWorkflowId != null) {
             val state = input ?: WorkflowState()
             val failure = state.detailFailure.takeIf { state.detail == null }
-            LaunchedEffect(linkedWorkflowId, failure) {
-                if (failure != null) {
+            val interactive = LocalDestinationInteractive.current
+            LaunchedEffect(linkedWorkflowId, failure, interactive) {
+                if (interactive && failure != null) {
                     if (failure == WorkflowReadFailure.Unavailable)
                         unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
                     val threadId =
@@ -2785,8 +2788,9 @@ internal fun OkouApp(
         }
     }
 
-    val title =
-        when (settings) {
+    @Composable
+    fun settingsTitle(destination: SettingsDestination, licenseName: String?): String =
+        when (destination) {
             SettingsDestination.Overview,
             SettingsDestination.Instructions -> stringResource(R.string.settings)
             SettingsDestination.ModelAccounts -> stringResource(R.string.settings_model_accounts)
@@ -2801,20 +2805,17 @@ internal fun OkouApp(
             SettingsDestination.OpenSourceLicenses ->
                 stringResource(R.string.settings_open_source_licenses)
             SettingsDestination.OpenSourceLicenseDetail ->
-                licenseDetail?.name ?: stringResource(R.string.settings_open_source_licenses)
+                licenseName ?: stringResource(R.string.settings_open_source_licenses)
             SettingsDestination.Account -> stringResource(R.string.settings_account_security)
-            null ->
-                when (target) {
-                    WorkspaceTarget.List ->
-                        stringResource(
-                            if (wideWelcome) R.string.composer_new else R.string.app_name,
-                        )
-                    WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
-                    is WorkspaceTarget.Chat ->
-                        thread?.title?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.chat_untitled)
-                    is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
-                }
+        }
+    val title =
+        when (target) {
+            WorkspaceTarget.List ->
+                stringResource(if (wideWelcome) R.string.composer_new else R.string.app_name)
+            WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
+            is WorkspaceTarget.Chat ->
+                thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
+            is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
         }
     val projectId =
         when {
@@ -2822,15 +2823,11 @@ internal fun OkouApp(
             selectedDestination != null -> selectedDestination?.projectId
             else -> newChat?.projectId ?: thread?.projectId
         }
-    val projectSubtitle =
-        projectId
-            ?.takeIf { settings == null && shareVisit == null }
-            ?.let { id ->
-                list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
-            }
-    val useConversationTitleStyle =
-        settings == null && target != WorkspaceTarget.ForYou && shareVisit == null
+    val projectSubtitle = projectId?.let { id ->
+        list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
+    }
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
+    val useConversationTitleStyle = target != WorkspaceTarget.ForYou && shareVisit == null
     val conversationTitleStyle =
         remember(baseConversationTitleStyle) {
             baseConversationTitleStyle.copy(
@@ -2846,7 +2843,7 @@ internal fun OkouApp(
     val appBarHeight =
         with(LocalDensity.current) {
             val textHeight =
-                if (projectSubtitle == null) titleLineHeight.toDp()
+                if (projectSubtitle == null || shareVisit != null) titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
@@ -2865,8 +2862,7 @@ internal fun OkouApp(
                 .value
         } else false
     val showHomeToolbar =
-        if (listWidth != null) !showingDirectWorkflow && !showingDirectConnector
-        else !showingFind && codeVisit == null && !compactForYouEditor
+        listWidth != null || !showingFind && codeVisit == null && !compactForYouEditor
     val workflowOverlay = remember { ComposerWorkflowOverlay() }
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = controlThreadId != null && navigation.chatResourcesId == null
@@ -3060,77 +3056,73 @@ internal fun OkouApp(
                 },
             dismissToken = composerOverlayDismiss,
         )
-        LaunchedEffect(restoreConversationActionsFocus) {
-            if (restoreConversationActionsFocus && actionableThread != null) {
+        val interactive = LocalDestinationInteractive.current
+        LaunchedEffect(restoreConversationActionsFocus, interactive) {
+            if (interactive && restoreConversationActionsFocus && actionableThread != null) {
                 restoreConversationActionsFocus = false
                 resourcesFocus.requestFocus()
             }
         }
     }
     val toolbarActions: @Composable () -> Unit = {
-        if (settings == null) {
-            key(shareEpoch) {
-                WorkspaceToolbarActions(
-                    showFilter = showList,
-                    list = listState.value,
-                    selectFilter = listOwner?.let { it::selectFilter },
-                    markAllRead = chats?.let { it::markAllRead },
-                    update = updateToolbarAction.takeIf { showList },
-                    filterFocus = chatFilterFocus,
-                    settingsFocus = settingsFocus,
-                    openSettings = { restore ->
-                        cancelNotificationRouting()
-                        restoreSettingsFocus = restore
-                        restoreModelAccountsFailureId = null
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        navigation =
-                            navigation.copy(
-                                settings = SettingsDestination.Overview,
-                                settingsReturnDirectly = false,
-                            )
+        val interactive = LocalDestinationInteractive.current
+        key(shareEpoch) {
+            WorkspaceToolbarActions(
+                showFilter = true,
+                list = listState.value,
+                selectFilter = listOwner?.let { it::selectFilter },
+                markAllRead = chats?.let { it::markAllRead },
+                update = updateToolbarAction,
+                filterFocus = chatFilterFocus,
+                settingsFocus = settingsFocus,
+                openSettings = { restore ->
+                    cancelNotificationRouting()
+                    restoreSettingsFocus = restore
+                    restoreModelAccountsFailureId = null
+                    focus.clearFocus()
+                    keyboard?.hide()
+                    navigation =
+                        navigation.copy(
+                            settings = SettingsDestination.Overview,
+                            settingsReturnDirectly = false,
+                        )
+                },
+                openProjectCreation =
+                    namePresentation?.let { names ->
+                        { restoreFocus -> names.openProjectCreation(restoreFocus) }
                     },
-                    openProjectCreation =
-                        namePresentation?.let { names ->
-                            { restoreFocus -> names.openProjectCreation(restoreFocus) }
-                        },
-                )
+            )
+        }
+        if (interactive && namePresentation?.restoreCreationFocus == true) {
+            LaunchedEffect(namePresentation) {
+                val anchor = if (updateToolbarAction == null) chatFilterFocus else settingsFocus
+                anchor.requestFocus()
+                namePresentation.finishCreationFocus()
             }
-            if (namePresentation?.restoreCreationFocus == true) {
-                LaunchedEffect(namePresentation) {
-                    val anchor =
-                        if (showList && updateToolbarAction == null) chatFilterFocus
-                        else settingsFocus
-                    anchor.requestFocus()
-                    namePresentation.finishCreationFocus()
-                }
-            }
-            LaunchedEffect(Unit) {
-                if (restoreSettingsFocus) {
-                    restoreSettingsFocus = false
-                    settingsFocus.requestFocus()
-                }
+        }
+        LaunchedEffect(interactive) {
+            if (interactive && restoreSettingsFocus) {
+                restoreSettingsFocus = false
+                settingsFocus.requestFocus()
             }
         }
     }
-    val detailBar: @Composable () -> Unit = {
+    val workspaceDetailBar: @Composable () -> Unit = {
         ConversationShareChrome(
             shareChromeConversation,
             shareVisit != null,
             Alignment.TopStart,
-        ) {
+        ) { sharing ->
+            val visit = retainLivePageContent(shareVisit != null, shareVisit)
             WorkspaceDetailTopBar(
-                title =
-                    if (shareVisit != null) stringResource(R.string.conversation_share_title)
-                    else title,
-                subtitle = projectSubtitle,
+                title = if (sharing) stringResource(R.string.conversation_share_title) else title,
+                subtitle = projectSubtitle.takeUnless { sharing },
                 titleStyle =
-                    if (useConversationTitleStyle) conversationTitleStyle
+                    if (!sharing && target != WorkspaceTarget.ForYou) conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,
-                wrapTitle = licensesVisit != null,
                 onBack =
-                    if (shareVisit != null) ::finishShare
-                    else if (settings != null || showWorkspaceBack || findVisit?.target != null) {
+                    if (sharing) ::finishShare
+                    else if (showWorkspaceBack || findVisit?.target != null) {
                         {
                             focus.clearFocus()
                             keyboard?.hide()
@@ -3139,29 +3131,43 @@ internal fun OkouApp(
                     } else null,
                 backLabel =
                     stringResource(
-                        if (shareVisit != null) R.string.updates_close
+                        if (sharing) R.string.updates_close
                         else if (
                             (artifactSource != null || linkedFrom?.fromPreview == true) &&
-                                settings == null &&
                                 findVisit?.target == null
                         )
                             R.string.artifact_return_preview
                         else R.string.back,
                     ),
-                backIcon =
-                    if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
-                backModifier =
-                    if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
+                backIcon = if (sharing) R.drawable.ic_close else R.drawable.ic_arrow_back,
+                backModifier = if (sharing) Modifier.focusRequester(shareCloseFocus) else Modifier,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                 actions =
-                    if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
-                    else if (settings == null) ({ detailActions() })
-                    else ({ settingsActions(settings) }),
+                    if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
+                    else ({ detailActions() }),
             )
         }
-        LaunchedEffect(shareVisit) {
-            if (shareVisit != null && restoreShareFocus) shareCloseFocus.requestFocus()
+        val interactive = LocalDestinationInteractive.current
+        LaunchedEffect(shareVisit, interactive) {
+            if (interactive && shareVisit != null && restoreShareFocus)
+                shareCloseFocus.requestFocus()
         }
+    }
+    @Composable
+    fun settingsTopBar(destination: SettingsDestination, licenseName: String?) {
+        WorkspaceDetailTopBar(
+            title = settingsTitle(destination, licenseName),
+            wrapTitle =
+                destination == SettingsDestination.OpenSourceLicenses ||
+                    destination == SettingsDestination.OpenSourceLicenseDetail,
+            onBack = {
+                focus.clearFocus()
+                keyboard?.hide()
+                back()
+            },
+            noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+            actions = { settingsActions(destination) },
+        )
     }
 
     val workflowDepth = workflowReturnDepth * 2 + 1
@@ -3178,12 +3184,7 @@ internal fun OkouApp(
                     openPermissions = initialConnectorPermissions,
                 )
             showingDirectWorkflow -> WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
-            settings != null ->
-                WorkspaceScreen.Settings(
-                    if (settings == SettingsDestination.Instructions) SettingsDestination.Overview
-                    else settings,
-                    workspaceDepth,
-                )
+            settings != null -> WorkspaceScreen.Settings(settings, workspaceDepth)
             else -> WorkspaceScreen.Workspace(workspaceDepth)
         }
     val displayedWorkflowRoute = workflowRoute
@@ -3322,11 +3323,11 @@ internal fun OkouApp(
             }
     val panePredictiveBack =
         when {
-            expandedCode -> WorkspacePredictiveBackSpec(WorkspacePane.Start, ::closeCodeReader)
+            expandedCode -> LivePredictiveBackSpec(WorkspacePane.Start, ::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
-                WorkspacePredictiveBackSpec(WorkspacePane.Start, ::closeHubArtifactDetail)
+                LivePredictiveBackSpec(WorkspacePane.Start, ::closeHubArtifactDetail)
             phoneHubBack == HubDetailKind.Connector && !connectorPermissionsOpen ->
-                WorkspacePredictiveBackSpec(
+                LivePredictiveBackSpec(
                     if (managingChatConnectors) WorkspacePane.ContextualHub
                     else WorkspacePane.Start,
                     ::closeHubConnectorDetail,
@@ -3334,17 +3335,16 @@ internal fun OkouApp(
             phoneHubBack == HubDetailKind.Workflow &&
                 !managingChatConnectors &&
                 !workflowGuardActive ->
-                WorkspacePredictiveBackSpec(WorkspacePane.Start, ::closeHubWorkflowDetail)
+                LivePredictiveBackSpec(WorkspacePane.Start, ::closeHubWorkflowDetail)
             phonePage &&
                 searchActive &&
                 managingChatConnectors &&
                 selectedHubDetail == null &&
-                !workflowGuardActive ->
-                WorkspacePredictiveBackSpec(WorkspacePane.Detail, ::closeSearch)
-            phoneDetailReturnsToStart -> WorkspacePredictiveBackSpec(WorkspacePane.Start, ::back)
+                !workflowGuardActive -> LivePredictiveBackSpec(WorkspacePane.Detail, ::closeSearch)
+            phoneDetailReturnsToStart -> LivePredictiveBackSpec(WorkspacePane.Start, ::back)
             else -> null
         }
-    val outerPredictiveBack =
+    val outerPredictiveBack: LivePredictiveBackSpec<WorkspaceScreen>? =
         when (screen) {
             is WorkspaceScreen.DirectConnector -> {
                 val permissionsOwnBack =
@@ -3359,8 +3359,8 @@ internal fun OkouApp(
                     else WorkspaceScreen.Workspace(workspaceDepth)
                 if (permissionsOwnBack) null
                 else
-                    WorkspacePredictiveBackSpec(
-                        parent.key,
+                    LivePredictiveBackSpec(
+                        parent,
                         onBack = {
                             focus.clearFocus()
                             keyboard?.hide()
@@ -3371,8 +3371,8 @@ internal fun OkouApp(
             }
             is WorkspaceScreen.DirectWorkflow ->
                 if (!workflowGuardActive) {
-                    WorkspacePredictiveBackSpec(
-                        WorkspaceScreen.Workspace(workspaceDepth).key,
+                    LivePredictiveBackSpec(
+                        WorkspaceScreen.Workspace(workspaceDepth),
                         onBack = { closeWorkflows() },
                     )
                 } else null
@@ -3381,7 +3381,7 @@ internal fun OkouApp(
                     val parent =
                         settingsParent?.let { WorkspaceScreen.Settings(it, workspaceDepth) }
                             ?: WorkspaceScreen.Workspace(workspaceDepth)
-                    WorkspacePredictiveBackSpec(parent.key, ::back)
+                    LivePredictiveBackSpec(parent, ::back)
                 } else null
             is WorkspaceScreen.Workspace ->
                 if (
@@ -3403,11 +3403,11 @@ internal fun OkouApp(
                         )
                     ) {
                         val parent = WorkspaceScreen.DirectWorkflow(returnRoute, workflowDepth)
-                        WorkspacePredictiveBackSpec(parent.key, ::back)
+                        LivePredictiveBackSpec(parent, ::back)
                     } else null
                 } else null
         }
-    BackHandler(
+    LiveDestinationBackHandler(
         !directTool &&
             outerPredictiveBack == null &&
             panePredictiveBack == null &&
@@ -3427,33 +3427,15 @@ internal fun OkouApp(
             else if (searchOwnsFallbackBack) closeSearch() else back()
         },
     )
-    BackHandler(enabled = shareVisit != null, onBack = ::finishShare)
+    LiveDestinationBackHandler(enabled = shareVisit != null, onBack = ::finishShare)
     val searchMessageAnchor =
         navigation.searchMessageAnchor.takeIf {
             artifactSource == null && navigation.target == target
         }
-    // An eligible phone Start pane fills the Workspace host. Give both routes
-    // the same Picture, scoped to this visit so it freezes when either leaves.
-    val phoneStartPreview =
-        if (
-            screen is WorkspaceScreen.Workspace &&
-                listWidth == null &&
-                showList &&
-                !managingChatConnectors &&
-                animateNavigation
-        )
-            rememberWorkspaceBackPreview(window)
-        else null
+    val expandedCodeVisit = codeVisit?.takeIf { expandedCode }
+    val lastExpandedCodeVisit = retainLivePageContent(expandedCodeVisit != null, expandedCodeVisit)
+    val retainedCodeVisit = expandedCodeVisit ?: lastExpandedCodeVisit
     fun workspaceContent(): @Composable () -> Unit = {
-        // A chat result hides Search until Back, while a tool detail keeps its route open.
-        val searchPreviews =
-            if (
-                !managingChatConnectors &&
-                    animateNavigation &&
-                    (showList || returnSearchRoute().isOpen)
-            )
-                rememberWorkspaceSearchPreviews(window)
-            else null
         Column(Modifier.fillMaxSize()) {
             if (
                 !showChatList &&
@@ -3479,37 +3461,48 @@ internal fun OkouApp(
                 composerKey =
                     if (managingChatConnectors) chatConnectorVisit?.composerKey
                     else activeComposerKey,
-                captureDetailBackPreview =
-                    connectorSheetVisible &&
-                        newChat != null &&
-                        detailConversationId == null &&
-                        detailPage == mainDetailPage,
                 showingFullCode = codeVisit != null,
                 animateNavigation = animateNavigation,
                 predictiveBack = panePredictiveBack,
-                startPreview = phoneStartPreview,
+                expandedCodeContent = { modifier ->
+                    if (retainedCodeVisit != null && listOwner != null) {
+                        Box(modifier) {
+                            key(retainedCodeVisit.threadId, retainedCodeVisit.target) {
+                                ConversationFullCode(
+                                    listOwner.history,
+                                    runActions?.presentation,
+                                    retainedCodeVisit,
+                                    wide = true,
+                                    back = ::closeCodeReader,
+                                    expand = codeReading::toggleExpanded,
+                                )
+                            }
+                        }
+                    }
+                },
                 list = { listModifier ->
+                    val interactive = LocalDestinationInteractive.current
+                    val listSearch = searchActive || !interactive && returnSearchRoute().isOpen
                     val transition =
-                        if (searchActive || showHomeToolbar) {
+                        if (listSearch || showHomeToolbar || !interactive) {
                             rememberWorkspaceSearchTransition(
-                                searchActive,
+                                listSearch,
                                 ownsBack = searchPredictiveBackEnabled,
-                                previews = searchPreviews,
                                 animateNavigation = animateNavigation,
                                 closeSearch = ::closeSearch,
                             )
                         } else null
                     WorkspaceSearchPane(
                         transition = transition,
-                        liveSearch = searchActive,
-                        homePreview = searchPreviews?.body,
+                        liveSearch = listSearch,
                         modifier =
-                            if (searchActive) {
+                            if (listSearch) {
                                 listModifier
                                     .observeReturnFocus(
                                         activeHubSearch.returnFocus,
                                         active =
-                                            hubSelectedArtifactId == null &&
+                                            interactive &&
+                                                hubSelectedArtifactId == null &&
                                                 workflowRoute.id == null &&
                                                 hubSelectedConnectorSlug == null,
                                     )
@@ -3520,8 +3513,7 @@ internal fun OkouApp(
                                 widthDp = window.width,
                                 listWidth = listWidth,
                                 transition = transition,
-                                liveSearch = searchActive,
-                                previews = searchPreviews,
+                                liveSearch = listSearch,
                                 avatar = workspaceAvatar,
                                 searchBack = {
                                     WorkspaceSearchBackButton(::closeSearch)
@@ -3560,8 +3552,9 @@ internal fun OkouApp(
                                             },
                                             openSearch = ::openSearch,
                                         )
-                                        LaunchedEffect(chatFromWorkflows) {
-                                            if (restoreSearchFocus) {
+                                        val entryInteractive = LocalDestinationInteractive.current
+                                        LaunchedEffect(chatFromWorkflows, entryInteractive) {
+                                            if (entryInteractive && restoreSearchFocus) {
                                                 restoreSearchFocus = false
                                                 searchEntryFocus.requestFocus()
                                             }
@@ -4310,7 +4303,7 @@ internal fun OkouApp(
                         if (
                             (target != WorkspaceTarget.List || wideWelcome) && !compactForYouEditor
                         ) {
-                            detailBar()
+                            workspaceDetailBar()
                         }
                         val contentWidth =
                             Modifier.widthIn(
@@ -4373,6 +4366,7 @@ internal fun OkouApp(
                                             target.id,
                                             listState.value,
                                             Modifier.weight(1f),
+                                            visible = LocalDestinationInteractive.current,
                                             composer = composer,
                                             historyAvailable = !awaitingCreatedChat,
                                             controls = runActions,
@@ -4677,13 +4671,17 @@ internal fun OkouApp(
                                 shareChromeConversation,
                                 shareVisit != null,
                                 Alignment.BottomCenter,
-                            ) {
-                                if (shareVisit != null) {
-                                    ConversationShareActions(
-                                        shareVisit,
-                                        workspaceName,
-                                        onDone = ::finishShare,
-                                    )
+                            ) { sharing ->
+                                if (sharing) {
+                                    val visit =
+                                        retainLivePageContent(shareVisit != null, shareVisit)
+                                    if (visit != null) {
+                                        ConversationShareActions(
+                                            visit,
+                                            workspaceName,
+                                            onDone = ::finishShare,
+                                        )
+                                    }
                                 } else if (hasComposer) {
                                     val composerId = chatTarget?.id ?: composerTarget.key
                                     val conversationModel =
@@ -4796,16 +4794,22 @@ internal fun OkouApp(
     }
 
     val workspace = workspaceContent()
-    fun pageContent(): @Composable () -> Unit = {
-        when (screen) {
-            is WorkspaceScreen.Workspace -> workspace()
-            is WorkspaceScreen.DirectConnector -> directConnectorContent(screen)()
-            is WorkspaceScreen.DirectWorkflow -> directWorkflowContent(screen.route)()
+    val pageContent: @Composable (WorkspaceScreen) -> Unit = { page ->
+        when (page) {
+            is WorkspaceScreen.Workspace -> {
+                val content = retainLivePageContent(screen is WorkspaceScreen.Workspace, workspace)
+                content()
+            }
+            is WorkspaceScreen.DirectConnector -> directConnectorContent(page)()
+            is WorkspaceScreen.DirectWorkflow -> directWorkflowContent(page.route)()
             is WorkspaceScreen.Settings -> {
-                val destination = checkNotNull(settings)
+                val destination = page.page
+                val visit = retainLivePageContent(licensesVisit != null, licensesVisit)
+                val selectedLicense = visit?.detail
                 val scroll =
-                    when (screen.page) {
-                        SettingsDestination.Overview -> settingsPosition
+                    when (destination) {
+                        SettingsDestination.Overview,
+                        SettingsDestination.Instructions -> settingsPosition
                         SettingsDestination.DeveloperOptions -> developerOptionsPosition
                         else -> rememberScrollState()
                     }
@@ -4814,22 +4818,21 @@ internal fun OkouApp(
                     navigation = navigation.copy(settings = page, settingsReturnDirectly = false)
                 }
                 Column(Modifier.fillMaxSize()) {
-                    detailBar()
+                    settingsTopBar(destination, selectedLicense?.name)
                     when (destination) {
                         SettingsDestination.OpenSourceLicenses ->
-                            OpenSourceLicensesList(checkNotNull(licensesVisit)) {
+                            OpenSourceLicensesList(checkNotNull(visit)) {
                                 focus.clearFocus()
                                 keyboard?.hide()
                                 openSettingsPage(SettingsDestination.OpenSourceLicenseDetail)
                             }
                         SettingsDestination.OpenSourceLicenseDetail -> {
-                            val visit = checkNotNull(licensesVisit)
-                            if (licenseDetail == null) {
-                                OpenSourceLicensesReadStatus(visit.result?.isFailure == true)
+                            if (selectedLicense == null) {
+                                OpenSourceLicensesReadStatus(visit?.result?.isFailure == true)
                             } else {
                                 SettingsPage(scroll) {
                                     OpenSourceLicenseDetail(
-                                        licenseDetail,
+                                        selectedLicense,
                                         checkNotNull(visit.catalog),
                                         snackbar,
                                     )
@@ -4886,26 +4889,17 @@ internal fun OkouApp(
                 }
             },
         ) { insets ->
-            WorkspacePageHost(
+            LivePageHost(
                 screen,
                 window,
                 Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
-                direction = ::workspaceScreenDirection,
+                transition = { from, to ->
+                    workspaceScreenDirection(from, to)?.let { WorkspacePageTransition(it) }
+                },
                 contentKey = WorkspaceScreen::key,
                 enabled = animateNavigation,
-                retainBackPreviews = true,
-                captureBackPreview =
-                    screen is WorkspaceScreen.Settings ||
-                        (screen is WorkspaceScreen.DirectWorkflow &&
-                            displayedWorkflowState?.editing == null) ||
-                        (screen is WorkspaceScreen.Workspace &&
-                            (showChatList || searchPaneVisible) &&
-                            visibleConversationId == null &&
-                            (listWidth == null || detailConversationId == null) &&
-                            detailPage is WorkspaceDetailPage.Main),
-                backPreview = phoneStartPreview,
                 predictiveBack = outerPredictiveBack,
-                content = pageContent(),
+                content = pageContent,
             )
         }
     }

@@ -235,9 +235,9 @@ On phones, the contextual directory pushes from the conversation or new-chat
 draft and pops back with the 250ms
 [horizontal shared-axis transition](../shared/components.md#motion). Opening a
 connector detail pushes one level deeper. [Predictive Back](../shared/layout-and-navigation.md#primary-page-transitions)
-from the directory previews the originating draft when a safe snapshot is
-available and uses the themed background for confirmed or provisional
-conversations. Cancelling keeps the query, filters and list position.
+from the directory reveals the originating draft or conversation live with
+input and accessibility disabled until Back completes. Cancelling keeps the
+query, filters and list position.
 Completing returns to the same conversation or draft and restores the
 Connectors overview in Chat Options. Wide windows keep the two-pane layout.
 

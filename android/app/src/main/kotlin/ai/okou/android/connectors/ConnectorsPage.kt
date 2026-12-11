@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -26,7 +27,6 @@ import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -169,7 +169,7 @@ internal fun DirectConnectorDetailScreen(
         close()
     }
 
-    BackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
     ConnectorDetailHost(
         model = model,
         state = state,

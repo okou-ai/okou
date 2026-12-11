@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
@@ -10,7 +11,6 @@ import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -182,7 +182,7 @@ internal fun ChatArtifactSequence(
     onSource: ((ConfirmedChat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
-    BackHandler(enabled = handleSystemBack, onBack = onBack)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val diagram = visit.entries.singleOrNull()
     val bitmap = diagram?.localBitmap
     if (bitmap != null) {

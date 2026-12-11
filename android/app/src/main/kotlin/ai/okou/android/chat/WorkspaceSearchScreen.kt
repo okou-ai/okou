@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
@@ -146,8 +147,9 @@ internal fun WorkspaceHubSearchField(
     onInputFocusGained: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusOnEntry) {
-        if (focusOnEntry) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(focusOnEntry, interactive) {
+        if (focusOnEntry && interactive) {
             inputFocus.requester.requestFocus()
             keyboard?.show()
             onFocused()

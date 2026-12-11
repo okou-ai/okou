@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -203,6 +205,22 @@ class NativeChatListTest {
             }
             val launchedAt = SystemClock.elapsedRealtime()
             launch()
+            // A hit-testable Compose row can still be missing from the hardware-rendered frame.
+            val bounds = text("Research").visibleBounds
+            val frame = checkNotNull(takeScreenshot().copy(Bitmap.Config.ARGB_8888, false))
+            val pixels = IntArray(bounds.width() * bounds.height())
+            frame.getPixels(
+                pixels,
+                0,
+                bounds.width(),
+                bounds.left,
+                bounds.top,
+                bounds.width(),
+                bounds.height(),
+            )
+            val lightest = pixels.maxOf(Color::luminance)
+            val darkest = pixels.minOf(Color::luminance)
+            assertTrue("Cached project title did not paint after launch", lightest - darkest > 0.2f)
             checkNotNull(
                     device.wait(
                         Until.findObject(

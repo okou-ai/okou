@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntSize
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -27,40 +26,25 @@ import kotlinx.coroutines.launch
 
 internal const val WorkspaceSearchMotionMillis = OkouMotion.Medium1
 
-internal class WorkspaceSearchPreviews(val body: WorkspaceBackPreview) {
-    val leading = WorkspaceBackPreview()
-    val entryField = WorkspaceBackPreview()
-    val actions = WorkspaceBackPreview()
-
-    val hasHome: Boolean
-        get() = body.hasContent && leading.hasContent && entryField.hasContent
-}
-
-@Composable
-internal fun rememberWorkspaceSearchPreviews(viewport: IntSize): WorkspaceSearchPreviews? {
-    val body = rememberWorkspaceBackPreview(viewport) ?: return null
-    return remember(body) { WorkspaceSearchPreviews(body) }
-}
-
 @Composable
 internal fun rememberWorkspaceSearchTransition(
     searchActive: Boolean,
     ownsBack: Boolean,
-    previews: WorkspaceSearchPreviews?,
     animateNavigation: Boolean = true,
     closeSearch: () -> Unit,
 ): Transition<Boolean> {
-    val state = remember(previews) { SeekableTransitionState(searchActive) }
+    val state = remember { SeekableTransitionState(searchActive) }
     val transition = rememberTransition(state, label = "Workspace search")
     val navigation = rememberNavigationEventState(NavigationEventInfo.None)
     val animate = animateNavigation && !rememberReducedMotion()
-    val seek = animate && ownsBack && !WindowInsets.isImeVisible
-    NavigationBackHandler(navigation, isBackEnabled = ownsBack, onBackCompleted = closeSearch)
+    val backEnabled = ownsBack && LocalDestinationInteractive.current
+    val seek = animate && backEnabled && !WindowInsets.isImeVisible
+    NavigationBackHandler(navigation, isBackEnabled = backEnabled, onBackCompleted = closeSearch)
 
     LaunchedEffect(state, searchActive, seek, animate) {
         snapshotFlow {
             // Let programmatic entry settle before seeking a Search-to-Home segment.
-            if (seek && searchActive && state.currentState && previews?.hasHome == true) {
+            if (seek && searchActive && state.currentState) {
                 navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
             } else null
         }
@@ -101,7 +85,6 @@ internal fun WorkspaceSearchPane(
     modifier: Modifier,
     toolbar: @Composable (Transition<Boolean>) -> Unit,
     liveSearch: Boolean = transition?.targetState == true,
-    homePreview: WorkspaceBackPreview? = null,
     content: @Composable (search: Boolean) -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -109,14 +92,13 @@ internal fun WorkspaceSearchPane(
             content(false)
         } else {
             toolbar(transition)
-            WorkspaceTransitionSnapshotHost(
+            LiveTransitionContent(
                 transition = transition,
                 enterMillis = WorkspaceSearchMotionMillis - WorkspacePageExitMillis,
                 enterDelayMillis = WorkspacePageExitMillis,
                 exitMillis = WorkspacePageExitMillis,
                 modifier = Modifier.fillMaxSize(),
                 liveState = liveSearch,
-                homePreview = homePreview,
                 content = content,
             )
         }

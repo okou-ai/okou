@@ -98,7 +98,7 @@ internal class WorkspaceSearchPredictiveBackTest {
         )
         progress(0.55f)
         assertTrue(
-            "Expected the Home snapshot during drag, saw ${bodyPixel()}",
+            "Expected live Home content during drag, saw ${bodyPixel()}",
             bodyPixel().green < 0.9f && bodyPixel().red > 0.95f,
         )
         compose.onNodeWithTag("home").assertDoesNotExist()
@@ -135,14 +135,16 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     @Test
-    fun initiallyRestoredSearchStaysVisibleUntilBackCompletes() {
+    fun initiallyRestoredSearchRevealsHomeDuringBack() {
         searching = true
         render()
         query.performTextReplacement("restored query")
         val expanded = query.getUnclippedBoundsInRoot()
         drag(0.70f)
-        assertEquals(Color.Blue, bodyPixel())
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        val revealed = bodyPixel()
+        assertTrue(revealed.red > 0.95f && revealed.green < 0.9f)
+        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+        compose.onNodeWithTag("home").assertDoesNotExist()
         query.assertIsFocused().assertTextContains("restored query")
         compose.runOnIdle { input.backCompleted() }
         assertEquals(Color.Red, bodyPixel())
@@ -150,7 +152,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     @Test
-    fun viewportChangeInvalidatesHomeAndKeepsSearchVisibleOnCancel() {
+    fun resizedSearchRevealsHomeAndKeepsSelectionOnCancel() {
         render()
         open()
         query.performTextReplacement("launch agenda")
@@ -158,9 +160,11 @@ internal class WorkspaceSearchPredictiveBackTest {
         compose.runOnIdle { viewport = IntSize(399, 320) }
         val expanded = query.getUnclippedBoundsInRoot()
         drag(0.70f)
-        assertEquals(Color.Blue, bodyPixel())
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        val revealed = bodyPixel()
+        assertTrue(revealed.red > 0.95f && revealed.green < 0.9f)
+        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
         compose.runOnIdle { input.backCancelled() }
+        assertEquals(expanded, query.getUnclippedBoundsInRoot())
         query.assertIsFocused().assertTextContains("launch agenda")
         query.assert(
             SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(2, 6)),
@@ -253,13 +257,10 @@ internal class WorkspaceSearchPredictiveBackTest {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 MaterialTheme {
                     BackHandler { otherBacks++ }
-                    val previews =
-                        if (searchOwnsBack) rememberWorkspaceSearchPreviews(viewport) else null
                     val transition =
                         rememberWorkspaceSearchTransition(
                             searching,
                             ownsBack = searching && searchOwnsBack,
-                            previews = previews,
                         ) {
                             closes++
                             searching = false
@@ -284,11 +285,9 @@ internal class WorkspaceSearchPredictiveBackTest {
                                 },
                                 actions = {},
                                 liveSearch = searching,
-                                previews = previews,
                             )
                         },
                         liveSearch = searching,
-                        homePreview = previews?.body,
                     ) { live ->
                         if (live) {
                             LazyColumn(
