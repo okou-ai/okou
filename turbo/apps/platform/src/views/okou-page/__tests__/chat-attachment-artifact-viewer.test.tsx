@@ -1,4 +1,5 @@
 import { captureDownloadFailure } from "./hosted-download-grant-boundaries.ts";
+import { now } from "../../../lib/time.ts";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -539,13 +540,14 @@ function publication(
   contents: Record<string, string>,
   deploymentId: string = crypto.randomUUID(),
 ) {
+  const downloadUrl = new URL(`/.okou/download/${"a".repeat(48)}`, site);
   const members = Object.entries(contents).map(([path, body]) => {
     return {
       path,
       size: new TextEncoder().encode(body).length,
       sha256: createHash("sha256").update(body).digest("hex"),
       contentType: path.endsWith(".css") ? "text/css" : "text/html",
-      downloadUrl: new URL(path, site).href,
+      downloadUrl: `${downloadUrl.href}?${new URLSearchParams({ path })}`,
     };
   });
   for (const [path, body] of Object.entries(contents)) {
@@ -553,11 +555,19 @@ function publication(
       return HttpResponse.text(body);
     });
   }
+  context.mocks.http.get(downloadUrl.href, ({ request }) => {
+    const path = new URL(request.url).searchParams.get("path");
+    const body = path ? contents[path] : undefined;
+    return body === undefined
+      ? new HttpResponse(null, { status: 404 })
+      : HttpResponse.text(body);
+  });
   return {
     siteId: crypto.randomUUID(),
     deploymentId,
     publicSlug: "launch-site",
     url: site,
+    downloadExpiresAt: new Date(now() + 300_000).toISOString(),
     fileCount: members.length,
     size: members.reduce((sum, file) => {
       return sum + file.size;
@@ -651,8 +661,9 @@ test("chat-attachment-artifact-viewer-025 a single-page publication downloads th
   click(await findNamedMenuItem("Download"));
   await listed.promise;
   await waitFor(() => {
-    return expect(browser.downloads).toStrictEqual([
-      { url: site, filename: "launch-site.html", blob: null },
-    ]);
+    return expect(browser.downloads[0]?.filename).toBe("launch-site.html");
   });
+  await expect(browser.downloads[0]!.blob!.text()).resolves.toBe(
+    "<!doctype html><h1>Launch overview</h1>",
+  );
 });
