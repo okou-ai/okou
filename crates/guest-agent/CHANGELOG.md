@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.121.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.3...guest-agent-v0.121.4) (2026-12-11)
+
+
+### Refactoring
+
+* **antigravity:** retire the guest auth environment handoff ([#55737](https://github.com/okou-ai/okou/issues/55737)) ([04061b8](https://github.com/okou-ai/okou/commit/04061b8eabe4aa6746e65ce65d7fa6faebaaa532))
+
 ## [0.121.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.2...guest-agent-v0.121.3) (2026-12-11)
 
 ## [0.121.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.1...guest-agent-v0.121.2) (2026-12-11)

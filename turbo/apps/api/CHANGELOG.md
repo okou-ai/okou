@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.24.4](https://github.com/okou-ai/okou/compare/api-v3.24.3...api-v3.24.4) (2026-12-11)
+
+
+### Refactoring
+
+* **antigravity:** retire the guest auth environment handoff ([#55737](https://github.com/okou-ai/okou/issues/55737)) ([04061b8](https://github.com/okou-ai/okou/commit/04061b8eabe4aa6746e65ce65d7fa6faebaaa532))
+* **api,db:** drop agent_runs and uncompactable usage_event leftovers ([#55733](https://github.com/okou-ai/okou/issues/55733)) ([711cf80](https://github.com/okou-ai/okou/commit/711cf8066d0050927c1a37b39d8fdf34246ccdfa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.5
+    * @okouai/core bumped to 8.944.2
+    * @okouai/db bumped to 3.10.10
+    * @okouai/pi-agent-runtime bumped to 1.54.33
+
 ## [3.24.3](https://github.com/okou-ai/okou/compare/api-v3.24.2...api-v3.24.3) (2026-12-11)
 
 
