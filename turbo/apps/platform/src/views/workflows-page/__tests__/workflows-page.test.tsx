@@ -84,24 +84,6 @@ test("workflows-page-004 a forbidden legacy detail returns to the accessible dir
   expect(location.pathname).toBe("/workflows");
 });
 
-test("workflows-page-013 a manager without publication permission sees the private workspace policy", async () => {
-  const { sales, base } = directory();
-  sales.canPublish = false;
-  await setupPage({ context, path: base + "/info" });
-  const toggle = await screen.findByRole("switch", {
-    name: "Make workflow public",
-  });
-  expect(toggle).toHaveAttribute("aria-disabled", "true");
-  click(toggle);
-  expect(toggle).not.toBeChecked();
-  expect(screen.getByText("Private", { exact: true })).toBeVisible();
-  expect(
-    screen.getByText(
-      "You don’t have permission to publish workflows in this workspace.",
-    ),
-  ).toBeVisible();
-});
-
 test("workflows-page-014 refining Sales Research opens its own My Okou chat with the prepared prompt", async () => {
   createChatRunFixtures(context).installRunChat();
   const { base, sales } = directory();

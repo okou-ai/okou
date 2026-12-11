@@ -7415,19 +7415,15 @@
         "slug": "識別符號",
         "slugHelp": "只能包含小寫字母、數字和連字元 -。在對話中輸入{{command}}就能使用這個工作流。",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "只能使用小寫字母、數字和連字元",
-        "visibility": "可見範圍",
-        "visibilityHelp": "選擇這個工作流在工作區內的共享方式。"
+        "slugTitle": "只能使用小寫字母、數字和連字元"
       },
       "notFound": "未找到該工作流。",
       "refineWith": "用{{assistantName}}最佳化",
       "sectionNavigation": "工作流詳情欄目",
       "visibility": {
-        "automationWarning": "自動化將停止",
         "confirmDescription": "這是危險操作。工作流設為私有後，其他成員基於它建立的自動化會停止執行。",
         "confirmTitle": "把這個工作流設為私有？",
         "makePrivate": "設為私有",
-        "publishAria": "把工作流設為公開",
         "workflowHidden": "{{title}}將對其他成員隱藏，他們的自動化也會停止。"
       }
     },
@@ -7505,7 +7501,6 @@
       "openPrivateCopy": "開啟私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共用定義。",
-      "publicationPermissionRequired": "你沒有在此工作區發佈工作流程的權限。",
       "sharedWith": "與 {{workspace}} 共用",
       "usedFor": "用於 /{{name}}"
     }

@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { FeatureSwitchKey } from "@okouai/core";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   workflowVisibilityContract,
   workflowsCollectionContract,
@@ -9,7 +7,6 @@ import {
 import { expect, test } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { workflowsRoutes } from "../workflows";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
@@ -17,7 +14,7 @@ import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 const context = testContext();
 const app = setupApp({
   context,
-  routes: [...workflowsRoutes, ...featureSwitchesRoutes],
+  routes: workflowsRoutes,
 });
 interface Actor {
   readonly userId: string;
@@ -31,15 +28,6 @@ function as(actor: Actor) {
     actor.role,
   );
   return { authorization: "Bearer clerk-session" };
-}
-async function enabled(actor: Actor) {
-  await accept(
-    app(featureSwitchesContract).update({
-      headers: as(actor),
-      body: { switches: { [FeatureSwitchKey.WorkflowSharingRoles]: true } },
-    }),
-    [200],
-  );
 }
 async function actors() {
   installWorkflowVolumeS3Fixture(context);
@@ -59,9 +47,6 @@ async function actors() {
     orgId,
     role: "org:admin",
   };
-  for (const actor of [owner, editor, admin]) {
-    await enabled(actor);
-  }
   const created = await accept(
     app(workflowsCollectionContract).create({
       headers: as(owner),
@@ -74,47 +59,6 @@ async function actors() {
   );
   return { owner, editor, admin, params: { workflowId: created.body.id } };
 }
-
-test("the same sharing switch gates both reading and changing access", async () => {
-  const { owner, params } = await actors();
-  await accept(
-    app(featureSwitchesContract).update({
-      headers: as(owner),
-      body: { switches: { [FeatureSwitchKey.WorkflowSharingRoles]: false } },
-    }),
-    [200],
-  );
-  await accept(
-    app(workflowVisibilityContract).getAccess({ headers: as(owner), params }),
-    [403],
-  );
-  await accept(
-    app(workflowVisibilityContract).updateAccess({
-      headers: as(owner),
-      params,
-      body: { visibility: "organization", organizationRole: "editor" },
-    }),
-    [403],
-  );
-  const detail = await accept(
-    app(workflowsDetailContract).get({ headers: as(owner), params }),
-    [200],
-  );
-  expect(detail.body.visibility).toBe("private");
-  await enabled(owner);
-  const access = await accept(
-    app(workflowVisibilityContract).updateAccess({
-      headers: as(owner),
-      params,
-      body: { visibility: "organization", organizationRole: "editor" },
-    }),
-    [200],
-  );
-  expect(access.body).toMatchObject({
-    visibility: "organization",
-    organizationRole: "editor",
-  });
-});
 
 test("a member owner grants workspace editing while retaining exclusive deletion and sharing control", async () => {
   const { owner, editor, admin, params } = await actors();
@@ -275,7 +219,6 @@ test("a known workflow ID never grants sharing or editing across workspaces", as
     orgId: `org_${randomUUID()}`,
     role: "org:admin",
   };
-  await enabled(foreign);
   await accept(
     app(workflowVisibilityContract).getAccess({ headers: as(foreign), params }),
     [404],
