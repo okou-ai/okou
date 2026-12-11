@@ -19,7 +19,6 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { encryptStoredSecretValue } from "./crypto.utils";
-import { subscriptionModelAccessOnlyCache } from "./subscription-model-access.service";
 import {
   personalSubscriptionAccountAccessCondition,
   type PersonalSubscriptionProviderType,
@@ -331,7 +330,7 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         needsReconnect: true,
         lastRefreshErrorCode: args.errorCode,
         tokenExpiresAt: null,
-        subscriptionUsageCache: subscriptionModelAccessOnlyCache(),
+        subscriptionUsageCache: null,
         subscriptionUsageCachedAt: null,
         updatedAt: nowDate(),
       })

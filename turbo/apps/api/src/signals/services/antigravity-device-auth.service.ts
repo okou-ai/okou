@@ -1,11 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { AntigravityDeviceAuthMode } from "@okouai/api-contracts/contracts/antigravity-device-auth";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { HttpStatusError } from "@okouai/connectors/accept";
@@ -447,7 +442,6 @@ const failSession$ = command(
 async function readInitialSubscriptionMetadata(
   args: Owner & {
     readonly accessToken: string;
-    readonly featureSwitchContext: FeatureSwitchContext;
   },
   signal: AbortSignal,
 ): Promise<PersonalProviderAccountMetadata> {
@@ -461,10 +455,6 @@ async function readInitialSubscriptionMetadata(
     fetchAntigravitySubscriptionMetadata(
       {
         accessToken: args.accessToken,
-        modelAvailabilityEnabled: isFeatureEnabled(
-          FeatureSwitchKey.SubscriptionModelAvailability,
-          args.featureSwitchContext,
-        ),
       },
       lookupSignal,
     ),
@@ -553,7 +543,6 @@ const importClaimedSession$ = command(
         orgId: args.orgId,
         userId: args.userId,
         accessToken: tokens.value.accessToken,
-        featureSwitchContext,
       },
       signal,
     );

@@ -13,8 +13,6 @@ import {
 } from "zod";
 
 import { logger } from "../../lib/log";
-import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
-import { fetchAntigravitySubscriptionModelAccess } from "./subscription-model-catalog.service";
 import {
   onRejection,
   readBoundedResponseText,
@@ -180,7 +178,6 @@ interface CandidateBucket {
 }
 
 interface AntigravitySubscriptionMetadata {
-  readonly modelAccess?: ModelProviderSubscriptionModelAccess;
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
@@ -425,7 +422,6 @@ function resetMetadataFromUsage(
  */
 export async function fetchAntigravitySubscriptionMetadata(
   args: {
-    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
   },
   signal: AbortSignal,
@@ -445,21 +441,14 @@ export async function fetchAntigravitySubscriptionMetadata(
     throw new Error("Google AI loadCodeAssist response shape unrecognized");
   }
   const project = projectId(loaded.data);
-  const [quotaSummary, modelAccess] = await Promise.all([
-    postCloudCode(
-      {
-        accessToken: args.accessToken,
-        method: "retrieveUserQuotaSummary",
-        body: project ? { project } : {},
-      },
-      signal,
-    ),
-    args.modelAvailabilityEnabled
-      ? settleIncludingAbort(
-          fetchAntigravitySubscriptionModelAccess({ ...args, project }, signal),
-        )
-      : undefined,
-  ]);
+  const quotaSummary = await postCloudCode(
+    {
+      accessToken: args.accessToken,
+      method: "retrieveUserQuotaSummary",
+      body: project ? { project } : {},
+    },
+    signal,
+  );
   signal.throwIfAborted();
   const summary = quotaSummarySchema.safeParse(quotaSummary);
   if (!summary.success) {
@@ -469,11 +458,10 @@ export async function fetchAntigravitySubscriptionMetadata(
   }
   const planType = planTypeFromTiers(loaded.data);
   const subscriptionUsage = usageFromQuotaSummary(summary.data);
-  if (!planType && !subscriptionUsage && !modelAccess?.ok) {
+  if (!planType && !subscriptionUsage) {
     return undefined;
   }
   return {
-    ...(modelAccess?.ok ? { modelAccess: modelAccess.value } : {}),
     ...(planType ? { planType } : {}),
     ...resetMetadataFromUsage(subscriptionUsage),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
