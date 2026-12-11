@@ -273,92 +273,66 @@ describe("codex-oauth-token codex provider", () => {
     });
   });
 
-  it("firewall allows the ChatGPT backend API subtree under GET/POST", () => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-    expect(config.apis[0]!.permissions).toStrictEqual([
+  function decideCodex(method: string, path: string) {
+    const config = getModelProviderFirewall("codex-oauth-token");
+    if (!config) {
+      throw new Error("Expected Codex subscription firewall");
+    }
+    const projected = projectRunnerRuntimeFirewall(config);
+    return matchFirewallRequestDecision(
+      [projected],
+      method,
+      `https://chatgpt.com${path}`,
       {
-        name: "codex:api",
-        description:
-          "Access the ChatGPT backend API with GET and POST requests.",
-        rules: ["GET /{path*}", "POST /{path*}"],
+        [projected.name]: {
+          allow: ["codex:api"],
+          deny: [],
+          ask: [],
+          unknownPolicy: config.defaultPolicies?.unknownPolicy ?? "allow",
+        },
       },
-    ]);
+    );
+  }
+
+  it.each([
+    ["GET", "/backend-api/codex/responses"],
+    ["POST", "/backend-api/codex/responses"],
+    ["GET", "/backend-api/codex/models?client_version=0.175.0"],
+    ["GET", "/backend-api/wham/accounts/check"],
+    ["GET", "/backend-api/wham/usage"],
+  ] as const)("authorizes Codex runtime request %s %s", (method, path) => {
+    expect(decideCodex(method, path)).toMatchObject({
+      kind: "allow",
+      firewallName: "model-provider:codex-oauth-token",
+      permission: "codex:api",
+    });
   });
 
   it.each([
-    ["GET", "/codex/models"],
-    ["GET", "/codex/responses"],
-    ["POST", "/codex/responses"],
-    ["POST", "/codex/responses/compact"],
-    ["GET", "/codex/responses/abc123"],
-    ["POST", "/codex/analytics-events/events"],
-    ["GET", "/wham/accounts/check"],
-    ["GET", "/wham/settings/user"],
-    ["GET", "/wham/usage"],
-    ["POST", "/wham/rate-limit-reset-credits/consume"],
-    ["GET", "/future/backend-route"],
-  ] as const)("codex:api permission matches %s %s", (method, path) => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-    const fwConfig = { name: config.name, apis: [config.apis[0]!] };
-    expect(findMatchingPermissions(method, path, fwConfig)).toStrictEqual([
-      "codex:api",
-    ]);
-  });
-
-  it.each([
-    ["DELETE", "/codex/responses/abc123"],
-    ["PUT", "/codex/responses/abc123"],
-    ["PATCH", "/wham/settings/user"],
+    ["GET", "/backend-api/conversations"],
+    ["GET", "/backend-api/memories"],
+    ["GET", "/backend-api/codex/responses/abc123"],
+    ["POST", "/backend-api/codex/analytics-events/events"],
+    ["POST", "/backend-api/wham/accounts/check"],
+    ["GET", "/backend-api/wham/settings/user"],
+    ["POST", "/backend-api/wham/rate-limit-reset-credits/consume"],
+    ["DELETE", "/backend-api/codex/responses"],
+    ["POST", "/backend-api/codex/models"],
+    ["GET", "/backend-api/future/backend-route"],
   ] as const)(
-    "codex:api permission rejects %s %s (method narrowing)",
+    "blocks Codex request outside the allowlist %s %s",
     (method, path) => {
-      const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-      const fwConfig = { name: config.name, apis: [config.apis[0]!] };
-      expect(findMatchingPermissions(method, path, fwConfig)).toStrictEqual([]);
+      expect(decideCodex(method, path)).toMatchObject({
+        kind: "block",
+        reason: "unknown_endpoint",
+      });
     },
   );
 
-  it("authenticates GET and POST throughout the ChatGPT backend API", () => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-    const policies = {
-      [config.name]: {
-        allow: ["codex:api"],
-        deny: [],
-        ask: [],
-        unknownPolicy: "deny",
-      },
-    };
-    const decide = (method: string, path: string) => {
-      return matchFirewallRequestDecision(
-        [config],
-        method,
-        `https://chatgpt.com${path}`,
-        policies,
-      );
-    };
-
-    expect(decide("GET", "/backend-api/wham/accounts/check")).toMatchObject({
-      kind: "allow",
-      firewallName: config.name,
-      permission: "codex:api",
-    });
-    expect(decide("POST", "/backend-api/wham/accounts/check")).toMatchObject({
-      kind: "allow",
-      permission: "codex:api",
-    });
-    expect(decide("GET", "/backend-api/wham/settings/user")).toMatchObject({
-      kind: "allow",
-      permission: "codex:api",
-    });
-    expect(decide("DELETE", "/backend-api/wham/accounts/check")).toMatchObject({
-      kind: "block",
-      reason: "unknown_endpoint",
-    });
+  it("does not assign other ChatGPT paths to the Codex firewall", () => {
     expect(
-      decide("GET", "/backend-api-other/wham/accounts/check"),
-    ).toStrictEqual({
-      kind: "no_match",
-    });
+      decideCodex("GET", "/backend-api-other/wham/accounts/check"),
+    ).toStrictEqual({ kind: "no_match" });
   });
 
   it("firewall denies auth.openai.com via unknown endpoint policy", () => {
@@ -434,6 +408,21 @@ describe("antigravity cloud code firewall", () => {
   it.each([
     [
       "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchUserInfo",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
       "antigravity:cloud-code",
     ],
@@ -443,19 +432,9 @@ describe("antigravity cloud code firewall", () => {
       "antigravity:cloud-code",
     ],
     [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-      "antigravity:cloud-code",
-    ],
-    [
       "GET",
       "https://www.googleapis.com/oauth2/v2/userinfo",
       "antigravity:userinfo",
-    ],
-    [
-      "GET",
-      "https://aicode.googleapis.com/v1alpha:fetchLicenses",
-      "antigravity:cloud-code",
     ],
   ] as const)(
     "allows %s %s under %s with placeholder bearer injection",
@@ -488,10 +467,34 @@ describe("antigravity cloud code firewall", () => {
     ],
     [
       "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAdminControls",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:listExperiments",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:writeTrajectoryAcls",
+    ],
+    [
+      "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:recordClientEvent",
     ],
     ["POST", "https://www.googleapis.com/oauth2/v2/userinfo"],
     ["POST", "https://oauth2.googleapis.com/token"],
+    ["GET", "https://aicode.googleapis.com/v1alpha:fetchConfig"],
+    ["GET", "https://aicode.googleapis.com/v1alpha:fetchLicenses"],
+    ["GET", "https://aicode.googleapis.com/v1alpha/remote:listAvailableModels"],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:getUserAccountSettings",
+    ],
+    ["GET", "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary"],
     [
       "POST",
       "https://aicode.googleapis.com/v1alpha/remote:setUserAccountSettings",
@@ -506,12 +509,13 @@ describe("antigravity cloud code firewall", () => {
     });
     if (
       decision.kind === "block" &&
-      url === "https://oauth2.googleapis.com/token"
+      (url === "https://oauth2.googleapis.com/token" ||
+        url.startsWith("https://aicode.googleapis.com/"))
     ) {
-      const tokenApi = projected.apis.find((api) => {
+      const blockedApi = projected.apis.find((api) => {
         return api.base === decision.base;
       });
-      expect(tokenApi?.auth.headers).toStrictEqual({});
+      expect(blockedApi?.auth.headers).toStrictEqual({});
     }
   });
 });

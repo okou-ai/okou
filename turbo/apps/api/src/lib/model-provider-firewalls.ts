@@ -140,13 +140,11 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             ...antigravityCloudCodePermission,
             rules: [
+              // Required by agy getUserStatus() startup eligibility check.
               "POST /v1internal:loadCodeAssist",
               "POST /v1internal:fetchAvailableModels",
-              "POST /v1internal:fetchAdminControls",
               "POST /v1internal:fetchUserInfo",
-              "POST /v1internal:listExperiments",
-              "POST /v1internal:retrieveUserQuotaSummary",
-              "POST /v1internal:writeTrajectoryAcls",
+              // Pure inference endpoints.
               "POST /v1internal:generateContent",
               "POST /v1internal:streamGenerateContent",
             ],
@@ -170,25 +168,13 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         permissions: [],
       },
       {
-        // Once the grant carries the AI Code scope, agy also runs server-gated
-        // AI Code shadow reads. A read that leaves with the placeholder gets a
-        // 401, agy's refresh is denied, and the turn ends with "Authentication
-        // expired". Scope the whole host so other AI Code paths fail closed
-        // here instead of reaching Google with the placeholder.
+        // Scope the whole AI Code host with no allowed rules so shadow reads
+        // fail closed here with 403 without injecting credentials or reaching
+        // Google with the placeholder (which would return 401 and trigger
+        // "Authentication expired").
         base: "https://aicode.googleapis.com",
-        auth: antigravityAuth,
-        permissions: [
-          {
-            ...antigravityCloudCodePermission,
-            rules: [
-              "GET /v1alpha:fetchConfig",
-              "GET /v1alpha:fetchLicenses",
-              "GET /v1alpha/remote:listAvailableModels",
-              "GET /v1alpha/remote:getUserAccountSettings",
-              "GET /v1alpha/remote:getUserQuotaSummary",
-            ],
-          },
-        ],
+        auth: { headers: {} },
+        permissions: [],
       },
     ],
     defaultPolicies: { unknownPolicy: "deny" },
@@ -196,7 +182,7 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
       [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
     },
   },
-  // Personal ChatGPT subscription: backend API GET/POST injection and auth.openai.com deny.
+  // Personal ChatGPT subscription: allow only the Codex runtime endpoints.
   "codex-oauth-token": {
     name: "model-provider:codex-oauth-token",
     apis: [
@@ -212,8 +198,17 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             name: "codex:api",
             description:
-              "Access the ChatGPT backend API with GET and POST requests.",
-            rules: ["GET /{path*}", "POST /{path*}"],
+              "Run Codex inference and read its routing, model, and quota metadata.",
+            rules: [
+              // Responses uses GET for WebSocket and POST for HTTP streaming.
+              "GET /codex/responses",
+              "POST /codex/responses",
+              "GET /codex/models",
+              // Codex resolves the selected workspace before opening a turn.
+              "GET /wham/accounts/check",
+              // Codex checks remaining quota before updating local memories.
+              "GET /wham/usage",
+            ],
           },
         ],
       },
