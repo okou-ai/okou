@@ -98,9 +98,27 @@ export const invalidateNodeTunnels$ = command(
   },
 );
 
+/** Closes every cached session when the app lifetime that owns them ends. */
+export const closeNodeTunnelsOnExit$ = command(
+  ({ set }, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(invalidateNodeTunnels$);
+      },
+      { once: true },
+    );
+  },
+);
+
+/** Stores an entry; a session it replaces is closed rather than orphaned. */
 const storeTunnelEntry$ = command(
   ({ get, set }, connectionId: string, entry: TunnelHostEntry) => {
     const cache$ = get(tunnelCache$);
+    const replaced = get(cache$).get(connectionId)?.tunnel?.session;
+    if (replaced && replaced !== entry.tunnel?.session) {
+      replaced.close("Replaced by a newer tunnel");
+    }
     const next = new Map(get(cache$));
     next.set(connectionId, entry);
     set(cache$, next);
@@ -157,7 +175,10 @@ const openTunnel$ = command(
         return { session: local.value };
       }
       localRetryAt = now() + LOCAL_RETRY_AFTER_MS;
-      set(storeTunnelEntry$, connectionId, { tunnel: null, localRetryAt });
+      set(storeTunnelEntry$, connectionId, {
+        tunnel: get(get(tunnelCache$)).get(connectionId)?.tunnel ?? null,
+        localRetryAt,
+      });
     }
 
     const pipe = await accept(
@@ -257,6 +278,12 @@ const resolveTunnel$ = command(
     signal.throwIfAborted();
     if (!("session" in opened)) {
       return opened;
+    }
+    const raced = get(get(tunnelCache$)).get(connectionId)?.tunnel;
+    if (raced?.nodeId === ticket.nodeId) {
+      // A concurrent request stored its tunnel first; share that one.
+      opened.session.close("Superseded by a concurrent tunnel");
+      return { kind: "tunnel", tunnel: raced, reused: true };
     }
     const tunnel = {
       session: opened.session,
