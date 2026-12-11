@@ -747,6 +747,23 @@ enum class MailDraftResponseMailDraftStatus {
 }
 
 @Serializable
+enum class MailDraftResponseMailDraftBouncesItemReason {
+    @SerialName("address_not_found") ADDRESS_NOT_FOUND,
+    @SerialName("domain_not_found") DOMAIN_NOT_FOUND,
+    @SerialName("mailbox_full") MAILBOX_FULL,
+    @SerialName("rejected") REJECTED,
+    @SerialName("sending_limit") SENDING_LIMIT,
+    @SerialName("undeliverable") UNDELIVERABLE,
+}
+
+@Serializable
+data class MailDraftResponseMailDraftBouncesItem(
+    val `recipient`: String,
+    val `reason`: MailDraftResponseMailDraftBouncesItemReason,
+    val `bouncedAt`: String,
+)
+
+@Serializable
 data class MailDraftResponseMailDraftAttachmentsItem(
     val `filename`: String,
     val `contentType`: String,
@@ -775,6 +792,7 @@ data class MailDraftResponseMailDraft(
     val `reconnectConnectionId`: String? = null,
     val `status`: MailDraftResponseMailDraftStatus,
     val `detailAvailable`: Boolean,
+    val `bounces`: List<MailDraftResponseMailDraftBouncesItem>? = null,
     val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
     val `gmailDraftId`: String? = null,
     val `gmailThreadId`: String? = null,

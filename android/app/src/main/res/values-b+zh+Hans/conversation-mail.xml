@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">已加入发送队列，稍后会自动发送并更新状态。</string>
     <string name="mail_review_sending">正在发送…</string>
     <string name="mail_review_sent">已发送</string>
+    <string name="mail_review_bounced">已退信</string>
     <string name="mail_review_deleted">已删除</string>
     <string name="mail_review_unavailable">邮件草稿不可用</string>
     <string name="mail_review_read_failed">无法加载此草稿。</string>

@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">Queued to send shortly. Status updates automatically once sent.</string>
     <string name="mail_review_sending">Sending…</string>
     <string name="mail_review_sent">Sent</string>
+    <string name="mail_review_bounced">Bounced</string>
     <string name="mail_review_deleted">Deleted</string>
     <string name="mail_review_unavailable">Email draft unavailable</string>
     <string name="mail_review_read_failed">Couldn’t load this draft.</string>

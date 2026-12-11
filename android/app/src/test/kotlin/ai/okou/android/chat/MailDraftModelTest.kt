@@ -6,6 +6,8 @@ import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemProvider
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
+import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
+import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.IOException
@@ -22,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,11 +44,21 @@ class MailDraftModelTest {
                 model.batches.value[mailBatchId]?.batch?.drafts?.map { it.mailDraftId },
             )
 
-            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(secondMailId)))
+            fixture.drafts[secondMailId] =
+                fixture.drafts
+                    .getValue(secondMailId)
+                    .copy(
+                        status = MailDraftStatus.SENT,
+                        bounces = listOf(mailBounce),
+                    )
+            fixture.changes.emit(checkNotNull(chatChanges("mailDraftChanged:$secondMailId")))
             advanceUntilIdle()
 
             assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReads)
             assertTrue(fixture.reads.isEmpty())
+            val second = model.batches.value[mailBatchId]?.batch?.drafts?.get(1)
+            assertEquals(MailDraftStatus.SENT, second?.draftStatus)
+            assertEquals(true, second?.bounced)
         }
     }
 
@@ -602,16 +615,7 @@ class MailDraftModelTest {
         }
     }
 
-    private suspend fun TestScope.withFixture(block: suspend (Fixture) -> Unit) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            Fixture().use { block(it) }
-        } finally {
-            Dispatchers.resetMain()
-        }
-    }
-
-    private class Fixture : MailDraftService, AutoCloseable {
+    internal class Fixture : MailDraftService, AutoCloseable {
         private val store = ViewModelStore()
         private var next = 0
         val changes = MutableSharedFlow<ChatChanges>()
@@ -676,10 +680,103 @@ class MailDraftModelTest {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
+class MailDraftBounceModelTest {
+    @Test
+    fun summaryBounceRefreshesAnAlreadySentDraft() = runTest {
+        withFixture { fixture ->
+            val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+            fixture.drafts[firstMailId] = sent
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            assertNull(model.state.value[firstMailId]?.draft?.bounces)
+
+            fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
+            model.activateBatch(mailBatchId)
+            advanceUntilIdle()
+
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertEquals(listOf(mailBounce), model.state.value[firstMailId]?.draft?.bounces)
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+        }
+    }
+
+    @Test
+    fun draftBounceUpdatesMountedBatchBeforeItsReadCompletes() = runTest {
+        withFixture { fixture ->
+            val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+            fixture.drafts[firstMailId] = sent
+            val model = fixture.model
+            model.activateBatch(mailBatchId)
+            model.activate(listOf(firstMailId))
+            runCurrent()
+
+            val stale = CompletableDeferred<Unit>()
+            fixture.beforeBatch = { stale.await() }
+            model.resumeBatch(mailBatchId)
+            runCurrent()
+            assertEquals(2, fixture.batchReads.size)
+            fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
+            fixture.changes.emit(checkNotNull(chatChanges("mailDraftChanged:$firstMailId")))
+            runCurrent()
+            val member = model.batches.value[mailBatchId]?.batch?.drafts?.first()
+            assertEquals(true, member?.bounced)
+            assertEquals(MailDraftStatus.SENT, member?.draftStatus)
+
+            stale.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(true, model.batches.value[mailBatchId]?.batch?.drafts?.first()?.bounced)
+        }
+    }
+
+    @Test
+    fun firstBatchReadPreservesBounceAlreadyConfirmedByDraft() = runTest {
+        withFixture { fixture ->
+            val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+            fixture.drafts[firstMailId] = sent
+            val model = fixture.model
+            val stale = CompletableDeferred<Unit>()
+            fixture.beforeBatch = { stale.await() }
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            assertEquals(listOf(mailBatchId), fixture.batchReads)
+
+            fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            assertEquals(listOf(mailBounce), model.state.value[firstMailId]?.draft?.bounces)
+            stale.complete(Unit)
+            advanceUntilIdle()
+
+            val members = checkNotNull(model.batches.value[mailBatchId]?.batch?.drafts)
+            assertEquals(listOf(true, null), members.map { it.bounced })
+            assertEquals(listOf(firstMailId), fixture.reads)
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun TestScope.withFixture(block: suspend (MailDraftModelTest.Fixture) -> Unit) {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+        MailDraftModelTest.Fixture().use { block(it) }
+    } finally {
+        Dispatchers.resetMain()
+    }
+}
+
 internal const val firstMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
 internal const val secondMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
 internal const val mailBatchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
 internal const val unavailableMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23114"
+
+internal val mailBounce =
+    MailDraftResponseMailDraftBouncesItem(
+        recipient = "recipient@example.com",
+        reason = MailDraftResponseMailDraftBouncesItemReason.MAILBOX_FULL,
+        bouncedAt = "2026-12-10T12:00:00.000Z",
+    )
 
 internal fun mailBatch(drafts: Map<String, MailDraft?>) =
     MailDraftBatch(
@@ -689,6 +786,7 @@ internal fun mailBatch(drafts: Map<String, MailDraft?>) =
                 id,
                 draft?.provider?.let { MailDraftBatchDraftsItemProvider.valueOf(it.name) },
                 draft?.status?.let { MailDraftBatchDraftsItemStatus.valueOf(it.name) },
+                bounced = true.takeIf { !draft?.bounces.isNullOrEmpty() },
             )
         },
     )

@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">Dalam antrean untuk segera dikirim. Status akan diperbarui otomatis setelah terkirim.</string>
     <string name="mail_review_sending">Mengirim…</string>
     <string name="mail_review_sent">Terkirim</string>
+    <string name="mail_review_bounced">Dikembalikan</string>
     <string name="mail_review_deleted">Dihapus</string>
     <string name="mail_review_unavailable">Draf email tidak tersedia</string>
     <string name="mail_review_read_failed">Draf ini tidak dapat dimuat.</string>

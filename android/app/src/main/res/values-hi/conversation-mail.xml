@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">शीघ्र भेजने के लिए कतार में है। भेजे जाने के बाद स्थिति अपने आप अपडेट हो जाएगी।</string>
     <string name="mail_review_sending">भेजा जा रहा है…</string>
     <string name="mail_review_sent">भेजा गया</string>
+    <string name="mail_review_bounced">वापस आया</string>
     <string name="mail_review_deleted">मिटाया गया</string>
     <string name="mail_review_unavailable">ईमेल का ड्राफ़्ट उपलब्ध नहीं है</string>
     <string name="mail_review_read_failed">यह ड्राफ़्ट लोड नहीं हो सका।</string>

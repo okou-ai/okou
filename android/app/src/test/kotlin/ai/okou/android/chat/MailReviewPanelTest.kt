@@ -1058,6 +1058,109 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+class MailReviewBounceTest : MailReviewPanelFixture() {
+    @Test
+    fun mountedSentCardAndDetailShowBounceAndKeepGmailLink() {
+        val sent = mailDraft().copy(status = MailDraftStatus.SENT, gmailThreadId = "review-thread")
+        val fixture = Fixture(batchEnabled = false, draft = sent)
+        try {
+            content(fixture)
+            val card = hasTestTag("mail-review-card") and hasText(sent.subject)
+            val detail = hasAnyAncestor(hasTestTag("mail-review-panel"))
+            compose.waitUntilAtLeastOneExists(card and hasText("Sent"), 10_000)
+            compose.onNode(card).performClick()
+            compose.onNode(detail and hasText("Sent")).assertIsDisplayed()
+
+            compose.runOnIdle {
+                fixture.setFirstDraft(sent.copy(bounces = listOf(mailBounce)))
+                fixture.invalidateFirstDraft()
+            }
+            compose.waitUntilAtLeastOneExists(detail and hasText("Bounced"), 10_000)
+            compose.onNode(detail and hasText("Sent")).assertDoesNotExist()
+            compose.onNode(detail and hasText("Bounced")).assertIsDisplayed()
+            compose.onNodeWithText("Open in Gmail").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Send").assertDoesNotExist()
+            compose.onNodeWithText("Delete").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNode(card and hasText("Bounced")).assertIsDisplayed()
+            compose.onNode(card and hasText("Sent")).assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun oneEmailBatchReplacesSentProgressWithBounce() {
+        val sent = mailDraft().copy(status = MailDraftStatus.SENT)
+        val fixture = Fixture(batchEnabled = true, draft = sent, singleMemberBatch = true)
+        try {
+            content(fixture)
+            val card = hasTestTag("mail-review-card") and hasText("Release campaign")
+            compose.waitUntilAtLeastOneExists(card and hasText("1 of 1 sent"), 10_000)
+
+            compose.runOnIdle {
+                fixture.setFirstDraft(sent.copy(bounces = listOf(mailBounce)))
+                fixture.invalidateFirstDraft()
+            }
+            compose.waitUntilAtLeastOneExists(card and hasText("Bounced"), 10_000)
+            compose.onNode(card and hasText("1 email") and hasText("Bounced")).assertIsDisplayed()
+            compose.onNode(card and hasText("1 of 1 sent")).assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun mixedBatchKeepsSentProgressAndShowsBounceBeforeDetailRefreshCompletes() {
+        val sent =
+            mailDraft(provider = MailDraftProvider.OUTLOOK)
+                .copy(
+                    status = MailDraftStatus.SENT,
+                    outlookWebLink = "https://outlook.office.com/mail/deeplink/read/2",
+                )
+        val sibling = mailDraft("Quarterly follow-up").copy(status = MailDraftStatus.SENT)
+        val fixture = Fixture(batchEnabled = true, draft = sent)
+        val detailRefresh = CompletableDeferred<Unit>()
+        try {
+            fixture.setSecondDraft(sibling)
+            content(fixture)
+            val card = hasTestTag("mail-review-card") and hasText("Release campaign")
+            val row = hasTestTag("mail-review-batch-row")
+            val first = row and hasText(sent.subject)
+            val second = row and hasText(sibling.subject)
+            val detail = hasAnyAncestor(hasTestTag("mail-review-panel"))
+            compose.waitUntilAtLeastOneExists(card and hasText("2 of 3 sent"), 10_000)
+            openBatch()
+            compose.waitUntilAtLeastOneExists(second and hasText("Sent"), 10_000)
+            compose.onNode(first and hasText("Sent")).assertIsDisplayed()
+
+            compose.runOnIdle {
+                fixture.firstDraftReadGate = detailRefresh
+                fixture.setFirstDraft(sent.copy(bounces = listOf(mailBounce)))
+                fixture.invalidateFirstDraft()
+            }
+            compose.waitUntilAtLeastOneExists(first and hasText("Bounced"), 10_000)
+            compose.onNode(second and hasText("Sent")).assertIsDisplayed()
+            compose.onNode(first and hasText("Bounced")).performClick()
+            compose.onNode(detail and hasText("Bounced")).assertIsDisplayed()
+            compose.onNodeWithText("Open in Outlook").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Send").assertDoesNotExist()
+            compose.onNodeWithText("Delete").assertDoesNotExist()
+            detailRefresh.complete(Unit)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose
+                .onNode(card and hasText("2 of 3 sent") and hasText("Bounced"))
+                .assertIsDisplayed()
+        } finally {
+            detailRefresh.complete(Unit)
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+}
+
 abstract class MailReviewPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -1155,6 +1258,7 @@ abstract class MailReviewPanelFixture {
         private val sendFailure: ApiFailure? = null,
         private val precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
+        private val singleMemberBatch: Boolean = false,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val changes =
@@ -1216,7 +1320,7 @@ abstract class MailReviewPanelFixture {
         }
 
         fun invalidateFirstDraft() {
-            changes.tryEmit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            changes.tryEmit(checkNotNull(chatChanges("mailDraftChanged:$firstMailId")))
         }
 
         override suspend fun get(id: String): MailDraft {
@@ -1230,6 +1334,7 @@ abstract class MailReviewPanelFixture {
             batchReads += id
             batchReadGate?.await()
             batchFailure?.let { throw it }
+            if (singleMemberBatch) return mailBatch(mapOf(firstMailId to drafts[firstMailId]))
             return mailBatch(
                 precedingUnavailable.associateWith { null } + drafts + (unavailableMailId to null),
             )

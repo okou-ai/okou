@@ -9,6 +9,7 @@
     <string name="mail_review_queued_detail">En cola para enviarse pronto. El estado se actualizará automáticamente al enviarse.</string>
     <string name="mail_review_sending">Enviando…</string>
     <string name="mail_review_sent">Enviado</string>
+    <string name="mail_review_bounced">Devuelto</string>
     <string name="mail_review_deleted">Eliminado</string>
     <string name="mail_review_unavailable">Borrador de correo no disponible</string>
     <string name="mail_review_read_failed">No se pudo cargar el borrador.</string>
