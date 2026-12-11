@@ -312,6 +312,9 @@ test.each([1, 6])(
     );
     await within(row).findByText("Message contents 1");
     expect(within(row).getByText("Bounced")).toBeInTheDocument();
+    expect(
+      within(row).getByText("reviewer@example.com · Address not found"),
+    ).toBeInTheDocument();
     if (count > 1) {
       await findBatchStatus(panel, ids[1]!, "Sent");
     }

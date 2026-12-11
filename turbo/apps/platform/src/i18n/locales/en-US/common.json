@@ -2351,6 +2351,14 @@
         "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
       },
       "bcc": "bcc",
+      "bounceReason": {
+        "address_not_found": "Address not found",
+        "domain_not_found": "Domain not found",
+        "mailbox_full": "Mailbox full",
+        "rejected": "Rejected by the recipient's server",
+        "sending_limit": "Sending limit reached",
+        "undeliverable": "Couldn't be delivered"
+      },
       "cc": "cc",
       "closeDetails": "Close email details",
       "deleted": "This draft was deleted.",

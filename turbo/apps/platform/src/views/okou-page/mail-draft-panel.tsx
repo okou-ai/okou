@@ -44,6 +44,7 @@ import {
   PreviewableAudioAttachmentChip,
   PreviewableFileAttachmentChip,
 } from "./attachment-chips.tsx";
+import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
 export const STANDALONE_ACTION_CLASS_NAME =
@@ -232,32 +233,29 @@ function MailMessageHeader({
                 return $.chat.mail.noSubject;
               })}
           </h1>
-          <span
-            className={
-              bounced
-                ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive"
-                : draft.status === "sent"
-                  ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
-                  : draft.status === "queued"
-                    ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
-                    : "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-            }
+          {/* The same badge as the chat card and batch rows, plus an icon. */}
+          <MailDraftStatusBadge
+            status={status}
+            className="relative top-0.5 inline-flex items-center gap-1"
           >
             {bounced ? (
-              <CircleAlert size={11} />
+              <CircleAlert aria-hidden="true" className="size-3 shrink-0" />
             ) : draft.status === "sending" ? (
-              <Loader2 size={11} />
+              <Loader2
+                aria-hidden="true"
+                className="size-3 shrink-0 motion-safe:animate-spin"
+              />
             ) : draft.status === "queued" ? (
-              <Clock size={11} />
+              <Clock aria-hidden="true" className="size-3 shrink-0" />
             ) : active ? (
-              <Pencil size={11} />
+              <Pencil aria-hidden="true" className="size-3 shrink-0" />
             ) : (
-              <CircleCheck size={11} />
+              <CircleCheck aria-hidden="true" className="size-3 shrink-0" />
             )}
             {t(($) => {
               return $.chat.mail.status[status];
             })}
-          </span>
+          </MailDraftStatusBadge>
         </div>
         <SidebarCloseButton close={close} />
       </div>
@@ -318,7 +316,50 @@ function MailMessageHeader({
           </div>
         </div>
       </div>
+      {/* Lined up with the recipients, past the sender's avatar. */}
+      <MailBounceNotice draft={draft} className="mt-3 pl-12" />
     </header>
+  );
+}
+
+/**
+ * Names each recipient a delivery status notification reported as failed,
+ * with the reason, so a multi-recipient email shows which address bounced.
+ */
+export function MailBounceNotice({
+  draft,
+  className,
+}: {
+  readonly draft: MailDraft;
+  readonly className?: string;
+}) {
+  const { t } = useTranslation();
+  if (!draft.bounces?.length) {
+    return null;
+  }
+  return (
+    <ul className={cn("grid gap-0.5 text-xs leading-5", className)}>
+      {draft.bounces.map((bounce) => {
+        return (
+          <li
+            key={`${bounce.recipient}-${bounce.reason}`}
+            className="flex min-w-0 items-start gap-1.5 text-foreground"
+          >
+            <CircleAlert
+              aria-hidden="true"
+              className="mt-[3px] size-3.5 shrink-0 text-destructive dark:text-red-300"
+            />
+            <span className="min-w-0 break-words">
+              {bounce.recipient}
+              {" · "}
+              {t(($) => {
+                return $.chat.mail.bounceReason[bounce.reason];
+              })}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

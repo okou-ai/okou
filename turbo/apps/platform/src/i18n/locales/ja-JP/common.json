@@ -2333,6 +2333,14 @@
         "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
       },
       "bcc": "BCC",
+      "bounceReason": {
+        "address_not_found": "アドレスが見つかりません",
+        "domain_not_found": "ドメインが見つかりません",
+        "mailbox_full": "受信者のメールボックスがいっぱいです",
+        "rejected": "受信側のサーバーに拒否されました",
+        "sending_limit": "送信上限に達しました",
+        "undeliverable": "配信できませんでした"
+      },
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
       "deleted": "この下書きは削除されました。",

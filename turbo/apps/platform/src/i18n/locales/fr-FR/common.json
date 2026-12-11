@@ -2397,6 +2397,14 @@
         "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
       },
       "bcc": "bcc",
+      "bounceReason": {
+        "address_not_found": "Adresse introuvable",
+        "domain_not_found": "Domaine introuvable",
+        "mailbox_full": "Boîte de réception pleine",
+        "rejected": "Refusé par le serveur du destinataire",
+        "sending_limit": "Limite d'envoi atteinte",
+        "undeliverable": "Impossible à remettre"
+      },
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
       "deleted": "Ce brouillon a été supprimé.",

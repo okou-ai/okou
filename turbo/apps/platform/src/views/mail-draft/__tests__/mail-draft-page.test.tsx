@@ -167,6 +167,11 @@ test("A sent email shows its bounce status when a recipient fails delivery", asy
 
   await expect(screen.findByText("Bounced")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Sent")).not.toBeInTheDocument();
+  // Only the failed recipient is named, with its reason.
+  expect(
+    screen.getByText("invalid@example.com · Address not found"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/finance@example\.com · /)).not.toBeInTheDocument();
   expect(providerLink("Gmail")).toBeInTheDocument();
 });
 

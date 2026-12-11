@@ -2397,6 +2397,14 @@
         "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
       },
       "bcc": "bcc",
+      "bounceReason": {
+        "address_not_found": "Indirizzo non trovato",
+        "domain_not_found": "Dominio non trovato",
+        "mailbox_full": "Casella di posta piena",
+        "rejected": "Rifiutato dal server del destinatario",
+        "sending_limit": "Limite di invio raggiunto",
+        "undeliverable": "Impossibile consegnare"
+      },
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",
       "deleted": "Questa bozza è stata eliminata.",

@@ -2333,6 +2333,14 @@
         "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
       },
       "bcc": "bcc",
+      "bounceReason": {
+        "address_not_found": "Alamat tidak ditemukan",
+        "domain_not_found": "Domain tidak ditemukan",
+        "mailbox_full": "Kotak masuk penuh",
+        "rejected": "Ditolak oleh server penerima",
+        "sending_limit": "Batas pengiriman tercapai",
+        "undeliverable": "Tidak dapat dikirim"
+      },
       "cc": "cc",
       "closeDetails": "Tutup detail email",
       "deleted": "Draf ini telah dihapus.",

@@ -50,6 +50,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
+  MailBounceNotice,
   MailDraftDetails,
   STANDALONE_ACTION_CLASS_NAME,
 } from "./mail-draft-panel.tsx";
@@ -814,6 +815,7 @@ function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
       {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
         <BatchRecipientLines draft={draft} />
       ) : null}
+      <MailBounceNotice draft={draft} className="mt-1" />
     </div>
   );
 }

@@ -168,6 +168,9 @@ test("A delivery failure updates the single email chat card and its details", as
   await expect(within(card).findByText("Bounced")).resolves.toBeInTheDocument();
   const details = await openMail("Open sent email: Delivery review");
   await within(details).findByText("Bounced");
+  expect(
+    within(details).getByText("reviewer@example.com · Address not found"),
+  ).toBeInTheDocument();
 });
 
 test("Open a trusted email card with safe, complete details", async () => {
