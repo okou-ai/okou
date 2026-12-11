@@ -684,4 +684,112 @@ describe("node tunnel session", () => {
       openNodeExec(session, { ticket: "ticket", argv: ["true"] }),
     ).rejects.toMatchObject({ code: "policy_denied" });
   });
+
+  it("settles a pending open, request and command when the caller aborts", async () => {
+    // The node answers no OPEN, so each call is still opening its stream.
+    const link = fakeNode();
+    const session = await start(link);
+    const controller = new AbortController();
+    const pending = [
+      session.openStream("tcp://127.0.0.1:5432", { signal: controller.signal }),
+      nodeTunnelFetch(session, "svc:fs", {
+        method: "GET",
+        path: "/v1/fs/list?path=%2Ftmp",
+        ticket: "ticket",
+        signal: controller.signal,
+      }),
+      openNodeExec(session, {
+        ticket: "ticket",
+        argv: ["true"],
+        signal: controller.signal,
+      }),
+    ];
+    await link.waitFor((f) => {
+      return f.type === FRAME.OPEN && f.streamId === 5;
+    });
+
+    controller.abort(new Error("user aborted"));
+
+    const outcomes = await Promise.allSettled(pending);
+    expect(
+      outcomes.map((outcome) => {
+        return outcome.status;
+      }),
+    ).toStrictEqual(["rejected", "rejected", "rejected"]);
+    // The node is told that each abandoned stream is gone.
+    const resets = link.sent.filter((f) => {
+      return f.type === FRAME.RST;
+    });
+    expect(
+      resets.map((f) => {
+        return f.streamId;
+      }),
+    ).toStrictEqual([1, 3, 5]);
+    for (const reset of resets) {
+      expect(decodeJson(reset.payload)).toMatchObject({ code: "cancelled" });
+    }
+  });
+
+  it("fails a pending read, command, write and open when the link closes", async () => {
+    let commandStarted = false;
+    const link = fakeNode((node, frame) => {
+      // Streams 1, 3 and 5 open; the OPEN of stream 7 is never answered.
+      if (frame.type === FRAME.OPEN && frame.streamId < 7) {
+        node.reply(FRAME.OPEN_OK, frame.streamId);
+      }
+      // The command on stream 3 starts and then says nothing more.
+      if (
+        frame.type === FRAME.DATA &&
+        frame.streamId === 3 &&
+        !commandStarted
+      ) {
+        commandStarted = true;
+        node.reply(
+          FRAME.DATA,
+          frame.streamId,
+          encoder.encode(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: okou-exec/1\r\n\r\n",
+          ),
+        );
+      }
+    });
+    const session = await start(link);
+    const idle = await session.openStream("tcp://127.0.0.1:5432");
+    const read = idle.readable.getReader().read();
+    const command = await openNodeExec(session, {
+      ticket: "ticket",
+      argv: ["sleep", "60"],
+    });
+    const busy = await session.openStream("tcp://127.0.0.1:5432");
+    // More than the node's window allows, so the write parks on credit.
+    const write = busy.writable
+      .getWriter()
+      .write(new Uint8Array(STREAM_WINDOW_BYTES + 1));
+    const opening = session.openStream("svc:fs");
+    await link.waitFor(() => {
+      const sentBytes = link.sent
+        .filter((f) => {
+          return f.type === FRAME.DATA;
+        })
+        .reduce((sum, f) => {
+          return sum + f.payload.byteLength;
+        }, 0);
+      return sentBytes === STREAM_WINDOW_BYTES;
+    });
+
+    link.close("relay connection lost");
+
+    const outcomes = await Promise.allSettled([
+      read,
+      command.exit,
+      write,
+      opening,
+    ]);
+    expect(
+      outcomes.map((outcome) => {
+        return outcome.status;
+      }),
+    ).toStrictEqual(["rejected", "rejected", "rejected", "rejected"]);
+    await expect(opening).rejects.toThrow("relay connection lost");
+  });
 });

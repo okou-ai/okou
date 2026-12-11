@@ -112,6 +112,9 @@ function startFakeNode(opens: unknown[]) {
 }
 
 const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+  throw new Error("process.exit called");
+});
 
 beforeEach(() => {
   server.use(
@@ -141,6 +144,7 @@ beforeEach(() => {
   vi.stubEnv("OKOU_TOKEN", createSandboxToken(["computer-use:shell:write"]));
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   errorSpy.mockClear();
+  exitSpy.mockClear();
 });
 
 afterEach(() => {
@@ -235,4 +239,51 @@ describe("okou remote pipe over the node tunnel", () => {
     node.close();
     echo.close();
   });
+
+  it.each([
+    {
+      status: 403,
+      code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+      message: "Remote Device access is required for this computer",
+    },
+    { status: 409, code: "HOST_OFFLINE", message: "Computer is offline" },
+  ])(
+    "prints the API's $code refusal and exits 1",
+    async ({ status, code, message }) => {
+      server.use(
+        http.post(TICKETS_URL, () => {
+          return HttpResponse.json({ error: { code, message } }, { status });
+        }),
+      );
+      const localPort = await allocateFreePort();
+
+      await expect(
+        createRemoteCommand().parseAsync([
+          "node",
+          "okou",
+          "pipe",
+          String(localPort),
+          "--connection-id",
+          CONNECTION_ID,
+          "--reason",
+          "Forward port",
+        ]),
+      ).rejects.toThrow("process.exit called");
+
+      expect(errorSpy.mock.calls.flat().join("\n")).toContain(message);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      // Nothing listens on the local port after the refusal.
+      await expect(
+        new Promise<void>((resolve, reject) => {
+          const probe = createServer();
+          probe.once("error", reject);
+          probe.listen(localPort, "127.0.0.1", () => {
+            probe.close(() => {
+              resolve();
+            });
+          });
+        }),
+      ).resolves.toBeUndefined();
+    },
+  );
 });

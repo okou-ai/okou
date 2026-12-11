@@ -135,12 +135,14 @@ export class LoopbackLink implements TunnelLink {
       const fail = (error: Error) => {
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
+        // Reject first: closing a socket that is still connecting can report
+        // an error of its own, and the caller should see this one.
+        reject(error);
         try {
           socket.close();
         } catch {
           // Already closed.
         }
-        reject(error);
       };
       const onAbort = () => {
         fail(abortReason(signal));
