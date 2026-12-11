@@ -175,6 +175,7 @@ readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-i
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
+readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -1702,6 +1703,24 @@ if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" origin/m
 fi
 if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
+fi
+
+# Remote Shell Release 3a (#55698) removed the last API readers and writers of
+# computer_use_commands and computer_use_command_audit_events, and migration
+# 1744 drops both tables. Earlier APIs still delete from them when a device is
+# deleted and in the retention cron, so they would fail against the contracted
+# schema.
+if ! remote_shell_command_tables_floor=$(git show "origin/main:${REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the remote shell command tables rollback floor from main."
+fi
+if [[ ! "$remote_shell_command_tables_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid remote shell command tables rollback floor."
+fi
+if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" origin/main; then
+  fail "Remote shell command tables rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the remote shell command table retirement: ${remote_shell_command_tables_floor}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath
