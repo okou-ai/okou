@@ -56,11 +56,11 @@ function desktopSession(actor: ApiTestUser, status = "active") {
 
 function runtimeBody(
   hostName = "BDD Desktop",
-  supportedCapabilities = ["apps.list", "app.state"],
+  supportedCapabilities = ["pipe.direct", "directories.pipe"],
 ) {
   return {
     hostName,
-    appVersion: "0.52.1",
+    appVersion: "1.6.0",
     osVersion: "macOS 15",
     supportedCapabilities,
     permissions: { accessibility: true, screenRecording: true },
@@ -164,17 +164,6 @@ async function listedHost(host: PresenceHost) {
   return listed;
 }
 
-async function requestAppsList(
-  host: PresenceHost,
-  statuses: readonly (200 | 409)[],
-) {
-  return await computerUse.requestCreateComputerUseReadCommand(
-    host.actor,
-    { kind: "apps.list" },
-    statuses,
-  );
-}
-
 function hostPath(host: PresenceHost) {
   desktopSession(host.actor);
   return {
@@ -184,38 +173,16 @@ function hostPath(host: PresenceHost) {
   };
 }
 
-test("computer-use-host-presence-004 recovers queued work through the HTTP wait when realtime publishing fails", async () => {
-  const host = await presentAdminHost();
-  context.mocks.ably.publish.mockRejectedValue(new Error("Ably unavailable"));
-  context.mocks.ably.batchPublish.mockRejectedValue(
-    new Error("Ably unavailable"),
-  );
-
-  const created = await requestAppsList(host, [200]);
-  if (created.status !== 200) {
-    throw new Error("Expected the command to be created");
-  }
-  const waited = await accept(sessionHosts().wait(hostPath(host)), [200]);
-  expect(waited.body).toStrictEqual({ hasPendingCommands: true });
-  const claimed = await computerUse.claimNextComputerUseCommand(host);
-  expect(claimed).toMatchObject({
-    status: "command",
-    command: { id: created.body.commandId },
-  });
-});
-
 test("computer-use-host-presence-001 keeps an idle present host online and follows presence leave", async () => {
   const host = await presentAdminHost();
   mockNow(now() + 120_000);
 
   await expect(listedHost(host)).resolves.toMatchObject({ status: "online" });
-  await requestAppsList(host, [200]);
 
   setPresence(false);
   await expect(listedHost(host)).resolves.toMatchObject({
     status: "offline",
   });
-  await requestAppsList(host, [409]);
 });
 
 test("computer-use-host-presence-008 syncs changed capabilities and keeps stop authoritative over presence", async () => {
@@ -313,33 +280,4 @@ test("computer-use-host-presence-002 issues current-generation realtime capabili
   await expect(listedHost(host)).resolves.toMatchObject({
     status: "offline",
   });
-});
-
-test("computer-use-host-presence-011 expires an unclaimed command and still admits a fresh one", async () => {
-  const host = await presentAdminHost({ presenceOnly: true });
-  const expiring = await computerUse.createComputerUseReadCommand(host.actor, {
-    kind: "apps.list",
-    timeoutMs: 1000,
-  });
-
-  mockNow(now() + 1001);
-  await expect(
-    computerUse.claimNextComputerUseCommand(host),
-  ).resolves.toStrictEqual({ status: "idle" });
-  await expect(
-    computerUse.readComputerUseCommand(host.actor, expiring.commandId),
-  ).resolves.toMatchObject({
-    status: "failed",
-    error: { code: "timeout" },
-  });
-
-  const fresh = await computerUse.createComputerUseReadCommand(host.actor, {
-    kind: "apps.list",
-  });
-  const claimed = await computerUse.claimNextComputerUseCommand(host);
-  expect(claimed).toMatchObject({
-    status: "command",
-    command: { id: fresh.commandId },
-  });
-  await computerUse.completeComputerUseCommand(host, fresh.commandId);
 });

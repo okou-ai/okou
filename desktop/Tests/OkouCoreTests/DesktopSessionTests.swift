@@ -3,23 +3,6 @@ import XCTest
 
 @testable import OkouCore
 
-private actor SessionTestGate {
-  private var released = false
-  private var waiters: [CheckedContinuation<Void, Never>] = []
-
-  func wait() async {
-    if released { return }
-    await withCheckedContinuation { waiters.append($0) }
-  }
-
-  func release() {
-    released = true
-    let pending = waiters
-    waiters.removeAll()
-    for waiter in pending { waiter.resume() }
-  }
-}
-
 @MainActor
 private final class SessionBoundary: DesktopSessionSource {
   var snapshot: DesktopSessionSnapshot
@@ -415,109 +398,6 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   }
 
   @MainActor
-  func testLocalSignOutDrainsClaimedWorkWithTheOriginalSession() async throws {
-    let releaseGate = SessionTestGate()
-    let running = expectation(description: "Claimed command is executing")
-    let stopping = expectation(description: "Sign-out closes command admission")
-    let heartbeat = expectation(description: "Draining retains the original session heartbeat")
-    let completed = expectation(description: "Completion is reported before SDK sign-out")
-    let action = expectation(description: "SDK mutation occurs after drain")
-    let claims = SessionRequestCount()
-    let beats = SessionRequestCount()
-    let completionReported = SessionCompletionFlag()
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let timestamp = formatter.string(from: Date())
-    SessionURLProtocol.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(
-          .object([
-            "hostId": .string("00000000-0000-0000-0000-000000000001"),
-            "connectionGeneration": .number(1),
-            "commandNotifications": .object([
-              "channelName": .string("commands_a"), "eventName": .string("commandsChanged"),
-            ]),
-          ]))
-      } else if path.hasSuffix("/next") {
-        if claims.next() == 1 {
-          connection.reply(
-            .object([
-              "status": .string("command"),
-              "command": .object([
-                "id": .string("00000000-0000-0000-0000-000000000002"),
-                "kind": .string("directories.list"),
-                "status": .string("running"), "hostId": .null, "hostName": .null,
-                "payload": .object(["path": .string("~")]), "timeoutMs": .number(30_000),
-                "claimedAt": .string(timestamp), "createdAt": .string(timestamp),
-                "completedAt": .null,
-              ]),
-            ]))
-        } else {
-          connection.reply(.object(["status": .string("idle")]))
-        }
-      } else if path.hasSuffix("/heartbeat") {
-        XCTAssertEqual(
-          connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer token-a")
-        connection.reply(
-          .object([
-            "ok": .bool(true), "hostId": .string("00000000-0000-0000-0000-000000000001"),
-            "hasPendingCommands": .bool(false),
-          ]))
-        if beats.next() == 1 { heartbeat.fulfill() }
-      } else if path.hasSuffix("/complete") {
-        XCTAssertEqual(
-          connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer token-a")
-        XCTAssertEqual(connection.body["status"].string, "succeeded")
-        completionReported.finish()
-        connection.reply(.object([:]))
-        completed.fulfill()
-      } else if path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-      } else {
-        replySessionRequest(connection)
-      }
-    }
-    let source = SessionBoundary()
-    let view = SessionView()
-    let (api, session) = sessionTestAPI()
-    defer { session.invalidateAndCancel() }
-    let holder = SessionHostHolder()
-    let coordinator = DesktopSessionCoordinator(
-      source: source, api: api, stopHost: { await holder.host?.stop() }, onChange: view.apply)
-    let hostView = SessionHostView(running: running, stopping: stopping)
-    let runtime = HostRuntime(
-      api: api,
-      executor: CommandExecutor(directoryLister: { _, _ in
-        await releaseGate.wait()
-        return .object(["status": .string("succeeded"), "result": .object(["directories": .array([])])])
-      }),
-      installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.2",
-      notifications: SessionNotificationBoundary(),
-      tokenProvider: { try await coordinator.token(forceRefresh: $0) },
-      onChange: hostView.apply)
-    holder.host = runtime
-    await coordinator.start()
-    await runtime.start()
-    await fulfillment(of: [running], timeout: 2)
-    let transition = Task {
-      try await coordinator.transition {
-        XCTAssertTrue(completionReported.value)
-        source.change(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
-        action.fulfill()
-      }
-    }
-    await fulfillment(of: [stopping, heartbeat], timeout: 4)
-    XCTAssertTrue(view.state.signedIn)
-    await releaseGate.release()
-    await fulfillment(of: [completed, action], timeout: 3, enforceOrder: true)
-    try await transition.value
-    XCTAssertFalse(view.state.signedIn)
-    XCTAssertEqual(claims.current, 1)
-    await coordinator.stop()
-  }
-
-  @MainActor
   func testManualOfflineAndConnectionRejectionSurviveLaterSynchronizations() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary()
@@ -682,46 +562,4 @@ private final class SessionRequestCount: @unchecked Sendable {
     }
   }
   var current: Int { lock.withLock { value } }
-}
-
-private actor SessionNotificationBoundary: CommandNotifications {
-  private var continuation: AsyncStream<CommandNotificationEvent>.Continuation?
-  func start(
-    subscription: CommandNotificationSubscription,
-    tokenProvider: @escaping @Sendable () async throws -> JSONValue
-  ) async throws -> AsyncStream<CommandNotificationEvent> {
-    let stream = AsyncStream<CommandNotificationEvent>.makeStream()
-    continuation = stream.continuation
-    continuation?.yield(.refresh)
-    return stream.stream
-  }
-  func stop() {
-    continuation?.finish()
-    continuation = nil
-  }
-}
-
-private final class SessionCompletionFlag: @unchecked Sendable {
-  private let lock = NSLock()
-  private var completed = false
-  func finish() { lock.withLock { completed = true } }
-  var value: Bool { lock.withLock { completed } }
-}
-
-@MainActor
-private final class SessionHostHolder { var host: HostRuntime? }
-
-@MainActor
-private final class SessionHostView {
-  private let running: XCTestExpectation
-  private let stopping: XCTestExpectation
-  private var delivered: Set<String> = []
-  init(running: XCTestExpectation, stopping: XCTestExpectation) {
-    self.running = running
-    self.stopping = stopping
-  }
-  func apply(_ state: RuntimeState) {
-    if state.busy, delivered.insert("running").inserted { running.fulfill() }
-    if state.status == "stopping", delivered.insert("stopping").inserted { stopping.fulfill() }
-  }
 }

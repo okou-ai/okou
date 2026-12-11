@@ -5,7 +5,6 @@ import {
   desktopUpdatesContract,
   desktopUpgradeRequiredSchema,
 } from "../contracts/desktop-updates";
-import { desktopShellResultSchema } from "../contracts/desktop-shell-schemas";
 import { apiErrorSchema } from "../contracts/errors";
 import {
   enabledFeatureSwitchesResponseSchema,
@@ -21,8 +20,7 @@ export interface SwiftTypeBinding {
 }
 
 /**
- * Bodies the Desktop app decodes or authors. GUI helper data and the realtime
- * token remain opaque; Shell fields are shared with the actual queue contracts.
+ * Bodies the Desktop app decodes or authors.
  */
 export const swiftTypeBindings = [
   {
@@ -31,24 +29,9 @@ export const swiftTypeBindings = [
     doc: ["`POST /api/computer-use/hosts/register` success body."],
   },
   {
-    schema: computerUseSessionHostsContract.wait.responses[200],
-    swiftTypeName: "ComputerUseHostCommandWait",
-    doc: [
-      "Queue availability from the bounded command wait; it never claims work.",
-    ],
-  },
-  {
     schema: computerUseSessionHostsContract.heartbeat.responses[200],
     swiftTypeName: "ComputerUseHostHeartbeat",
     doc: ["`POST /api/computer-use/hosts/:hostId/heartbeat` success body."],
-  },
-  {
-    schema: computerUseSessionHostsContract.next.responses[200],
-    swiftTypeName: "ComputerUseCommandClaim",
-    doc: [
-      "`POST /api/computer-use/hosts/:hostId/commands/next` success body: an",
-      "idle queue or one claimed command.",
-    ],
   },
   {
     schema: computerUseSessionHostsContract.workspaces.responses[200],
@@ -64,11 +47,6 @@ export const swiftTypeBindings = [
     doc: [
       "Success body returned after synchronizing host personal or workspace skills.",
     ],
-  },
-  {
-    schema: desktopShellResultSchema,
-    swiftTypeName: "ComputerUseShellResult",
-    doc: ["Shell result sent in the command-completion request."],
   },
   {
     schema: desktopUpgradeRequiredSchema,

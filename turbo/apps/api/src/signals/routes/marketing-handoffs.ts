@@ -162,7 +162,10 @@ const config$ = command(async ({ set }, signal: AbortSignal) => {
       ? { status: 200 as const, body: { enabled: false } }
       : context;
   }
-  return { status: 200 as const, body: { enabled: true } };
+  return {
+    status: 200 as const,
+    body: { enabled: true, supportsFileSelection: true as const },
+  };
 });
 
 const session$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -353,19 +356,28 @@ const import$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (suspended) {
     return suspended;
   }
+  const indices = body.data.indices;
+  if (
+    indices?.some((index) => {
+      return index >= result.manifest.files.length;
+    })
+  ) {
+    return badRequestMessage("Invalid file selection");
+  }
+  const selected = result.manifest.files
+    .map((file, index) => {
+      return { file, index, key: `files/${file.hash}` };
+    })
+    .filter(({ index }) => {
+      return !indices || indices.includes(index);
+    });
   const files = await set(
     importMarketingFiles$,
     {
       ...result,
       orgId: result.orgId,
       intentId: body.data.intentId,
-      files: result.manifest.files.map((file, index) => {
-        return {
-          file,
-          index,
-          key: `files/${file.hash}`,
-        };
-      }),
+      files: selected,
     },
     signal,
   );

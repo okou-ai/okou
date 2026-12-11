@@ -457,6 +457,163 @@ function rehypePlugins(options: MarkdownParseOptions): PluggableList {
   ];
 }
 
+function isTableRow(node: ElementContent): node is Element {
+  return node.type === "element" && node.tagName === "tr";
+}
+
+function isTableCell(node: ElementContent): node is Element {
+  return (
+    node.type === "element" && (node.tagName === "th" || node.tagName === "td")
+  );
+}
+
+interface TableSection {
+  readonly header: boolean;
+  readonly rows: Element[];
+}
+
+function collectTableSections(table: Element): TableSection[] {
+  const sections: TableSection[] = [];
+  let looseRows: Element[] = [];
+  const flushLooseRows = () => {
+    if (looseRows.length > 0) {
+      sections.push({ header: false, rows: looseRows });
+      looseRows = [];
+    }
+  };
+  for (const child of table.children) {
+    if (child.type !== "element") {
+      continue;
+    }
+    if (child.tagName === "tr") {
+      looseRows.push(child);
+    } else if (
+      child.tagName === "thead" ||
+      child.tagName === "tbody" ||
+      child.tagName === "tfoot"
+    ) {
+      flushLooseRows();
+      sections.push({
+        header: child.tagName === "thead",
+        rows: child.children.filter(isTableRow),
+      });
+    }
+  }
+  flushLooseRows();
+  return sections;
+}
+
+function isColumnHeaderRow(section: TableSection, cells: Element[]): boolean {
+  return (
+    section.header ||
+    (cells.length > 0 &&
+      cells.every((cell) => {
+        const scope = String(cell.properties.scope ?? "").toLowerCase();
+        return cell.tagName === "th" && scope !== "row" && scope !== "rowgroup";
+      }))
+  );
+}
+
+function cellSpans(
+  cell: Element,
+  remainingRows: number,
+): { colSpan: number; rowSpan: number } {
+  const colSpan = Math.min(
+    1000,
+    Math.max(1, Math.trunc(Number(cell.properties.colSpan)) || 1),
+  );
+  const rawRowSpan = Number(cell.properties.rowSpan ?? 1);
+  const rowSpan =
+    rawRowSpan === 0
+      ? remainingRows
+      : Math.min(65_534, Math.max(1, Math.trunc(rawRowSpan) || 1));
+  return { colSpan, rowSpan };
+}
+
+function recordHeaderLabel(
+  cell: Element,
+  column: number,
+  colSpan: number,
+  headers: string[],
+): void {
+  const label = collectText(cell).replace(/\s+/gu, " ").trim();
+  if (label === "") {
+    return;
+  }
+  for (let offset = 0; offset < colSpan; offset++) {
+    headers[column + offset] = label;
+  }
+}
+
+function stampColumnLabel(
+  cell: Element,
+  column: number,
+  headers: readonly string[],
+): void {
+  const label = column > 0 ? headers[column] : undefined;
+  if (label !== undefined && label !== "") {
+    cell.properties.dataColumnLabel = label;
+  }
+}
+
+/**
+ * Walks one row, skipping columns still covered by earlier rowspans, and
+ * returns the rowspan coverage carried into the next row.
+ */
+function annotateTableRow(
+  cells: Element[],
+  headerRow: boolean,
+  remainingRows: number,
+  rowSpans: readonly number[],
+  headers: string[],
+): number[] {
+  const nextRowSpans = [...rowSpans];
+  let column = 0;
+  for (const cell of cells) {
+    while ((nextRowSpans[column] ?? 0) > 0) {
+      column++;
+    }
+    const { colSpan, rowSpan } = cellSpans(cell, remainingRows);
+    if (headerRow) {
+      recordHeaderLabel(cell, column, colSpan, headers);
+    } else {
+      stampColumnLabel(cell, column, headers);
+    }
+    for (let offset = 0; offset < colSpan; offset++) {
+      nextRowSpans[column + offset] = Math.max(
+        nextRowSpans[column + offset] ?? 0,
+        rowSpan,
+      );
+    }
+    column += colSpan;
+  }
+  return nextRowSpans.map((remaining) => {
+    return Math.max(0, remaining - 1);
+  });
+}
+
+/**
+ * Stamps each non-primary body cell with its column header label so CSS-only
+ * bullet-list rendering can display `<header>: <value>` without touching React
+ * children or duplicating DOM nodes.
+ */
+function annotateTableColumnLabels(table: Element): void {
+  const headers: string[] = [];
+  for (const section of collectTableSections(table)) {
+    let rowSpans: number[] = [];
+    for (const [rowIndex, row] of section.rows.entries()) {
+      const cells = row.children.filter(isTableCell);
+      rowSpans = annotateTableRow(
+        cells,
+        isColumnHeaderRow(section, cells),
+        section.rows.length - rowIndex,
+        rowSpans,
+        headers,
+      );
+    }
+  }
+}
+
 /**
  * `react-markdown` ran this over the tree after the rehype chain, before
  * handing it to `hast-util-to-jsx-runtime`. It drops elements whose tag name
@@ -470,6 +627,7 @@ function postProcess(
   tree: Root,
   tableExportThreadId: string | undefined,
 ): Root {
+  const tables: Element[] = [];
   visit(tree, (node, index, parent) => {
     // Authored link/image titles and raw HTML must not reintroduce browser hints.
     // Iframe titles identify embedded documents to assistive technology.
@@ -477,15 +635,20 @@ function postProcess(
       delete node.properties.title;
     }
     if (node.type === "element") {
-      if (node.tagName === "table" && tableExportThreadId !== undefined) {
-        node.data = { ...node.data, tableExportThreadId };
+      if (node.tagName === "table") {
+        tables.push(node);
+        if (tableExportThreadId !== undefined) {
+          node.data = { ...node.data, tableExportThreadId };
+        }
       }
-      // Authored markup cannot impersonate transcript or feedback-source scopes.
+      // Authored markup cannot impersonate transcript, feedback-source, or
+      // table-column-label metadata.
       for (const property of Object.keys(node.properties)) {
         const normalized = property.replaceAll("-", "").toLowerCase();
         if (
           normalized === "datachatthreadcontainerid" ||
           normalized === "datachatscrollanchoreventid" ||
+          normalized === "datacolumnlabel" ||
           normalized.startsWith("datafeedbacksource")
         ) {
           delete node.properties[property];
@@ -507,6 +670,9 @@ function postProcess(
     }
     return undefined;
   });
+  for (const table of tables) {
+    annotateTableColumnLabels(table);
+  }
   return tree;
 }
 

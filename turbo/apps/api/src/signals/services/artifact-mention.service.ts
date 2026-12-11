@@ -1,10 +1,5 @@
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
 import type { ArtifactChatReference } from "@okouai/api-contracts/contracts/artifact-catalog";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   artifacts,
@@ -47,15 +42,6 @@ import {
 interface ArtifactMentionActor {
   readonly orgId: string;
   readonly userId: string;
-}
-
-export function canUseArtifactLibraryReferences(
-  isSession: boolean,
-  context: FeatureSwitchContext,
-) {
-  return (
-    isSession && isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
-  );
 }
 
 type ArtifactMentionDestination =

@@ -916,9 +916,11 @@ square brackets in IPv6 hosts.
 
 Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
 from the label. Allow natural wrap. Open the chat or message target and restore
-original draft, anchor and focus on return. Explain unavailable targets in the
-source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
-routing so device approval URLs preserve their query parameters.
+original draft, anchor and focus on return. Uppercase and lowercase chat UUIDs
+open the same conversation. Explain unavailable targets in the source.
+Keep remote-device approval links with or without a trailing slash after the
+chat UUID out of plain chat-jump routing so they preserve their query parameters.
+Recognize Plan Upgrade links from trusted platform origins.
 
 External URLs and valid trusted platform action URLs without an interactive
 native card follow the [external link rule](../shared/layout-and-navigation.md#external-links).
@@ -942,9 +944,12 @@ Artifacts, hosted pages and templates use their name, type and available
 thumbnail. Keep cards in message order and open the
 [appropriate preview](artifacts-and-sharing.md#artifact-previews), including
 when a previewable artifact link stays inline inside a table or after an
-earlier occurrence in the same reply. Use a type icon with missing art. Play
-media on user action. Recovery cards use their own controls and 8dp spacing.
-Keep cached details available within access scope.
+earlier occurrence in the same reply. Keep image artifact cards from table
+cells available when an earlier reply collapses. If the latest reply already
+shows the same artifact in a table, omit the duplicate card from earlier replies.
+Use a type icon with missing art. Play media on user action. Recovery cards use
+their own controls and 8dp spacing. Keep cached details available within access
+scope.
 
 ### Conversation resource cards
 
@@ -982,6 +987,10 @@ Use the [failure feedback card](#failed-replies-and-recovery) container
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
 and [write reconciliation rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
+If an action-card follow-up is rejected because its workspace credential
+expired, check the original input receipt with an authorized read. A recorded
+input settles delivery. If the receipt confirms the input is missing and the
+action is still allowed, resend once with the same input identity.
 Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
 unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
 write failures or rejections and for actionable account or authorization errors.
@@ -1075,10 +1084,13 @@ and omits the hidden URLs of promoted mail cards.
 Use the [conversation resource card](#conversation-resource-cards) with a
 mail symbol or provider mark and the draft subject or batch title. Show
 recipients and status for a single draft, or the email count and sent progress
-for a batch. Use the shared static skeleton for unknown details after the
-first-read delay. Keep known information during a refresh. A deleted or
-unavailable single card stays visible without an open action or trailing
-chevron. Summarize To recipients, or Cc and Bcc when To is empty.
+for a batch. Show `Queued` when all batch members are queued and a localized
+queued count when only some are queued. Use `OnSurfaceVariant` for the
+progress and allow the labels to wrap. Use the shared static skeleton for
+unknown details after the first-read delay. Keep known information during a
+refresh. A deleted or unavailable single card stays visible without an open
+action or trailing chevron. Summarize To recipients, or Cc and Bcc when To
+is empty.
 
 Show `Bounced` when delivery failed for at least one recipient of a sent
 email. Use the existing status text with the Material 3 `Error` color for
@@ -1091,12 +1103,12 @@ opened from a bounced batch row, show `Bounced` while the email details load.
 Keep sent email details read-only and offer the provider link when available.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
-A batch lists the unique drafts in stored order, with a sent count and
-individual statuses. Open and act on one draft at a time. Multi-select and
-bulk sending remain deferred while batch sending is in beta. Load draft
-details for the current page of up to 20 rows. Show Previous and Next
-controls for a multi-page batch. Keep unavailable batch members in their
-original positions as readable rows.
+A batch lists the unique drafts in stored order, with sent progress, the same
+queued summary as the card, and individual statuses. Open and act on one
+draft at a time. Multi-select and bulk sending remain deferred while batch
+sending is in beta. Load draft details for the current page of up to 20 rows.
+Show Previous and Next controls for a multi-page batch. Keep unavailable batch
+members in their original positions as readable rows.
 
 Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
 element spacing for two-line batch and attachment rows. Use `bodyLarge`
@@ -1120,7 +1132,11 @@ Show the provider, From, recipients, subject, body and available attachments.
 Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
 for draft metadata.
 Render selectable text natively with visible links, list markers, quotes and
-heading sizes. Render links containing embedded credentials as plain text.
+heading sizes. Preserve numbering in ordered lists and use visual separators
+between table cells and line breaks between rows. Open HTTP(S) links in the
+browser, `mailto:` links in the system email app and `tel:` links in the system
+dialer. Render links containing embedded credentials and links with other
+schemes as plain text. Show launch failures in the review panel Snackbar.
 Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
@@ -1130,8 +1146,10 @@ when applicable. Use the same media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
 Use `Sent email` and email-specific details copy for a sent message.
-When Gmail replaces the draft's message, reload inline images and open
-attachment previews even if the displayed file names and sizes still match.
+Reuse cached Outlook inline images on reopening the same draft while the
+same parts remain available. When Gmail replaces the draft's message, reload
+inline images and open attachment previews even if the displayed file names
+and sizes still match.
 Closing an attachment preview stops its download. Closing review stops its
 pending inline image loads.
 Reconnect the affected account when the server reports that access is missing.
@@ -1151,8 +1169,10 @@ Keep both write controls unavailable while a write is in progress or its
 outcome is unknown. Show `Queued` on a single-draft card, batch row and
 draft detail for a server-queued send. Show `Sending…` once sending is in
 progress. If an updated batch shows a queued or sending draft, keep that
-status and lock writes while refreshing older draft details. Queued details
-say `Queued to send shortly. Status updates automatically once sent.`
+status and lock writes while refreshing older draft details. A canonical
+draft read that confirms `Queued` clears an unconfirmed send. Queued details
+say `Queued to send shortly. Status updates automatically once sent.` If the
+draft later returns to `Draft`, restore eligible write actions.
 Show `Sending…` or `Deleting…` from the start of the corresponding write
 preflight until its result or unconfirmed state is available.
 For queued or sending drafts and unconfirmed send or delete results,
@@ -1160,19 +1180,34 @@ keep the panel open and offer `Check status` for
 the original draft. Show sent or deleted state when the canonical result
 establishes it. Present inline status and error notices in `bodyMedium`
 and announce changes politely. Use `OnSurfaceVariant` for pending and
-unconfirmed outcomes, and `Error` for confirmed failures.
+unconfirmed outcomes, temporary read failures, throttling and temporary send
+rejection. Use `Error` for confirmed write failures that need attention.
 After Outlook acknowledges a delete, check the original draft before showing
 it as deleted. If Outlook requires reconnection, retain the draft and offer
 to reconnect its account.
 
-When the mail provider limits requests, retain the reviewed draft and tell
-the user to try again later. Wait for an eligible action or a fresh
-invalidation before requesting the draft again. Show one failure message
-when a read fails. Resume reads on review entry, foreground return, or a
+When the mail provider limits requests or confirms that a send was
+temporarily rejected, retain the reviewed draft and tell the user to try
+again later. Wait for an eligible action or a fresh invalidation before
+requesting the draft again. Show one failure message when a read fails.
+Resume reads on review entry, foreground return, or a
 matching realtime change, following the [shared read rules](../shared/state-and-feedback.md#automatic-retries).
 
-**Bounce acceptance scenarios**
+**Mail review acceptance scenarios**
 
+- Lose the send response after Gmail queues the draft. Once the draft read
+  returns `Queued`, verify the queued detail and `Check status`. If a later
+  read returns `Draft`, verify that Send and Delete are available again.
+- Open a batch that contains queued and sent members. Verify the localized
+  queued count and sent progress on the card and panel, then verify the
+  queued count disappears when the last queued member leaves the queue.
+  Verify the `Queued` summary when all members are queued.
+- Verify that temporary batch capability, batch details, and draft read
+  failures use `OnSurfaceVariant`. Return a provider rate limit or a confirmed
+  temporary send rejection. Verify that the panel preserves the reviewed
+  draft, explains the temporary outcome in `OnSurfaceVariant`, and waits
+  for fresh demand before reading again. Verify a write rejection that needs
+  attention still uses `Error`.
 - A sent Gmail or Outlook email receives a delivery failure while its card and
   detail panel are open. The status changes from `Sent` to `Bounced` after the
   realtime update. The provider link remains available where supported.
@@ -1240,15 +1275,21 @@ original URLs and parameters using the
 [external link rule](../shared/layout-and-navigation.md#external-links).
 Label the action `Continue authorization`.
 
-Show the account and workspace scope before allowing member-wide access.
-Read the current account policy and offer continuation when it already
-allows the account. Keep malformed and out-of-scope claims inert.
-Refresh visible member-wide cards after an account access change or on return
-to the foreground. A recorded follow-up in this chat settles the card even
-when another client sent it.
+Show the connector name and available brand mark, the account display name and
+a distinct email or username when available, and `Reauthorization required`
+for an account that needs reconnection. Show the workspace scope before allowing
+member-wide access. Remove the scope explanation once access is confirmed or
+the follow-up is recorded. Read the current account policy and offer continuation
+when it already allows the account. Keep malformed and out-of-scope claims inert.
+Refresh visible member-wide cards after an account access change, a change to
+their builtin connector, realtime catch-up, or foreground return. Read back
+an unconfirmed approval on those same refreshes. A recorded follow-up in this
+chat settles the card even when another client sent it.
 
 Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
+Require every batch entry to be valid. Show each connector and permission pair
+once, ordered by connector and then permission.
 Show existing explicit decisions. Let the user choose one hour, 24 hours,
 seven days or always for an allow request. Deny requests have no duration
 selector. Use the same [policy menu row](connectors.md#access-policy-row) as
@@ -1261,12 +1302,17 @@ minimum of 72dp and allow both row and menu labels to wrap at 320dp and
 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry. Show the local expiration date and time for each active timed
+during retry. Keep the chosen duration for a partial or uncertain save,
+including across workspace reauthorization. The duration remains editable
+if the initial preflight fails or the first write is confirmed to have made
+no change. Show the local expiration date and time for each active timed
 grant. When it expires in an open review, update the decision and available
-actions. Keep the review open during a policy refresh, with confirmation
-disabled until the current decisions arrive. If all decisions already match
-and there is no follow-up to send, show the satisfied status and let the user
-close the review.
+actions. Refresh a visible review when a targeted connector changes.
+Keep the review open during a policy refresh, with
+confirmation disabled until the current decisions arrive. If a target is
+missing, close the review and show `Action unavailable` on the card. If all
+decisions already match and there is no follow-up to send, show the satisfied
+status and let the user close the review.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
@@ -1426,15 +1472,15 @@ reachable at 320dp and 200% font scale and in compact height.
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser
 authorization and Codex usage resets. Check the browser request against the
-source chat before enabling Allow Cloud Browser. Show failed reads in
-the card and refresh on reopening or foreground return. Cancel keeps the
-request inert in the current workspace session. After authorization, use the
-request ID to send or reconcile the optional follow-up under shared automatic
-backoff while active. Recheck pending delivery on reopen or foreground return.
+source chat before enabling Allow Cloud Browser. Show failed reads in the card.
+Refresh visible requests on reopening, foreground return, or realtime catch-up,
+including after failed approval or unconfirmed follow-up delivery. Cancel is
+available on a ready request awaiting approval and keeps it inert in the
+current workspace session. After authorization, use the request ID to send or
+reconcile the optional follow-up under shared automatic backoff while active.
 Read back an uncertain authorization by the same request ID before offering
-another write. Offer `Check status` for an unconfirmed approval and check it
-again when realtime reconnects and needs to catch up. When the request can
-still be submitted, use Allow Cloud Browser.
+another write. Offer `Check status` for an unconfirmed approval. When the
+request can still be submitted, use Allow Cloud Browser.
 If an already-completed request has no recorded follow-up and no pending
 Android submission, use its original Continue action.
 
@@ -1460,7 +1506,8 @@ Use [conversation action cards](#conversation-action-cards) for workspace plan
 and Link Wallet handoffs. Show the workspace plan card for trusted billing
 plan links. Presentation-paywall links retain their own destination. Read
 the current plan, show its display name, and refresh while visible on a
-billing change or realtime catch-up. Open plan comparison
+billing change or realtime catch-up. Show `Couldn’t check the workspace plan.`
+when the status read fails. Open plan comparison
 using the [external link rule](../shared/layout-and-navigation.md#external-links)
 when upgrades are available.
 
@@ -1476,6 +1523,8 @@ for transient status read failures. If a status read ends in an error and the
 card has never received a status, show `Couldn’t check authorization.` and
 keep the original Link consent or spend link available. Also keep the original
 spend link available when the chat reports that spend status is unavailable.
+During a refresh of that status, show `Checking request…` and disable the
+provider link until the read settles.
 Label these fallback actions and hosted handoffs `Open Link`. Pending approval
 and `Approved. Waiting to continue.` are distinct statuses. Completion comes
 from the verified status. After verified consent, offer Continue for an explicit
@@ -1492,6 +1541,17 @@ again. Keep the original follow-up text when retrying the same input.
 
 ### Action card acceptance
 
+- Follow a trusted uppercase chat UUID with a message anchor. Verify it opens
+  the conversation at that anchor. Compare remote-device approval links with
+  and without a trailing slash. Both show the approval for the current chat.
+  A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Review a permission batch containing repeated pairs. Verify each pair is
+  listed once in order. Add a malformed duplicate and verify the action
+  becomes unavailable.
+- Expire the workspace credential during a follow-up. If the action is still
+  allowed and the receipt confirms it is missing, verify it sends once after
+  renewal with the same input identity. If the receipt records delivery or the
+  prerequisite is gone, verify there is no resend.
 - In light and dark themes, compare all action card groups. The containers, body
   text, and primary and secondary action styles match. A failed confirmation
   uses the error role and is announced. A browser launch failure shows the
@@ -1544,8 +1604,10 @@ again. Keep the original follow-up text when retrying the same input.
   image and a remote image. Verify that only body content is shown, text can
   be copied, only the CID part loads, and provider handoff uses the correct
   account or message. Repeat with a failed replacement part read.
-  Include a link containing credentials and verify its label stays readable
-  without a browser action.
+  Verify that email and phone links open the corresponding system app and
+  unsafe links remain plain text. Verify row and cell separation in a table
+  and numbering in an ordered list. Reopen an Outlook draft and verify its
+  cached CID image can be displayed without downloading the same part again.
 - Hold the batch capability read, then resolve it as enabled and disabled
   in separate visits. Verify the pending skeleton, inline routing, and Find
   results. Return from a pause without stopping and verify mounted mail
@@ -1843,6 +1905,9 @@ are reached through Find.
 - Exercise cached open, history paging and direct hits in collapsed
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
+- Collapse an earlier reply containing an image artifact link in a table.
+  Verify its card remains available. Show the same artifact in the latest
+  reply's table and verify a duplicate earlier card does not appear.
 - Compare queued or running with zero, one, and multiple replies,
   completed, stopped and failed. Scroll Stop partially and fully offscreen,
   then back. Verify Stop is actionable in the activity row and the app bar
@@ -1876,7 +1941,10 @@ are reached through Find.
   the appropriate accessibility label at normal and reduced motion. Verify
   both cards in light and dark appearance and at 320dp with 200% font scaling.
   Check that hosted and fallback `Open Link` actions retain the original URL
-  in a Custom Tab.
+  in a Custom Tab. Reopen a purchase whose status was unavailable and hold the
+  refresh. Verify `Checking request…` is visible and `Open Link` is disabled
+  until the read settles. Verify a failed plan read shows the workspace plan
+  notice beside the last confirmed plan when available.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
@@ -1900,8 +1968,16 @@ are reached through Find.
   or the permission policy while cards are visible. Verify that the card
   uses the current account and the open permission review updates in place.
   Let a timed permission expire and check that the sheet updates its decision.
+- Verify member approval shows the connector and account identity as well as
+  a reconnect notice when needed. Lose the approval response, then refresh the
+  target and check that confirmed access offers Continue and hides the scope
+  explanation. Fail the permission preflight and check that the duration can
+  be edited after recovery. Remove a targeted connector and check the review
+  closes without applying any further grants.
 - Lose the Cloud Browser approval response and its first readback. Verify
-  Check status and realtime catch-up recover the original request. During
+  Check status and realtime catch-up recover the original request. Check that
+  catch-up also refreshes ready and failed reads and reconciles pending follow-up
+  delivery. An approval completed elsewhere offers Continue without Cancel. During
   Codex reset checks, submission and readback, verify the account summary
   stays visible. Check the unsupported-account notice and verify that billing
   changes update the current plan name and available plan action.

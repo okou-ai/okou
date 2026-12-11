@@ -56,6 +56,41 @@ class LocalizedResourcesTest {
     }
 
     @Test
+    fun mailQueuedCountsAreLocalizedAndPortugueseActionsUseBrazilianTerms() {
+        val locales =
+            listOf(
+                "de-DE",
+                "es-ES",
+                "fr-FR",
+                "hi-IN",
+                "id-ID",
+                "it-IT",
+                "ja-JP",
+                "ko-KR",
+                "pt-BR",
+                "zh-Hans",
+                "zh-Hant",
+            )
+        for (tag in locales) {
+            val localized = resourcesFor(tag)
+            for (count in listOf(1, 2)) {
+                val label =
+                    localized.getQuantityString(R.plurals.mail_review_queued_count, count, count)
+                assertTrue(tag, label.any(Char::isDigit) && label != "$count queued")
+            }
+        }
+        val portuguese = resourcesFor("pt-BR")
+        assertEquals("Excluir", portuguese.getString(R.string.mail_review_delete))
+        assertEquals("Excluído", portuguese.getString(R.string.mail_review_deleted))
+        assertEquals("Excluindo…", portuguese.getString(R.string.mail_review_deleting))
+        assertEquals("Próxima", portuguese.getString(R.string.mail_review_next_page))
+        assertEquals(
+            "2 na fila",
+            portuguese.getQuantityString(R.plurals.mail_review_queued_count, 2, 2),
+        )
+    }
+
+    @Test
     fun proactiveSourceCopyResolvesInEveryAndroidLocale() {
         val strings =
             listOf(

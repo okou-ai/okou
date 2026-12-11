@@ -445,7 +445,7 @@ class BrowserUserActionCardTest {
             verify("Couldn’t check this request.") { it.onSurfaceVariant }
 
             api.readFailure = null
-            api.cancel = { MockResponse().setResponseCode(400) }
+            api.cancel = { MockResponse().setResponseCode(429) }
             compose.runOnIdle {
                 assertTrue(
                     changes.tryEmit(
@@ -466,6 +466,70 @@ class BrowserUserActionCardTest {
             compose.onNodeWithText("Check status").assertIsEnabled().performClick()
             verify("This browser input request expired.") { it.onSurfaceVariant }
             compose.onNodeWithText("Check status").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun sheetStatusColorsDistinguishReadFailuresFromValidationAndFileRejections() {
+        BrowserUserActionFixture().use { api ->
+            val action = browserInputResponse()
+            val editor = BrowserActionEditor("card", BrowserInputForm(action))
+            val entry = mutableStateOf(BrowserActionEntry(browserInputRequest, action, editor))
+            render(api) {
+                BrowserUserActionSheet(
+                    entry.value,
+                    checkNotNull(entry.value.editor),
+                    checkNotNull(LocalBrowserUserActions.current),
+                )
+            }
+
+            fun verify(
+                label: String,
+                editorProblem: BrowserEditorProblem? = null,
+                readProblem: BrowserActionProblem? = null,
+                role: (ColorScheme) -> Color,
+            ) {
+                compose.runOnIdle {
+                    entry.value =
+                        entry.value.copy(
+                            editor = editor.copy(problem = editorProblem),
+                            problem = readProblem,
+                        )
+                }
+                for (isDark in listOf(false, true)) {
+                    compose.runOnIdle { dark.value = isDark }
+                    val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, isDark)
+                    compose
+                        .onNodeWithText(label, useUnmergedTree = true)
+                        .assertIsDisplayed()
+                        .assertTextColor(role(colors))
+                }
+            }
+
+            verify(
+                "Couldn’t check the website. Try again.",
+                editorProblem = BrowserEditorProblem.CheckFailed,
+            ) {
+                it.onSurfaceVariant
+            }
+            verify(
+                "Couldn’t check this request.",
+                readProblem = BrowserActionProblem.ReadFailed,
+            ) {
+                it.onSurfaceVariant
+            }
+            verify(
+                "The website rejected an input. Check the website, then review your entries.",
+                editorProblem = BrowserEditorProblem.InvalidValue,
+            ) {
+                it.error
+            }
+            verify(
+                "Couldn’t use these files. Check the file limits or choose them again.",
+                editorProblem = BrowserEditorProblem.FileFailed,
+            ) {
+                it.error
+            }
         }
     }
 

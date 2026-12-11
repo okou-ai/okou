@@ -96,16 +96,16 @@ internal fun BankingActionCard(
         if (state.status == null && state.reading)
             ConversationActionSkeleton(key, "banking-skeleton")
         else {
-            BankingStatusNote(state, key)
+            BankingStatusNote(state, key, block.request)
             val ready = !state.busy && state.unconfirmed == null
             val continuation = state.continuations[key.clientEventId]
             val needsCheck =
                 state.unconfirmed != null || continuation == BankingContinuation.Unconfirmed
             val sent = continuation == BankingContinuation.Sent
             val hasPrimary = needsCheck || state.status != null
+            val matchesRequest = state.matches(block.request)
             val showManage =
-                state.hasManageableAccounts &&
-                    (state.matches(block.request) || state.unconfirmed != null)
+                state.hasManageableAccounts && (matchesRequest || state.unconfirmed != null)
             if (hasPrimary || showManage) {
                 ConversationActionButtons {
                     when {
@@ -117,7 +117,7 @@ internal fun BankingActionCard(
                                 Text(stringResource(R.string.banking_check))
                             }
                         state.status == null -> Unit
-                        state.matches(block.request) && !sent ->
+                        matchesRequest && !sent ->
                             Button(
                                 onClick = { model.continueRequest(key, block.request) },
                                 enabled = ready,
@@ -137,7 +137,7 @@ internal fun BankingActionCard(
                             ) {
                                 Text(stringResource(R.string.banking_connect))
                             }
-                        !state.matches(block.request) ->
+                        !matchesRequest ->
                             Button(
                                 onClick = {
                                     returnFocusTarget =
@@ -187,6 +187,7 @@ internal fun BankingActionCard(
 internal fun BankingStatusNote(
     state: BankingState,
     key: BankingCardKey,
+    request: BankingAccessRequest,
     includeGrantSummary: Boolean = true,
 ) {
     val continuation = state.continuations[key.clientEventId]
@@ -214,25 +215,23 @@ internal fun BankingStatusNote(
             announced = true,
         )
     }
-    if (includeGrantSummary) BankingGrantSummary(state)
+    if (includeGrantSummary) BankingGrantSummary(state, request)
 }
 
 @Composable
-internal fun BankingGrantSummary(state: BankingState) {
-    val grant = state.activeGrant
-    val activeCount = state.activeGrantAccountIds.size
-    if (grant != null && activeCount > 0) {
-        RecoveryNote(stringResource(R.string.banking_active, activeCount))
-        grant.expiresAt
-            ?.let { expiry -> runCatching { Instant.parse(expiry) }.getOrNull() }
-            ?.let { instant ->
-                val formatted =
-                    DateUtils.formatDateTime(
-                        LocalContext.current,
-                        instant.toEpochMilliseconds(),
-                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                    )
-                RecoveryNote(stringResource(R.string.banking_expires, formatted))
-            }
-    }
+internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequest) {
+    if (!state.matches(request)) return
+    RecoveryNote(stringResource(R.string.banking_active, state.activeGrantAccountIds.size))
+    state.activeGrant
+        ?.expiresAt
+        ?.let { expiry -> runCatching { Instant.parse(expiry) }.getOrNull() }
+        ?.let { instant ->
+            val formatted =
+                DateUtils.formatDateTime(
+                    LocalContext.current,
+                    instant.toEpochMilliseconds(),
+                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+                )
+            RecoveryNote(stringResource(R.string.banking_expires, formatted))
+        }
 }

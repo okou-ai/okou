@@ -118,14 +118,7 @@ internal constructor(
                 if (change.resync || change.wallet) handoffs.refreshWallet()
                 if (change.resync || change.billing) handoffs.refreshPlans()
                 if (change.resync) {
-                    for (request in visibleBrowsers.keys) {
-                        when (mutable.value[request]?.phase) {
-                            Phase.BrowserApprovalUnconfirmed -> checkBrowserApproval(request)
-                            Phase.Applying,
-                            Phase.CheckingBrowserApproval -> refreshBrowserAgain.add(request)
-                            else -> Unit
-                        }
-                    }
+                    for (request in visibleBrowsers.keys) refreshBrowser(request)
                 }
             }
         }
@@ -164,11 +157,7 @@ internal constructor(
     internal fun activate(request: ConversationWorkspaceRequest) {
         when (request) {
             is ConversationWorkspaceRequest.Browser ->
-                if (visibleBrowsers.enter(request)) {
-                    val entry = mutable.value[request]
-                    if (entry?.phase == Phase.FollowupUnconfirmed) resumeFollowup(request, entry)
-                    else read(request)
-                }
+                if (visibleBrowsers.enter(request)) refreshBrowser(request)
             is ConversationWorkspaceRequest.Reset ->
                 if (visibleResets.enter(request)) refreshReset(request)
         }
@@ -266,16 +255,30 @@ internal constructor(
 
     internal fun cancel(request: ConversationWorkspaceRequest.Browser) {
         val entry = mutable.value[request] ?: return
-        if (entry.phase == Phase.Ready) put(request, entry.copy(phase = Phase.Canceled))
+        if (entry.phase == Phase.Ready && !entry.browserCompleted) {
+            put(request, entry.copy(phase = Phase.Canceled))
+        }
     }
 
     internal fun checkBrowserApproval(request: ConversationWorkspaceRequest.Browser) {
         if (mutable.value[request]?.phase == Phase.BrowserApprovalUnconfirmed) read(request)
     }
 
+    private fun refreshBrowser(request: ConversationWorkspaceRequest.Browser) {
+        val entry = mutable.value[request]
+        when (entry?.phase) {
+            Phase.Reading,
+            Phase.Applying,
+            Phase.CheckingBrowserApproval,
+            Phase.Sending -> refreshBrowserAgain.add(request)
+            Phase.FollowupUnconfirmed -> resumeFollowup(request, entry)
+            else -> read(request)
+        }
+    }
+
     private fun drainBrowserRefresh(request: ConversationWorkspaceRequest.Browser) {
         if (refreshBrowserAgain.remove(request) && request in visibleBrowsers.keys) {
-            checkBrowserApproval(request)
+            refreshBrowser(request)
         }
     }
 
@@ -351,6 +354,7 @@ internal constructor(
                 sendFollowup(request, entry, id, prompt, recheck = true)
             } finally {
                 browserInFlight.remove(request.token)
+                drainBrowserRefresh(request)
             }
         }
     }

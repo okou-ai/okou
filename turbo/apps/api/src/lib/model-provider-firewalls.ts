@@ -38,7 +38,7 @@ interface SingleSecretFirewallProviderConfig {
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
 export const ANTIGRAVITY_FIREWALL_PLACEHOLDER =
-  "okou-antigravity-local-access-placeholder";
+  MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN;
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,

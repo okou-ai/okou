@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.129.6](https://github.com/okou-ai/okou/compare/android-v0.129.5...android-v0.129.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** reconcile conversation approval and handoff cards ([#55679](https://github.com/okou-ai/okou/issues/55679)) ([e89310a](https://github.com/okou-ai/okou/commit/e89310a610cfc17ac79a598f10938858be20b51f))
+* **android:** reconcile queued mail review and improve draft rendering ([#55683](https://github.com/okou-ai/okou/issues/55683)) ([e795209](https://github.com/okou-ai/okou/commit/e7952092131a2c5b48488d9481a40e7f5ab69262))
+* **android:** repair conversation url cards and follow-up retry (closes [#55668](https://github.com/okou-ai/okou/issues/55668)) ([#55676](https://github.com/okou-ai/okou/issues/55676)) ([1dc5f76](https://github.com/okou-ai/okou/commit/1dc5f7631d36f0d11ff32cca106b98d289fe3ce5))
+
+## [0.129.5](https://github.com/okou-ai/okou/compare/android-v0.129.4...android-v0.129.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** dismiss conversation sharing on notification taps ([#55675](https://github.com/okou-ai/okou/issues/55675)) ([883f8f9](https://github.com/okou-ai/okou/commit/883f8f996b897e7847fce87238109661aed1cc02))
+
 ## [0.129.4](https://github.com/okou-ai/okou/compare/android-v0.129.3...android-v0.129.4) (2026-12-11)
 
 

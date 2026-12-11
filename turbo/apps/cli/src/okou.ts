@@ -88,7 +88,6 @@ const COMMAND_CAPABILITY_MAP: Record<
   whatsapp: "whatsapp:write",
   whoami: null,
   "phone-use": "phone-use:read",
-  "computer-use": "computer-use:write",
   browser: ["browser:read", "browser:write"],
   intro: null,
   generate: null,
@@ -423,13 +422,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Internal iPhone automation",
     load: async () => {
       return (await import("./commands/phone-use")).phoneUseCommand;
-    },
-  },
-  {
-    name: "computer-use",
-    description: "Desktop app computer use through Okou CLI",
-    load: async () => {
-      return (await import("./commands/computer-use")).computerUseCommand;
     },
   },
   {

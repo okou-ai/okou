@@ -200,12 +200,9 @@ export const clientDescriptorManifest = [
   {
     module: "computer-use",
     contracts: [
-      "computerUseAuditEventsContract",
       "computerUseAuthorizationRequestsContract",
-      "computerUseCommandContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
-      "computerUseWriteCommandContract",
     ],
   },
   {

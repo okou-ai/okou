@@ -49,4 +49,9 @@
     <string name="mail_review_batch_page">%1$d / %2$d페이지</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">이메일 서비스에서 지금 이 이메일을 보낼 수 없습니다. 나중에 다시 시도해 주세요.</string>
+    <string name="mail_review_dialer_unavailable">전화 앱을 열 수 없습니다.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="other">대기 중 %d통</item>
+    </plurals>
 </resources>

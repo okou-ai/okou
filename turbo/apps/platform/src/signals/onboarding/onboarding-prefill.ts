@@ -6,13 +6,15 @@ import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { importOnboardingPastedFiles$ } from "./onboarding-state.ts";
+import {
+  onboardingRequestDraft$,
+  type OnboardingFile,
+} from "./onboarding-state.ts";
 
 interface OnboardingPrefill {
   readonly id: string | null;
@@ -93,16 +95,10 @@ export const discardUnavailableOnboardingPrefill$ = command(
   },
 );
 
-// Keep these attachments separate from the member's existing workspace composer.
-const prefillDraft$ = computed((get) => {
-  get(pageVersion$);
-  return createDraftSignals();
-});
-
 export const createOnboardingPrefillDraft$ = command(
   async (
     { get, set },
-    files: readonly PrefillManifest["files"][number][],
+    files: readonly OnboardingFile[],
     signal: AbortSignal,
   ) => {
     const prefill = get(onboardingPrefill$);
@@ -115,7 +111,7 @@ export const createOnboardingPrefillDraft$ = command(
         throw new DOMException("Prefill changed", "AbortError");
       }
     };
-    const draft = get(prefillDraft$);
+    const draft = get(onboardingRequestDraft$);
     set(draft.clear$);
     const originalFiles = prefill.manifest?.files ?? [];
     const indices = originalFiles.flatMap((file, index) => {
@@ -137,22 +133,12 @@ export const createOnboardingPrefillDraft$ = command(
       }
       imported.push(...result.body.files);
     }
-    // Long text pasted in the existing editor uses its existing upload transport.
-    // Only these newly added files belong to that store; UUID files stay in theirs.
-    const pastedFiles = files.filter((file) => {
-      return !originalFiles.includes(file);
-    });
-    if (pastedFiles.length > 0) {
-      imported.push(
-        ...(await set(
-          importOnboardingPastedFiles$,
-          pastedFiles,
-          prefill.intentId,
-          signal,
-        )),
-      );
-      checkOwner();
-    }
+    // Pasted text is already a finalized private artifact.
+    imported.push(
+      ...files.filter((file) => {
+        return "id" in file;
+      }),
+    );
     await set(draft.restoreAttachments$, imported, signal);
     checkOwner();
     if (get(draft.attachments$).length !== files.length) {

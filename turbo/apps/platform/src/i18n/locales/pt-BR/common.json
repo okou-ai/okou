@@ -479,21 +479,6 @@
       "emptyDescription": "Os artefatos aparecerão aqui quando estiverem disponíveis.",
       "emptyTitle": "Nenhum artefato encontrado",
       "error": "Não foi possível carregar os artefatos.",
-      "filters": {
-        "avatar": "Avatares",
-        "avatarAria": "Mostrar artefatos de avatar",
-        "file": "Arquivos",
-        "fileAria": "Mostrar artefatos de arquivo",
-        "image": "Imagens",
-        "imageAria": "Mostrar artefatos de imagem",
-        "label": "Filtros de tipo de artefato",
-        "presentation": "Apresentações",
-        "presentationAria": "Mostrar artefatos de apresentação",
-        "sharedConversation": "Conversas compartilhadas",
-        "sharedConversationAria": "Mostrar artefatos de conversas compartilhadas",
-        "website": "Sites",
-        "websiteAria": "Mostrar artefatos de site"
-      },
       "kindIcon": "Artefato do tipo {{kind}}",
       "loading": "Carregando artefatos"
     },
@@ -2351,6 +2336,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} devolvido",
+        "bouncedCount_many": "{{count}} devolvidos",
+        "bouncedCount_other": "{{count}} devolvidos",
         "collapseAll": "Recolher tudo",
         "collapseEmail": "Recolher {{subject}}",
         "discard": "Descartar",
@@ -2394,6 +2382,22 @@
         "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
       },
       "bcc": "cco",
+      "bounceAll_one": "Devolvido por {{count}} destinatário",
+      "bounceAll_many": "Devolvido por todos os {{count}} destinatários",
+      "bounceAll_other": "Devolvido por todos os {{count}} destinatários",
+      "bounceMore_one": "Mais {{count}} endereço devolvido",
+      "bounceMore_many": "Mais {{count}} endereços devolvidos",
+      "bounceMore_other": "Mais {{count}} endereços devolvidos",
+      "bounceReason": {
+        "address_not_found": "Endereço não encontrado",
+        "domain_not_found": "Domínio não encontrado",
+        "mailbox_full": "Caixa de entrada cheia",
+        "rejected": "Recusado pelo servidor do destinatário",
+        "sending_limit": "Limite de envio atingido",
+        "undeliverable": "Não foi possível entregar"
+      },
+      "bounceShowAddresses": "Ver endereços",
+      "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
       "deleted": "Este rascunho foi excluído.",
@@ -4586,9 +4590,11 @@
       "columns_other": "{{formattedCount}} colunas",
       "drive": "Salvar no Google Drive",
       "excel": "Exportar para Excel",
+      "expand": "Expandir tabela",
       "export": "Exportar",
       "filename": "Tabela",
       "googleUnavailable": "Abra esta tabela no seu chat ou verifique sua conexão com o Google Drive.",
+      "listView": "Lista com marcadores",
       "rows_one": "{{formattedCount}} linha",
       "rows_many": "{{formattedCount}} linhas",
       "rows_other": "{{formattedCount}} linhas",
@@ -4596,7 +4602,9 @@
       "savedSheets": "Salvo no Google Sheets",
       "saving": "Salvando…",
       "sheets": "Salvar no Google Sheets",
-      "uploadFailed": "Não foi possível enviar a tabela. Tente novamente."
+      "tableView": "Tabela",
+      "uploadFailed": "Não foi possível enviar a tabela. Tente novamente.",
+      "viewMode": "Visualização da tabela"
     }
   },
   "myOkou": {

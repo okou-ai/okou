@@ -53,6 +53,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.StrictModelProviderFirewall,
+    FeatureSwitchKey.MarkdownTableReader,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -73,7 +74,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.ChatFollowupV2,
-    FeatureSwitchKey.ArtifactLibrary,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [

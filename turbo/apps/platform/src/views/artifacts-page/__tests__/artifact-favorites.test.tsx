@@ -4,7 +4,6 @@ import {
   type ArtifactFavorite,
   type ArtifactFavoriteDetail,
 } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -32,9 +31,6 @@ beforeEach(mockArtifactCatalogViewport);
 const OWN_ID = "a0000000-0000-4000-a000-000000000001";
 const SHARED_ID = "a0000000-0000-4000-a000-000000000002";
 const UNAVAILABLE_ID = "a0000000-0000-4000-a000-000000000003";
-const features = Object.freeze({
-  [FeatureSwitchKey.ArtifactLibrary]: true,
-});
 
 function menuItem(name: string, menu: HTMLElement): HTMLElement {
   const item = queryAllByRoleFast("menuitem", menu).find((candidate) => {
@@ -112,7 +108,7 @@ test.each(["Grid view", "List view"])(
         return respond(200, { artifactId: OWN_ID, favorited: false });
       },
     );
-    await setupPage({ context, path: "/artifacts", featureSwitches: features });
+    await setupPage({ context, path: "/artifacts" });
     await expect(
       findArtifactAction(firstPage.title),
     ).resolves.toBeInTheDocument();
@@ -247,7 +243,6 @@ test("Library shows both pages while star statuses are pending and retries a fai
   await setupPage({
     context,
     path: "/artifacts?category=document",
-    featureSwitches: features,
   });
   await expect(findArtifactAction(firstPage.title)).resolves.toBeEnabled();
   const viewport = getCatalogViewport();
@@ -323,7 +318,6 @@ test("Returning to Favorites shows the cached card while its cover permission is
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
-    featureSwitches: features,
   });
   const cover = () => {
     return within(screen.getByRole("article", { name: title })).getByTestId(
@@ -373,7 +367,7 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
       nextCursor: null,
     });
   });
-  await setupPage({ context, path: "/artifacts", featureSwitches: features });
+  await setupPage({ context, path: "/artifacts" });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(
     getButtonByName("Created Sort ascending", getCatalogMain()),
@@ -462,7 +456,6 @@ test.each(["Grid view", "List view"])(
     await setupPage({
       context,
       path: "/artifacts?collection=favorites",
-      featureSwitches: features,
     });
     await expect(
       findArtifactAction(document.title),
@@ -582,7 +575,6 @@ test("A shared favorite never inherits the previous owner's menu actions and can
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
-    featureSwitches: features,
   });
   await expect(findArtifactAction(own.title)).resolves.toBeInTheDocument();
   const ownTrigger = getButtonByName(
@@ -658,7 +650,6 @@ test("Favorites keeps own, shared, and unavailable entries in favorite order and
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
-    featureSwitches: features,
   });
   await expect(
     findArtifactAction("Shared research.txt"),
@@ -752,7 +743,6 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
-    featureSwitches: features,
   });
   click(await findArtifactAction(shared.title));
   const sidebar = await screen.findByTestId("artifact-sidebar");
@@ -780,39 +770,6 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
   ).toStrictEqual(["Download"]);
 });
 
-async function openExistingArtifactPage(
-  featureSwitches: Partial<Record<FeatureSwitchKey, boolean>>,
-) {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title: "Existing deck", kind: "presentation" })],
-      nextCursor: null,
-    });
-  });
-  await setupPage({
-    context,
-    path: "/artifacts?collection=favorites",
-    featureSwitches,
-  });
-  await expect(
-    findArtifactAction("Existing deck"),
-  ).resolves.toBeInTheDocument();
-  expect(screen.queryByText("Favorites")).not.toBeInTheDocument();
-}
-
-test("The existing gallery stays usable when Artifact Library is disabled", async () => {
-  await openExistingArtifactPage({
-    [FeatureSwitchKey.ArtifactLibrary]: false,
-  });
-  expect(queryButtonByName("More artifact actions")).toBeUndefined();
-  expect(queryButtonByName("Add to favorites")).toBeUndefined();
-  expect(queryButtonByName("Remove from favorites")).toBeUndefined();
-  expect(getButtonByName("Show presentation artifacts")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-});
-
 test("Favorites preserves category and search filters and lets an empty filtered page continue with its cursor", async () => {
   context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
     expect(query.category).toBe("image");
@@ -831,7 +788,6 @@ test("Favorites preserves category and search filters and lets an empty filtered
   await setupPage({
     context,
     path: "/artifacts?collection=favorites&category=image&q=sketch",
-    featureSwitches: features,
   });
   await expect(
     screen.findByText("Load more to keep browsing your favorites."),
@@ -867,7 +823,7 @@ test("Switching collections shows the loading skeleton until the new collection 
       nextCursor: null,
     });
   });
-  await setupPage({ context, path: "/artifacts", featureSwitches: features });
+  await setupPage({ context, path: "/artifacts" });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(
     getButtonByName("Created Sort ascending", getCatalogMain()),

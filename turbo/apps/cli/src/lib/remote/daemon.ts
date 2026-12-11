@@ -546,7 +546,6 @@ export async function serveRemoteDaemon(
 /** Runs the long-lived daemon process for `okou remote __daemon <connection-id>`. */
 export async function runRemoteDaemonProcess(
   connectionId: string,
-  hostScript?: string,
 ): Promise<void> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
@@ -560,7 +559,6 @@ export async function runRemoteDaemonProcess(
     connectionId,
     grant,
     mode: "remote",
-    hostScript,
     log,
   });
   const handle = await serveRemoteDaemon(connectionId, connection, {

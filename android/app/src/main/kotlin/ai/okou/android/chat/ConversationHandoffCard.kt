@@ -51,9 +51,10 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         }
     val notice =
         when {
-            entry.failed && request is ConversationHandoff.Plan -> R.string.recovery_read_failed
-            entry.failed || canOpenProviderWithoutStatus -> R.string.handoff_wallet_check_failed
             entry.busy -> R.string.chat_remote_checking
+            entry.failed && request is ConversationHandoff.Plan ->
+                R.string.handoff_plan_check_failed
+            entry.failed || canOpenProviderWithoutStatus -> R.string.handoff_wallet_check_failed
             showUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 R.string.handoff_wallet_spend_pending

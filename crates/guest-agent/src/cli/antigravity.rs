@@ -126,14 +126,7 @@ impl Launch {
         // rather than a `--settings` CLI flag.
         auth::write_settings(runtime.home_dir.as_ref(), &settings())?;
 
-        // Install the member's personal Google credential (or clear a stale one
-        // from a reused sandbox) before agy reads its local credential store.
-        let credential = runtime
-            .user_env
-            .get(auth::CREDENTIAL_ENV)
-            .map(|raw| auth::AntigravityCredential::parse(raw))
-            .transpose()?;
-        auth::reconcile_credential(runtime.home_dir.as_ref(), credential.as_ref())?;
+        auth::write_placeholder_credential(runtime.home_dir.as_ref())?;
 
         let argv = vec![
             binary.to_owned(),
@@ -342,10 +335,10 @@ fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
 }
 
 pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
+    // The API still sends the legacy login document for older Guests. Remove
+    // this filter with API emission in #55688 after those Runners drain.
     values.retain(|(key, _)| {
-        // The native credential reaches agy through its private on-disk store
-        // only; never leave the raw grant in the child process environment.
-        // Also strip gateway, custom-endpoint, and alternate-auth overrides so
+        // Strip gateway, custom-endpoint, and alternate-auth overrides so
         // model generation stays on the firewall-managed Cloud Code path.
         key.as_str() != auth::CREDENTIAL_ENV
             && !key.starts_with("AGY_LLM_GATEWAY_")

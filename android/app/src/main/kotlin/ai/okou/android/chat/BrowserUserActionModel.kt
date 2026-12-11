@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVariant7Operation
 import ai.okou.android.api.generated.BrowserUserActionResponse
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind
@@ -553,31 +555,34 @@ internal constructor(
             try {
                 send()
             } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
                 if (
                     kind == BrowserActionWrite.Apply &&
                         error is ApiFailure.Http &&
                         error.status == 409 &&
                         error.code == "BROWSER_USER_ACTION_INVALID_VALUE"
                 ) {
-                    update(request) { it.copy(pendingWrite = null) }
-                    updateEditor(request) { it.copy(problem = BrowserEditorProblem.InvalidValue) }
-                } else {
-                    update(request) { it.copy(editor = null) }
-                    if (error is ApiFailure.Http && error.status == 400) {
-                        update(request) {
-                            it.copy(pendingWrite = null, problem = BrowserActionProblem.WriteFailed)
-                        }
-                    } else if (!surfaceAccessFailure(request, error)) {
-                        if (error is ApiFailure.Http && error.status == 409) {
-                            update(request) {
-                                it.copy(
-                                    pendingWrite = null,
-                                    problem = BrowserActionProblem.WriteFailed,
-                                )
-                            }
-                            markInvalidated(request.token)
-                        }
+                    update(request) {
+                        it.copy(
+                            pendingWrite = null,
+                            editor = it.editor?.copy(problem = BrowserEditorProblem.InvalidValue),
+                        )
                     }
+                } else {
+                    val conflict = error is ApiFailure.Http && error.status == 409
+                    val rejected =
+                        conflict ||
+                            error.definitivelyRejectedWrite() ||
+                            error.canRetryUnexecutedWrite()
+                    update(request) {
+                        it.copy(
+                            editor = null,
+                            pendingWrite = it.pendingWrite.takeUnless { rejected },
+                            problem = if (rejected) BrowserActionProblem.WriteFailed else null,
+                        )
+                    }
+                    if (!surfaceAccessFailure(request, error) && conflict)
+                        markInvalidated(request.token)
                 }
                 return
             } catch (_: BrowserActionMismatch) {
@@ -615,7 +620,9 @@ internal constructor(
             if (continuation.isRecorded(request.threadId, callback.clientEventId)) markSent(request)
             else if (explicit) update(request) { it.copy(followup = BrowserFollowup.Ready) }
         } catch (error: ApiFailure) {
+            currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+            else update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
         }
     }
 
@@ -624,13 +631,9 @@ internal constructor(
         action: BrowserUserActionResponse,
     ) {
         val callback = callback(action) ?: return
-        if (current(request)?.followup == BrowserFollowup.Sent) return
+        if (current(request)?.followup != BrowserFollowup.Ready) return
         update(request) {
-            it.copy(
-                operation = BrowserActionOperation.FollowingUp,
-                followup = BrowserFollowup.NeedsProof,
-                problem = null,
-            )
+            it.copy(operation = BrowserActionOperation.FollowingUp, problem = null)
         }
         try {
             val result =
@@ -642,12 +645,27 @@ internal constructor(
                         else "The user cancelled the browser input request.",
                     sortEventId = callback.sortEventId,
                     stillAllowed = {
-                        verifyCallback(request, action, callback)
+                        // A retry after a confirmed rejection starts with fresh verification.
+                        if (current(request)?.followup == BrowserFollowup.NeedsProof)
+                            update(request) { it.copy(followup = BrowserFollowup.Ready) }
+                        val allowed = verifyCallback(request, action, callback)
+                        if (allowed)
+                            update(request) { it.copy(followup = BrowserFollowup.NeedsProof) }
+                        allowed
                     },
                 )
-            if (result == FollowupDelivery.Sent) markSent(request)
+            currentCoroutineContext().ensureActive()
+            // The prerequisite read can also confirm that the callback was delivered.
+            if (
+                result == FollowupDelivery.Sent ||
+                    current(request)?.followup == BrowserFollowup.Sent
+            )
+                markSent(request)
         } catch (error: ApiFailure) {
+            currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+            else if (current(request)?.followup == BrowserFollowup.Ready)
+                update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
         }
     }
 
@@ -658,22 +676,18 @@ internal constructor(
     ): Boolean =
         try {
             val checked = service.read(request)
+            currentCoroutineContext().ensureActive()
             publishAction(request, checked)
-            if (checked.state != action.state || callback(checked) != original) {
-                update(request) { it.copy(followup = BrowserFollowup.Ready) }
-                false
-            } else checked.callbackDelivered != true
+            checked.state == action.state &&
+                callback(checked) == original &&
+                checked.callbackDelivered != true
         } catch (error: ApiFailure) {
-            if (!surfaceAccessFailure(request, error)) {
-                update(request) {
-                    it.copy(
-                        followup = BrowserFollowup.Ready,
-                        problem = BrowserActionProblem.ReadFailed,
-                    )
-                }
-            }
+            currentCoroutineContext().ensureActive()
+            if (!surfaceAccessFailure(request, error))
+                update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
             false
         } catch (_: BrowserActionMismatch) {
+            currentCoroutineContext().ensureActive()
             unavailable(request)
             false
         }

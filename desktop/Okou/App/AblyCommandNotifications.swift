@@ -80,12 +80,6 @@ final class AblyCommandNotifications: CommandNotifications {
     let realtime = ARTRealtime(options: options)
     self.realtime = realtime
     let channel = realtime.channels.get(subscription.channelName)
-    channel.subscribe(subscription.eventName) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        guard let self, generation == expected else { return }
-        continuation?.yield(.refresh)
-      }
-    }
     channel.subscribe(ApiConstants.computerUseAccessChangedEvent) { [weak self] _ in
       Task { @MainActor [weak self] in
         guard let self, generation == expected else { return }

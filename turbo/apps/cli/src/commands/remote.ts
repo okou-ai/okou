@@ -142,13 +142,7 @@ async function readStdinCommand(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-interface RemoteCommandOptions {
-  readonly hostScript?: string;
-}
-
-export function createRemoteCommand(
-  commandOptions: RemoteCommandOptions = {},
-): Command {
+export function createRemoteCommand(): Command {
   const remote = new Command("remote").description(
     "Run commands, transfer files, forward ports, and manage access on Remote Devices",
   );
@@ -569,7 +563,6 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
             connectionId: resolved.id,
             grant,
             mode: "forward",
-            hostScript: commandOptions.hostScript,
             log,
           });
           let server: Server;

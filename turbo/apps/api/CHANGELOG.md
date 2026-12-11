@@ -11,6 +11,44 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.23.0](https://github.com/okou-ai/okou/compare/api-v3.22.1...api-v3.23.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+    * @okouai/core bumped to 8.942.0
+    * @okouai/db bumped to 3.10.3
+    * @okouai/pi-agent-runtime bumped to 1.54.28
+
+## [3.22.1](https://github.com/okou-ai/okou/compare/api-v3.22.0...api-v3.22.1) (2026-12-11)
+
+
+### Performance Improvements
+
+* **projects:** make project deletion optimistic and index thread detach ([#55662](https://github.com/okou-ai/okou/issues/55662)) ([a5767b1](https://github.com/okou-ai/okou/commit/a5767b109cc405b6d1d8afc1aac25180bd8d83cd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.941.0
+    * @okouai/db bumped to 3.10.2
+    * @okouai/pi-agent-runtime bumped to 1.54.27
+
 ## [3.22.0](https://github.com/okou-ai/okou/compare/api-v3.21.0...api-v3.22.0) (2026-12-11)
 
 

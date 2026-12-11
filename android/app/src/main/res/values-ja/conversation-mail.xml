@@ -49,4 +49,9 @@
     <string name="mail_review_batch_page">%1$d / %2$d ページ</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">メールサービスが一時的にこのメールを送信できませんでした。時間をおいて再試行してください。</string>
+    <string name="mail_review_dialer_unavailable">電話アプリを開けませんでした。</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="other">送信待ち %d 通</item>
+    </plurals>
 </resources>

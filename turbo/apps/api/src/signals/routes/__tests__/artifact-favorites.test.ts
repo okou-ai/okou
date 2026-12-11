@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { array, object, string } from "zod";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
@@ -25,7 +24,6 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -45,19 +43,6 @@ const routes: readonly RouteEntry[] = [
 function api(actor: ApiTestUser) {
   mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
   return setupApp({ context, routes });
-}
-
-async function flags(actor: ApiTestUser, library = true) {
-  if (!actor.orgId) {
-    throw new Error("Expected workspace");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: actor.orgId },
-    {
-      [FeatureSwitchKey.ArtifactLibrary]: library,
-    },
-  );
 }
 
 async function upload(
@@ -184,38 +169,6 @@ beforeEach(() => {
 });
 
 describe("artifact favorites", () => {
-  it("pf-284 requires Artifact Library for every favorites entry point", async () => {
-    const owner = bdd.user();
-    const file = await upload(owner);
-    await flags(owner, false);
-    const client = api(owner)(artifactFavoritesContract);
-    const params = { artifactId: file.artifactId };
-    const gated = await accept(client.create({ headers, body: params }), [403]);
-    expect(gated.body).toMatchObject({
-      error: { message: "Favorites are not available" },
-    });
-    await accept(client.remove({ headers, params }), [403]);
-    await accept(client.list({ headers, query: {} }), [403]);
-    await accept(
-      client.status({
-        headers,
-        query: { artifactIds: `${file.artifactId},${randomUUID()}` },
-      }),
-      [403],
-    );
-    await accept(client.resolve({ headers, query: { url: file.url } }), [403]);
-    await accept(client.get({ headers, params }), [403]);
-    await accept(
-      client.get({ headers, params: { artifactId: randomUUID() } }),
-      [403],
-    );
-    // The existing gallery/catalog contract remains available.
-    await accept(
-      api(owner)(artifactCatalogContract).list({ headers, query: {} }),
-      [200],
-    );
-  });
-
   it("pf-285 authenticates reads and writes and requires an active workspace", async () => {
     const actor = bdd.user({ orgId: null });
     await accept(
@@ -246,7 +199,7 @@ describe("artifact favorites", () => {
 
   it("pf-216 (1/2) is idempotent, orders by favorite time and UUID, and batches status", async () => {
     const owner = bdd.user();
-    await flags(owner);
+
     const first = await upload(owner, "one.md", "text/markdown");
     const second = await upload(owner, "two.csv", "text/csv");
     mockNow(new Date("2026-11-27T08:00:00Z"));
@@ -319,7 +272,7 @@ describe("artifact favorites", () => {
 
   it("pf-216 (2/2) scopes favorite relations per user and workspace", async () => {
     const owner = bdd.user();
-    await flags(owner);
+
     const first = await upload(owner, "one.md", "text/markdown");
     await accept(
       api(owner)(artifactFavoritesContract).create({
@@ -332,7 +285,6 @@ describe("artifact favorites", () => {
       bdd.user({ orgId: owner.orgId }),
       { ...owner, orgId: `org_${randomUUID()}` },
     ]) {
-      await flags(actor);
       expect(
         (
           await accept(
@@ -378,9 +330,7 @@ describe("artifact favorites", () => {
     const viewer = bdd.user({ orgId: owner.orgId });
     const outside = { ...viewer, orgId: `org_${randomUUID()}` };
     const stranger = bdd.user();
-    await flags(owner);
-    await flags(outside);
-    await flags(stranger);
+
     const file = await upload(owner, "confidential-acquisition.pdf");
     directory([owner, viewer, stranger]);
     await accept(
@@ -470,8 +420,7 @@ describe("artifact favorites", () => {
     const owner = bdd.user();
     const viewer = bdd.user({ orgId: owner.orgId });
     const outside = { ...viewer, orgId: `org_${randomUUID()}` };
-    await flags(owner);
-    await flags(outside);
+
     const file = await upload(owner, "confidential-acquisition.pdf");
     directory([owner, viewer]);
     const grant = await accept(
@@ -568,8 +517,7 @@ describe("artifact favorites", () => {
     mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://files.sites.vm7.io");
     const owner = bdd.user();
     const viewer = bdd.user();
-    await flags(owner);
-    await flags(viewer);
+
     const file = await upload(owner, "public-report.md", "text/markdown");
     directory([owner, viewer]);
     const shared = await accept(
@@ -632,8 +580,7 @@ describe("artifact favorites", () => {
     mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://files.sites.vm7.io");
     const owner = bdd.user();
     const viewer = bdd.user();
-    await flags(owner);
-    await flags(viewer);
+
     const file = await upload(owner, "public-report.md", "text/markdown");
     directory([owner, viewer]);
     const shared = await accept(
@@ -681,8 +628,7 @@ describe("artifact favorites", () => {
     mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://files.sites.vm7.io");
     const owner = bdd.user();
     const viewer = bdd.user();
-    await flags(owner);
-    await flags(viewer);
+
     const file = await upload(owner, "public-report.md", "text/markdown");
     directory([owner, viewer]);
     const shared = await accept(
@@ -791,8 +737,7 @@ describe("artifact favorites", () => {
     const viewer = bdd.user({
       orgId: owner.orgId,
     });
-    await flags(owner);
-    await flags(viewer);
+
     const file = await upload(owner);
     directory([owner, viewer]);
     await accept(
@@ -830,7 +775,7 @@ describe("artifact favorites", () => {
 
   it("pf-223 keeps deleted targets as generic placeholders and does not turn provider failures into unavailable", async () => {
     const owner = bdd.user();
-    await flags(owner);
+
     const file = await upload(owner);
     await accept(
       api(owner)(artifactFavoritesContract).create({

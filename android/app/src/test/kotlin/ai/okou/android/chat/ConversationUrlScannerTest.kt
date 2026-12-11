@@ -194,6 +194,29 @@ class ConversationUrlScannerTest {
             )) {
             assertNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
         }
+
+        val upgrade = "/?settings=billing&billingView=plans"
+        for (origin in listOf("https://platform.okou.ai", "https://pr-42-platform.vm7.ai")) {
+            val url = "$origin$upgrade"
+            assertEquals(
+                ConversationActionBlock.Handoff(url, ConversationHandoff.Plan(url)),
+                classifyConversationActionUrl(
+                    url,
+                    context,
+                    "https://app.okou.ai",
+                    "https://api.okou.ai",
+                ),
+            )
+        }
+        assertNull(
+            classifyConversationActionUrl("https://platform.okou.ai.example.org$upgrade", context),
+        )
+        assertNull(
+            classifyConversationActionUrl(
+                "https://pr-42-platform.vm7.ai${upgrade}&presentationPaywallRun=$threadId",
+                context,
+            ),
+        )
     }
 
     @Test
@@ -300,7 +323,16 @@ class ConversationUrlScannerTest {
 
     @Test
     fun connectorActionsKeepTheirValidatedTargetsAndOptions() {
-        val validBatchItems = """[{"connectorSlug":"github","permission":"repo:read"}]"""
+        val validBatchItems =
+            """
+            [
+              {"connectorSlug":"slack","permission":"repo:read"},
+              {"connectorSlug":"github","permission":"repo:write"},
+              {"connectorSlug":"github","permission":"repo:read"},
+              {"connectorSlug":"github","permission":"repo:write"}
+            ]
+            """
+                .trimIndent()
         fun classify(url: String) =
             (classifyConversationActionUrl(url, context) as ConversationActionBlock.Connector)
                 .also {
@@ -352,7 +384,11 @@ class ConversationUrlScannerTest {
             "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue"
         assertEquals(
             ConnectorConversationAction.Permissions(
-                listOf(Permission("github", "repo:read")),
+                listOf(
+                    Permission("github", "repo:read"),
+                    Permission("github", "repo:write"),
+                    Permission("slack", "repo:read"),
+                ),
                 true,
                 PermissionDuration.Day,
                 true,
@@ -470,14 +506,24 @@ class ConversationUrlScannerTest {
     @Test
     fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
         val query = "remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+SSH"
-        val source = "/chats/$threadId?$query&threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
-        assertEquals(
-            ConversationActionBlock.RemoteDevice(
-                source,
-                RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose SSH", "Use SSH + VNC"),
-            ),
-            classifyConversationActionUrl(source, context),
-        )
+        val callback = "$query&threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
+        for (slash in listOf("", "/")) {
+            val source = "/chats/$threadId$slash?$callback"
+            assertEquals(
+                ConversationActionBlock.RemoteDevice(
+                    source,
+                    RemoteDeviceRequest(
+                        threadId,
+                        deviceId,
+                        actionId,
+                        "Diagnose SSH",
+                        "Use SSH + VNC",
+                    ),
+                ),
+                classifyConversationActionUrl(source, context),
+            )
+        }
+        val source = "/chats/$threadId?$callback"
         val withoutCallback = "/chats/$threadId?$query"
         assertEquals(
             ConversationActionBlock.RemoteDevice(
@@ -583,14 +629,17 @@ class ConversationUrlScannerTest {
     fun permissionBatchRejectsOversizedBadUtf8ExtraFieldsAndMalformedItems() {
         val base =
             "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Go"
+        val item = """{"connectorSlug":"github","permission":"read"}"""
+        val malformedDuplicate = """{"connectorSlug":"github","permission":"read","extra":1}"""
         val invalidBatchUrls =
             listOf(
                 // Malformed UTF-8 percent-encoding
                 "$base&items=%FF",
                 // Unknown query key
                 "$base&items=%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22read%22%7D%5D&foo=bar",
-                // Extra property inside batch item
-                "$base&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read","extra":1}]""", "UTF-8")}",
+                // Validate the original rows and count before deduplicating.
+                "$base&items=${java.net.URLEncoder.encode("[$item,$malformedDuplicate]", "UTF-8")}",
+                "$base&items=${java.net.URLEncoder.encode(List(21) { item }.joinToString(",", "[", "]"), "UTF-8")}",
                 // Invalid expiresIn
                 "$base&expiresIn=30d&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}",
                 // Hash present

@@ -1,7 +1,6 @@
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -25,9 +24,6 @@ const CATALOG_ID = "a0000000-0000-4000-a000-000000000002";
 const FILE_ID = "b0000000-0000-4000-a000-000000000002";
 const path = "/artifacts/70000000000040008000000000000022.png";
 const filename = "Shared survey.png";
-const features = Object.freeze({
-  [FeatureSwitchKey.ArtifactLibrary]: true,
-});
 
 function publicImage(snapshot = false) {
   context.mocks.api(artifactReferencesContract.publicUrl, ({ respond }) => {
@@ -73,7 +69,6 @@ test("A signed-in shared-artifact reader favorites the catalog identity from the
     context,
     host: "app.okou.ai",
     path,
-    featureSwitches: features,
   });
   await expect(
     screen.findByRole("img", { name: filename }),
@@ -114,7 +109,6 @@ test.each([
       host: "app.okou.ai",
       path,
       auth: signedIn ? undefined : null,
-      featureSwitches: features,
     });
     await expect(
       screen.findByRole("img", { name: filename }),
@@ -141,7 +135,6 @@ test("A shared conversation favorites the whole conversation from its header men
     context,
     host: "app.okou.ai",
     path: sharedPath,
-    featureSwitches: features,
   });
   await expect(
     screen.findByRole("heading", { name: "Shared launch review" }),

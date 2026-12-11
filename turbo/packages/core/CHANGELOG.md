@@ -1,5 +1,31 @@
 # Changelog
 
+## [8.942.0](https://github.com/okou-ai/okou/compare/core-v8.941.0...core-v8.942.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+
+## [8.941.0](https://github.com/okou-ai/okou/compare/core-v8.940.0...core-v8.941.0) (2026-12-11)
+
+
+### Features
+
+* **core:** roll out composer placeholders to all users ([#55678](https://github.com/okou-ai/okou/issues/55678)) ([da02724](https://github.com/okou-ai/okou/commit/da02724cac9cb86814e4794ee7f980c1ed421e21))
+
 ## [8.940.0](https://github.com/okou-ai/okou/compare/core-v8.939.0...core-v8.940.0) (2026-12-11)
 
 

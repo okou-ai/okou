@@ -18,6 +18,15 @@ class ConversationLinksTest {
             ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-id", true)),
             conversationLink("https://app.okou.ai/chats/$CHAT_IN_PROJECT/#run-run-id"),
         )
+        assertEquals(
+            ConversationLink.Chat(
+                "abcdef01-2345-4abc-8def-abcdef012345",
+                MessageLinkAnchor("MixedCase", false),
+            ),
+            conversationLink(
+                "https://app.okou.ai/chats/ABCDEF01-2345-4ABC-8DEF-ABCDEF012345/#event-MixedCase",
+            ),
+        )
     }
 
     @Test
@@ -111,12 +120,15 @@ class ConversationLinksTest {
 
     @Test
     fun remoteDeviceApprovalChatUrlDoesNotMisrouteAsPlainChatJump() {
-        val approval =
-            "/chats/$CHAT_IN_PROJECT?remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=SSH"
-        assertEquals(
-            ConversationLink.Web("${BuildConfig.WEB_ORIGIN}$approval".toHttpUrl()),
-            conversationLink(approval),
-        )
+        val query =
+            "remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=SSH"
+        for (slash in listOf("", "/")) {
+            val approval = "/chats/$CHAT_IN_PROJECT$slash?$query"
+            assertEquals(
+                ConversationLink.Web("${BuildConfig.WEB_ORIGIN}$approval".toHttpUrl()),
+                conversationLink(approval),
+            )
+        }
         assertNull(
             ChatResourceOrigin.External("slack", "/connectors/github/connect", null).sourceLink(),
         )

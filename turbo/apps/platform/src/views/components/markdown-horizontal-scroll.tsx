@@ -29,15 +29,26 @@ import type { ReactNode } from "react";
  * only during overflow, so a swipe across a block that fits still reaches the
  * page.
  */
+const HORIZONTAL_SCROLL_FADE_CLASS = [
+  "data-[overflow-x-start]:[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_24px)]",
+  "data-[overflow-x-start]:[mask-image:linear-gradient(to_right,transparent_0,#000_24px)]",
+  "data-[overflow-x-end]:[-webkit-mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent_100%)]",
+  "data-[overflow-x-end]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent_100%)]",
+  "data-[overflow-x-start]:data-[overflow-x-end]:[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_24px,#000_calc(100%_-_24px),transparent_100%)]",
+  "data-[overflow-x-start]:data-[overflow-x-end]:[mask-image:linear-gradient(to_right,transparent_0,#000_24px,#000_calc(100%_-_24px),transparent_100%)]",
+].join(" ");
+
 export function MarkdownHorizontalScroll({
   className,
   contentClassName,
   phrasing = false,
+  fadeEdges = false,
   children,
 }: {
   readonly className?: string;
   readonly contentClassName?: string;
   readonly phrasing?: boolean;
+  readonly fadeEdges?: boolean;
   readonly children: ReactNode;
 }) {
   const host = phrasing ? <span /> : <div />;
@@ -53,6 +64,7 @@ export function MarkdownHorizontalScroll({
         className={cn(
           display,
           "rounded-[inherit] data-has-overflow-x:overscroll-x-contain",
+          fadeEdges && HORIZONTAL_SCROLL_FADE_CLASS,
         )}
       >
         <ScrollArea.Content

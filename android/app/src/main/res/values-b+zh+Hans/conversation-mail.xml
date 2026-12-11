@@ -49,4 +49,9 @@
     <string name="mail_review_batch_page">第 %1$d 页，共 %2$d 页</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">邮件服务暂时无法发送这封邮件。请稍后重试。</string>
+    <string name="mail_review_dialer_unavailable">无法打开电话应用。</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="other">%d 封排队中</item>
+    </plurals>
 </resources>

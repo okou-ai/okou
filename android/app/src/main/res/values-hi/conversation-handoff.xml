@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">कार्यक्षेत्र की योजना अपग्रेड करें</string>
     <string name="handoff_plan_compare">योजनाओं की तुलना करें</string>
+    <string name="handoff_plan_check_failed">कार्यक्षेत्र की योजना की जाँच नहीं हो सकी।</string>
     <string name="handoff_plan_current">वर्तमान योजना: %1$s</string>
     <string name="handoff_wallet_callback">Link वॉलेट का प्राधिकरण पूरा हो गया है। पिछला कार्य जारी रखें।</string>
     <string name="handoff_wallet_connect_title">Link वॉलेट अधिकृत करें</string>

@@ -2,14 +2,8 @@ import {
   desktopShellContract,
   type DesktopShellPipeGrant,
   type DesktopShellPipeMode,
-  type DesktopShellRequest,
 } from "@okouai/api-contracts/contracts/desktop-shell";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import type {
-  ComputerUseCommandCreateResponse,
-  ComputerUseCommandResponse,
-} from "@okouai/api-contracts/contracts/computer-use";
-import { computerUseCommandContract } from "@okouai/api-contracts/contracts/computer-use";
 import {
   ApiRequestError,
   getBaseUrl,
@@ -38,36 +32,6 @@ async function getComputerUseClientConfig() {
     jsonQuery: false as const,
     api: cliClientHeaderApi,
   };
-}
-
-export async function getComputerUseCommand(
-  commandId: string,
-  signal: AbortSignal,
-): Promise<ComputerUseCommandResponse> {
-  const config = await getComputerUseClientConfig();
-  const client = initClient(computerUseCommandContract, config);
-  const result = await client.get({
-    params: { commandId },
-    fetchOptions: { signal },
-  });
-
-  if (result.status === 200) {
-    return result.body;
-  }
-
-  handleError(result, "Failed to get computer-use command");
-}
-
-export async function createDesktopShellCommand(
-  body: DesktopShellRequest,
-): Promise<ComputerUseCommandCreateResponse> {
-  const client = initClient(
-    desktopShellContract,
-    await getComputerUseClientConfig(),
-  );
-  const result = await client.create({ body });
-  if (result.status === 200) return result.body;
-  handleError(result, "Failed to submit Shell operation");
 }
 
 export async function createDesktopShellPipeGrant(body: {

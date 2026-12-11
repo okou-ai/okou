@@ -37,7 +37,6 @@ import {
 import { userMessageReferences } from "../services/chat-user-message.service";
 import {
   artifactMentionResourcesAvailable$,
-  canUseArtifactLibraryReferences,
   type ArtifactMentionInput,
 } from "../services/artifact-mention.service";
 import {
@@ -242,12 +241,7 @@ export const sendValidatedChatEvent$ = command(
         return mentions;
       }
       if (mentions && bootstrap) {
-        const featureContext = await get(bootstrap.context.featureSwitches$);
-        signal.throwIfAborted();
-        const libraryReferences = canUseArtifactLibraryReferences(
-          auth.tokenType === "session",
-          featureContext,
-        );
+        const libraryReferences = auth.tokenType === "session";
         const available = await set(
           artifactMentionResourcesAvailable$,
           { ...mentions.input, allowStandalone: libraryReferences },

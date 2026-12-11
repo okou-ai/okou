@@ -1,8 +1,6 @@
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactFavorites } from "@okouai/db/schema/artifact-favorite";
 import { db$ } from "../external/db";
 import { readFavoriteArtifact$ } from "./artifact-favorite-access.service";
@@ -11,7 +9,6 @@ import {
   removeArtifactFavorite$,
 } from "./artifact-favorites.service";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { HostedSiteViewer } from "./hosted-site-sessions.service";
 
 /** The site's current policy, as read by `readHostedSitePolicy$`. */
@@ -26,18 +23,6 @@ interface FavoriteTarget {
   readonly policy: FavoriteSitePolicy;
 }
 
-const libraryEnabled$ = command(
-  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    return isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context);
-  },
-);
-
 const isWorkspaceMember$ = command(
   async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
     const membership = await set(
@@ -50,32 +35,18 @@ const isWorkspaceMember$ = command(
   },
 );
 
-/**
- * The collection that holds this viewer's favorite of the site, if any. The
- * switch comes before membership, so a viewer without the library never waits
- * on a workspace lookup.
- */
+/** The collection that holds this viewer's favorite of the site, if any. */
 const favoriteCollection$ = command(
   async ({ set }, { viewer, policy }: FavoriteTarget, signal: AbortSignal) => {
     const { userId } = viewer;
-    const openOrgId =
-      viewer.orgId && (await set(libraryEnabled$, viewer.orgId, userId, signal))
-        ? viewer.orgId
-        : null;
+    const openOrgId = viewer.orgId;
     // A site shared with its workspace, like the owner's own site, is
     // collected in that workspace by its members.
     if (policy.visibility === "organization" || policy.site.userId === userId) {
       const siteOrgId = policy.site.orgId;
-      const siteLibrary =
-        siteOrgId === viewer.orgId
-          ? openOrgId !== null
-          : await set(libraryEnabled$, siteOrgId, userId, signal);
-      if (!siteLibrary && !openOrgId) {
-        return null;
-      }
       if (await set(isWorkspaceMember$, siteOrgId, userId, signal)) {
         // Its members collect it there or nowhere.
-        return siteLibrary ? { orgId: siteOrgId, userId } : null;
+        return { orgId: siteOrgId, userId };
       }
     }
     // A personal share is collected in the workspace the viewer has open in

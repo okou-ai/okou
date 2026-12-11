@@ -1,9 +1,6 @@
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
-import {
-  computerUseCommandContract,
-  computerUseSessionHostsContract,
-} from "@okouai/api-contracts/contracts/computer-use";
+import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -54,10 +51,10 @@ function runtimeBody(
   return {
     installationId: options.installationId ?? randomUUID(),
     hostName: "Session Desktop",
-    appVersion: options.appVersion ?? "0.54.0",
+    appVersion: options.appVersion ?? "1.6.0",
     osVersion: "macOS 15",
     supportedCapabilities: [
-      ...(options.supportedCapabilities ?? ["apps.list", "app.state"]),
+      ...(options.supportedCapabilities ?? ["pipe.direct", "directories.pipe"]),
     ],
     permissions: { accessibility: true, screenRecording: true },
   };
@@ -116,12 +113,11 @@ function signInDesktop(
   return sessionId;
 }
 
-async function registerAndClaimAppsList(
+async function registerDesktopHost(
   admin: ApiTestUser,
   options: {
     readonly appVersion?: string;
     readonly installationId?: string;
-    readonly timeoutMs?: number;
   } = {},
 ) {
   const api = createComputerUseBddApi(context);
@@ -137,35 +133,12 @@ async function registerAndClaimAppsList(
     }),
     [200],
   );
-  const created = await api.createComputerUseReadCommand(admin, {
-    kind: "apps.list",
-    ...(options.timeoutMs !== undefined
-      ? { timeoutMs: options.timeoutMs }
-      : {}),
-  });
-  setAuthToken(admin, sessionId);
-  const claimed = await accept(
-    sessionHosts().next({
-      headers: sessionHeaders,
-      params: { hostId: registered.body.hostId },
-      body: {
-        connectionGeneration: registered.body.connectionGeneration,
-        supportedCapabilities: ["apps.list", "app.state"],
-      },
-    }),
-    [200],
-  );
-  expect(claimed.body).toMatchObject({
-    status: "command",
-    command: { id: created.commandId },
-  });
   return {
     api,
     sessionId,
     installationId,
     hostId: registered.body.hostId,
     connectionGeneration: registered.body.connectionGeneration,
-    commandId: created.commandId,
   };
 }
 
@@ -222,20 +195,20 @@ describe("Native Computer Use session authentication", () => {
     const rejected = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "0.60.0" }),
+        body: runtimeBody({ appVersion: "1.5.9" }),
       }),
       [426],
     );
 
     expect(rejected.body).toMatchObject({
       error: { code: "DESKTOP_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.61.0",
+      minimumSupportedVersion: "1.6.0",
     });
 
     const accepted = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "0.61.0" }),
+        body: runtimeBody({ appVersion: "1.6.0" }),
       }),
       [200],
     );
@@ -243,10 +216,10 @@ describe("Native Computer Use session authentication", () => {
     expect(accepted.body.connectionGeneration).toBe(1);
   });
 
-  it("computer-use-session-hosts-002 closes admission for existing old hosts but lets their claimed command finish and stop", async () => {
+  it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing heartbeat and stop", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin, {
-      appVersion: "0.60.0",
+    const setup = await registerDesktopHost(admin, {
+      appVersion: "1.5.9",
     });
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
@@ -258,7 +231,7 @@ describe("Native Computer Use session authentication", () => {
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["apps.list"],
+          supportedCapabilities: ["pipe.direct", "directories.pipe"],
         },
       }),
       [426],
@@ -268,49 +241,19 @@ describe("Native Computer Use session authentication", () => {
     const listed = await readListedHost(setup.api, admin, setup.hostId);
     expect(listed.status).toBe("offline");
 
-    const blockedCreate = await setup.api.requestCreateComputerUseReadCommand(
-      admin,
-      { kind: "apps.list" },
-      [409],
-    );
-    expect(blockedCreate.status).toBe(409);
-
     setAuthToken(admin, setup.sessionId);
     const heartbeat = await accept(
       sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
-          ...runtimeBody({ appVersion: "0.60.0" }),
+          ...runtimeBody({ appVersion: "1.5.9" }),
           connectionGeneration: setup.connectionGeneration,
         },
       }),
       [200],
     );
     expect(heartbeat.body.ok).toBeTruthy();
-
-    const completed = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-    expect(completed.body).toStrictEqual({ ok: true });
-
-    const command = await setup.api.readComputerUseCommand(
-      admin,
-      setup.commandId,
-    );
-    expect(command).toMatchObject({
-      status: "succeeded",
-      result: { apps: [] },
-    });
 
     setAuthToken(admin, setup.sessionId);
     const stopped = await accept(
@@ -322,333 +265,6 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(stopped.body).toStrictEqual({ ok: true, hostId: setup.hostId });
-  });
-
-  it("computer-use-session-hosts-003 preserves the GUI claim lifecycle for a supported Desktop", async () => {
-    const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const api = createComputerUseBddApi(context);
-    desktopCompatibility.minimumSupportedVersion = "0.54.0";
-    const sessionId = signInDesktop(admin);
-    const desktopHeaders = { "x-client-type": "Desktop" };
-
-    const registered = await accept(
-      sessionHosts().register({
-        headers: sessionHeaders,
-        extraHeaders: desktopHeaders,
-        body: runtimeBody({ appVersion: "0.54.0" }),
-      }),
-      [200],
-    );
-
-    expect(registered.body).toStrictEqual({
-      hostId: registered.body.hostId,
-      connectionGeneration: 1,
-      commandNotifications: {
-        channelName: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${registered.body.hostId}:1`,
-        eventName: "commandsChanged",
-      },
-    });
-
-    await accept(
-      sessionHosts().heartbeat({
-        headers: sessionHeaders,
-        extraHeaders: desktopHeaders,
-        params: { hostId: registered.body.hostId },
-        body: {
-          ...runtimeBody({ appVersion: "0.54.0" }),
-          connectionGeneration: 1,
-        },
-      }),
-      [200],
-    );
-
-    const created = await api.createComputerUseReadCommand(admin, {
-      kind: "apps.list",
-    });
-
-    setAuthToken(admin, sessionId);
-    const claimed = await accept(
-      sessionHosts().next({
-        headers: sessionHeaders,
-        extraHeaders: desktopHeaders,
-        params: { hostId: registered.body.hostId },
-        body: {
-          connectionGeneration: 1,
-          supportedCapabilities: ["apps.list"],
-        },
-      }),
-      [200],
-    );
-    expect(claimed.body).toMatchObject({
-      status: "command",
-      command: { id: created.commandId },
-    });
-
-    await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        extraHeaders: desktopHeaders,
-        params: {
-          hostId: registered.body.hostId,
-          commandId: created.commandId,
-        },
-        body: {
-          connectionGeneration: 1,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-
-    const command = await api.readComputerUseCommand(admin, created.commandId);
-    expect(command).toMatchObject({
-      status: "succeeded",
-      result: { apps: [] },
-    });
-
-    setAuthToken(admin, sessionId);
-    await accept(
-      sessionHosts().stop({
-        headers: sessionHeaders,
-        extraHeaders: desktopHeaders,
-        params: { hostId: registered.body.hostId },
-        body: { connectionGeneration: 1 },
-      }),
-      [200],
-    );
-
-    await accept(
-      sessionHosts().heartbeat({
-        headers: sessionHeaders,
-        extraHeaders: desktopHeaders,
-        params: { hostId: registered.body.hostId },
-        body: {
-          ...runtimeBody({ appVersion: "0.54.0" }),
-          connectionGeneration: 1,
-        },
-      }),
-      [409],
-    );
-
-    const listed = await readListedHost(api, admin, registered.body.hostId);
-    expect(listed.status).toBe("offline");
-  });
-
-  it("computer-use-session-hosts-004 refreshes liveness for succeeded completion at 29999 ms and preserves the result through retries", async () => {
-    const start = Date.parse("2026-02-01T12:00:00.000Z");
-    mockNow(start);
-    const registeredAt = nowDate().toISOString();
-    const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin, { timeoutMs: 60_000 });
-
-    mockNow(start + 29_999);
-    const completedAt = nowDate().toISOString();
-    setAuthToken(admin, setup.sessionId);
-    const firstComplete = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-    expect(firstComplete.body).toStrictEqual({ ok: true });
-
-    const hostAt29999 = await readListedHost(setup.api, admin, setup.hostId);
-    const commandAt29999 = await setup.api.readComputerUseCommand(
-      admin,
-      setup.commandId,
-    );
-    expect(hostAt29999).toMatchObject({
-      status: "online",
-      lastSeenAt: registeredAt,
-    });
-    expect(commandAt29999).toMatchObject({
-      status: "succeeded",
-      completedAt,
-      result: { apps: [] },
-    });
-
-    mockNow(start + 30_000);
-    const at30000 = nowDate().toISOString();
-    setAuthToken(admin, setup.sessionId);
-    const retry1 = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "failed",
-          error: { code: "app_not_found", message: "Finder missing" },
-        },
-      }),
-      [200],
-    );
-    expect(retry1.body).toStrictEqual({ ok: true });
-    await expect(
-      readListedHost(setup.api, admin, setup.hostId),
-    ).resolves.toMatchObject({ lastSeenAt: at30000 });
-    await expect(
-      setup.api.readComputerUseCommand(admin, setup.commandId),
-    ).resolves.toStrictEqual(commandAt29999);
-
-    mockNow(start + 59_999);
-    setAuthToken(admin, setup.sessionId);
-    const retry2 = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "failed",
-          error: { code: "app_not_found", message: "Finder missing" },
-        },
-      }),
-      [200],
-    );
-    expect(retry2.body).toStrictEqual({ ok: true });
-    await expect(
-      readListedHost(setup.api, admin, setup.hostId),
-    ).resolves.toMatchObject({ lastSeenAt: at30000 });
-    await expect(
-      setup.api.readComputerUseCommand(admin, setup.commandId),
-    ).resolves.toStrictEqual(commandAt29999);
-
-    mockNow(start + 60_000);
-    const at60000 = nowDate().toISOString();
-    setAuthToken(admin, setup.sessionId);
-    const retry3 = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "failed",
-          error: { code: "app_not_found", message: "Finder missing" },
-        },
-      }),
-      [200],
-    );
-    expect(retry3.body).toStrictEqual({ ok: true });
-    await expect(
-      readListedHost(setup.api, admin, setup.hostId),
-    ).resolves.toMatchObject({ lastSeenAt: at60000 });
-    await expect(
-      setup.api.readComputerUseCommand(admin, setup.commandId),
-    ).resolves.toStrictEqual(commandAt29999);
-  });
-
-  it("computer-use-session-hosts-006 refreshes liveness for failed completion at 29999 ms and preserves the result through retries", async () => {
-    const start = Date.parse("2026-02-01T12:00:00.000Z");
-    mockNow(start);
-    const registeredAt = nowDate().toISOString();
-    const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin, { timeoutMs: 60_000 });
-
-    mockNow(start + 29_999);
-    const completedAt = nowDate().toISOString();
-    setAuthToken(admin, setup.sessionId);
-    const firstComplete = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "failed",
-          error: { code: "app_not_found", message: "App missing" },
-        },
-      }),
-      [200],
-    );
-    expect(firstComplete.body).toStrictEqual({ ok: true });
-
-    const hostAt29999 = await readListedHost(setup.api, admin, setup.hostId);
-    const commandAt29999 = await setup.api.readComputerUseCommand(
-      admin,
-      setup.commandId,
-    );
-    expect(hostAt29999).toMatchObject({
-      status: "online",
-      lastSeenAt: registeredAt,
-    });
-    expect(commandAt29999).toMatchObject({
-      status: "failed",
-      completedAt,
-      error: { code: "app_not_found", message: "App missing" },
-    });
-
-    mockNow(start + 30_000);
-    const at30000 = nowDate().toISOString();
-    setAuthToken(admin, setup.sessionId);
-    const retry1 = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-    expect(retry1.body).toStrictEqual({ ok: true });
-    await expect(
-      readListedHost(setup.api, admin, setup.hostId),
-    ).resolves.toMatchObject({ lastSeenAt: at30000 });
-    await expect(
-      setup.api.readComputerUseCommand(admin, setup.commandId),
-    ).resolves.toStrictEqual(commandAt29999);
-
-    mockNow(start + 59_999);
-    setAuthToken(admin, setup.sessionId);
-    const retry2 = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-    expect(retry2.body).toStrictEqual({ ok: true });
-    await expect(
-      readListedHost(setup.api, admin, setup.hostId),
-    ).resolves.toMatchObject({ lastSeenAt: at30000 });
-    await expect(
-      setup.api.readComputerUseCommand(admin, setup.commandId),
-    ).resolves.toStrictEqual(commandAt29999);
-
-    mockNow(start + 60_000);
-    const at60000 = nowDate().toISOString();
-    setAuthToken(admin, setup.sessionId);
-    const retry3 = await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-    expect(retry3.body).toStrictEqual({ ok: true });
-    await expect(
-      readListedHost(setup.api, admin, setup.hostId),
-    ).resolves.toMatchObject({ lastSeenAt: at60000 });
-    await expect(
-      setup.api.readComputerUseCommand(admin, setup.commandId),
-    ).resolves.toStrictEqual(commandAt29999);
   });
 
   it("computer-use-session-hosts-009 rejects another user, organization, session, and replaced connection", async () => {
@@ -741,7 +357,7 @@ describe("Native Computer Use session authentication", () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin);
+    const setup = await registerDesktopHost(admin);
 
     setProviderAuthority(admin, setup.sessionId, { sessionStatus: "revoked" });
 
@@ -781,7 +397,7 @@ describe("Native Computer Use session authentication", () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin);
+    const setup = await registerDesktopHost(admin);
 
     setProviderAuthority(admin, setup.sessionId, { sessionStatus: "revoked" });
 
@@ -807,7 +423,7 @@ describe("Native Computer Use session authentication", () => {
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["apps.list"],
+          supportedCapabilities: ["pipe.direct", "directories.pipe"],
         },
       }),
       [409],
@@ -821,7 +437,7 @@ describe("Native Computer Use session authentication", () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin);
+    const setup = await registerDesktopHost(admin);
 
     setProviderAuthority(admin, setup.sessionId, { hasMembership: false });
 
@@ -847,7 +463,7 @@ describe("Native Computer Use session authentication", () => {
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["apps.list"],
+          supportedCapabilities: ["pipe.direct", "directories.pipe"],
         },
       }),
       [409],
@@ -857,95 +473,7 @@ describe("Native Computer Use session authentication", () => {
     expect(listed.status).toBe("offline");
   });
 
-  it("computer-use-session-hosts-016 expires cached authority after remote membership revocation before complete", async () => {
-    const start = Date.parse("2026-02-01T12:00:00.000Z");
-    mockNow(start);
-    const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin);
-
-    setProviderAuthority(admin, setup.sessionId, { hasMembership: false });
-
-    mockNow(start + 29_999);
-    setAuthToken(admin, setup.sessionId);
-    await accept(
-      sessionHosts().heartbeat({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId },
-        body: {
-          ...runtimeBody({ installationId: setup.installationId }),
-          connectionGeneration: setup.connectionGeneration,
-        },
-      }),
-      [200],
-    );
-
-    mockNow(start + 30_000);
-    setAuthToken(admin, setup.sessionId);
-    await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [409],
-    );
-
-    const listed = await readListedHost(setup.api, admin, setup.hostId);
-    expect(listed.status).toBe("offline");
-  });
-
-  it("computer-use-session-hosts-019 does not let a new connection report an older connection's action", async () => {
-    const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    const setup = await registerAndClaimAppsList(admin);
-
-    setAuthToken(admin, setup.sessionId);
-    const gen2 = await accept(
-      sessionHosts().register({
-        headers: sessionHeaders,
-        body: runtimeBody({ installationId: setup.installationId }),
-      }),
-      [200],
-    );
-    expect(gen2.body.connectionGeneration).toBe(2);
-
-    await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: 1,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [409],
-    );
-
-    await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: 2,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [404],
-    );
-
-    const command = await setup.api.readComputerUseCommand(
-      admin,
-      setup.commandId,
-    );
-    expect(command.status).toBe("running");
-  });
-
-  it("pf-149 deletes the Desktop and command history and registers a fresh device on reconnect", async () => {
+  it("pf-149 deletes the Desktop device and registers a fresh device on reconnect", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     if (!admin.orgId) {
       throw new Error("Expected an org admin");
@@ -955,28 +483,12 @@ describe("Native Computer Use session authentication", () => {
       { userId: admin.userId, orgId: admin.orgId, orgRole: admin.orgRole },
       { [FeatureSwitchKey.RemoteDevices]: true },
     );
-    const setup = await registerAndClaimAppsList(admin);
+    const setup = await registerDesktopHost(admin);
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    const commands = setupApp({ context, routes: computerUseRoutes })(
-      computerUseCommandContract,
-    );
 
     setAuthToken(admin, setup.sessionId);
-    await accept(
-      sessionHosts().complete({
-        headers: sessionHeaders,
-        params: { hostId: setup.hostId, commandId: setup.commandId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          status: "succeeded",
-          result: { apps: [] },
-        },
-      }),
-      [200],
-    );
-
     const beforeDirectory = await accept(
       remoteDevices.list({ headers: sessionHeaders }),
       [200],
@@ -991,12 +503,6 @@ describe("Native Computer Use session authentication", () => {
       throw new Error("Expected Desktop channel in remote devices directory");
     }
 
-    const commandBefore = await setup.api.readComputerUseCommand(
-      admin,
-      setup.commandId,
-    );
-    expect(commandBefore.status).toBe("succeeded");
-
     setAuthToken(admin, setup.sessionId);
     await accept(
       remoteDevices.delete({
@@ -1006,19 +512,10 @@ describe("Native Computer Use session authentication", () => {
       [204],
     );
 
-    const [afterDirectory, hostsAfter, commandAfter, auditAfter] =
-      await Promise.all([
-        accept(remoteDevices.list({ headers: sessionHeaders }), [200]),
-        setup.api.listComputerUseHosts(admin),
-        accept(
-          commands.get({
-            headers: sessionHeaders,
-            params: { commandId: setup.commandId },
-          }),
-          [404],
-        ),
-        setup.api.listComputerUseAuditEvents(admin, { hostId: setup.hostId }),
-      ]);
+    const [afterDirectory, hostsAfter] = await Promise.all([
+      accept(remoteDevices.list({ headers: sessionHeaders }), [200]),
+      setup.api.listComputerUseHosts(admin),
+    ]);
 
     expect(
       afterDirectory.body.devices.some((device) => {
@@ -1030,8 +527,6 @@ describe("Native Computer Use session authentication", () => {
         return host.id === setup.hostId;
       }),
     ).toBeFalsy();
-    expect(commandAfter.status).toBe(404);
-    expect(auditAfter.auditEvents).toStrictEqual([]);
 
     signInDesktop(admin, setup.sessionId);
     const reconnected = await accept(
@@ -1223,22 +718,14 @@ describe("Native Computer Use session authentication", () => {
     // OAuth tokens lacking okou:gateway:host are rejected on /enroll with 403.
     const chatOnlyHeaders = mintOAuthHeaders("user:org:read okou:chat:read");
     const installationIdA = randomUUID();
-    const shellPermissionId = randomUUID();
     const registerBodyA = {
       installationId: installationIdA,
       livenessMode: "presence" as const,
       presenceOnly: true,
       hostName: "Linux Dev Box A",
-      appVersion: "0.62.0",
+      appVersion: "1.5.0",
       osVersion: "Linux 6.8.0 (x86_64)",
-      supportedCapabilities: [
-        "directories.list",
-        "shell.cmd",
-        "shell.list",
-        "shell.status",
-        "shell.close",
-        `shell.permission:${shellPermissionId}`,
-      ],
+      supportedCapabilities: ["directories.pipe", "pipe.direct"],
       permissions: { accessibility: false, screenRecording: false },
     };
     await accept(
@@ -1247,7 +734,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: installationIdA,
           hostName: "Linux Dev Box A",
-          appVersion: "0.62.0",
+          appVersion: "1.5.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -1271,7 +758,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: installationIdA,
           hostName: "Linux Dev Box A",
-          appVersion: "0.62.0",
+          appVersion: "1.5.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -1290,7 +777,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: installationIdB,
           hostName: "Linux Dev Box B",
-          appVersion: "0.62.0",
+          appVersion: "1.5.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },
@@ -1503,7 +990,7 @@ describe("Native Computer Use session authentication", () => {
         body: {
           installationId: randomUUID(),
           hostName: "Expired Box",
-          appVersion: "0.62.0",
+          appVersion: "1.5.0",
           osVersion: "Linux 6.8.0 (x86_64)",
           permissions: { accessibility: false, screenRecording: false },
         },

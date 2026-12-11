@@ -13,4 +13,6 @@ export const MODEL_PROVIDER_ENV_PLACEHOLDERS = {
   CHATGPT_ACCESS_TOKEN: "chatgpt-token-OkouModelProviderCodexOauthAccessToken",
   CHATGPT_ACCOUNT_ID: "ws_OkouModelProviderCodexOauthAccountId",
   CHATGPT_REFRESH_TOKEN: "rt_OkouModelProviderCodexOauthRefreshToken",
+  // The Guest writes this marker into agy's login file for firewall matching.
+  ANTIGRAVITY_ACCESS_TOKEN: "okou-antigravity-local-access-placeholder",
 } as const;

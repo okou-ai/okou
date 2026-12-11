@@ -100,9 +100,7 @@ final class DesktopModel: ObservableObject {
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
   var accessPhase: RemoteDeviceAccessPhase { accessState?.phase(at: accessNow) ?? .off }
   var logEntries: [CommandLogEntry] {
-    let entries = CommandLogEntry.buildTimeline(
-      commands: runtime.commands,
-      remoteEntries: remoteActivityEntries)
+    let entries = CommandLogEntry.buildTimeline(remoteEntries: remoteActivityEntries)
     guard let clearedBefore = logsClearedBefore else { return entries }
     return entries.filter { $0.status == .running || $0.startedAt >= clearedBefore }
   }
@@ -141,11 +139,6 @@ final class DesktopModel: ObservableObject {
       preferences: preferences, agentDesktopURL: Self.agentDesktopURL, enabled: previewEnabled)
     floatingPreview = preview
     executor = CommandExecutor(
-      shells: ShellSessions(
-        helpersDirectory: Self.helpersDirectoryURL,
-        onLifecycle: { [weak preview] event in
-          Task { @MainActor in preview?.handleShellLifecycle(event) }
-        }),
       pipeHosts: PipeHostManager(helpersDirectory: Self.helpersDirectoryURL))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
@@ -260,7 +253,7 @@ final class DesktopModel: ObservableObject {
           do {
             try await Task.sleep(for: .seconds(5))
             if !runtime.busy && !busy { await refreshPermissions() }
-            shellSessionCount = await executor.shells.count()
+            shellSessionCount = await executor.pipeHosts.activeCount()
             refreshRemoteActivity()
             ticks += 1
             if ticks % 6 == 0 {
@@ -492,8 +485,7 @@ final class DesktopModel: ObservableObject {
   }
   func stopShellSessions() {
     perform {
-      // Rotate the permission as well: queued input must not reopen a session.
-      await self.executor.retireShellSessions()
+      await self.executor.terminateActivePipes()
       self.shellSessionCount = 0
     }
   }

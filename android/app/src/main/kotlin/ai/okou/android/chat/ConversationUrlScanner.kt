@@ -481,7 +481,7 @@ private val connectorActionPath =
     Regex("^/connectors/([^/]+)/(authorize|connect|reconnect/([^/]+))$")
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
-private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)$")
+private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
 private val computerUseAuthorizationToken =
     Regex("^vm0_computer_use_authorization_request_[A-Za-z0-9_-]{43}$")
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
@@ -604,7 +604,6 @@ internal fun classifyConversationActionUrl(
     }
     if (
         path == "/" &&
-            TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin) &&
             searchUrl.queryParameterValues("settings") == listOf("billing") &&
             searchUrl.queryParameterValues("billingView") == listOf("plans") &&
             "presentationPaywallRun" !in searchUrl.queryParameterNames
@@ -976,5 +975,5 @@ private fun permissionBatchItems(raw: String?): List<Permission>? {
         if (permission == null || permission.length !in 1..MaxPermissionLength) return null
         Permission(checkNotNull(slug), permission)
     }
-    return items.takeIf { it.toSet().size == it.size }
+    return items.distinct().sortedWith(compareBy(Permission::slug, Permission::name))
 }

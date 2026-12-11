@@ -146,6 +146,13 @@ fn runtime_with_timeout(
         ("AGY_TEST_CASE".into(), mode.into()),
         ("AGY_TEST_DIR".into(), dir.display().to_string()),
     ]);
+    if mode == "resume" {
+        // Simulate the environment field still supplied by the older API.
+        config.user_env.insert(
+            "OKOU_ANTIGRAVITY_OAUTH_TOKEN".into(),
+            r#"{"access_token":"legacy-access","refresh_token":"legacy-refresh"}"#.into(),
+        );
+    }
     if mode == "web-search-enabled" {
         config
             .user_env
