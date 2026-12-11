@@ -126,7 +126,7 @@ describe("CHAT-02: composer image model", () => {
     });
     const firstExecution = await api.executionInput(first.runId);
     expect(firstExecution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-      "gpt-image-2",
+      "seedream4",
     );
     expect(
       firstExecution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_CHANGED,

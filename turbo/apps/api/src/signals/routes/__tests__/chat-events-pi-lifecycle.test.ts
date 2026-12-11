@@ -1182,7 +1182,7 @@ describe("chat-events-pi-lifecycle", () => {
         const exec1 = await chatActor.runExecution(run1.runId);
 
         expect(exec1.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-          "gpt-image-2",
+          "seedream4",
         );
         expect(exec1.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,

@@ -5,7 +5,7 @@ package ai.okou.android.api.generated
 internal data class ImageToolOption(val id: String, val title: String, val price: String)
 
 internal const val dataRouterProtocolVersion = "2026-07-28"
-internal const val defaultImageToolModel = "gpt-image-2"
+internal const val defaultImageToolModel = "fal-ai/bytedance/seedream/v4/text-to-image"
 
 internal val imageToolOptions =
     listOf(

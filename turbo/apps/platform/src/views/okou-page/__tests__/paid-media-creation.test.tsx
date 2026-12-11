@@ -99,7 +99,7 @@ test("An image prompt reaches the new conversation after the disabled tool is en
   const shelf = await screen.findByRole("group", { name: "Image styles" });
   await expect(
     screen.findByRole("combobox", { name: "Image generation" }),
-  ).resolves.toHaveTextContent("GPT Image 2");
+  ).resolves.toHaveTextContent("Seedream 4");
   await expect(
     findFastControl("button", /^Use template /, shelf),
   ).resolves.toBeEnabled();

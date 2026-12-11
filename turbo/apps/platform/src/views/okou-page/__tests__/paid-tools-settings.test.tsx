@@ -229,7 +229,7 @@ test("paid-tools-settings-008 closing Settings abandons discovery before exit an
 });
 
 test.each([
-  { id: "paid-tools-settings-015", saved: null, label: "GPT Image 2" },
+  { id: "paid-tools-settings-015", saved: null, label: "Seedream 4" },
   {
     id: "paid-tools-settings-016",
     saved: "fal-ai/flux-2-pro",
@@ -343,7 +343,7 @@ test.each([
     });
     await waitFor(() => {
       expect(picker).toBeEnabled();
-      expect(picker).toHaveTextContent(/^GPT Image 2$/u);
+      expect(picker).toHaveTextContent(/^Seedream 4$/u);
     });
     click(picker);
     await expect(
@@ -406,7 +406,7 @@ test("paid-tools-settings-020 disabling image generation discards an unsaved Qwe
   await waitFor(() => {
     return expect(model).toBeDisabled();
   });
-  expect(model).toHaveTextContent("GPT Image 2");
+  expect(model).toHaveTextContent("Seedream 4");
   expect(view.queryByText("Your image model was not saved.")).toBeNull();
 });
 test("paid-tools-settings-022 a model choice from another session replaces the default in the open picker", async () => {
@@ -417,7 +417,7 @@ test("paid-tools-settings-022 a model choice from another session replaces the d
   const model = await view.findByRole("combobox", { name: "Model" });
   await waitFor(() => {
     expect(model).toBeEnabled();
-    return expect(model).toHaveTextContent("GPT Image 2");
+    return expect(model).toHaveTextContent("Seedream 4");
   });
   storedModel("gpt-image-2.5-flare");
   context.mocks.ably.trigger("userPreferenceChanged", {

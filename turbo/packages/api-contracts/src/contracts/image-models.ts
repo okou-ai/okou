@@ -191,4 +191,11 @@ export const PUBLIC_IMAGE_MODELS = [
 ] as const satisfies readonly ImageModelId[];
 
 /** Global fallback when no more specific image model default exists. */
-export const DEFAULT_IMAGE_MODEL = "gpt-image-2" satisfies ImageModelId;
+export const DEFAULT_IMAGE_MODEL =
+  "fal-ai/bytedance/seedream/v4/text-to-image" satisfies ImageModelId;
+
+/**
+ * The previous global default. Members who chose it keep it on every plan, as
+ * they did while it was the default.
+ */
+export const LEGACY_DEFAULT_IMAGE_MODEL = "gpt-image-2" satisfies ImageModelId;

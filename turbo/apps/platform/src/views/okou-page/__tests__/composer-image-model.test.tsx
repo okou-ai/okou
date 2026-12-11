@@ -64,7 +64,7 @@ test("The Image picker keeps the chat model available as an icon until Image is 
     screen.queryByRole("combobox", { name: "Image generation" }),
   ).toBeNull();
   click(await findFastControl("button", "Image"));
-  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  await expect(imageModelPicker()).resolves.toHaveTextContent("Seedream 4");
   expect(trigger).not.toHaveTextContent("5.6 Sol");
   click(trigger);
   await screen.findByRole("dialog", { name: "Chat models" });
@@ -94,13 +94,14 @@ test("The composer retains its chat model label in Image mode when the switch is
 test.each([
   {
     enabled: false,
-    selectedLabel: "GPT Image 2",
+    selectedLabel: "Seedream 4",
     expectedOptions: [
       ["GPT Image 2 $$$", ""],
       ["GPT Image 2.5 Flare $$$ Pro", ""],
       ["GPT Image 2.5 Sunburst $$$ Pro", ""],
       ["Nano Banana 2 $$$ Pro", ""],
       ["Nano Banana 2 Lite $$", ""],
+      ["Seedream 4 $$", ""],
       ["Qwen Image 3 $$", ""],
       ["FLUX.2 Pro $$", ""],
     ],
@@ -300,7 +301,7 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   );
   await openHome();
   click(await findFastControl("button", "Image"));
-  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  await expect(imageModelPicker()).resolves.toHaveTextContent("Seedream 4");
   const initialReads = reads;
   const picker = await chooseQwen();
   await waitFor(() => {
@@ -323,7 +324,7 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
     kinds: ["defaultImageModel"],
   });
   await waitFor(() => {
-    expect(picker).toHaveTextContent("GPT Image 2");
+    expect(picker).toHaveTextContent("Seedream 4");
   });
 });
 
@@ -370,5 +371,5 @@ test("A free member can open the existing upgrade dialog from an image model wit
   await waitFor(() => {
     expect(picker).toHaveFocus();
   });
-  expect(picker).toHaveTextContent("GPT Image 2");
+  expect(picker).toHaveTextContent("Seedream 4");
 });
