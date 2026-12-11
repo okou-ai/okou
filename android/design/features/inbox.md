@@ -172,6 +172,9 @@ Use the standard Material 3 `ExtendedFloatingActionButton` with
 24dp icon, a 12dp icon gap, 16dp start and 20dp end padding, and
 `labelLarge`. Use the default elevation, Level 3 (6dp) at rest, focus and
 press and Level 4 (8dp) on hover. Keep the native component's motion.
+When the workspace cannot start a new chat, keep the same geometry and
+disabled button semantics. Use 12% `OnSurface` for the container, 38%
+`OnSurface` for the icon and label, and 0dp shadow in both placements.
 
 In both modes, align the action to the logical end of the row containers
 inside the centered list column, which is capped at 720dp. Use the list

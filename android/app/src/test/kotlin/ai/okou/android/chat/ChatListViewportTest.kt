@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,13 +21,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -40,6 +46,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,6 +75,78 @@ class ChatListViewportTest {
     @Test
     fun inlineActionKeepsListGeometryStableUnderFeedback() {
         verifyFeedbackOverlay(200.dp, floatingAction = false)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun disabledNewChatUsesMaterialColorsAndIgnoresTouch() {
+        val enabled = mutableStateOf(false)
+        var opens = 0
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ChatListViewport(
+                    Modifier.fillMaxWidth()
+                        .height(280.dp)
+                        .background(MaterialTheme.colorScheme.background)
+                        .testTag("viewport"),
+                    rememberLazyListState(),
+                    contentInset = 16.dp,
+                    contentChangeKey = null,
+                    syncing = false,
+                    filter = ChatListFilter.Inbox,
+                    newChatEnabled = enabled.value,
+                    newChat = { opens++ },
+                    feedback = {},
+                ) { _, _, _ ->
+                    Box(Modifier.fillMaxWidth())
+                }
+            }
+        }
+
+        val action = compose.onNode(hasText("New chat") and hasClickAction())
+        action
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val container = colors.onSurface.copy(alpha = 0.12f).compositeOver(colors.background)
+        val content = colors.onSurface.copy(alpha = 0.38f).compositeOver(container)
+        fun Color.matches(expected: Color): Boolean {
+            val tolerance = 2f / 255f
+            return abs(red - expected.red) <= tolerance &&
+                abs(green - expected.green) <= tolerance &&
+                abs(blue - expected.blue) <= tolerance
+        }
+        val buttonPixels = action.captureToImage().toPixelMap()
+        assertTrue(
+            "Disabled container uses 12% OnSurface",
+            buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].matches(container),
+        )
+        assertTrue(
+            "Disabled content uses 38% OnSurface over the container",
+            (0 until buttonPixels.width).any { x ->
+                (0 until buttonPixels.height).any { y -> buttonPixels[x, y].matches(content) }
+            },
+        )
+
+        val viewport = compose.onNodeWithTag("viewport")
+        val buttonBounds = action.getUnclippedBoundsInRoot()
+        val viewportBounds = viewport.getUnclippedBoundsInRoot()
+        val pixels = viewport.captureToImage().toPixelMap()
+        with(compose.density) {
+            val center = ((buttonBounds.left + buttonBounds.right) / 2 - viewportBounds.left)
+            val bottom = buttonBounds.bottom - viewportBounds.top
+            assertEquals(colors.background, pixels[center.roundToPx(), bottom.roundToPx()])
+        }
+
+        action.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(0, opens)
+            enabled.value = true
+        }
+        action.assertIsEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, opens) }
     }
 
     private fun verifyFeedbackOverlay(height: Dp, floatingAction: Boolean) {

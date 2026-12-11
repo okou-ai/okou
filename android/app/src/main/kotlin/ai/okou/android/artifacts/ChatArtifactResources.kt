@@ -553,7 +553,7 @@ private fun ChatResourcesList(
                 state = position,
                 modifier =
                     Modifier.widthIn(max = 768.dp).fillMaxSize().testTag("chat_resources_list"),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
             ) {
                 if (allResourcesEmpty) {
                     item(key = "chat_resources_empty") {

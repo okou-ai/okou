@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -190,11 +189,10 @@ private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         enabled = false,
-        modifier = Modifier.alpha(0.4f).semantics { role = Role.Button },
+        modifier = Modifier.semantics { role = Role.Button },
         shape = FloatingActionButtonDefaults.extendedFabShape,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        shadowElevation = 3.dp,
+        color = colors.onSurface.copy(alpha = 0.12f),
+        contentColor = colors.onSurface.copy(alpha = 0.38f),
     ) {
         Row(
             Modifier.widthIn(min = 80.dp).heightIn(min = 56.dp).padding(start = 16.dp, end = 20.dp),

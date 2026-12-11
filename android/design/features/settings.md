@@ -167,7 +167,8 @@ scaled lines of 24sp body height plus frame, outline and padding.
 Use the [shared Markdown heading roles](../shared/components.md#type-shape-and-accessibility).
 Style H1 in `titleLarge` (22sp) bold and H2–H6 in `titleMedium` (16/24sp,
 weight 700, 0.15sp letter spacing). Apply heading styles, emphasis, quote,
-monospace code and underlined links over the original text through
+strikethrough, underlined links (including struck-through links), and
+monospace for code and task-list markers (`[x] ` and `[ ] `) through
 `OutputTransformation`. Preserve all characters, line breaks,
 spaces and offsets. Image syntax remains editable text without media
 fetch. Keep original draft, selection, composition, cursor and scroll
