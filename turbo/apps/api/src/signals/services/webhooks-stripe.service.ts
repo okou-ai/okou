@@ -552,12 +552,6 @@ function stripePreviewMetadataForEvent(
     case "checkout.session.failed": {
       return [event.object.metadata];
     }
-    case "invoice.created":
-    case "invoice.updated":
-    case "invoice.finalized":
-    case "invoice.deleted":
-    case "invoice.voided":
-    case "invoice.marked_uncollectible":
     case "invoice.paid": {
       return [
         event.object.metadata,
@@ -578,15 +572,6 @@ function stripePreviewMetadataForEvent(
 function shouldHandleStripeBillingEvent(event: StripeWebhookEvent): boolean {
   const metadataCandidates = stripePreviewMetadataForEvent(event);
   if (metadataCandidates === null) {
-    return true;
-  }
-  if (
-    event.kind === "invoice.deleted" &&
-    !event.object.metadata &&
-    !event.object.parent
-  ) {
-    // An ID-only deletion has no preview tag. The offer handler can only
-    // withdraw an invoice ID already recorded in this preview.
     return true;
   }
   // Archival identity is isolated by billing component, not by whole event.
@@ -1247,193 +1232,6 @@ const invoiceCustomerMatches$ = command(
   },
 );
 
-/** Stripe event times have one-second resolution. Read the current draft so a delayed update cannot restore an older line. */
-async function currentTaskOfferInvoice(invoiceId: string) {
-  const result = await settle(getStripeClient().invoices.retrieve(invoiceId));
-  if (result.ok) {
-    return result.value;
-  }
-  if (isStripeResourceMissingError(result.error)) {
-    return null;
-  }
-  throw result.error;
-}
-
-const withdrawStoredTaskInvoice$ = command(
-  async ({ set }, invoiceId: string, signal: AbortSignal) => {
-    const [previous] = await set(writeDb$)
-      .update(billingTaskInvoiceOffers)
-      .set({ withdrawn: true, credits: 0, updatedAt: nowDate() })
-      .where(
-        and(
-          eq(billingTaskInvoiceOffers.invoiceId, invoiceId),
-          eq(billingTaskInvoiceOffers.withdrawn, false),
-        ),
-      )
-      .returning({
-        orgId: billingTaskInvoiceOffers.orgId,
-        userId: billingTaskInvoiceOffers.userId,
-      });
-    signal.throwIfAborted();
-    if (previous) {
-      await notifyInvoiceRewardChanged(previous.orgId, previous.userId);
-    }
-  },
-);
-
-type InvoiceWebhook = Extract<StripeWebhookEvent, { object: StripeInvoice }>;
-const reconcileUnscopedTaskInvoice$ = command(
-  async (
-    { set },
-    event: InvoiceWebhook,
-    terminal: boolean,
-    signal: AbortSignal,
-  ) => {
-    // A deletion can contain only the invoice ID. A late creation re-reads Stripe and finds it gone.
-    if (terminal) {
-      await set(withdrawStoredTaskInvoice$, event.object.id, signal);
-    } else if (event.kind === "invoice.updated") {
-      const [prior] = await set(writeDb$)
-        .select({ key: billingTaskInvoiceOffers.rewardKey })
-        .from(billingTaskInvoiceOffers)
-        .where(
-          and(
-            eq(billingTaskInvoiceOffers.invoiceId, event.object.id),
-            eq(billingTaskInvoiceOffers.withdrawn, false),
-          ),
-        );
-      signal.throwIfAborted();
-      if (prior) {
-        const current = await currentTaskOfferInvoice(event.object.id);
-        signal.throwIfAborted();
-        if (
-          !current ||
-          taskInvoiceIdentity(current.metadata)?.rewardKey !== prior.key
-        ) {
-          await set(withdrawStoredTaskInvoice$, event.object.id, signal);
-        }
-      }
-    }
-  },
-);
-function invoiceOfferValues(
-  current: StripeInvoice | null,
-  customerId: string,
-  rewardKey: string,
-) {
-  const withdrawn =
-    !current ||
-    (current.status !== "draft" && current.status !== "open") ||
-    customerIdFromInvoice(current) !== customerId ||
-    taskInvoiceIdentity(current.metadata)?.rewardKey !== rewardKey;
-  const details =
-    current && !withdrawn ? registeredInvoiceGrant(current) : null;
-  if (!details || details.kind === "plan") {
-    return { withdrawn, credits: 0, expiresAt: null };
-  }
-  return {
-    withdrawn,
-    credits: details.credits,
-    expiresAt:
-      details.kind === "credits"
-        ? details.creditExpiresAt
-        : details.creditsExpiresAt,
-  };
-}
-
-const projectTaskInvoiceOffer$ = command(
-  async (
-    { set },
-    event: Extract<StripeWebhookEvent, { object: StripeInvoice }>,
-    signal: AbortSignal,
-  ) => {
-    const snapshot = event.object;
-    const identity = taskInvoiceIdentity(snapshot.metadata);
-    const terminal =
-      event.kind === "invoice.deleted" ||
-      event.kind === "invoice.voided" ||
-      event.kind === "invoice.marked_uncollectible";
-    if (!identity || !snapshot.metadata) {
-      await set(reconcileUnscopedTaskInvoice$, event, terminal, signal);
-      return;
-    }
-    const orgId = snapshot.metadata.orgId;
-    const customerId = customerIdFromInvoice(snapshot);
-    if (!orgId || !customerId || subscriptionIdFromInvoice(snapshot)) {
-      return;
-    }
-    const checkedAt = nowDate();
-    if (
-      !(await set(invoiceCustomerMatches$, {
-        invoiceId: snapshot.id,
-        orgId,
-        customerId,
-      }))
-    ) {
-      return;
-    }
-    signal.throwIfAborted();
-    const userId = snapshot.metadata.userId ?? null;
-    const offer = {
-      invoiceId: snapshot.id,
-      orgId,
-      userId,
-      ...identity,
-      createdAt: new Date((snapshot.created ?? event.created) * 1000),
-      updatedAt: checkedAt,
-    };
-    const db = set(writeDb$);
-    if (!terminal) {
-      // An ID-only deletion must be able to withdraw the first draft while Stripe's read is in flight.
-      await db
-        .insert(billingTaskInvoiceOffers)
-        .values({ ...offer, credits: 0, withdrawn: false })
-        .onConflictDoNothing({ target: billingTaskInvoiceOffers.invoiceId });
-      signal.throwIfAborted();
-    }
-    const current = terminal
-      ? null
-      : await currentTaskOfferInvoice(snapshot.id);
-    signal.throwIfAborted();
-    // The paid event commits the wallet and task receipt together.
-    if (current?.status === "paid") {
-      return;
-    }
-    const values = invoiceOfferValues(current, customerId, identity.rewardKey);
-    const { withdrawn, credits, expiresAt } = values;
-    const sameScope = eq(
-      billingTaskInvoiceOffers.rewardKey,
-      identity.rewardKey,
-    );
-    const [changed] = await db
-      .insert(billingTaskInvoiceOffers)
-      .values({ ...offer, ...values })
-      .onConflictDoUpdate({
-        target: billingTaskInvoiceOffers.invoiceId,
-        set: {
-          credits: sql`CASE WHEN ${sameScope} THEN ${credits}::bigint ELSE 0 END`,
-          withdrawn: sql`${withdrawn}::boolean OR NOT (${sameScope})`,
-          updatedAt: checkedAt,
-          expiresAt,
-        },
-        setWhere: and(
-          eq(billingTaskInvoiceOffers.withdrawn, false),
-          withdrawn
-            ? sql`true`
-            : sql`${billingTaskInvoiceOffers.updatedAt} <= ${checkedAt.toISOString()}::timestamp`,
-        ),
-      })
-      .returning({
-        orgId: billingTaskInvoiceOffers.orgId,
-        userId: billingTaskInvoiceOffers.userId,
-      });
-    signal.throwIfAborted();
-    if (changed) {
-      await notifyInvoiceRewardChanged(changed.orgId, changed.userId);
-    }
-  },
-);
-
 const invoiceGrantRecipientMatches$ = command(
   async (
     { set },
@@ -1528,29 +1326,6 @@ const settleCreditGrant$ = command(
     }
     signal.throwIfAborted();
     if (invoice.metadata?.taskKey) {
-      const offer = taskInvoiceIdentity(invoice.metadata);
-      if (offer && invoice.metadata.taskCompletionKey) {
-        // The completion may already have a legacy receipt under another invoice.
-        // Keep the paid offer closed even if its first draft event arrives later.
-        const at = nowDate();
-        await set(writeDb$)
-          .insert(billingTaskInvoiceOffers)
-          .values({
-            ...offer,
-            invoiceId: invoice.id,
-            orgId: details.orgId,
-            userId: invoice.metadata.userId ?? null,
-            credits: 0,
-            withdrawn: true,
-            updatedAt: at,
-            createdAt: invoice.created ? new Date(invoice.created * 1000) : at,
-          })
-          .onConflictDoUpdate({
-            target: billingTaskInvoiceOffers.invoiceId,
-            set: { credits: 0, withdrawn: true, updatedAt: at },
-            setWhere: eq(billingTaskInvoiceOffers.withdrawn, false),
-          });
-      }
       await notifyInvoiceRewardChanged(
         details.orgId,
         invoice.metadata.userId ?? null,
@@ -4351,26 +4126,6 @@ function logIgnoredStripeBillingEvent(event: StripeWebhookEvent): void {
   });
 }
 
-function isTaskOfferWebhook(
-  event: StripeWebhookEvent,
-): event is InvoiceWebhook & {
-  kind: Exclude<InvoiceWebhook["kind"], "invoice.paid">;
-} {
-  switch (event.kind) {
-    case "invoice.created":
-    case "invoice.updated":
-    case "invoice.finalized":
-    case "invoice.deleted":
-    case "invoice.voided":
-    case "invoice.marked_uncollectible": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-}
-
 export const handleStripeWebhookEvent$ = command(
   async (
     { set },
@@ -4386,9 +4141,6 @@ export const handleStripeWebhookEvent$ = command(
       return logIgnoredStripeBillingEvent(event);
     }
 
-    if (isTaskOfferWebhook(event)) {
-      return await set(projectTaskInvoiceOffer$, event, signal);
-    }
     switch (event.kind) {
       case "payment_intent.succeeded": {
         const usagePackInvitation = await set(
