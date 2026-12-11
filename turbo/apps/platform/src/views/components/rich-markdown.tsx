@@ -119,7 +119,12 @@ function PlainLink({
     (absolute === href ||
       (URL.canParse(absolute) && new URL(absolute).href === href));
   return (
-    <a {...linkProps} href={href} target="_blank" rel="noopener noreferrer">
+    <a
+      {...linkProps}
+      href={href}
+      target={href?.startsWith("#") ? "_self" : "_blank"}
+      rel="noopener noreferrer"
+    >
       {icon}
       {address && displaysDestination ? urlLabel(address) : children}
     </a>
