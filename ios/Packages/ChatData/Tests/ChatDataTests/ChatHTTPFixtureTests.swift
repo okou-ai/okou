@@ -87,6 +87,28 @@ final class ChatHTTPFixtureTests: XCTestCase {
     }
   }
 
+  func testUsageBatchesRequireCanonicalOwnedIDsBeforeReturningAReceipt() throws {
+    var request = URLRequest(
+      url: try XCTUnwrap(
+        URL(string: "https://fixture.example.invalid/api/chat-threads/owned/usage")))
+    request.httpMethod = "POST"
+    let ids = (0..<100).map { String(format: "run-%03d", $0) }
+    let owned = Set(ids)
+    request.httpBody = try JSONEncoder().encode(["chatEventIds": ids])
+    XCTAssertEqual(try runUsageRequestIDs(request, threadID: "owned", allowedIDs: owned), ids)
+    let invalid: [[String: [String]]] = [
+      [:], ["chatEventIds": []], ["chatEventIds": [""]], ["chatEventIds": ids + ["run-100"]],
+      ["chatEventIds": [ids[0], ids[0]]], ["chatEventIds": [ids[1], ids[0]]],
+      ["chatEventIds": ["outside"]], ["chatEventIds": [ids[0]], "extra": []]
+    ]
+    for body in invalid {
+      request.httpBody = try JSONEncoder().encode(body)
+      XCTAssertThrowsError(try runUsageRequestIDs(request, threadID: "owned", allowedIDs: owned)) {
+        XCTAssertEqual(($0 as? URLError)?.code, .unsupportedURL)
+      }
+    }
+  }
+
   func testReturnedClientKeepsItsExternalFixtureAliveForRequests() async throws {
     func makeClient() -> APIClient {
       ChatHTTPFixture { request in

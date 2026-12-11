@@ -67,6 +67,9 @@ public final class PermissionHTTPFixture: Sendable {
       if isPermissionRoute {
         guard permissionRead || permissionWrite else { throw URLError(.unsupportedURL) }
       }
+      let grant =
+        permissionWrite
+        ? try Self.permissionGrant(request, permission: state.withLock { $0.permission }) : nil
       let summary =
         path == threadPath + "/activity-summary" ? try Self.activitySummaryResponse(request) : nil
       await beforeRequest(request)
@@ -96,9 +99,7 @@ public final class PermissionHTTPFixture: Sendable {
               {"permissions":{"connectorSlug":"gmail","label":"Gmail","permissions":[{"name":"\(value.permission)","description":"Send email from your account"}],"defaultPolicy":{"permissionDefault":"\(value.defaultPolicy)","unknownPolicy":"ask"}}}
               """)
         }
-        if permissionWrite {
-          return try Self.applyPermission(request, state: &value)
-        }
+        if let grant { return Self.apply(grant, to: &value) }
         if request.httpMethod == "GET", path == threadPath + "/event-snapshot" {
           return ChatHTTPResponse(
             status: 404,
@@ -156,20 +157,41 @@ public final class PermissionHTTPFixture: Sendable {
     return ChatHTTPResponse(body: #"{"runId":"\#(runID)","status":"ineligible","messages":[]}"#)
   }
 
-  private static func applyPermission(_ request: URLRequest, state value: inout State) throws
-    -> ChatHTTPResponse
-  {
+  private struct Grant {
+    let permission: String
+    let action: String
+    let expiresIn: String?
+  }
+
+  private static func permissionGrant(_ request: URLRequest, permission: String) throws -> Grant {
+    guard
+      let body = try? JSONSerialization.jsonObject(with: chatRequestBody(request))
+        as? [String: Any],
+      Set(body.keys) == ["target", "mode", "grants"], body["mode"] as? String == "patch",
+      body["target"] as? [String: String] == ["kind": "builtin", "connectorSlug": "gmail"],
+      let grants = body["grants"] as? [[String: String]], grants.count == 1,
+      let grant = grants.first, grant["permission"] == permission, let action = grant["action"]
+    else { throw URLError(.unsupportedURL) }
+    switch action {
+    case "allow":
+      guard let duration = grant["expiresIn"], ["1h", "24h", "7d", "always"].contains(duration),
+        grant.count == 3
+      else { throw URLError(.unsupportedURL) }
+    case "deny":
+      guard grant.count == 2 else { throw URLError(.unsupportedURL) }
+    default: throw URLError(.unsupportedURL)
+    }
+    return Grant(permission: permission, action: action, expiresIn: grant["expiresIn"])
+  }
+
+  private static func apply(_ grant: Grant, to value: inout State) -> ChatHTTPResponse {
     if value.failApplyOnce {
       value.failApplyOnce = false
       return Self.error(503, "Please retry permission")
     }
-    let body =
-      try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
-    let grant = (body?["grants"] as? [[String: Any]])?.first ?? [:]
-    let action = grant["action"] as? String ?? "allow"
     value.grants = Self.grant(
-      action: action, permission: grant["permission"] as? String ?? "mail.send",
-      expiration: action == "deny" || grant["expiresIn"] as? String == "always"
+      action: grant.action, permission: grant.permission,
+      expiration: grant.action == "deny" || grant.expiresIn == "always"
         ? nil : "2099-01-01T00:00:00Z")
     if value.loseApplyResponseOnce {
       value.loseApplyResponseOnce = false

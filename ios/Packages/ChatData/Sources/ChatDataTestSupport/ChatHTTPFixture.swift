@@ -194,13 +194,24 @@ public func requireListSnapshotRead(_ request: URLRequest) throws {
   }
 }
 
+public func runUsageRequestIDs(
+  _ request: URLRequest, threadID: String, allowedIDs: Set<String>? = nil
+) throws -> [String] {
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/usage"),
+    let body = try? JSONDecoder().decode([String: [String]].self, from: chatRequestBody(request)),
+    body.count == 1, let ids = body["chatEventIds"], (1...100).contains(ids.count),
+    !ids.contains(""), ids == Set(ids).sorted(),
+    allowedIDs.map({ Set(ids).isSubset(of: $0) }) ?? true
+  else { throw URLError(.unsupportedURL) }
+  return ids
+}
+
 public func requireRunUsageRequest(
   _ request: URLRequest, threadID: String, runIDs: [String]
 ) throws {
-  guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/usage"),
-    let body = try? JSONDecoder().decode([String: [String]].self, from: chatRequestBody(request)),
-    body == ["chatEventIds": runIDs]
-  else { throw URLError(.unsupportedURL) }
+  guard try runUsageRequestIDs(request, threadID: threadID) == runIDs else {
+    throw URLError(.unsupportedURL)
+  }
 }
 
 public func chatRequestBody(_ request: URLRequest) -> Data {

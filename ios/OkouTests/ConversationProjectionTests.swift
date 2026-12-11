@@ -381,7 +381,8 @@ final class ConversationProjectionTests: XCTestCase {
         try row(1, type: "input.prompt", text: "Analyze"),
         try row(2, text: "Partial answer\nwith details"),
         try row(3, type: "run.failed"), try row(4, type: "usage.recorded")
-      ], usage: { _ in ChatHTTPResponse(body: #"{"runs":[]}"#) })
+      ],
+      usage: .init(runIDs: [Self.runID], respond: { _ in ChatHTTPResponse(body: #"{"runs":[]}"#) }))
     let conversation = fixture.conversation()
     defer { conversation.close() }
     await conversation.refresh()
