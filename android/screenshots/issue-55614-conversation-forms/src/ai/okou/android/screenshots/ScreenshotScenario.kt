@@ -114,30 +114,33 @@ class ScreenshotScenario {
                     val initial = bankingStatusFixture()
                     val connection = checkNotNull(initial.connection)
                     val account = connection.accounts.single()
-                    api.status =
-                        initial.copy(
-                            connection =
-                                connection.copy(
-                                    accounts =
-                                        listOf(
-                                            account,
-                                            account.copy(
-                                                id = "88888888-8888-4888-8888-888888888888",
-                                                name = "Operating savings",
-                                                last4 = "5814",
+                    if (!short)
+                        api.status =
+                            initial.copy(
+                                connection =
+                                    connection.copy(
+                                        accounts =
+                                            listOf(
+                                                account,
+                                                account.copy(
+                                                    id = "88888888-8888-4888-8888-888888888888",
+                                                    name = "Operating savings",
+                                                    last4 = "5814",
+                                                ),
+                                                account.copy(
+                                                    id = "99999999-9999-4999-8999-999999999999",
+                                                    name = "Business reserve",
+                                                    last4 = "6942",
+                                                ),
                                             ),
-                                            account.copy(
-                                                id = "99999999-9999-4999-8999-999999999999",
-                                                name = "Business reserve",
-                                                last4 = "6942",
-                                            ),
-                                        ),
-                                ),
-                        )
+                                    ),
+                            )
                     inConversation(api.composer, bankingBlock.originalUrl, mode, "banking") {
                         tap("Select accounts", reveal = true)
-                        if (short)
+                        if (short) {
                             awaitScrollableFooter("Personal banking access", R.string.banking_allow)
+                            navigation.scrollToEnd(scroll)
+                        }
                         tap("Allow access", reveal = true)
                         footer(
                             R.string.banking_write_failed,
@@ -233,18 +236,24 @@ class ScreenshotScenario {
                 ComposerApiFixture(simulateHistory = false).use { api ->
                     api.rejectSend = true
                     val defaultName = if (short) ""","default":"Ada"""" else ""
+                    val extraFields =
+                        if (short) ""
+                        else
+                            ""","sections":{"type":"array","title":"Sections","items":{"type":"string","enum":["Overview","Trends","Next steps"]}},"csv":{"type":"boolean","title":"Include a CSV copy"}"""
                     val payload =
-                        """{"v":1,"title":"Review export request","source":"Example reporting tool","message":"Choose how to prepare this month's report.","requestedSchema":{"type":"object","properties":{"name":{"type":"string","title":"Display name"$defaultName},"access":{"type":"string","title":"Sharing","oneOf":[{"const":"private","title":"Keep private"},{"const":"team","title":"Share with the team"}],"default":"private"},"sections":{"type":"array","title":"Sections","items":{"type":"string","enum":["Overview","Trends","Next steps"]}},"csv":{"type":"boolean","title":"Include a CSV copy"}},"required":["name"]}}"""
+                        """{"v":1,"title":"Review export request","source":"Example reporting tool","message":"Choose how to prepare this month's report.","requestedSchema":{"type":"object","properties":{"name":{"type":"string","title":"Display name"$defaultName},"access":{"type":"string","title":"Sharing","oneOf":[{"const":"private","title":"Keep private"},{"const":"team","title":"Share with the team"}],"default":"private"}$extraFields},"required":["name"]}}"""
                     val encoded = payload.encodeUtf8().base64Url().trimEnd('=')
                     val link =
                         "/elicitation/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?payload=$encoded&threadId=$CHAT_PERSONAL"
                     inConversation(api, link, mode, "elicitation") {
                         tap("Answer", reveal = true)
-                        if (short)
+                        if (short) {
                             awaitScrollableFooter(
                                 "Review export request",
                                 R.string.elicitation_submit,
                             )
+                            navigation.scrollToEnd(scroll)
+                        }
                         if (short || mode == "light") tap("Submit", reveal = true)
                         if (short)
                             footer(
