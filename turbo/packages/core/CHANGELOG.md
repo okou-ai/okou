@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.941.0](https://github.com/okou-ai/okou/compare/core-v8.940.0...core-v8.941.0) (2026-12-11)
+
+
+### Features
+
+* **core:** roll out composer placeholders to all users ([#55678](https://github.com/okou-ai/okou/issues/55678)) ([da02724](https://github.com/okou-ai/okou/commit/da02724cac9cb86814e4794ee7f980c1ed421e21))
+
 ## [8.940.0](https://github.com/okou-ai/okou/compare/core-v8.939.0...core-v8.940.0) (2026-12-11)
 
 
