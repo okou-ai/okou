@@ -205,6 +205,10 @@ describe("Runner execution and builtin firewalls", () => {
                 "GET /wham/usage",
               ],
             },
+            {
+              name: "codex:api-broad",
+              rules: ["GET /{path*}", "POST /{path*}"],
+            },
           ],
         },
         {

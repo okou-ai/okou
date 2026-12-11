@@ -59,4 +59,5 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   ChatFollowupV2 = "chatFollowupV2",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  StrictModelProviderFirewall = "strictModelProviderFirewall",
 }

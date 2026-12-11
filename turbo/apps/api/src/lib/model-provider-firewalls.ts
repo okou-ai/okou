@@ -48,6 +48,25 @@ const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
 } as const;
+const antigravityCloudCodeExtendedPermission = {
+  name: "antigravity:cloud-code-extended",
+  description:
+    "Use non-essential Antigravity Cloud Code metadata and telemetry endpoints.",
+} as const;
+const antigravityAiCodeShadowPermission = {
+  name: "antigravity:aicode-shadow",
+  description: "Use Antigravity AI Code shadow read endpoints.",
+} as const;
+
+const STRICT_DENIED_MODEL_PROVIDER_PERMISSIONS = {
+  antigravity: [
+    antigravityCloudCodeExtendedPermission.name,
+    antigravityAiCodeShadowPermission.name,
+  ],
+  "codex-oauth-token": ["codex:api-broad"],
+  "claude-code-oauth-token": [],
+  "openrouter-codex": [],
+} as const satisfies Record<FirewallSupportedProvider, readonly string[]>;
 
 const MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS = {
   "claude-code-oauth-token": {
@@ -149,6 +168,15 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "POST /v1internal:streamGenerateContent",
             ],
           },
+          {
+            ...antigravityCloudCodeExtendedPermission,
+            rules: [
+              "POST /v1internal:fetchAdminControls",
+              "POST /v1internal:listExperiments",
+              "POST /v1internal:retrieveUserQuotaSummary",
+              "POST /v1internal:writeTrajectoryAcls",
+            ],
+          },
         ],
       },
       {
@@ -168,13 +196,24 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         permissions: [],
       },
       {
-        // Scope the whole AI Code host with no allowed rules so shadow reads
-        // fail closed here with 403 without injecting credentials or reaching
-        // Google with the placeholder (which would return 401 and trigger
-        // "Authentication expired").
+        // Once the grant carries the AI Code scope, agy also runs server-gated
+        // AI Code shadow reads. Scope the whole host so disallowed paths fail
+        // closed with 403 here instead of reaching Google with the placeholder
+        // (which would return 401 and trigger "Authentication expired").
         base: "https://aicode.googleapis.com",
-        auth: { headers: {} },
-        permissions: [],
+        auth: antigravityAuth,
+        permissions: [
+          {
+            ...antigravityAiCodeShadowPermission,
+            rules: [
+              "GET /v1alpha:fetchConfig",
+              "GET /v1alpha:fetchLicenses",
+              "GET /v1alpha/remote:listAvailableModels",
+              "GET /v1alpha/remote:getUserAccountSettings",
+              "GET /v1alpha/remote:getUserQuotaSummary",
+            ],
+          },
+        ],
       },
     ],
     defaultPolicies: { unknownPolicy: "deny" },
@@ -182,7 +221,9 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
       [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
     },
   },
-  // Personal ChatGPT subscription: allow only the Codex runtime endpoints.
+  // Personal ChatGPT subscription: codex:api covers the minimal Codex runtime
+  // allowlist; codex:api-broad preserves legacy GET/POST backend-api access
+  // unless strictModelProviderFirewall denies it per run.
   "codex-oauth-token": {
     name: "model-provider:codex-oauth-token",
     apis: [
@@ -210,6 +251,12 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "GET /wham/usage",
             ],
           },
+          {
+            name: "codex:api-broad",
+            description:
+              "Legacy broad GET/POST access to the ChatGPT backend API.",
+            rules: ["GET /{path*}", "POST /{path*}"],
+          },
         ],
       },
       {
@@ -235,6 +282,15 @@ function isFirewallSupported(
   type: ModelProviderType,
 ): type is FirewallSupportedProvider {
   return type in MODEL_PROVIDER_FIREWALL_CONFIGS;
+}
+
+export function getStrictDeniedModelProviderPermissions(
+  type: ModelProviderType,
+): readonly string[] {
+  if (!isFirewallSupported(type)) {
+    return [];
+  }
+  return STRICT_DENIED_MODEL_PROVIDER_PERMISSIONS[type];
 }
 
 /**
