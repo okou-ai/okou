@@ -3023,7 +3023,8 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     fun keywordEmptyStatesAlignAcrossWorkspaceSearchCategories() {
         ArtifactApiFixture(app.fixture.chats).apply { install() }
         app.gate.countDown()
-        waitFor("Personal chat")
+        // The artifact fixture can supply a different title for this chat on the first read.
+        waitForTag("chat_$CHAT_PERSONAL")
         compose.onNodeWithTag("workspace_search_entry").performClick()
         compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched-item")
 
