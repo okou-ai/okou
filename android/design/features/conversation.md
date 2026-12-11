@@ -840,6 +840,12 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Close selection during its crossfade and verify the original reading anchor,
   draft and Chat actions focus. At zero animation scale verify the same
   restoration immediately.
+- Tap a notification for the open chat while selection or the Share reply
+  preview is active. Verify that sharing closes, the target run comes into
+  view, and keyboard focus stays with the destination. Verify that a
+  cross-chat notification or a system share also closes sharing and opens
+  its destination. If the user opens Share reply during a notification
+  lookup, the preview stays open when the lookup finishes.
 - Review the actual selection and the three inline descriptions, including
   the source workspace name. Verify that Only me is initially selected and
   receives keyboard focus. Go Back to edit without losing the selection or

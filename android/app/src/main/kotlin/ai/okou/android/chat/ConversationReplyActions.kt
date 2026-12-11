@@ -133,7 +133,8 @@ internal fun ConversationReplyActions(
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<ReplyPanel?>(null) }
-    var returnFocus by remember { mutableStateOf<ReplyPanel?>(null) }
+    var returnFocus by
+        remember(LocalConversationOverlayEpoch.current) { mutableStateOf<ReplyPanel?>(null) }
     val inputMode = LocalInputModeManager.current
     LaunchedEffect(shareOpened, usageOpened, active) {
         if (!active) {

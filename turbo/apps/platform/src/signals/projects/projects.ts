@@ -31,7 +31,6 @@ import { accept } from "../../lib/accept.ts";
 import { detachedNavigateTo$, pathParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import {
-  catchUpChatThreadEventSource$,
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
 } from "../chat-page/chat-thread-event-sourcing.ts";
@@ -54,6 +53,10 @@ interface OptimisticProjectMove {
   readonly updates: readonly { projectId: string; sortOrder: string }[];
   readonly confirmation: Promise<void>;
 }
+interface OptimisticProjectDelete {
+  readonly id: string;
+  readonly projectId: string;
+}
 const EMPTY_PROJECTS: readonly Project[] = Object.freeze([]);
 const projectState$ = computed((get) => {
   get(authenticatedSessionKey$);
@@ -67,11 +70,13 @@ const projectState$ = computed((get) => {
         readonly eventId: string;
         readonly project: Project;
         readonly confirmation: Promise<unknown>;
+        readonly confirmed: boolean;
       }[]
     >([]),
     optimisticRenames$: state<readonly OptimisticProjectRename[]>([]),
     optimisticArchives$: state<readonly OptimisticProjectArchive[]>([]),
     optimisticMoves$: state<readonly OptimisticProjectMove[]>([]),
+    optimisticDeletes$: state<readonly OptimisticProjectDelete[]>([]),
   };
 });
 // Each buffer edits one field. A persisted edit also settles earlier local
@@ -149,10 +154,22 @@ export const projects$ = computed((get) => {
       },
     ),
   );
+  const pendingDeletes = new Set(
+    get(owner.optimisticDeletes$)
+      .filter((event) => {
+        return !persistedIds.has(event.id);
+      })
+      .map((event) => {
+        return event.projectId;
+      }),
+  );
   return replayProjectEvents(
     [...creations, ...(value?.snapshot?.projects ?? [])],
     value?.events ?? [],
   )
+    .filter((project) => {
+      return !pendingDeletes.has(project.id);
+    })
     .map((project) => {
       const rename = pending.get(project.id);
       const renamed = rename
@@ -190,12 +207,30 @@ export const unconfirmedProjectIds$ = computed((get) => {
   return new Set(
     get(owner.optimisticCreates$)
       .filter((event) => {
-        return !persistedIds.has(event.eventId);
+        return !event.confirmed && !persistedIds.has(event.eventId);
       })
       .map((event) => {
         return event.project.id;
       }),
   );
+});
+
+/**
+ * Projects deleted locally or in the current event stream, so former member
+ * chats appear outside Projects immediately while thread events catch up.
+ */
+export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
+  const owner = get(projectState$);
+  const ids = new Set<string>();
+  for (const event of get(owner.events$)?.events ?? []) {
+    if (event.kind === "deleted") {
+      ids.add(event.projectId);
+    }
+  }
+  for (const event of get(owner.optimisticDeletes$)) {
+    ids.add(event.projectId);
+  }
+  return ids;
 });
 export const syncProjects$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -234,6 +269,11 @@ export const syncProjects$ = command(
     });
     set(owner.optimisticMoves$, (moves) => {
       return unsettledMoves(moves, persistedIds);
+    });
+    set(owner.optimisticDeletes$, (events) => {
+      return events.filter((event) => {
+        return !persistedIds.has(event.id);
+      });
     });
   },
 );
@@ -392,6 +432,7 @@ export const createProject$ = command(
             updatedAt: createdAt,
           },
           confirmation,
+          confirmed: false,
         },
       ];
     });
@@ -418,8 +459,13 @@ export const createProject$ = command(
     set(closeProjectDialog$, dialog);
     const result = await confirmation;
     signal.throwIfAborted();
-    await set(syncProjects$, signal);
-    await set(catchUpChatThreadEventSource$, signal);
+    set(owner.optimisticCreates$, (events) => {
+      return events.map((event) => {
+        return event.eventId === eventId
+          ? { ...event, confirmed: true }
+          : event;
+      });
+    });
     return result.body;
   },
 );
@@ -456,7 +502,6 @@ const persistProjectMove$ = command(
       [204],
       signal,
     );
-    await set(syncProjects$, signal);
   },
 );
 
@@ -521,7 +566,6 @@ export const renameProject$ = command(
       [200],
       signal,
     );
-    await set(syncProjects$, signal);
   },
 );
 export const setProjectArchived$ = command(
@@ -555,18 +599,19 @@ export const setProjectArchived$ = command(
       [200],
       signal,
     );
-    await set(syncProjects$, signal);
   },
 );
 
+export const markProjectDeletedOptimistically$ = command(
+  ({ get, set }, projectId: string, eventId: string) => {
+    const owner = get(projectState$);
+    set(owner.optimisticDeletes$, (events) => {
+      return [...events, { id: eventId, projectId }];
+    });
+  },
+);
 export const deleteProjectWithEventId$ = command(
-  async (
-    { get, set },
-    dialog: Extract<ProjectDialog, { kind: "delete" }>,
-    eventId: string,
-    signal: AbortSignal,
-  ) => {
-    const id = dialog.projectId;
+  async ({ get, set }, id: string, eventId: string, signal: AbortSignal) => {
     await set(waitForProjectCreation$, id, signal);
     await accept(
       get(apiClient$)(projectsContract).delete({
@@ -577,21 +622,23 @@ export const deleteProjectWithEventId$ = command(
       [204],
       signal,
     );
-    await set(syncProjects$, signal);
-    // The Project has left the list; chat synchronization must not keep its
-    // confirmation dialog open.
-    signal.throwIfAborted();
-    set(closeProjectDialog$, dialog);
-    await set(catchUpChatThreadEventSource$, signal);
   },
 );
 export const deleteProject$ = command(
   async (
-    { set },
+    { get, set },
     dialog: Extract<ProjectDialog, { kind: "delete" }>,
     signal: AbortSignal,
   ) => {
-    await set(deleteProjectWithEventId$, dialog, operation(), signal);
+    signal.throwIfAborted();
+    const id = dialog.projectId;
+    const eventId = operation();
+    set(markProjectDeletedOptimistically$, id, eventId);
+    set(closeProjectDialog$, dialog);
+    if (get(pathParams$)?.projectId === id) {
+      set(detachedNavigateTo$, ROUTES.home);
+    }
+    await set(deleteProjectWithEventId$, id, eventId, signal);
   },
 );
 export const moveProjectThread$ = command(
@@ -631,7 +678,6 @@ export const moveProjectThread$ = command(
       [200],
       signal,
     );
-    await set(catchUpChatThreadEventSource$, signal);
   },
 );
 

@@ -558,7 +558,7 @@ function DeleteProjectDialog({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeProjectDialog$);
-  const [deletion, remove] = useLoadableSet(deleteProject$);
+  const remove = useSet(deleteProject$);
   const [confirming, confirmThreads] = useLoadableSet(
     confirmProjectThreadDeletion$,
   );
@@ -568,8 +568,8 @@ function DeleteProjectDialog({
   const confirmation = useGet(projectDeletionConfirmation$);
   const back = useSet(backFromProjectThreadDeletion$);
   const signal = useGet(pageSignal$);
-  const pending =
-    deletion.state === "loading" || threadDeletion.state === "loading";
+  const deleteSignal = useGet(rootSignal$);
+  const pending = threadDeletion.state === "loading";
   const choicesDisabled = pending || confirming.state === "loading";
   return (
     <Dialog
@@ -601,23 +601,14 @@ function DeleteProjectDialog({
         </DialogHeader>
         <ProjectDeleteChoices
           disabled={choicesDisabled}
-          confirmError={
-            confirming.state === "hasError" && deletion.state !== "loading"
-          }
+          confirmError={confirming.state === "hasError"}
           onDeleteProject={() => {
-            detach(remove(dialog, signal), Reason.DomCallback);
+            detach(remove(dialog, deleteSignal), Reason.DomCallback);
           }}
           onConfirmThreads={() => {
             detach(confirmThreads(dialog, signal), Reason.DomCallback);
           }}
         />
-        {deletion.state === "hasError" && (
-          <p role="alert" className="text-sm text-destructive">
-            {t(($) => {
-              return $.projects.deleteError;
-            })}
-          </p>
-        )}
         <Dialog
           open={confirmation !== null}
           onOpenChange={(open) => {
