@@ -71,6 +71,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val input = DirectNavigationEventInput()
     private var searching by mutableStateOf(false)
+    private var covered by mutableStateOf(false)
     private var viewport by mutableStateOf(IntSize(400, 320))
     private var closes = 0
     private var otherBacks = 0
@@ -218,6 +219,28 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     @Test
+    fun aCoveredSearchPageCannotCompleteItsOldBackGesture() {
+        render()
+        open()
+        val expanded = query.getUnclippedBoundsInRoot()
+        drag(0.55f)
+        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+
+        compose.runOnIdle { covered = true }
+        compose.waitForIdle()
+        compose.runOnIdle { input.backCompleted() }
+        compose.runOnIdle { covered = false }
+        query.assertIsDisplayed()
+        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        assertEquals(0, otherBacks)
+
+        drag(0.55f)
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("entry").assertIsDisplayed()
+        assertEquals(1, closes)
+    }
+
+    @Test
     fun zeroScaleClosesSearchOnlyWhenTheGestureCompletes() {
         reduced = true
         render()
@@ -314,7 +337,10 @@ internal class WorkspaceSearchPredictiveBackTest {
     ) {
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction,
+                LocalDestinationInteractive provides !covered,
+            ) {
                 MaterialTheme {
                     BackHandler { otherBacks++ }
                     val transition =

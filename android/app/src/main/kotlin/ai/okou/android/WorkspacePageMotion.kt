@@ -95,7 +95,7 @@ internal data class WorkspacePredictiveBackCommit(
     val startProgress: Float,
     val swipeEdge: Int,
     val fadeOnly: Boolean,
-    val visitKey: Any?,
+    val registration: Any,
     val awaitParent: Boolean = false,
 )
 
@@ -125,25 +125,26 @@ internal fun rememberWorkspacePredictiveBack(
     durationMillis: Int = OkouMotion.Medium1,
     routeVisitKey: Any? = null,
 ): WorkspacePredictiveBackState {
-    val interactive = LocalDestinationInteractive.current
-    // Replace the gesture registration when its route changes. Keep the release state below
-    // outside this key so an accepted pop can finish animating on the new page.
-    val source = currentKey.takeIf { spec != null }
-    val navigation =
-        key(source, spec?.previousKey, routeVisitKey.takeIf { spec != null }) {
-            rememberNavigationEventState(NavigationEventInfo.None)
+    val backEnabled = spec != null && LocalDestinationInteractive.current
+    // Disabling a handler only affects new gestures. Replace its registration when the route
+    // changes or the page is covered, and retain accepted releases for the page animation.
+    val source = currentKey.takeIf { backEnabled }
+    val backRegistration =
+        remember(
+            source,
+            spec?.previousKey.takeIf { backEnabled },
+            routeVisitKey.takeIf { backEnabled },
+        ) {
+            Any()
         }
+    val navigation =
+        key(backRegistration) { rememberNavigationEventState(NavigationEventInfo.None) }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
     val previousTransition =
         remember(navigation, dispatcher) {
             if (source == null) null else dispatcher?.transitionState?.value
         }
-    val seek =
-        spec != null &&
-            interactive &&
-            enabled &&
-            !rememberReducedMotion() &&
-            !WindowInsets.isImeVisible
+    val seek = backEnabled && enabled && !rememberReducedMotion() && !WindowInsets.isImeVisible
     val dragging by
         remember(navigation, seek) {
             derivedStateOf { seek && navigation.transitionState.workspaceBackEvent() != null }
@@ -170,13 +171,13 @@ internal fun rememberWorkspacePredictiveBack(
             event?.progress?.coerceIn(0f, 1f) ?: 0f,
             event?.swipeEdge ?: NavigationEvent.EDGE_NONE,
             spec.fadeOnly,
-            routeVisitKey,
+            backRegistration,
         )
     }
 
     NavigationBackHandler(
         navigation,
-        isBackEnabled = spec != null && interactive,
+        isBackEnabled = backEnabled,
         onBackCancelled = {
             rebound = release()?.takeIf { it.startProgress > 0f }?.let(::WorkspaceBackRebound)
         },
@@ -196,16 +197,16 @@ internal fun rememberWorkspacePredictiveBack(
         },
     )
 
-    fun WorkspacePredictiveBackCommit.matchesRoute(): Boolean =
-        seek && fromKey == currentKey && toKey == spec.previousKey && visitKey == routeVisitKey
+    fun WorkspacePredictiveBackCommit.matchesRegistration(): Boolean =
+        seek && registration === backRegistration
 
     val completion = pending
     // An accepted modal pop can recompose its source subcomposition before the caller
     // delivers the new page key. Preserve the release until that handoff.
-    val waitingForParent = completion?.awaitParent == true && completion.matchesRoute()
+    val waitingForParent = completion?.awaitParent == true && completion.matchesRegistration()
     if (completion != null && !waitingForParent) {
         SideEffect {
-            if (completion.matchesRoute() && completion.startProgress > 0f) {
+            if (completion.matchesRegistration() && completion.startProgress > 0f) {
                 rebound = WorkspaceBackRebound(completion)
             }
             pending = null
@@ -214,7 +215,7 @@ internal fun rememberWorkspacePredictiveBack(
 
     val returning = rebound
     if (returning != null) {
-        if (dragging || !returning.release.matchesRoute()) {
+        if (dragging || !returning.release.matchesRegistration()) {
             SideEffect { if (rebound === returning) rebound = null }
         } else {
             LaunchedEffect(returning) {
@@ -230,8 +231,8 @@ internal fun rememberWorkspacePredictiveBack(
         }
     }
 
-    fun returningOnPage() = rebound?.takeIf { it.release.matchesRoute() }
-    fun completedOnPage() = pending?.takeIf { it.matchesRoute() }
+    fun returningOnPage() = rebound?.takeIf { it.release.matchesRegistration() }
+    fun completedOnPage() = pending?.takeIf { it.matchesRegistration() }
     val drawingPreview = dragging || returningOnPage() != null || completedOnPage() != null
     return WorkspacePredictiveBackState(
         previousKey = spec?.previousKey?.takeIf { drawingPreview },

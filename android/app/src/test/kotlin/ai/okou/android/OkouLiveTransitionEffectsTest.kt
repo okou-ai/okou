@@ -360,6 +360,89 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
+    fun coveringAConversationRetiresItsBackGestureWhileItsLayerIsStillMounted() {
+        showingDetail = false
+        var showingConversation by mutableStateOf(true)
+        var workspaceMounted = false
+        renderUnderlay {
+            DisposableEffect(Unit) {
+                workspaceMounted = true
+                onDispose { workspaceMounted = false }
+            }
+            LivePageHost(
+                showingConversation,
+                IntSize(360, 640),
+                Modifier.fillMaxSize(),
+                predictiveBack =
+                    if (showingConversation) {
+                        LivePredictiveBackSpec(false) { showingConversation = false }
+                    } else null,
+                transition = { _, to ->
+                    WorkspacePageTransition(
+                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                    )
+                },
+            ) { conversation ->
+                Box(Modifier.fillMaxSize().testTag(if (conversation) "conversation" else "home"))
+            }
+        }
+
+        val conversation = compose.onNodeWithTag("conversation")
+        val settled = conversation.getUnclippedBoundsInRoot()
+        drag()
+        assertTrue(conversation.getUnclippedBoundsInRoot().left > settled.left)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { showingDetail = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
+            compose.onNodeWithTag("detail").assertExists()
+            compose.runOnIdle {
+                assertTrue(workspaceMounted)
+                input.backCompleted()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        conversation.assertExists()
+        assertEquals(settled, conversation.getUnclippedBoundsInRoot())
+
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("home").assertExists()
+    }
+
+    @Test
+    fun brieflyCoveringTheFallbackPageRetiresItsBackGesture() {
+        var interactive by mutableStateOf(true)
+        var detail by mutableStateOf(true)
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                LiveDestinationBackHandler(enabled = detail) { detail = false }
+                Box(Modifier.fillMaxSize().testTag(if (detail) "detail" else "home"))
+            }
+        }
+
+        drag()
+        compose.runOnIdle { interactive = false }
+        compose.waitForIdle()
+        compose.runOnIdle { interactive = true }
+        compose.waitForIdle()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("detail").assertExists()
+
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("home").assertExists()
+    }
+
+    @Test
     fun interactiveLifecycleStartEffectDefersOnStartedUnderlayAndRunsOnCommit() {
         var starts = 0
         var stops = 0

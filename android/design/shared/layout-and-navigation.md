@@ -176,8 +176,9 @@ in a mixed gallery because adjacent pages can contain native surfaces. Keep
 the current page interactive until the gesture completes. On release, finish
 from the current position.
 On cancellation, return to the original position with the same content,
-focus and scroll state. If navigation replaces either page during the drag
-or rewind, retire the previous gesture and its rewind.
+focus and scroll state. Retire the gesture and its rewind when either route
+changes or the active page is covered. A page revealed again handles a fresh
+Back action.
 
 When Workspace Search owns Back, contract the toolbar and reveal Home as the
 gesture progresses. Compose Home live on demand, including after reopening

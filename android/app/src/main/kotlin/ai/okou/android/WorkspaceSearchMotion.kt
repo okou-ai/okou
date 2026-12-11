@@ -42,7 +42,7 @@ internal fun rememberWorkspaceSearchTransition(
     val backEnabled = ownsBack && LocalDestinationInteractive.current
     val seek = animate && backEnabled && !WindowInsets.isImeVisible
     val seekEnabled by rememberUpdatedState(seek)
-    NavigationBackHandler(navigation, isBackEnabled = backEnabled, onBackCompleted = closeSearch)
+    if (backEnabled) NavigationBackHandler(navigation, onBackCompleted = closeSearch)
 
     LaunchedEffect(state, searchActive, animate) {
         snapshotFlow {
