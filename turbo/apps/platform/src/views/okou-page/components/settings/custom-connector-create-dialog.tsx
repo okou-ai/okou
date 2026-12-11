@@ -140,12 +140,30 @@ function ConnectorField({
   );
 }
 
+function ConnectorNameField({ form, setField }: CreateFormFieldProps) {
+  const { t } = useTranslation();
+  return (
+    <ConnectorField
+      id="cc-display-name"
+      field="displayName"
+      form={form}
+      setField={setField}
+      label={t(($) => {
+        return $.connectors.custom.create.displayName;
+      })}
+      placeholder="Acme API"
+    />
+  );
+}
+
 function BaseFields({
   form,
   setField,
   editing,
   setKind,
+  identityField,
 }: CreateFormFieldProps & {
+  readonly identityField: ReactNode;
   readonly editing: boolean;
   readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
 }) {
@@ -205,16 +223,7 @@ function BaseFields({
           </Select>
         </div>
       )}
-      <ConnectorField
-        id="cc-display-name"
-        field="displayName"
-        form={form}
-        setField={setField}
-        label={t(($) => {
-          return $.connectors.custom.create.displayName;
-        })}
-        placeholder="Acme API"
-      />
+      {identityField}
       {form.kind === "http" ? (
         <div className="flex flex-col gap-2">
           <label
@@ -1196,8 +1205,8 @@ function CustomConnectorForm({
   const { t } = useTranslation();
   return (
     <form className="flex flex-col gap-4" onSubmit={onSubmit}>
-      {iconField}
       <BaseFields
+        identityField={iconField}
         form={form}
         setField={setField}
         setKind={setKind}
@@ -1361,7 +1370,6 @@ export function CustomConnectorCreateDialog({
           <CustomConnectorForm
             iconField={
               <CustomConnectorIconField
-                connector={connector}
                 disabled={submitting}
                 pending={iconPending}
                 error={
@@ -1370,7 +1378,9 @@ export function CustomConnectorCreateDialog({
                 onSelect={(file) => {
                   detach(selectIcon(file, signal), Reason.DomCallback);
                 }}
-              />
+              >
+                <ConnectorNameField form={form} setField={setField} />
+              </CustomConnectorIconField>
             }
             connector={connector}
             form={form}

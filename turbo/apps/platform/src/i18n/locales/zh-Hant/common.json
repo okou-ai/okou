@@ -3499,6 +3499,16 @@
         "title": "編輯自定義連接器"
       },
       "emptyMember": "你的組織還沒有註冊任何自定義連接器。",
+      "icon": {
+        "errors": {
+          "dimensions": "圖片每邊須為 32 至 4096 px。",
+          "size": "請選擇較小的圖片（最大 2 MB，儲存後的 PNG 不超過 128 KB）。",
+          "type": "請選擇 PNG、JPG 或 WebP 圖片。",
+          "unreadable": "無法讀取這張圖片，請選擇其他檔案。"
+        },
+        "remove": "移除",
+        "upload": "上傳圖示"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "更多選項",
@@ -3512,18 +3522,6 @@
         "action": "儲存並斷開連線",
         "description": "這些 OAuth 改動會斷開當前透過 OAuth 連線的所有成員，他們需要重新連線此自定義連接器。",
         "title": "要斷開現有的 OAuth 連線嗎？"
-      },
-      "icon": {
-        "label": "圖示",
-        "upload": "上傳圖示",
-        "remove": "移除",
-        "hint": "PNG、JPG 或 WebP · 最大 2 MB · 32–4096 px，儲存為 256 × 256。",
-        "errors": {
-          "type": "請選擇 PNG、JPG 或 WebP 圖片。",
-          "size": "請選擇較小的圖片（最大 2 MB，儲存後的 PNG 不超過 128 KB）。",
-          "dimensions": "圖片每邊須為 32 至 4096 px。",
-          "unreadable": "無法讀取這張圖片，請選擇其他檔案。"
-        }
       }
     },
     "directed": {

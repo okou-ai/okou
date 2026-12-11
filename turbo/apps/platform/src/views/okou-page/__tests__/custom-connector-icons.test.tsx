@@ -45,7 +45,11 @@ test("uploads, previews and saves an icon without changing credential version", 
   );
   const preview = await within(dialog).findByRole("img", { name: "Icon API" });
   expect(preview).toHaveAttribute("src", iconDataUrl);
-  expect(preview).toHaveAttribute("width", "48");
+  expect(preview).toHaveAttribute("width", "40");
+  expect(input).not.toHaveAttribute("aria-describedby");
+  expect(
+    within(dialog).queryByText("Icon", { exact: true }),
+  ).not.toBeInTheDocument();
   const save = getConnectorAction("button", "Save", dialog);
   await waitFor(() => {
     expect(save).toBeEnabled();
@@ -75,6 +79,13 @@ test("removes an uploaded icon and persists the default avatar", async () => {
   await setupPage({ context, path: "/connectors?scope=custom" });
   await screen.findByRole("img", { name: "Removable API" });
   const dialog = await edit();
+  const uploadLabel = within(dialog)
+    .getByLabelText("Upload icon")
+    .closest("label");
+  if (!uploadLabel) {
+    throw new Error("Expected the icon upload label");
+  }
+  await userEvent.hover(uploadLabel);
   click(getConnectorAction("button", "Remove", dialog));
   expect(
     within(dialog).queryByRole("img", { name: "Removable API" }),

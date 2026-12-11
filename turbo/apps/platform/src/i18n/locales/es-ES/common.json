@@ -3586,6 +3586,16 @@
         "title": "Editar conector personalizado"
       },
       "emptyMember": "Tu organización aún no ha registrado ningún conector personalizado.",
+      "icon": {
+        "errors": {
+          "dimensions": "Cada lado debe medir entre 32 y 4096 px.",
+          "size": "Elige una imagen más pequeña (hasta 2 MB; PNG guardado hasta 128 KB).",
+          "type": "Elige una imagen PNG, JPG o WebP.",
+          "unreadable": "No se pudo leer esta imagen. Elige otro archivo."
+        },
+        "remove": "Eliminar",
+        "upload": "Subir icono"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Más opciones",
@@ -3599,18 +3609,6 @@
         "action": "Guardar y desconectar",
         "description": "Estos cambios en OAuth desconectarán a todos los miembros que estén conectados con OAuth. Tendrán que volver a conectar este conector personalizado.",
         "title": "¿Desconectar conexiones OAuth existentes?"
-      },
-      "icon": {
-        "label": "Icono",
-        "upload": "Subir icono",
-        "remove": "Eliminar",
-        "hint": "PNG, JPG o WebP · Hasta 2 MB · 32–4096 px. Se guarda a 256 × 256.",
-        "errors": {
-          "type": "Elige una imagen PNG, JPG o WebP.",
-          "size": "Elige una imagen más pequeña (hasta 2 MB; PNG guardado hasta 128 KB).",
-          "dimensions": "Cada lado debe medir entre 32 y 4096 px.",
-          "unreadable": "No se pudo leer esta imagen. Elige otro archivo."
-        }
       }
     },
     "directed": {

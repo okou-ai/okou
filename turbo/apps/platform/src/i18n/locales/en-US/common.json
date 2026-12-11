@@ -3522,6 +3522,16 @@
         "title": "Edit custom connector"
       },
       "emptyMember": "Your org hasn't registered any custom connectors yet.",
+      "icon": {
+        "errors": {
+          "dimensions": "Choose an image between 32 and 4096 px on each side.",
+          "size": "Choose a smaller image (up to 2 MB; saved PNG up to 128 KB).",
+          "type": "Choose a PNG, JPG or WebP image.",
+          "unreadable": "This image could not be read. Choose another file."
+        },
+        "remove": "Remove",
+        "upload": "Upload icon"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "More options",
@@ -3535,18 +3545,6 @@
         "action": "Save and disconnect",
         "description": "These OAuth changes will disconnect every member currently connected with OAuth. They'll need to connect this custom connector again.",
         "title": "Disconnect existing OAuth connections?"
-      },
-      "icon": {
-        "label": "Icon",
-        "upload": "Upload icon",
-        "remove": "Remove",
-        "hint": "PNG, JPG or WebP · Up to 2 MB · 32–4096 px. Saved as 256 × 256.",
-        "errors": {
-          "type": "Choose a PNG, JPG or WebP image.",
-          "size": "Choose a smaller image (up to 2 MB; saved PNG up to 128 KB).",
-          "dimensions": "Choose an image between 32 and 4096 px on each side.",
-          "unreadable": "This image could not be read. Choose another file."
-        }
       }
     },
     "directed": {
