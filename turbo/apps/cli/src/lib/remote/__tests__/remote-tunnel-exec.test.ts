@@ -30,6 +30,8 @@ interface ExecCall {
   readonly body: unknown;
 }
 
+const REMOTE_STDOUT = "/tmp/okou-remote-host-501/job/stdout";
+
 /** Loopback node that answers svc:exec with a fixed script result. */
 function startExecNode(calls: ExecCall[]) {
   const wss = new WebSocketServer({
@@ -88,11 +90,29 @@ function startExecNode(calls: ExecCall[]) {
         encoder.encode(
           "HTTP/1.1 101 Switching Protocols\r\nUpgrade: okou-exec/1\r\n\r\n",
         ),
+        encodeExecMessage(
+          EXEC_MESSAGE.STARTED,
+          encodeJson({
+            pid: 4242,
+            stdoutPath: REMOTE_STDOUT,
+            stderrPath: "/tmp/okou-remote-host-501/job/stderr",
+          }),
+        ),
         encodeExecMessage(EXEC_MESSAGE.STDOUT, encoder.encode("alpha\n")),
+        encodeExecMessage(
+          EXEC_MESSAGE.TRUNCATED,
+          encodeJson({ stream: "stdout", bytesSent: 6, path: REMOTE_STDOUT }),
+        ),
         encodeExecMessage(EXEC_MESSAGE.STDERR, encoder.encode("err-a\n")),
         encodeExecMessage(
           EXEC_MESSAGE.EXIT,
-          encodeJson({ code: 3, signal: null, timedOut: false }),
+          encodeJson({
+            code: 3,
+            signal: null,
+            timedOut: false,
+            stdoutBytes: 9000,
+            stderrBytes: 6,
+          }),
         ),
       ];
       for (const message of messages) send(FRAME.DATA, frame.streamId, message);
@@ -150,7 +170,7 @@ describe("okou remote exec over the node tunnel", () => {
     await rm(workDir, { recursive: true, force: true });
   });
 
-  it("runs the command as svc:exec and keeps exec output and exit code", async () => {
+  it("runs the command as svc:exec and keeps exec output, pid, and exit code", async () => {
     tunnel = await openCliTunnel({
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
@@ -169,6 +189,10 @@ describe("okou remote exec over the node tunnel", () => {
       stderr.push(String(chunk));
       return true;
     });
+    const notices: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((message: unknown) => {
+      notices.push(String(message));
+    });
 
     const outcome = await runDesktopRemoteExec({
       connectionId: CONNECTION_ID,
@@ -179,8 +203,19 @@ describe("okou remote exec over the node tunnel", () => {
     });
 
     expect(outcome.exitCode).toBe(3);
+    expect(outcome.status).toMatchObject({
+      pid: 4242,
+      stdoutBytes: 9000,
+      stderrBytes: 6,
+      stdoutTruncatedRemote: true,
+      remoteStdoutPath: REMOTE_STDOUT,
+    });
     expect(stdout.join("")).toBe("alpha\n");
     expect(stderr.join("")).toBe("err-a\n");
+    // Output past the transfer limit stays on the computer, like legacy.
+    expect(notices).toStrictEqual([
+      `[okou remote exec: remote output exceeded transfer limit (2097152B); full remote output at ${REMOTE_STDOUT} — inspect via \`okou remote exec\` (rg/sed/tail) or fetch with \`okou remote download\`]`,
+    ]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.head).toContain("POST /v1/exec HTTP/1.1");
     expect(calls[0]?.head).toContain("Upgrade: okou-exec/1");
@@ -192,6 +227,7 @@ describe("okou remote exec over the node tunnel", () => {
     expect(calls[0]?.body).toStrictEqual({
       script: "printf 'alpha\\n'; exit 3",
       cwd: "/tmp",
+      maxTransferBytes: 2_097_152,
     });
   });
 });

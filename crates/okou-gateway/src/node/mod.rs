@@ -6,6 +6,7 @@ pub mod context;
 pub mod control;
 pub mod exec;
 pub mod exec_codec;
+pub mod exec_job;
 pub mod frame;
 pub mod fs_search;
 pub mod http;
@@ -15,6 +16,7 @@ pub mod link_ws;
 pub mod server;
 pub mod services;
 pub mod session;
+pub mod shell;
 pub mod ticket;
 
 /// Advertised in host registration so the API only issues tunnel wakes and

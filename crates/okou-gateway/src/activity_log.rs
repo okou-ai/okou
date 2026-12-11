@@ -2,6 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
@@ -104,7 +105,13 @@ pub(crate) fn append_activity_record(record: &PipeActivityRecord) {
     }
 }
 
+/// Serializes appends with compaction in this process. Compaction rewrites the
+/// file and renames it into place, which would drop a record appended by
+/// another task in between.
+static LOG_WRITE: Mutex<()> = Mutex::new(());
+
 pub(crate) fn append_activity_record_to(path: &Path, record: &PipeActivityRecord) {
+    let _write = LOG_WRITE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(parent) = path.parent() else {
         return;
     };

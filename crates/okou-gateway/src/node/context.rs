@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::directories::DirectoryBrowser;
 use crate::node::fs_search::WorkspaceFileIndex;
+use crate::node::shell::ShellEnv;
 use crate::node::ticket::{TicketClaims, TicketError, TicketKeys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +59,7 @@ pub struct NodeContext {
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
+    shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
     state: RwLock<NodeState>,
     port: AtomicU16,
     revoke: Mutex<CancellationToken>,
@@ -86,6 +88,7 @@ impl NodeContext {
             keys: options.keys,
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),
+            shell_env: tokio::sync::OnceCell::new(),
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
                 ..NodeState::default()
@@ -95,6 +98,15 @@ impl NodeContext {
             goaway,
             shutdown,
         })
+    }
+
+    /// The shell and environment `svc:exec` scripts run with, read from the
+    /// login shell once per node process.
+    pub async fn shell_env(&self) -> Arc<ShellEnv> {
+        self.shell_env
+            .get_or_init(|| async { Arc::new(ShellEnv::resolve().await) })
+            .await
+            .clone()
     }
 
     pub fn state(&self) -> NodeState {

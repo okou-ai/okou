@@ -485,8 +485,68 @@ fn process_alive(pid: i32) -> bool {
     })
 }
 
+/// Reads exec messages until `done` accepts one, returning them all.
+async fn read_exec_until(
+    client: &mut Client,
+    decoder: &mut exec_codec::Decoder,
+    pending: &mut Vec<u8>,
+    done: impl Fn(&(u8, Vec<u8>)) -> bool,
+) -> Vec<(u8, Vec<u8>)> {
+    let mut messages = Vec::new();
+    loop {
+        decoder.push(pending);
+        pending.clear();
+        while let Some(message) = decoder.next_message().unwrap() {
+            let finished = done(&message);
+            messages.push(message);
+            if finished {
+                return messages;
+            }
+        }
+        let frame = client.recv().await.unwrap();
+        if frame.frame_type == frame::DATA {
+            *pending = frame.payload;
+        }
+    }
+}
+
+/// The pids a `sleep 30 & echo $$ $!; wait` command prints.
+async fn shell_and_sleep_pids(
+    client: &mut Client,
+    decoder: &mut exec_codec::Decoder,
+    pending: &mut Vec<u8>,
+) -> Vec<i32> {
+    let messages =
+        read_exec_until(client, decoder, pending, |(t, _)| *t == exec_codec::STDOUT).await;
+    let (_, stdout) = messages.last().unwrap();
+    String::from_utf8(stdout.clone())
+        .unwrap()
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect()
+}
+
+/// Waits until none of `pids` runs and returns the survivors.
+async fn wait_for_exit(pids: &[i32]) -> Vec<i32> {
+    let mut survivors = pids.to_vec();
+    for _ in 0..50 {
+        survivors.retain(|pid| process_alive(*pid));
+        if survivors.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    survivors
+}
+
+fn reset_frame() -> Vec<u8> {
+    json!({ "code": "cancelled", "message": "cancelled" })
+        .to_string()
+        .into_bytes()
+}
+
 #[tokio::test]
-async fn resetting_an_exec_stream_ends_its_process_group_and_records_the_cancel() {
+async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_cancel() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
     let mut client = Client::connect(node.port).await;
@@ -496,59 +556,154 @@ async fn resetting_an_exec_stream_ends_its_process_group_and_records_the_cancel(
         &mut client,
         1,
         &exec_ticket,
-        json!({ "script": "sleep 30 & echo $$ $!; wait" }),
+        json!({ "argv": ["/bin/sh", "-c", "sleep 30 & echo $$ $!; wait"] }),
     )
     .await;
     let mut decoder = exec_codec::Decoder::default();
-    let pids: Vec<i32> = loop {
-        decoder.push(&pending);
-        pending.clear();
-        if let Some((exec_codec::STDOUT, payload)) = decoder.next_message().unwrap() {
-            break String::from_utf8(payload)
-                .unwrap()
-                .split_whitespace()
-                .map(|pid| pid.parse().unwrap())
-                .collect();
-        }
-        pending = client.recv().await.unwrap().payload;
-    };
+    let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
     assert_eq!(pids.len(), 2);
     assert!(pids.iter().all(|pid| process_alive(*pid)));
-    let rst = json!({ "code": "cancelled", "message": "cancelled" }).to_string();
-    client.send(frame::RST, 1, rst.into_bytes()).await;
-    let mut survivors = pids.clone();
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        survivors.retain(|pid| process_alive(*pid));
-        if survivors.is_empty() {
-            break;
-        }
-    }
+    client.send(frame::RST, 1, reset_frame()).await;
+    let survivors = wait_for_exit(&pids).await;
     assert!(
         survivors.is_empty(),
         "exec processes {survivors:?} survived stream reset"
     );
 
-    let log = okou_gateway::config::home_dir()
-        .unwrap()
-        .join(".okou/pipe/activity.jsonl");
     let shell_pid = pids[0];
-    let mut cancelled = false;
-    for _ in 0..50 {
-        cancelled = std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .any(|record| record["pid"] == shell_pid && record["status"] == "cancelled");
-        if cancelled {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(
-        cancelled,
+    let cancelled = activity_records(1, |record| {
+        record["pid"] == shell_pid && record["status"] == "cancelled"
+    })
+    .await;
+    assert_eq!(
+        cancelled.len(),
+        1,
         "no cancelled activity record for exec {shell_pid}"
     );
+}
+
+#[tokio::test]
+async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exec() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let mut pending = start_exec(
+        &mut client,
+        1,
+        &exec_ticket,
+        json!({ "script": "sleep 30 & echo $$ $!; wait" }),
+    )
+    .await;
+    let mut decoder = exec_codec::Decoder::default();
+    let messages = read_exec_until(&mut client, &mut decoder, &mut pending, |(t, _)| {
+        *t == exec_codec::STARTED
+    })
+    .await;
+    let started: exec_codec::StartedPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
+    assert_eq!(pids[0], i32::try_from(started.pid).unwrap());
+
+    client.send(frame::RST, 1, reset_frame()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        pids.iter().all(|pid| process_alive(*pid)),
+        "a reset stream must not stop the command"
+    );
+
+    // Stopping it by hand still yields the final record, from the node's
+    // supervisor rather than the closed stream.
+    // SAFETY: SIGKILL to the script's own session group.
+    unsafe {
+        libc::killpg(pids[0], libc::SIGKILL);
+    }
+    let survivors = wait_for_exit(&pids).await;
+    assert!(survivors.is_empty(), "{survivors:?} survived SIGKILL");
+    let records = activity_records(1, |record| {
+        record["pid"] == pids[0] && record["finishedAt"].is_string()
+    })
+    .await;
+    assert_eq!(records.len(), 1, "no final record for script {}", pids[0]);
+    assert_eq!(records[0]["status"], "failed");
+    assert_eq!(records[0]["signal"], "KILL");
+}
+
+#[tokio::test]
+async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let mut pending = start_exec(
+        &mut client,
+        1,
+        &exec_ticket,
+        json!({ "script": "sleep 30 & echo $$ $!; wait" }),
+    )
+    .await;
+    let mut decoder = exec_codec::Decoder::default();
+    let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
+    client
+        .send(
+            frame::DATA,
+            1,
+            exec_codec::encode(exec_codec::SIGNAL, b"KILL"),
+        )
+        .await;
+    let messages = read_exec_until(&mut client, &mut decoder, &mut pending, |(t, _)| {
+        *t == exec_codec::EXIT
+    })
+    .await;
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(exit.code, None);
+    assert_eq!(exit.signal.as_deref(), Some("KILL"));
+    let survivors = wait_for_exit(&pids).await;
+    assert!(survivors.is_empty(), "{survivors:?} survived SIGNAL KILL");
+}
+
+#[tokio::test]
+async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    let pending = start_exec(
+        &mut client,
+        1,
+        &exec_ticket,
+        json!({
+            "script": "head -c 100000 /dev/zero | tr '\\0' x; printf done >&2",
+            "maxTransferBytes": 1000,
+        }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    assert_eq!(messages[0].0, exec_codec::STARTED);
+    let stdout: usize = messages
+        .iter()
+        .filter(|(t, _)| *t == exec_codec::STDOUT)
+        .map(|(_, p)| p.len())
+        .sum();
+    assert_eq!(stdout, 1000);
+    let truncated: Vec<exec_codec::TruncatedPayload> = messages
+        .iter()
+        .filter(|(t, _)| *t == exec_codec::TRUNCATED)
+        .map(|(_, p)| serde_json::from_slice(p).unwrap())
+        .collect();
+    assert_eq!(truncated.len(), 1, "{truncated:?}");
+    assert_eq!(truncated[0].stream, "stdout");
+    assert_eq!(truncated[0].bytes_sent, 1000);
+    let kept = std::fs::read(&truncated[0].path).unwrap();
+    assert_eq!(kept.len(), 100_000);
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(exit.code, Some(0));
+    assert_eq!(exit.stdout_bytes, Some(100_000));
+    assert_eq!(exit.stderr_bytes, Some(4));
+    let parent = std::path::Path::new(&truncated[0].path).parent().unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
 }
 
 /// Waits until the Desktop activity log has `count` records matching `filter`.

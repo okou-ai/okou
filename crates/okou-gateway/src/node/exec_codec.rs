@@ -12,6 +12,8 @@ pub const STDOUT: u8 = 0x11;
 pub const STDERR: u8 = 0x12;
 pub const EXIT: u8 = 0x13;
 pub const ERROR: u8 = 0x14;
+pub const STARTED: u8 = 0x15;
+pub const TRUNCATED: u8 = 0x16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +21,29 @@ pub struct ExitPayload {
     pub code: Option<i32>,
     pub signal: Option<String>,
     pub timed_out: bool,
+    /// Total output a script wrote, including bytes past `maxTransferBytes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdout_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr_bytes: Option<u64>,
+}
+
+/// First message of a script: its process and the files holding its output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedPayload {
+    pub pid: u32,
+    pub stdout_path: String,
+    pub stderr_path: String,
+}
+
+/// A script stream reached `maxTransferBytes`; the rest stays in `path`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TruncatedPayload {
+    pub stream: String,
+    pub bytes_sent: u64,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,12 +138,23 @@ mod tests {
             let bytes = hex(&case.bytes_hex);
             assert_eq!(encode(case.message_type, &payload), bytes, "{}", case.name);
             stream.extend_from_slice(&bytes);
-            if case.message_type == EXIT {
-                serde_json::from_slice::<ExitPayload>(&payload).unwrap();
-            }
-            if case.message_type == ERROR {
-                serde_json::from_slice::<ErrorPayload>(&payload).unwrap();
-            }
+            // JSON payloads round-trip to the exact fixture bytes.
+            let reencoded = match case.message_type {
+                EXIT => {
+                    serde_json::to_vec(&serde_json::from_slice::<ExitPayload>(&payload).unwrap())
+                }
+                ERROR => {
+                    serde_json::to_vec(&serde_json::from_slice::<ErrorPayload>(&payload).unwrap())
+                }
+                STARTED => {
+                    serde_json::to_vec(&serde_json::from_slice::<StartedPayload>(&payload).unwrap())
+                }
+                TRUNCATED => serde_json::to_vec(
+                    &serde_json::from_slice::<TruncatedPayload>(&payload).unwrap(),
+                ),
+                _ => Ok(payload.clone()),
+            };
+            assert_eq!(reencoded.unwrap(), payload, "{}", case.name);
         }
         // Feed the concatenated stream one byte at a time.
         let mut decoder = Decoder::default();

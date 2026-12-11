@@ -38,6 +38,22 @@ const privateKey = createPrivateKey({
 const client = { kind: "cli", version: "interop" } as const;
 const encoder = new TextEncoder();
 
+/** Whether `pid` runs; a killed child lingering as a zombie does not count. */
+function processRuns(pid: number): boolean {
+  if (process.platform === "linux") {
+    const status = `/proc/${pid}/status`;
+    return (
+      existsSync(status) && !/^State:\s+Z/m.test(readFileSync(status, "utf8"))
+    );
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ticket(overrides: Record<string, unknown> = {}): string {
   const now = Math.floor(Date.now() / 1000);
   const b64 = (value: unknown) => {
@@ -306,7 +322,7 @@ describe("Rust node ↔ TypeScript client", () => {
     server.close();
   });
 
-  it("runs a command and kills it when the stream is cancelled", async () => {
+  it("runs a command and kills an argv command when the stream is cancelled", async () => {
     const t = ticket();
     const session = await loopback(t);
     const echo = await openNodeExec(session, {
@@ -326,7 +342,7 @@ describe("Rust node ↔ TypeScript client", () => {
     const marker = join(mkdtempSync(join(tmpdir(), "okou-exec-")), "pid");
     const sleeper = await openNodeExec(session, {
       ticket: t,
-      script: `echo $$ > ${marker}; exec sleep 60`,
+      argv: ["sh", "-c", `echo $$ > ${marker}; exec sleep 60`],
     });
     await expect
       .poll(() => {
@@ -338,24 +354,73 @@ describe("Rust node ↔ TypeScript client", () => {
     await expect
       .poll(
         () => {
-          if (process.platform === "linux") {
-            // A killed child may linger as a zombie until the node reaps it.
-            const status = `/proc/${pid}/status`;
-            return (
-              existsSync(status) &&
-              !/^State:\s+Z/m.test(readFileSync(status, "utf8"))
-            );
-          }
-          try {
-            process.kill(pid, 0);
-            return true;
-          } catch {
-            return false;
-          }
+          return processRuns(pid);
         },
         { timeout: 5000 },
       )
       .toBe(false);
+    session.close();
+  });
+
+  it("keeps a script running after a cancel until a signal stops it", async () => {
+    const t = ticket();
+    const session = await loopback(t);
+    let pid = 0;
+    const detached = await openNodeExec(session, {
+      ticket: t,
+      script: "exec sleep 60",
+      onStarted: (started) => {
+        pid = started.pid;
+      },
+    });
+    await expect
+      .poll(() => {
+        return pid;
+      })
+      .toBeGreaterThan(0);
+    detached.cancel();
+    await new Promise((resolve) => {
+      return setTimeout(resolve, 300);
+    });
+    expect(processRuns(pid)).toBe(true);
+    process.kill(-pid, "SIGKILL");
+    await expect
+      .poll(
+        () => {
+          return processRuns(pid);
+        },
+        { timeout: 5000 },
+      )
+      .toBe(false);
+
+    const stopped = await openNodeExec(session, {
+      ticket: t,
+      script: "sleep 60",
+    });
+    await stopped.signal("KILL");
+    await expect(stopped.exit).resolves.toMatchObject({
+      code: null,
+      signal: "KILL",
+    });
+
+    const truncations: unknown[] = [];
+    const long = await openNodeExec(session, {
+      ticket: t,
+      script: "head -c 5000 /dev/zero | tr '\\0' x",
+      maxTransferBytes: 100,
+      onTruncated: (truncated) => {
+        truncations.push(truncated);
+      },
+    });
+    expect(await readAll(long.stdout)).toBe("x".repeat(100));
+    await expect(long.exit).resolves.toMatchObject({
+      code: 0,
+      stdoutBytes: 5000,
+      stderrBytes: 0,
+    });
+    expect(truncations).toStrictEqual([
+      { stream: "stdout", bytesSent: 100, path: expect.any(String) },
+    ]);
     session.close();
   });
 

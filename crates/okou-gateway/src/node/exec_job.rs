@@ -1,0 +1,546 @@
+//! `svc:exec` scripts, which `okou remote exec` sends. A script runs like one
+//! command typed into a terminal: in the user's login shell with the
+//! terminal's environment, in its own session, with stdout and stderr written
+//! to files on the computer. The stream relays those files up to
+//! `maxTransferBytes`; the rest stays in the files. Closing the stream only
+//! stops the relay and the command keeps running, as the legacy remote exec
+//! did; a SIGNAL message is the way to stop it.
+
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::{Notify, mpsc, watch};
+
+use crate::activity_log::{
+    ActivityLabels, MAX_INLINE_PREVIEW_BYTES, PipeActivityRecord, append_activity_record,
+    now_iso8601, read_bounded_preview,
+};
+use crate::config::ensure_private_dir;
+use crate::node::exec::{
+    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, UPGRADE_PROTOCOL, parse_signal,
+    signal_name, write_stdin,
+};
+use crate::node::exec_codec::{
+    self, Decoder, ErrorPayload, ExitPayload, StartedPayload, TruncatedPayload,
+};
+use crate::node::http;
+use crate::node::shell::ShellEnv;
+
+const TAIL_INTERVAL: Duration = Duration::from_millis(25);
+const READ_CHUNK_BYTES: usize = 32 * 1024;
+/// Reads per file and tick while the command runs, so output that grows
+/// faster than the stream drains cannot keep one tick going forever.
+const READS_PER_TICK: usize = 8;
+/// Output directories older than this are removed before a new script starts.
+const JOB_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// Per-user directory for script output, shared with the legacy remote exec.
+fn jobs_root() -> PathBuf {
+    // SAFETY: getuid() has no failure modes or side effects.
+    let uid = unsafe { libc::getuid() };
+    std::env::temp_dir().join(format!("okou-remote-host-{uid}"))
+}
+
+fn remove_expired_jobs(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = fs::metadata(&path)
+            && let Ok(modified) = meta.modified()
+            && let Ok(age) = now.duration_since(modified)
+            && age >= JOB_TTL
+        {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// The output directory of one script. It is removed once the command has
+/// exited and the relay has ended, unless some output never reached the
+/// client or is longer than the activity log preview; those directories stay
+/// for the client and Desktop Logs and expire after `JOB_TTL`.
+struct JobFiles {
+    dir: PathBuf,
+    state: Mutex<JobFilesState>,
+}
+
+struct JobFilesState {
+    exited: bool,
+    relaying: bool,
+    keep: bool,
+}
+
+impl JobFiles {
+    fn relay_ended(&self, delivered_all: bool) {
+        self.update(|state| {
+            state.relaying = false;
+            state.keep |= !delivered_all;
+        });
+    }
+
+    fn command_exited(&self, keep: bool) {
+        self.update(|state| {
+            state.exited = true;
+            state.keep |= keep;
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&mut JobFilesState)) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        change(&mut state);
+        if state.exited && !state.relaying && !state.keep {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+/// Ends the relay's claim on the output files, also when the session aborts
+/// the service before it returns.
+struct RelayEnd {
+    files: Arc<JobFiles>,
+    delivered_all: bool,
+}
+
+impl Drop for RelayEnd {
+    fn drop(&mut self) {
+        self.files.relay_ended(self.delivered_all);
+    }
+}
+
+/// Relays one output file to the stream.
+struct Tail {
+    message: u8,
+    name: &'static str,
+    path: PathBuf,
+    file: tokio::fs::File,
+    sent: u64,
+    truncated: bool,
+}
+
+impl Tail {
+    /// Sends what the file has gained, up to `limit` bytes in total and
+    /// `reads` chunks in this call. Returns whether it reached the end.
+    async fn pump<W: AsyncWrite + Unpin>(
+        &mut self,
+        io: &mut W,
+        limit: u64,
+        reads: usize,
+    ) -> io::Result<bool> {
+        let mut buf = vec![0u8; READ_CHUNK_BYTES];
+        for _ in 0..reads {
+            if self.truncated {
+                return Ok(true);
+            }
+            let read = self.file.read(&mut buf).await?;
+            if read == 0 {
+                return Ok(true);
+            }
+            let room = usize::try_from(limit.saturating_sub(self.sent)).unwrap_or(usize::MAX);
+            let send = read.min(room);
+            if send > 0 {
+                let chunk = buf.get(..send).unwrap_or_default();
+                io.write_all(&exec_codec::encode(self.message, chunk))
+                    .await?;
+                self.sent += send as u64;
+            }
+            if send < read {
+                self.truncated = true;
+                let payload = TruncatedPayload {
+                    stream: self.name.to_string(),
+                    bytes_sent: self.sent,
+                    path: self.path.display().to_string(),
+                };
+                io.write_all(&exec_codec::encode_json(exec_codec::TRUNCATED, &payload))
+                    .await?;
+            }
+        }
+        Ok(self.truncated)
+    }
+
+    async fn pump_to_end<W: AsyncWrite + Unpin>(
+        &mut self,
+        io: &mut W,
+        limit: u64,
+    ) -> io::Result<()> {
+        while !self.pump(io, limit, READS_PER_TICK).await? {}
+        Ok(())
+    }
+}
+
+fn create_output(path: &Path) -> io::Result<(File, tokio::fs::File)> {
+    let writer = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    let reader = File::open(path)?;
+    Ok((writer, tokio::fs::File::from_std(reader)))
+}
+
+fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
+    if pgid > 0 {
+        // SAFETY: killpg only signals the script's own process group.
+        unsafe {
+            libc::killpg(pgid, signal);
+        }
+    }
+}
+
+pub(crate) async fn serve<S>(
+    mut io: S,
+    request: ExecRequest,
+    script: String,
+    labels: ActivityLabels,
+    shell: Arc<ShellEnv>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let job_id = uuid::Uuid::new_v4().to_string();
+    let root = jobs_root();
+    let dir = root.join(&job_id);
+    let stdout_path = dir.join("stdout");
+    let stderr_path = dir.join("stderr");
+    let prepared = ensure_private_dir(&root)
+        .and_then(|()| {
+            remove_expired_jobs(&root);
+            ensure_private_dir(&dir)
+        })
+        .and_then(|()| Ok((create_output(&stdout_path)?, create_output(&stderr_path)?)));
+    let ((stdout_writer, stdout_reader), (stderr_writer, stderr_reader)) = match prepared {
+        Ok(files) => files,
+        Err(err) => {
+            let _ = fs::remove_dir_all(&dir);
+            let message = format!("Could not prepare the command output files: {err}");
+            return http::write_error(&mut io, 500, "internal", &message).await;
+        }
+    };
+
+    let cwd = request.cwd();
+    let mut command = std::process::Command::new(&shell.program);
+    command.arg("-c").arg(&script).current_dir(&cwd);
+    if let Some(vars) = &shell.vars {
+        command.env_clear().envs(vars);
+    }
+    command
+        .envs(request.env.clone().unwrap_or_default())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(stdout_writer))
+        .stderr(Stdio::from(stderr_writer));
+    // SAFETY: setsid() is async-signal-safe between fork() and exec(). The
+    // new session keeps the command out of the node's process group and
+    // terminal, so it outlives the stream and the node like a terminal job.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+
+    http::write_head(
+        &mut io,
+        101,
+        &[
+            ("Upgrade", UPGRADE_PROTOCOL.to_string()),
+            ("Connection", "Upgrade".to_string()),
+        ],
+    )
+    .await?;
+    io.flush().await?;
+
+    let ActivityLabels {
+        reason,
+        thread_id,
+        thread_title,
+    } = labels;
+    let record = PipeActivityRecord {
+        id: job_id,
+        kind: "exec",
+        status: "running",
+        reason,
+        thread_id,
+        thread_title,
+        command: Some(script),
+        cwd: Some(cwd.display().to_string()),
+        started_at: now_iso8601(),
+        ..Default::default()
+    };
+    let mut child = match Command::from(command).spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            let _ = fs::remove_dir_all(&dir);
+            let message = format!("Could not start command: {err}");
+            append_activity_record(&PipeActivityRecord {
+                status: "failed",
+                finished_at: Some(now_iso8601()),
+                error: Some(message.clone()),
+                ..record
+            });
+            let payload = ErrorPayload {
+                code: "spawn_failed".to_string(),
+                message,
+            };
+            io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
+                .await?;
+            io.flush().await?;
+            return io.shutdown().await;
+        }
+    };
+    let pid = child.id().unwrap_or_default();
+    let pgid = libc::pid_t::try_from(pid).unwrap_or_default();
+    let record = PipeActivityRecord {
+        pid: Some(pid),
+        remote_stdout_path: Some(stdout_path.display().to_string()),
+        remote_stderr_path: Some(stderr_path.display().to_string()),
+        ..record
+    };
+    append_activity_record(&record);
+
+    let files = Arc::new(JobFiles {
+        dir,
+        state: Mutex::new(JobFilesState {
+            exited: false,
+            relaying: true,
+            keep: false,
+        }),
+    });
+    let mut relay_end = RelayEnd {
+        files: files.clone(),
+        delivered_all: false,
+    };
+    let stdin = child.stdin.take();
+    let (exit_tx, exit_rx) = watch::channel(None);
+    tokio::spawn(supervise(
+        child,
+        request.timeout_ms.map(Duration::from_millis),
+        pgid,
+        record,
+        files,
+        exit_tx,
+    ));
+
+    let started = StartedPayload {
+        pid,
+        stdout_path: stdout_path.display().to_string(),
+        stderr_path: stderr_path.display().to_string(),
+    };
+    let mut tails = [
+        Tail {
+            message: exec_codec::STDOUT,
+            name: "stdout",
+            path: stdout_path,
+            file: stdout_reader,
+            sent: 0,
+            truncated: false,
+        },
+        Tail {
+            message: exec_codec::STDERR,
+            name: "stderr",
+            path: stderr_path,
+            file: stderr_reader,
+            sent: 0,
+            truncated: false,
+        },
+    ];
+    let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
+    let (mut reader, mut writer) = tokio::io::split(io);
+    // Client messages are read independently of output, so a SIGNAL reaches
+    // the command even while the client is slow to read its output.
+    let delivered = tokio::select! {
+        biased;
+        sent = send_output(&mut writer, &started, &mut tails, limit, exit_rx) => sent.is_ok(),
+        () = receive_input(&mut reader, stdin, pgid) => false,
+    };
+    if delivered {
+        relay_end.delivered_all = tails.iter().all(|tail| !tail.truncated);
+        let _ = writer.shutdown().await;
+    }
+    Ok(())
+}
+
+/// Sends STARTED, the output files as they grow, and EXIT once the command
+/// has exited.
+async fn send_output<W: AsyncWrite + Unpin>(
+    io: &mut W,
+    started: &StartedPayload,
+    tails: &mut [Tail; 2],
+    limit: u64,
+    mut exit_rx: watch::Receiver<Option<ExitPayload>>,
+) -> io::Result<()> {
+    io.write_all(&exec_codec::encode_json(exec_codec::STARTED, started))
+        .await?;
+    let mut tick = tokio::time::interval(TAIL_INTERVAL);
+    loop {
+        let exit = exit_rx.borrow_and_update().clone();
+        if let Some(exit) = exit {
+            // The command has exited, so its files hold all of its output.
+            for tail in tails.iter_mut() {
+                tail.pump_to_end(io, limit).await?;
+            }
+            io.write_all(&exec_codec::encode_json(exec_codec::EXIT, &exit))
+                .await?;
+            return io.flush().await;
+        }
+        for tail in tails.iter_mut() {
+            tail.pump(io, limit, READS_PER_TICK).await?;
+        }
+        io.flush().await?;
+        tokio::select! {
+            _ = tick.tick() => {}
+            changed = exit_rx.changed() => {
+                changed.map_err(|_| io::Error::other("The command supervisor stopped"))?;
+            }
+        }
+    }
+}
+
+/// Handles STDIN, STDIN_EOF, and SIGNAL until the client closes the stream.
+async fn receive_input<R: AsyncRead + Unpin>(
+    io: &mut R,
+    stdin: Option<ChildStdin>,
+    pgid: libc::pid_t,
+) {
+    // stdin is written by its own task; reading pauses while more than
+    // STDIN_BUFFER_BYTES are queued, which holds back the tunnel window.
+    let pending = Arc::new(AtomicUsize::new(0));
+    let drained = Arc::new(Notify::new());
+    let (stdin_tx, stdin_rx) = mpsc::unbounded_channel::<Option<Vec<u8>>>();
+    let _stdin_writer = stdin.map(|stdin| {
+        AbortOnDrop(tokio::spawn(write_stdin(
+            stdin,
+            stdin_rx,
+            pending.clone(),
+            drained.clone(),
+        )))
+    });
+    let mut stdin_open = true;
+    let mut decoder = Decoder::default();
+    let mut buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
+    loop {
+        loop {
+            let notified = drained.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if pending.load(Ordering::Acquire) < STDIN_BUFFER_BYTES {
+                break;
+            }
+            notified.await;
+        }
+        let read = match io.read(&mut buf).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        decoder.push(buf.get(..read).unwrap_or_default());
+        loop {
+            match decoder.next_message() {
+                Ok(Some((exec_codec::STDIN, payload))) => {
+                    let len = payload.len();
+                    pending.fetch_add(len, Ordering::AcqRel);
+                    if !stdin_open || stdin_tx.send(Some(payload)).is_err() {
+                        pending.fetch_sub(len, Ordering::AcqRel);
+                    }
+                }
+                Ok(Some((exec_codec::STDIN_EOF, _))) => {
+                    if stdin_open {
+                        stdin_open = false;
+                        let _ = stdin_tx.send(None);
+                    }
+                }
+                Ok(Some((exec_codec::SIGNAL, payload))) => {
+                    if let Some(signal) = parse_signal(&String::from_utf8_lossy(&payload)) {
+                        signal_group(pgid, signal);
+                    }
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(_) => return,
+            }
+        }
+    }
+}
+
+/// Waits for the command independently of any stream, then writes its final
+/// activity record and reports the exit to a relay that is still attached.
+async fn supervise(
+    mut child: Child,
+    timeout: Option<Duration>,
+    pgid: libc::pid_t,
+    record: PipeActivityRecord,
+    files: Arc<JobFiles>,
+    exit_tx: watch::Sender<Option<ExitPayload>>,
+) {
+    let mut timed_out = false;
+    let status = match timeout {
+        Some(limit) => match tokio::time::timeout(limit, child.wait()).await {
+            Ok(status) => status,
+            Err(_) => {
+                timed_out = true;
+                signal_group(pgid, libc::SIGTERM);
+                match tokio::time::timeout(KILL_GRACE, child.wait()).await {
+                    Ok(status) => status,
+                    Err(_) => {
+                        signal_group(pgid, libc::SIGKILL);
+                        child.wait().await
+                    }
+                }
+            }
+        },
+        None => child.wait().await,
+    };
+    let status = status.ok();
+    let code = status.and_then(|status| status.code());
+    let signal = status.as_ref().and_then(signal_name);
+
+    let output = |path: &Option<String>| {
+        let path = PathBuf::from(path.clone().unwrap_or_default());
+        let bytes = fs::metadata(&path).map_or(0, |meta| meta.len());
+        let long = bytes > MAX_INLINE_PREVIEW_BYTES as u64;
+        (
+            bytes,
+            long,
+            read_bounded_preview(&path, MAX_INLINE_PREVIEW_BYTES),
+        )
+    };
+    let (stdout_bytes, stdout_long, stdout) = output(&record.remote_stdout_path);
+    let (stderr_bytes, stderr_long, stderr) = output(&record.remote_stderr_path);
+    append_activity_record(&PipeActivityRecord {
+        status: if code == Some(0) {
+            "succeeded"
+        } else {
+            "failed"
+        },
+        exit_code: code,
+        signal: signal.clone(),
+        finished_at: Some(now_iso8601()),
+        stdout,
+        stderr,
+        stdout_truncated: Some(stdout_long),
+        stderr_truncated: Some(stderr_long),
+        remote_stdout_path: record.remote_stdout_path.clone().filter(|_| stdout_long),
+        remote_stderr_path: record.remote_stderr_path.clone().filter(|_| stderr_long),
+        ..record
+    });
+    files.command_exited(stdout_long || stderr_long);
+    exit_tx.send_replace(Some(ExitPayload {
+        code,
+        signal,
+        timed_out,
+        stdout_bytes: Some(stdout_bytes),
+        stderr_bytes: Some(stderr_bytes),
+    }));
+}

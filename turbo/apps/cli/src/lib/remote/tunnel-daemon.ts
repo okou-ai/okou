@@ -103,6 +103,30 @@ export async function handleTunnelExecRequest(
     channel = await openNodeExec(tunnel.session, {
       ticket: tunnel.ticket(),
       script: req.command,
+      maxTransferBytes: req.maxTransferBytes,
+      onStarted: ({ pid }) => {
+        status = { ...status, pid };
+        writeJobStatus(paths.status, status);
+        writeLine(clientSocket, {
+          type: "started",
+          pid,
+        } satisfies DaemonExecEvent);
+      },
+      onTruncated: ({ stream, bytesSent, path }) => {
+        status = {
+          ...status,
+          ...(stream === "stdout"
+            ? { stdoutTruncatedRemote: true, remoteStdoutPath: path }
+            : { stderrTruncatedRemote: true, remoteStderrPath: path }),
+        };
+        writeJobStatus(paths.status, status);
+        writeLine(clientSocket, {
+          type: "truncated",
+          stream,
+          bytesSent,
+          remotePath: path,
+        } satisfies DaemonExecEvent);
+      },
       ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
       ...(req.reason === undefined ? {} : { reason: req.reason }),
       ...tunnel.thread,
@@ -142,6 +166,8 @@ export async function handleTunnelExecRequest(
       state: "exited",
       exitCode: exit.code,
       signal: exit.signal,
+      stdoutBytes: exit.stdoutBytes ?? status.stdoutBytes,
+      stderrBytes: exit.stderrBytes ?? status.stderrBytes,
       finishedAt: new Date().toISOString(),
     };
     writeJobStatus(paths.status, status);

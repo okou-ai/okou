@@ -87,7 +87,7 @@ where
         ("GET", "/v1/fs/search") => fs_search(&mut io, &ctx, &request).await,
         ("GET", "/v1/fs/read") => fs_read(&mut io, &ctx, &request).await,
         ("PUT", "/v1/fs/write") => fs_write(&mut io, &ctx, &request, rest, labels).await,
-        ("POST", "/v1/exec") => exec::serve(io, request, rest, &claims, labels).await,
+        ("POST", "/v1/exec") => exec::serve(io, &ctx, request, rest, &claims, labels).await,
         _ => http::write_error(&mut io, 405, "bad_request", "Method not allowed").await,
     }
 }

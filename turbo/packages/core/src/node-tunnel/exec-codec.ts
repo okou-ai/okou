@@ -12,6 +12,8 @@ export const EXEC_MESSAGE = {
   STDERR: 0x12,
   EXIT: 0x13,
   ERROR: 0x14,
+  STARTED: 0x15,
+  TRUNCATED: 0x16,
 } as const;
 
 export const EXEC_HEADER_BYTES = 5;

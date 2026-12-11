@@ -21,6 +21,23 @@ export interface NodeExecExit {
   readonly code: number | null;
   readonly signal: string | null;
   readonly timedOut: boolean;
+  /** Script output totals, including bytes past `maxTransferBytes`. */
+  readonly stdoutBytes?: number;
+  readonly stderrBytes?: number;
+}
+
+/** A script's process and the files on the node that hold its output. */
+export interface NodeExecStarted {
+  readonly pid: number;
+  readonly stdoutPath: string;
+  readonly stderrPath: string;
+}
+
+/** A script stream reached `maxTransferBytes`; the rest stays in `path`. */
+export interface NodeExecTruncated {
+  readonly stream: "stdout" | "stderr";
+  readonly bytesSent: number;
+  readonly path: string;
 }
 
 export interface NodeExecChannel {
@@ -40,6 +57,10 @@ export interface NodeExecRequest {
   readonly cwd?: string;
   readonly env?: Record<string, string>;
   readonly timeoutMs?: number;
+  /** Script output relayed per stream; the rest stays on the node. */
+  readonly maxTransferBytes?: number;
+  readonly onStarted?: (started: NodeExecStarted) => void;
+  readonly onTruncated?: (truncated: NodeExecTruncated) => void;
   readonly reason?: string;
   readonly threadId?: string;
   readonly threadTitle?: string;
@@ -59,6 +80,46 @@ function parseExit(payload: Uint8Array): NodeExecExit {
     code: typeof parsed.code === "number" ? parsed.code : null,
     signal: typeof parsed.signal === "string" ? parsed.signal : null,
     timedOut: parsed.timedOut === true,
+    ...(typeof parsed.stdoutBytes === "number"
+      ? { stdoutBytes: parsed.stdoutBytes }
+      : {}),
+    ...(typeof parsed.stderrBytes === "number"
+      ? { stderrBytes: parsed.stderrBytes }
+      : {}),
+  };
+}
+
+function parseStarted(payload: Uint8Array): NodeExecStarted {
+  const parsed = decodeJson(payload);
+  if (
+    !isRecord(parsed) ||
+    typeof parsed.pid !== "number" ||
+    typeof parsed.stdoutPath !== "string" ||
+    typeof parsed.stderrPath !== "string"
+  ) {
+    throw new NodeTunnelError("protocol_error", "Malformed exec start");
+  }
+  return {
+    pid: parsed.pid,
+    stdoutPath: parsed.stdoutPath,
+    stderrPath: parsed.stderrPath,
+  };
+}
+
+function parseTruncated(payload: Uint8Array): NodeExecTruncated {
+  const parsed = decodeJson(payload);
+  if (
+    !isRecord(parsed) ||
+    (parsed.stream !== "stdout" && parsed.stream !== "stderr") ||
+    typeof parsed.bytesSent !== "number" ||
+    typeof parsed.path !== "string"
+  ) {
+    throw new NodeTunnelError("protocol_error", "Malformed exec truncation");
+  }
+  return {
+    stream: parsed.stream,
+    bytesSent: parsed.bytesSent,
+    path: parsed.path,
   };
 }
 
@@ -124,7 +185,11 @@ class OutputPipe {
   }
 }
 
-/** Starts a command on the node; closing or cancelling before exit kills it. */
+/**
+ * Starts a command on the node. Cancelling resets the stream: that kills an
+ * `argv` command, while a `script` keeps running like a terminal job and
+ * stops only on `signal()`.
+ */
 export async function openNodeExec(
   session: NodeTunnelSession,
   request: NodeExecRequest,
@@ -147,6 +212,9 @@ export async function openNodeExec(
       ...(request.timeoutMs === undefined
         ? {}
         : { timeoutMs: request.timeoutMs }),
+      ...(request.maxTransferBytes === undefined
+        ? {}
+        : { maxTransferBytes: request.maxTransferBytes }),
     }),
   );
   const writer = stream.writable.getWriter();
@@ -224,6 +292,12 @@ export async function openNodeExec(
       for (;;) {
         for (const message of decoderState.push(pending)) {
           switch (message.type) {
+            case EXEC_MESSAGE.STARTED:
+              request.onStarted?.(parseStarted(message.payload));
+              break;
+            case EXEC_MESSAGE.TRUNCATED:
+              request.onTruncated?.(parseTruncated(message.payload));
+              break;
             case EXEC_MESSAGE.STDOUT:
               await stdout.push(message.payload);
               break;

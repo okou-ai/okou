@@ -27,6 +27,11 @@ pub async fn serve(listener: TcpListener, ctx: Arc<NodeContext>) {
     if let Ok(addr) = listener.local_addr() {
         ctx.set_port(addr.port());
     }
+    // Read the login shell environment before the first script needs it.
+    let warm = ctx.clone();
+    tokio::spawn(async move {
+        warm.shell_env().await;
+    });
     let shutdown = ctx.shutdown_token();
     loop {
         let accepted = tokio::select! {

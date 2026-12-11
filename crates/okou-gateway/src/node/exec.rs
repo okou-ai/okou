@@ -1,4 +1,6 @@
 //! `svc:exec`: `POST /v1/exec` + `Upgrade: okou-exec/1`, then exec framing.
+//! A `script` runs detached in the user's shell (`exec_job`); an `argv`
+//! (rsync) stays attached to its stream and ends when the stream closes.
 
 use std::collections::HashMap;
 use std::io;
@@ -17,12 +19,14 @@ use crate::activity_log::{
     now_iso8601, parse_rsync_activity_meta,
 };
 use crate::config::home_dir;
+use crate::node::context::NodeContext;
 use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
+use crate::node::exec_job;
 use crate::node::http::{self, BodyReader, Request};
 use crate::node::ticket::TicketClaims;
 
 pub const UPGRADE_PROTOCOL: &str = "okou-exec/1";
-const KILL_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const KILL_GRACE: Duration = Duration::from_secs(2);
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -38,27 +42,23 @@ pub struct ExecRequest {
     pub env: Option<HashMap<String, String>>,
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+    /// Script output relayed per stream; the rest stays in the output file.
+    #[serde(default)]
+    pub max_transfer_bytes: Option<u64>,
 }
 
 impl ExecRequest {
-    fn command(&self) -> Option<Command> {
-        let mut command = match (&self.argv, &self.script) {
-            (Some(argv), None) => {
-                let (program, args) = argv.split_first()?;
-                let mut command = Command::new(program);
-                command.args(args);
-                command
-            }
-            (None, Some(script)) => {
-                let mut command = Command::new("/bin/sh");
-                command.arg("-c").arg(script);
-                command
-            }
-            _ => return None,
-        };
+    fn argv_command(
+        argv: &[String],
+        cwd: &std::path::Path,
+        env: Option<&HashMap<String, String>>,
+    ) -> Option<Command> {
+        let (program, args) = argv.split_first()?;
+        let mut command = Command::new(program);
         command
-            .current_dir(self.cwd())
-            .envs(self.env.clone().unwrap_or_default())
+            .args(args)
+            .current_dir(cwd)
+            .envs(env.cloned().unwrap_or_default())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -68,20 +68,12 @@ impl ExecRequest {
     }
 
     /// The working directory: the requested one, else the home directory.
-    fn cwd(&self) -> std::path::PathBuf {
+    pub(crate) fn cwd(&self) -> std::path::PathBuf {
         self.cwd
             .clone()
             .map(std::path::PathBuf::from)
             .or_else(|| home_dir().ok())
             .unwrap_or_else(|| "/".into())
-    }
-
-    fn display(&self) -> String {
-        match (&self.argv, &self.script) {
-            (Some(argv), _) => argv.join(" "),
-            (_, Some(script)) => script.clone(),
-            _ => String::new(),
-        }
     }
 }
 
@@ -94,7 +86,7 @@ fn signal_process_group(child: &Child, signal: libc::c_int) {
     }
 }
 
-fn parse_signal(name: &str) -> Option<libc::c_int> {
+pub(crate) fn parse_signal(name: &str) -> Option<libc::c_int> {
     match name {
         "INT" => Some(libc::SIGINT),
         "TERM" => Some(libc::SIGTERM),
@@ -125,10 +117,41 @@ impl OutputPreview {
     }
 }
 
-#[derive(Default)]
+/// What the activity log keeps of an exec's streams: the start of its
+/// output, or for an rsync transfer the bytes it moved, like the legacy log.
 struct Output {
+    transfer: bool,
     stdout: OutputPreview,
     stderr: OutputPreview,
+    bytes_transferred: u64,
+}
+
+impl Output {
+    fn new(transfer: bool) -> Self {
+        Self {
+            transfer,
+            stdout: OutputPreview::default(),
+            stderr: OutputPreview::default(),
+            bytes_transferred: 0,
+        }
+    }
+
+    fn stdin(&mut self, len: usize) {
+        self.bytes_transferred += len as u64;
+    }
+
+    fn stdout(&mut self, chunk: &[u8]) {
+        self.bytes_transferred += chunk.len() as u64;
+        if !self.transfer {
+            self.stdout.push(chunk);
+        }
+    }
+
+    fn stderr(&mut self, chunk: &[u8]) {
+        if !self.transfer {
+            self.stderr.push(chunk);
+        }
+    }
 }
 
 /// Owns the final activity record of a running exec. `finish` writes it once
@@ -158,10 +181,14 @@ impl RunningExec {
     ) -> PipeActivityRecord {
         record.status = status;
         record.finished_at = Some(now_iso8601());
-        record.stdout = self.output.stdout.text();
-        record.stderr = self.output.stderr.text();
-        record.stdout_truncated = Some(self.output.stdout.truncated);
-        record.stderr_truncated = Some(self.output.stderr.truncated);
+        if self.output.transfer {
+            record.bytes_transferred = Some(self.output.bytes_transferred);
+        } else {
+            record.stdout = self.output.stdout.text();
+            record.stderr = self.output.stderr.text();
+            record.stdout_truncated = Some(self.output.stdout.truncated);
+            record.stderr_truncated = Some(self.output.stderr.truncated);
+        }
         record
     }
 }
@@ -194,6 +221,7 @@ async fn terminate(child: &mut Child) {
 
 pub(crate) async fn serve<S>(
     mut io: S,
+    ctx: &NodeContext,
     request: Request,
     rest: Vec<u8>,
     _claims: &TicketClaims,
@@ -217,14 +245,26 @@ where
     let Ok(exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
         return http::write_error(&mut io, 400, "bad_request", "Invalid exec request").await;
     };
-    let Some(mut command) = exec_request.command() else {
-        return http::write_error(
-            &mut io,
-            400,
-            "bad_request",
-            "Provide exactly one of argv or script",
-        )
-        .await;
+    let argv = match (exec_request.argv.clone(), exec_request.script.clone()) {
+        (None, Some(script)) => {
+            let shell = ctx.shell_env().await;
+            return exec_job::serve(io, exec_request, script, labels, shell).await;
+        }
+        (Some(argv), None) => argv,
+        _ => {
+            return http::write_error(
+                &mut io,
+                400,
+                "bad_request",
+                "Provide exactly one of argv or script",
+            )
+            .await;
+        }
+    };
+    let cwd = exec_request.cwd();
+    let Some(mut command) = ExecRequest::argv_command(&argv, &cwd, exec_request.env.as_ref())
+    else {
+        return http::write_error(&mut io, 400, "bad_request", "argv must not be empty").await;
     };
     http::write_head(
         &mut io,
@@ -237,21 +277,17 @@ where
     .await?;
     io.flush().await?;
 
-    let rsync_meta = exec_request
-        .argv
-        .as_ref()
-        .filter(|argv| {
-            argv.first().is_some_and(|p| p == "rsync") && argv.iter().any(|a| a == "--server")
-        })
-        .map(|argv| parse_rsync_activity_meta(argv.get(1..).unwrap_or_default()));
+    let rsync_meta = (argv.first().is_some_and(|p| p == "rsync")
+        && argv.iter().any(|a| a == "--server"))
+    .then(|| parse_rsync_activity_meta(argv.get(1..).unwrap_or_default()));
     let activity_id = uuid::Uuid::new_v4().to_string();
     let started_at = now_iso8601();
     let (activity_kind, destination) = match &rsync_meta {
         Some((kind, target)) => (*kind, target.clone()),
         None => ("exec", None),
     };
-    let display = exec_request.display();
-    let cwd = Some(exec_request.cwd().display().to_string());
+    let display = argv.join(" ");
+    let cwd = Some(cwd.display().to_string());
     let ActivityLabels {
         reason,
         thread_id,
@@ -304,7 +340,7 @@ where
     });
     let mut running = RunningExec {
         pgid: child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()),
-        output: Output::default(),
+        output: Output::new(rsync_meta.is_some()),
         record: Some(PipeActivityRecord {
             id: activity_id,
             kind: activity_kind,
@@ -349,9 +385,9 @@ where
     Ok(())
 }
 
-const STDIN_BUFFER_BYTES: usize = 1024 * 1024;
+pub(crate) const STDIN_BUFFER_BYTES: usize = 1024 * 1024;
 
-struct AbortOnDrop(tokio::task::JoinHandle<()>);
+pub(crate) struct AbortOnDrop(pub(crate) tokio::task::JoinHandle<()>);
 
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {
@@ -359,7 +395,7 @@ impl Drop for AbortOnDrop {
     }
 }
 
-async fn write_stdin(
+pub(crate) async fn write_stdin(
     mut stdin: tokio::process::ChildStdin,
     mut rx: mpsc::UnboundedReceiver<Option<Vec<u8>>>,
     pending: Arc<AtomicUsize>,
@@ -382,7 +418,7 @@ enum RunOutcome {
     Cancelled,
 }
 
-fn signal_name(status: &std::process::ExitStatus) -> Option<String> {
+pub(crate) fn signal_name(status: &std::process::ExitStatus) -> Option<String> {
     use std::os::unix::process::ExitStatusExt;
     status.signal().map(|signal| match signal {
         libc::SIGINT => "INT".to_string(),
@@ -455,6 +491,7 @@ where
                     match decoder.next_message() {
                         Ok(Some((exec_codec::STDIN, payload))) => {
                             if stdin_open {
+                                output.stdin(payload.len());
                                 pending.fetch_add(payload.len(), Ordering::AcqRel);
                                 let _ = stdin_tx.send(Some(payload));
                             }
@@ -481,7 +518,7 @@ where
                     Ok(0) | Err(_) => stdout_open = false,
                     Ok(n) => {
                         let chunk = out_buf.get(..n).unwrap_or_default();
-                        output.stdout.push(chunk);
+                        output.stdout(chunk);
                         let frame = exec_codec::encode(exec_codec::STDOUT, chunk);
                         if io.write_all(&frame).await.is_err() {
                             return RunOutcome::Cancelled;
@@ -494,7 +531,7 @@ where
                     Ok(0) | Err(_) => stderr_open = false,
                     Ok(n) => {
                         let chunk = err_buf.get(..n).unwrap_or_default();
-                        output.stderr.push(chunk);
+                        output.stderr(chunk);
                         let frame = exec_codec::encode(exec_codec::STDERR, chunk);
                         if io.write_all(&frame).await.is_err() {
                             return RunOutcome::Cancelled;
@@ -535,5 +572,7 @@ where
         code: status.code(),
         signal: signal_name(&status),
         timed_out,
+        stdout_bytes: None,
+        stderr_bytes: None,
     })
 }

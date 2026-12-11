@@ -162,6 +162,20 @@ function httpResponse(
   );
 }
 
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(
+    parts.reduce((total, part) => {
+      return total + part.byteLength;
+    }, 0),
+  );
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
 describe("node tunnel session", () => {
   it("completes the handshake and exposes the welcome", async () => {
     const link = fakeNode();
@@ -502,6 +516,68 @@ describe("node tunnel session", () => {
     });
     const stderr = await new Response(channel.stderr).text();
     expect(stderr).toBe("warn");
+  });
+
+  it("reports a script's start, truncation, and output totals", async () => {
+    const bodies: unknown[] = [];
+    const link = fakeNode((node, frame) => {
+      if (frame.type === FRAME.OPEN) node.reply(FRAME.OPEN_OK, frame.streamId);
+      if (frame.type !== FRAME.DATA) return;
+      const text = decoder.decode(frame.payload);
+      if (text.startsWith("{")) bodies.push(JSON.parse(text));
+      if (!text.startsWith("POST")) return;
+      const messages = [
+        encoder.encode("HTTP/1.1 101 Switching Protocols\r\n\r\n"),
+        encodeExecMessage(
+          EXEC_MESSAGE.STARTED,
+          encodeJson({ pid: 4242, stdoutPath: "/t/out", stderrPath: "/t/err" }),
+        ),
+        encodeExecMessage(EXEC_MESSAGE.STDOUT, encoder.encode("abc")),
+        encodeExecMessage(
+          EXEC_MESSAGE.TRUNCATED,
+          encodeJson({ stream: "stdout", bytesSent: 3, path: "/t/out" }),
+        ),
+        encodeExecMessage(
+          EXEC_MESSAGE.EXIT,
+          encodeJson({
+            code: 0,
+            signal: null,
+            timedOut: false,
+            stdoutBytes: 10,
+            stderrBytes: 0,
+          }),
+        ),
+      ];
+      node.reply(FRAME.DATA, frame.streamId, concatBytes(messages));
+    });
+    const session = await start(link);
+    const events: unknown[] = [];
+    const channel = await openNodeExec(session, {
+      ticket: "ticket",
+      script: "yes | head -c 10",
+      maxTransferBytes: 3,
+      onStarted: (started) => {
+        events.push(started);
+      },
+      onTruncated: (truncated) => {
+        events.push(truncated);
+      },
+    });
+    await expect(channel.exit).resolves.toStrictEqual({
+      code: 0,
+      signal: null,
+      timedOut: false,
+      stdoutBytes: 10,
+      stderrBytes: 0,
+    });
+    expect(await new Response(channel.stdout).text()).toBe("abc");
+    expect(events).toStrictEqual([
+      { pid: 4242, stdoutPath: "/t/out", stderrPath: "/t/err" },
+      { stream: "stdout", bytesSent: 3, path: "/t/out" },
+    ]);
+    expect(bodies).toStrictEqual([
+      { script: "yes | head -c 10", maxTransferBytes: 3 },
+    ]);
   });
 
   it("surfaces a non-101 exec response as a coded error", async () => {

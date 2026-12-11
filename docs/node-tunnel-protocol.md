@@ -300,33 +300,59 @@ uses rsync over `svc:exec`.
 
 `POST /v1/exec` with `Upgrade: okou-exec/1`, `Connection: Upgrade`,
 `Content-Type: application/json`, a `Content-Length` body
-`{"argv":[...]}` or `{"script":"..."}` plus optional `cwd`, `env` (object), and
-`timeoutMs`. The node answers `101 Switching Protocols` and then both sides
-exchange exec messages on the same byte stream:
+`{"argv":[...]}` or `{"script":"..."}` plus optional `cwd` (default: the home
+directory), `env` (object), `timeoutMs`, and for a script `maxTransferBytes`.
+The node answers `101 Switching Protocols` and then both sides exchange exec
+messages on the same byte stream:
 
 ```text
 type (u8) | length (u32, big-endian) | payload (length ≤ 65536)
 ```
 
-| Type | Direction     | Payload                                                                  |
-| ---- | ------------- | ------------------------------------------------------------------------ |
-| 0x01 | client → node | STDIN bytes                                                              |
-| 0x02 | client → node | STDIN_EOF (empty)                                                        |
-| 0x03 | client → node | SIGNAL, UTF-8 name: `INT`, `TERM`, `KILL`                                |
-| 0x11 | node → client | STDOUT bytes                                                             |
-| 0x12 | node → client | STDERR bytes                                                             |
-| 0x13 | node → client | EXIT, JSON `{"code":number\|null,"signal":string\|null,"timedOut":bool}` |
-| 0x14 | node → client | ERROR, JSON `{"code":string,"message":string}` (spawn failure)           |
+| Type | Direction     | Payload                                                                                   |
+| ---- | ------------- | ----------------------------------------------------------------------------------------- |
+| 0x01 | client → node | STDIN bytes                                                                               |
+| 0x02 | client → node | STDIN_EOF (empty)                                                                         |
+| 0x03 | client → node | SIGNAL, UTF-8 name: `INT`, `TERM`, `KILL`; sent to the whole process group                |
+| 0x11 | node → client | STDOUT bytes                                                                              |
+| 0x12 | node → client | STDERR bytes                                                                              |
+| 0x13 | node → client | EXIT, JSON `{"code":number\|null,"signal":string\|null,"timedOut":bool}`                  |
+| 0x14 | node → client | ERROR, JSON `{"code":string,"message":string}` (spawn failure)                            |
+| 0x15 | node → client | STARTED (script), JSON `{"pid":number,"stdoutPath":string,"stderrPath":string}`           |
+| 0x16 | node → client | TRUNCATED (script), JSON `{"stream":"stdout"\|"stderr","bytesSent":number,"path":string}` |
 
-- `script` runs as `/bin/sh -c <script>`. There is no PTY.
-- The node reads child stdout/stderr only while the stream has send credit, and
-  stops reading the stream while the child stdin pipe is full, so backpressure
-  reaches the child pipes.
-- EXIT (or ERROR) is the last message; the node then ends the stream.
-- Closing or resetting the stream before EXIT cancels the command: the node
-  sends SIGTERM to the process group, then SIGKILL after 2 s.
-- rsync runs as `rsync --server ...` through `svc:exec`; the CLI points
-  `rsync -e` at a bridge that opens `svc:exec`.
+EXIT (or ERROR) is the last message; the node then ends the stream. There is
+no PTY.
+
+A `script` runs like one command typed into a new terminal window, which is
+what `okou remote exec` expects:
+
+- It runs as `$SHELL -c <script>` (default `/bin/zsh` on macOS, `/bin/sh`
+  elsewhere) with the environment the login shell sets up. The node reads that
+  environment once per process by running `$SHELL -l -i -c` without a
+  terminal; if that fails, scripts use the node's own environment. `env`
+  entries override it.
+- It runs in its own session, with stdout and stderr written to private files
+  under `$TMPDIR/okou-remote-host-<uid>/<id>/`. STARTED reports the process
+  and these files. The node relays each file up to `maxTransferBytes`; past
+  that it sends TRUNCATED once and the rest stays in the file. EXIT adds
+  `stdoutBytes` and `stderrBytes`, the totals the script wrote.
+- Closing or resetting the stream only stops the relay. The command keeps
+  running, as with the legacy remote exec, and the node still records its
+  exit. Send SIGNAL to stop it.
+- Files are removed after the exit unless output was cut by
+  `maxTransferBytes` or exceeds the activity log preview; those stay for an
+  hour.
+
+An `argv` command (rsync) is attached to its stream:
+
+- Its stdout and stderr are pipes the node reads only while the stream has
+  send credit, and it stops reading the stream while the child stdin pipe is
+  full, so backpressure reaches the child pipes.
+- Closing or resetting the stream before EXIT cancels it: the node sends
+  SIGTERM to the process group, then SIGKILL after 2 s.
+- rsync runs as `rsync --server ...`; the CLI points `rsync -e` at a bridge
+  that opens `svc:exec`.
 
 ### Activity Log
 
@@ -335,10 +361,14 @@ reads, in the same format as the legacy pipe host. Labels come from the request
 headers above (services) or the OPEN payload (`tcp`); the CLI sends the reason
 and the run's chat thread, which the API returns with the ticket.
 
-- `exec` (and rsync `upload`/`download`): `running` with `pid`, `cwd` and the
-  labels, then `succeeded`/`failed` with the exit status and the first 64 KiB
-  of stdout and stderr (`stdoutTruncated`/`stderrTruncated` mark longer
-  output), or `cancelled` when the client ended the stream first.
+- `exec`: `running` with `pid`, `cwd`, the labels, and for a script the output
+  files (Desktop shows live output from them), then `succeeded`/`failed` with
+  the exit status and the first 64 KiB of stdout and stderr.
+  `stdoutTruncated`/`stderrTruncated` mark longer output, whose files a script
+  record keeps. An `argv` command whose client ends the stream first is
+  `cancelled`.
+- rsync `upload`/`download`: `running`, then `succeeded`/`failed`/`cancelled`
+  with `bytesTransferred` instead of output.
 - `upload` through `PUT /v1/fs/write`: one `succeeded` record.
 - `pipe`: one record per forwarded port and session, `running` at the first
   `tcp` stream to the port and `succeeded` when the session ends.
