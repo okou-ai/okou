@@ -80,6 +80,7 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testHidingUsageCancelsOldReadBeforeSameRunIsShownAgain() async throws {
     let gate = UsageResponseGate(owner: self)
+    let cancelled = expectation(description: "The original usage HTTP request was cancelled")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       try requireRunUsageRequest(request, threadID: "thread", runIDs: [Self.runID])
@@ -87,7 +88,7 @@ final class ConversationRunUsageTests: XCTestCase {
         $0 += 1
         return $0
       }
-      if count == 1 { await gate.wait() }
+      if count == 1 { await gate.wait(observingCancellation: cancelled) }
       return Self.response(count == 1 ? 999 : 3)
     }
     let store = ConversationRunUsageStore(
@@ -97,10 +98,15 @@ final class ConversationRunUsageTests: XCTestCase {
     defer { store.close() }
     store.update(runIDs: [Self.runID])
     try await gate.started()
+    let resource = try XCTUnwrap(store.store.get(store.resources)[Self.runID])
+    let originalRead = try store.store.get(resource.value)
     store.update(runIDs: [])
     store.update(runIDs: [Self.runID])
     try await waitForBusinessResult { usage.states[Self.runID] == .available(Self.usage(3)) }
+    await fulfillment(of: [cancelled], timeout: 3)
     gate.release()
+    let result = await originalRead.result
+    XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
     XCTAssertEqual(usage.states[Self.runID], .available(Self.usage(3)))
     XCTAssertEqual(reads.withLock { $0 }, 2)
   }
@@ -216,9 +222,10 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testClosingScopeRejectsLateResponseAndOtherScopeKeepsItsOwnTotal() async throws {
     let gate = UsageResponseGate(owner: self)
+    let cancelled = expectation(description: "The original usage HTTP request was cancelled")
     let old = ChatHTTPFixture { request in
       try requireRunUsageRequest(request, threadID: "old-thread", runIDs: [Self.runID])
-      await gate.wait()
+      await gate.wait(observingCancellation: cancelled)
       return Self.response(999)
     }
     let store = ConversationRunUsageStore(
@@ -228,6 +235,8 @@ final class ConversationRunUsageTests: XCTestCase {
     defer { store.close() }
     store.update(runIDs: [Self.runID])
     try await gate.started()
+    let resource = try XCTUnwrap(store.store.get(store.resources)[Self.runID])
+    let originalRead = try store.store.get(resource.value)
     store.close()
     let other = ChatHTTPFixture { request in
       try requireRunUsageRequest(request, threadID: "new-thread", runIDs: [Self.runID])
@@ -239,7 +248,10 @@ final class ConversationRunUsageTests: XCTestCase {
     let nextUsage = RunUsageProbe(next, owner: self)
     defer { next.close() }
     next.update(runIDs: [Self.runID])
+    await fulfillment(of: [cancelled], timeout: 3)
     gate.release()
+    let result = await originalRead.result
+    XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
     try await waitForBusinessResult { nextUsage.states[Self.runID] == .available(Self.usage(3)) }
     XCTAssertTrue(usage.states.isEmpty)
   }
@@ -374,6 +386,14 @@ private final class UsageResponseGate: Sendable {
     responses = pair.stream
     continuation = pair.continuation
     owner.addTeardownBlock { pair.continuation.finish() }
+  }
+
+  func wait(observingCancellation cancelled: XCTestExpectation) async {
+    await withTaskCancellationHandler {
+      await wait()
+    } onCancel: {
+      cancelled.fulfill()
+    }
   }
 
   func wait() async {
