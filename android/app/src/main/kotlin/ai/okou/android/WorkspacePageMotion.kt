@@ -125,8 +125,14 @@ internal fun rememberWorkspacePredictiveBack(
     spec: WorkspacePredictiveBackSpec?,
     durationMillis: Int = OkouMotion.Medium1,
 ): WorkspacePredictiveBackState {
-    val navigation = rememberNavigationEventState(NavigationEventInfo.None)
+    // A modal child can be replaced by a directory refresh during a gesture.
+    val guardedPage = currentKey.takeIf { spec?.confirmNavigation != null }
+    val navigation = key(guardedPage) { rememberNavigationEventState(NavigationEventInfo.None) }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val previousTransition =
+        remember(navigation, dispatcher) {
+            if (guardedPage == null) null else dispatcher?.transitionState?.value
+        }
     val seek = spec != null && enabled && !rememberReducedMotion() && !WindowInsets.isImeVisible
     val dragging by
         remember(navigation, seek) {
@@ -139,7 +145,15 @@ internal fun rememberWorkspacePredictiveBack(
         if (spec == null) return null
         // The Compose handler publishes Idle before calling us. The dispatcher still holds
         // the last event during its callback, even if it arrived between rendered frames.
-        val event = if (seek) dispatcher?.transitionState?.value?.workspaceBackEvent() else null
+        // The dispatcher can still hold progress from a handler retired by a page change.
+        val event =
+            if (seek) {
+                dispatcher
+                    ?.transitionState
+                    ?.value
+                    ?.takeUnless { it === previousTransition }
+                    ?.workspaceBackEvent()
+            } else null
         return WorkspacePredictiveBackCommit(
             currentKey,
             spec.previousKey,

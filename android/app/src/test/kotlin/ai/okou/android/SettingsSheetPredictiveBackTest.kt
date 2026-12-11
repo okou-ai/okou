@@ -224,6 +224,41 @@ class SettingsSheetPredictiveBackTest {
     }
 
     @Test
+    fun backGestureDoesNotPopThePageThatReplacedItsSource() {
+        var discardAllowed = true
+        render(confirmDismiss = { discardAllowed })
+        openNextPage()
+        openNextPage()
+        val back = startBack()
+        progress(back, 0.7f)
+
+        // A directory refresh can retire the connector accounts page during a drag.
+        compose.runOnIdle { depth = 1 }
+        compose.onNodeWithTag("body-1").assertIsDisplayed()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.onNodeWithTag("body-1").assertIsDisplayed()
+        assertEquals(0, backs)
+
+        discardAllowed = false
+        val center = bodyProbe(1, 0.5f)
+        compose.mainClock.autoAdvance = false
+        try {
+            pressBack()
+            drawFrame()
+            assertEquals(Color.Blue, pixel(center))
+            assertEquals(0, backs)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        discardAllowed = true
+        pressBack()
+        compose.onNodeWithTag("body-0").assertIsDisplayed()
+        assertEquals(1, backs)
+        assertEquals(0, dismisses)
+    }
+
+    @Test
     fun zeroAnimationScalePopsWithoutMovingTheSheetBody() {
         scale.floatValue = 0f
         render()

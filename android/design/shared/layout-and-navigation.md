@@ -117,8 +117,9 @@ previews its parent within the same panel. This applies to the phone bottom
 sheet, centered dialog and short-window full-screen dialog. The keyboard has
 first claim on Back. Cancel a drag to keep the current level, scroll,
 selection and focus. Complete the drag to return one level and restore the
-originating control. At the root, Back uses the native modal dismissal path
-and any discard confirmation. A write lock keeps the panel open.
+originating control. If the active level changes during the drag, discard
+the gesture. At the root, Back uses the native modal dismissal path and any
+discard confirmation. A write lock keeps the panel open.
 See [adaptive panel motion](components.md#adaptive-panel-transitions).
 
 ### Primary page transitions
