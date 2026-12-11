@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.resolvePalette
 import android.os.Looper
 import android.provider.Settings
@@ -73,6 +74,10 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -880,8 +885,14 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val draft =
                 repaired.copy(accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT)
             val authorization = ConnectorModel(connectors.service, { true }) { throw it }
-            val fixture =
-                Fixture(batchEnabled = false, draft = draft, authorization = authorization)
+            lateinit var fixture: Fixture
+            // Deliver navigation in the same turn as the verification result, ahead of its owner.
+            val navigation =
+                CoroutineScope(Dispatchers.Unconfined).launch {
+                    authorization.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                    fixture.model.hideReconnect(firstMailId)
+                }
+            fixture = Fixture(batchEnabled = false, draft = draft, authorization = authorization)
             val holdAccountRead = CountDownLatch(1)
             try {
                 content(fixture)
@@ -938,12 +949,16 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                     finalRead.countDown()
                 }
                 compose.waitUntil(5_000) {
-                    compose.runOnIdle { fixture.model.reconnect.value == null }
+                    compose.runOnIdle {
+                        fixture.model.reconnect.value == null &&
+                            fixture.model.state.value[firstMailId]?.draft == repaired
+                    }
                 }
                 compose.runOnIdle { fixture.showReview = true }
                 compose.waitUntilAtLeastOneExists(hasText("Send") and hasClickAction(), 5_000)
                 compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
             } finally {
+                navigation.cancel()
                 holdAccountRead.countDown()
                 compose.runOnIdle { fixture.close() }
             }

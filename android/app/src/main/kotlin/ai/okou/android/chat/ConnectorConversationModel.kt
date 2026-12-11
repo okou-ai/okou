@@ -219,7 +219,7 @@ internal constructor(
                         verified.target.slug == requested.slug &&
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
-                    closeAuthorization()
+                    clearAuthorizationPanel()
                     onConnectorChanged(requested.slug, connectionId)
                     val confirmed = entry.copy(connectedAccountId = connectionId)
                     if (requested.connectionId == null && entry.request.prompt != null) {
@@ -461,6 +461,10 @@ internal constructor(
 
     internal fun closeAuthorization() {
         if (authorization.uiState.value.action?.canDismissConversationPanel == false) return
+        clearAuthorizationPanel()
+    }
+
+    private fun clearAuthorizationPanel() {
         mutable.update { it.copy(authorizing = null) }
         authorization.dismissAction()
         authorization.setOpen(false)
@@ -744,4 +748,5 @@ internal constructor(
 }
 
 internal val ConnectorAction.canDismissConversationPanel: Boolean
-    get() = !busy && !reconciling
+    // The request owner still needs to consume the verified result after the readback completes.
+    get() = !busy && !reconciling && result != ConnectorResult.Authorized

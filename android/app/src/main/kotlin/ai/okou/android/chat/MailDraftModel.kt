@@ -147,7 +147,8 @@ internal constructor(
                             action.target.slug == pending.slug &&
                             (pending.connectionId == null ||
                                 action.target.connectionId == pending.connectionId)
-                    if (verified && closeReconnect(pending.draftId)) {
+                    if (verified) {
+                        clearReconnect(authorization)
                         refresh(pending.draftId)
                     } else if (!pending.presented) {
                         closeReconnect(pending.draftId)
@@ -204,10 +205,14 @@ internal constructor(
         if (reconnecting.value?.draftId != draftId) return true
         val connector = checkNotNull(authorization)
         if (connector.uiState.value.action?.canDismissConversationPanel == false) return false
+        clearReconnect(connector)
+        return true
+    }
+
+    private fun clearReconnect(connector: ConnectorModel) {
         reconnecting.value = null
         connector.dismissAction()
         connector.setOpen(false)
-        return true
     }
 
     internal fun hideReconnect(draftId: String? = null) {
