@@ -25,6 +25,8 @@ use runner_types::types::ExecutionContext;
 
 const STORAGE_MANIFEST_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RECORDED_STORAGE_BATCHES: usize = 16;
+const ORDERED_PAIR_PIPELINE_MIN_BYTES: usize = 4 * 1024 * 1024;
+const ORDERED_PAIR_PIPELINE_MIN_DECODED_BYTES: usize = 2 * 1024 * 1024;
 
 mod agent_instructions;
 pub(super) use agent_instructions::{
@@ -694,14 +696,21 @@ async fn apply_partitioned_with_archives<'a>(
     let sources_ready = ordinary_sources_ready(&ordinary);
 
     if policy.allow_inline {
-        // 1. Try single-RPC ordered pair when ordinary + decoded fits 15 MiB.
+        // 1. Try a single-RPC ordered pair for ready archives and decoded files.
         if policy.allow_direct_inline
             && sources_ready
             && let [decoded_batch] = decoded.as_slice()
         {
+            // Large decoded tails can arrive while the Guest applies the intact
+            // archive phase. Cleanup still needs the combined path preflight.
+            let can_split_ordered_pair = !policy.has_cleanup
+                && cancel.is_none()
+                && decoded_batch.payload_len() >= ORDERED_PAIR_PIPELINE_MIN_DECODED_BYTES;
             let encode_started = Instant::now();
             if let Some(vectored) =
                 pending_archives.inline_ordered_input(&ordinary_json, decoded_batch)
+                && (!can_split_ordered_pair
+                    || vectored.payload_len() < ORDERED_PAIR_PIPELINE_MIN_BYTES)
             {
                 let encoding_duration = encode_started.elapsed();
                 let batch_started = Instant::now();

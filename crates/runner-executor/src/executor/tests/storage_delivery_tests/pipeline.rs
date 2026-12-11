@@ -419,6 +419,109 @@ async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_dec
 }
 
 #[tokio::test]
+async fn large_ordered_pair_pipelines_the_decoded_tail_after_ready_archives() {
+    const MIB: usize = 1024 * 1024;
+    for (archive_bytes, decoded_files, cleanup, exit_code, pipeline) in [
+        (3 * MIB, 16, false, 0, true),
+        (3 * MIB, 16, false, 1, true),
+        (MIB, 16, false, 0, false),
+        (4 * MIB, 1, false, 0, false),
+        (3 * MIB, 16, true, 0, false),
+    ] {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+        let mut tar = tar::Builder::new(encoder);
+        let content = vec![0x5a; 128 * 1024];
+        for index in 0..decoded_files {
+            let mut header = tar::Header::new_ustar();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            header.set_mtime(1234);
+            header.set_cksum();
+            tar.append_data(&mut header, format!("file-{index}"), content.as_slice())
+                .unwrap();
+        }
+        let archive = tar.into_inner().unwrap().finish().unwrap();
+        let mut fixture = DeliveryFixture::with_archive(2, 1, 604, archive).await;
+        fixture.manifest.storages[0].mount_path = "/home/user/decoded-pair".into();
+        let archive_entry = &mut fixture.manifest.storages[1];
+        archive_entry.mount_path = "/home/user/archive-pair".into();
+        let archive_dir = fixture.config.home.storage_cache_dir(
+            &archive_entry.vas_storage_name,
+            &archive_entry.vas_version_id,
+        );
+        std::fs::write(
+            archive_dir.join("archive.tar.gz"),
+            vec![0x33; archive_bytes],
+        )
+        .unwrap();
+
+        let previous = cleanup.then(StorageFingerprints::default);
+        let mut plan = build_storage_plan(&fixture.manifest, previous.as_ref()).unwrap();
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(exit_code, vec![], vec![])));
+        let sandbox =
+            PipelineRecordingSandbox::new(MockSandbox::with_overrides("large-ordered", overrides));
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), 1);
+        assert_eq!(pending.source_count(), 1);
+        let mut manifest = plan.into_guest_manifest();
+        // Force partitioning while both individual manifests still fit.
+        for (entry, bytes) in manifest.storages.iter_mut().zip([60_000, 6_000]) {
+            entry.vas_version_id = Some("v".repeat(bytes));
+        }
+        let result = download_storages_sequential(
+            &sandbox,
+            &context,
+            manifest,
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await;
+        assert_eq!(result.is_ok(), exit_code == 0);
+        let calls = sandbox.inner.storage_manifest_calls();
+        let (_, first) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        if pipeline {
+            assert!(sandbox.single_calls().is_empty());
+            assert_eq!(sandbox.pipeline_calls(), vec![2]);
+            assert!(inline_archives::is_archive_payload(first));
+            if exit_code == 0 {
+                assert_eq!(calls.len(), 2);
+                let (_, second) = storage_files::split_input(&calls[1].manifest_json).unwrap();
+                let decoded = storage_files::decode(second).unwrap();
+                assert_eq!(decoded[0].mount_path, "/home/user/decoded-pair");
+                assert_eq!(decoded[0].files.len(), decoded_files);
+            } else {
+                assert_eq!(calls.len(), 1);
+            }
+        } else {
+            assert_eq!(sandbox.single_calls(), vec![1]);
+            assert!(sandbox.pipeline_calls().is_empty());
+            assert_eq!(calls.len(), 1);
+            assert!(
+                inline_archives::split_ordered_payload(first)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn multi_batch_warm_archives_pipelines_full_blank_and_tail_after_cleanup_head() {
     for has_cleanup in [false, true] {
         // 3 warm archives x 8 MiB = 24 MiB (<= 30 MiB retention cap; 8 + 8 > 15 MiB so
