@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.39...runner-lifecycle-v0.20.0) (2026-12-11)
+
+
+### Features
+
+* **runner:** execute ephemeral sandbox tasks ([#55561](https://github.com/okou-ai/okou/issues/55561)) ([adee8a8](https://github.com/okou-ai/okou/commit/adee8a80a4ddfaafe13ad3d7f04869f3c7f9c633))
+
 ## [0.19.39](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.38...runner-lifecycle-v0.19.39) (2026-12-10)
 
 ## [0.19.38](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.37...runner-lifecycle-v0.19.38) (2026-12-10)

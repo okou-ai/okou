@@ -11,6 +11,31 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.20.2](https://github.com/okou-ai/okou/compare/api-v3.20.1...api-v3.20.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* align audit history scope and use page sidebar ([#55605](https://github.com/okou-ai/okou/issues/55605)) ([22c8321](https://github.com/okou-ai/okou/commit/22c83210750bdd86e85d862994d4f04ccc3e78bf))
+* **api:** back off repeated antigravity quota reads ([#55587](https://github.com/okou-ai/okou/issues/55587)) ([ce1697d](https://github.com/okou-ai/okou/commit/ce1697dfc4d2ca35e0408d57ed4c99e742ea7b49))
+* enable google ai subscription linking for staff ([#55596](https://github.com/okou-ai/okou/issues/55596)) ([3817ca9](https://github.com/okou-ai/okou/commit/3817ca90cf38b492781dc56dc6e7b2148875c07d))
+
+
+### Refactoring
+
+* **api:** retire legacy feishu connection ownership ([#55609](https://github.com/okou-ai/okou/issues/55609)) ([04f420e](https://github.com/okou-ai/okou/commit/04f420e20c46bf784cb85ce6796e2bfb12c03741))
+* **api:** retire prefill and check-in capabilities with the web upgrade floor ([#55603](https://github.com/okou-ai/okou/issues/55603)) ([26e0b20](https://github.com/okou-ai/okou/commit/26e0b201956b2098ad7944f9f65bcb85292e2b2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.18.0
+    * @okouai/core bumped to 8.938.5
+    * @okouai/db bumped to 3.9.4
+    * @okouai/pi-agent-runtime bumped to 1.54.23
+
 ## [3.20.1](https://github.com/okou-ai/okou/compare/api-v3.20.0...api-v3.20.1) (2026-12-11)
 
 
