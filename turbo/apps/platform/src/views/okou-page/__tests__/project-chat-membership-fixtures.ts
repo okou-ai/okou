@@ -62,6 +62,7 @@ export async function membershipPage(
           title: name + " confirmed",
         }),
       );
+      context.mocks.ably.trigger("threadListChanged");
       return respond(200, { threadId: params.id, projectId: body.projectId });
     },
   );

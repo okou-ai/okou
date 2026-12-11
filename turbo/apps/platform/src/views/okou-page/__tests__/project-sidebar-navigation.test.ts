@@ -297,6 +297,7 @@ async function workspace(mode: "create" | "drafts" | "mobile" | "mention") {
       name: "Campaign confirmed",
       createdAt: launch.createdAt,
     };
+    context.mocks.ably.trigger("threadListChanged");
     return respond(201, { ...launch, id: body.id, name: createdEvent.name! });
   });
   context.mocks.api(projectsContract.events, ({ query, respond }) => {
@@ -641,7 +642,7 @@ test("projects-003 An expanded Project and its planning chat remain visible whil
   checkLocation(ws.member.title!, ws.launch.id);
 });
 
-test("projects-026 Deleting a Project closes the dialog before membership sync returns and leaves the former member in the ordinary chat list", async () => {
+test("projects-026 Deleting a Project closes the dialog optimistically and leaves the former member in the ordinary chat list", async () => {
   const ws = await membershipPage(context),
     sync = context.mocks.deferred<void>(),
     release = context.mocks.deferred<void>();
@@ -655,6 +656,7 @@ test("projects-026 Deleting a Project closes the dialog before membership sync r
       projectId: params.id,
       createdAt: "2026-08-21T11:00:00Z",
     };
+    context.mocks.ably.trigger("threadListChanged");
     return respond(204);
   });
   context.mocks.api(projectsContract.events, ({ query, respond }) => {
@@ -688,12 +690,15 @@ test("projects-026 Deleting a Project closes the dialog before membership sync r
   click(await screen.findByText("Delete", { exact: true }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Project?" });
   click(await findFastControl("button", "Delete project only", dialog));
-  await sync.promise;
   await waitFor(() => {
-    return expect(dialog).not.toBeInTheDocument();
+    expect(dialog).not.toBeInTheDocument();
+    expect(
+      queryFastControl("button", "Show or hide chats in Launch"),
+    ).toBeNull();
   });
-  expect(queryFastControl("button", "Show or hide chats in Launch")).toBeNull();
+  checkLocation(ws.member.title!, null);
   expect(location.pathname).toBe(ws.path);
+  await sync.promise;
   release.resolve();
   await findFastControl("link", "Planning outside Launch");
   checkLocation("Planning outside Launch", null);

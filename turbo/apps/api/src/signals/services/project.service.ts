@@ -274,7 +274,7 @@ function projectMutationStatement(
   const change = projectChangeSql(owner, input, ranks, tail, gates);
   const detach =
     input.kind === "deleted"
-      ? sql`UPDATE chat_threads t SET project_id=NULL,updated_at=timezone('UTC',now()) WHERE t.project_id=${input.id}::uuid AND EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND ${scopeSql(owner)}) AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`
+      ? sql`UPDATE chat_threads t SET project_id=NULL,updated_at=timezone('UTC',now()) WHERE t.project_id=${input.id}::uuid AND t.user_id=${owner.userId} AND EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND ${scopeSql(owner)}) AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`
       : sql`UPDATE chat_threads t SET project_id=${input.id}::uuid,updated_at=timezone('UTC',now()) WHERE t.id=${input.fromThreadId ?? null}::uuid AND t.user_id=${owner.userId} AND ${gates.threadGate} AND ${gates.connectionGate} AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`;
   const threadEventId =
     input.kind === "created"
