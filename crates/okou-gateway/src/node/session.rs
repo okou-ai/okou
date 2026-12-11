@@ -32,6 +32,15 @@ const OUTBOUND_CAPACITY: usize = 32;
 const SERVICE_PIPE_BYTES: usize = 64 * 1024;
 const SERVICE_CANCEL_GRACE: Duration = Duration::from_secs(5);
 
+/// The link a session runs on. Loopback-only tickets are refused on relays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkKind {
+    Loopback,
+    Relay,
+}
+
+const LOOPBACK_ONLY_MESSAGE: &str = "Ticket is valid only on a loopback connection";
+
 /// Encoded frames flowing between a session and its link.
 pub struct LinkIo {
     pub tx: mpsc::Sender<Vec<u8>>,
@@ -228,7 +237,12 @@ async fn fail_handshake(link: &LinkIo, code: &str, message: &str) -> String {
 
 /// Runs one tunnel session until the link closes, access is revoked, the node
 /// shuts down, or a GOAWAY drain completes. Returns the close reason.
-pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationToken) -> String {
+pub async fn run(
+    mut link: LinkIo,
+    ctx: Arc<NodeContext>,
+    cancel: CancellationToken,
+    kind: LinkKind,
+) -> String {
     let first = tokio::select! {
         () = cancel.cancelled() => return ctx.cancel_reason().to_string(),
         res = tokio::time::timeout(HANDSHAKE_TIMEOUT, link.rx.recv()) => res,
@@ -258,6 +272,9 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
         Ok(claims) => claims,
         Err(err) => return fail_handshake(&link, err.code(), &err.to_string()).await,
     };
+    if claims.loopback_only && kind == LinkKind::Relay {
+        return fail_handshake(&link, "ticket_invalid", LOOPBACK_ONLY_MESSAGE).await;
+    }
     let Some(node_id) = ctx.node_id() else {
         return fail_handshake(&link, "ticket_invalid", "Node is not registered").await;
     };
@@ -454,14 +471,18 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
                     frame::CONTROL => {
                         let reply = match serde_json::from_slice::<Control>(&frame.payload) {
                             Ok(Control::Reauth { ticket }) => match ctx.verify_ticket(&ticket).await {
-                                Ok(next) if next.sub == claims.sub => {
-                                    claims = next;
-                                    Control::ReauthOk { ticket_exp: claims.exp }
-                                }
-                                Ok(_) => Control::Error {
+                                Ok(next) if next.sub != claims.sub => Control::Error {
                                     code: "ticket_invalid".to_string(),
                                     message: "Ticket subject changed".to_string(),
                                 },
+                                Ok(next) if next.loopback_only && kind == LinkKind::Relay => Control::Error {
+                                    code: "ticket_invalid".to_string(),
+                                    message: LOOPBACK_ONLY_MESSAGE.to_string(),
+                                },
+                                Ok(next) => {
+                                    claims = next;
+                                    Control::ReauthOk { ticket_exp: claims.exp }
+                                }
                                 Err(err) => Control::Error {
                                     code: err.code().to_string(),
                                     message: err.to_string(),

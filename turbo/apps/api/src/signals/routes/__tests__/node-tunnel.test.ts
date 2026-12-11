@@ -44,7 +44,7 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it("issues Ed25519 node tickets and tunnel pipes only for approved hosts that run the node tunnel", async () => {
+  it("issues Ed25519 node tickets, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     await updateFeatureSwitchesForUser(context, owner, {
@@ -59,6 +59,11 @@ describe("node tunnel routes", () => {
     });
     const legacyHost = await desktops.startComputerUseHost(owner, {
       hostName: "Legacy Mac",
+      localPort: 43_128,
+    });
+    const remoteHost = await desktops.startComputerUseHost(owner, {
+      hostName: "Headless Linux",
+      supportedCapabilities: ["node.tunnel.v1"],
     });
 
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
@@ -70,12 +75,51 @@ describe("node tunnel routes", () => {
       services: ["svc:meta", "svc:fs"],
     };
 
-    // Without Remote Device approval, tickets and pipes fail closed.
-    const unapproved = await accept(
+    // Without Remote Device approval, the browser may still reach its own
+    // host on the same machine: the ticket is valid on the loopback link only.
+    const loopback = await accept(
       nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
+      [200],
+    );
+    expect(loopback.body).toMatchObject({
+      nodeId: nodeHost.hostId,
+      localPort: 43_127,
+    });
+    expect(decodeSegment(loopback.body.ticket.split(".")[1])).toMatchObject({
+      aud: nodeHost.hostId,
+      link: "loopback",
+    });
+    // Reaching it over the network still needs approval.
+    const unapprovedPipe = await accept(
+      nodeTunnelApi.createPipe({
+        headers,
+        body: { connectionId: nodeHost.hostId },
+      }),
       [403],
     );
-    expect(unapproved.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+    expect(unapprovedPipe.body.error.code).toBe(
+      "REMOTE_DEVICE_ACCESS_REQUIRED",
+    );
+    // A host without a loopback port can only be reached over the network.
+    const unapprovedRemote = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { ...ticketBody, connectionId: remoteHost.hostId },
+      }),
+      [403],
+    );
+    expect(unapprovedRemote.body.error.code).toBe(
+      "REMOTE_DEVICE_ACCESS_REQUIRED",
+    );
+    // An older build keeps the browser on its legacy local path.
+    const unapprovedLegacy = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { ...ticketBody, connectionId: legacyHost.hostId },
+      }),
+      [409],
+    );
+    expect(unapprovedLegacy.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
 
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
     await Promise.all(

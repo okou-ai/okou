@@ -1018,6 +1018,60 @@ export const resolvePipeGrantAccess$ = command(
   },
 );
 
+/**
+ * Access for a browser on the same machine as the user's own host. It needs
+ * no Remote Device approval, like the legacy loopback `localToken`; the ticket
+ * it backs is honored only on the node's loopback link, which only a browser
+ * on that machine can reach.
+ */
+export const resolveLoopbackNodeAccess$ = command(
+  async (
+    { get, set },
+    params: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly targetHostId: string;
+      readonly requiredCapability: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | {
+        readonly status: "allowed";
+        readonly hostId: string;
+        readonly localPort: number;
+      }
+    | { readonly status: "unavailable" }
+    | { readonly status: "host_unsupported" }
+  > => {
+    const [host] = await get(db$)
+      .select()
+      .from(computerUseHosts)
+      .where(
+        and(
+          eq(computerUseHosts.id, params.targetHostId),
+          eq(computerUseHosts.orgId, params.orgId),
+          eq(computerUseHosts.userId, params.userId),
+          isNull(computerUseHosts.revokedAt),
+          isNotNull(computerUseHosts.localPort),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!host?.localPort) {
+      return { status: "unavailable" };
+    }
+    const online = await set(computerUseHostIsOnline$, host, nowDate(), signal);
+    signal.throwIfAborted();
+    if (!online) {
+      return { status: "unavailable" };
+    }
+    if (!host.supportedCapabilities.includes(params.requiredCapability)) {
+      return { status: "host_unsupported" };
+    }
+    return { status: "allowed", hostId: host.id, localPort: host.localPort };
+  },
+);
+
 export const resolveDirectoryPipeAccess$ = command(
   async (
     { get, set },

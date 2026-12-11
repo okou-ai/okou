@@ -74,6 +74,8 @@ export function signNodeTicket(params: {
   readonly userId: string;
   readonly scope: readonly NodeTunnelService[];
   readonly maxTtlSeconds?: number;
+  /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
+  readonly loopbackOnly: boolean;
 }): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();
   const iat = Math.floor(now() / 1000);
@@ -97,6 +99,7 @@ export function signNodeTicket(params: {
     iat,
     exp,
     jti: randomUUID(),
+    ...(params.loopbackOnly ? { link: "loopback" } : {}),
   })}`;
   const signature = sign(
     null,

@@ -89,6 +89,7 @@ where
         },
         ctx,
         cancel,
+        session::LinkKind::Loopback,
     )
     .await;
     reader.abort();

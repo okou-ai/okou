@@ -13,6 +13,7 @@ import { publishComputerUsePipeWake } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import {
   resolveDirectoryPipeAccess$,
+  resolveLoopbackNodeAccess$,
   resolvePipeGrantAccess$,
 } from "../services/computer-use.service";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
@@ -82,6 +83,12 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly browser: boolean;
     }
+  /** Unapproved own host: a ticket for the loopback link only, no relay pipe. */
+  | {
+      readonly status: "loopback";
+      readonly hostId: string;
+      readonly localPort: number;
+    }
   | { readonly status: "denied"; readonly response: NodeAccessDenied };
 
 type NodeAccessDenied =
@@ -93,7 +100,10 @@ type NodeAccessDenied =
 /**
  * Applies the existing access rules: browser sessions follow the folder
  * browsing rule (Remote Device access approval) and agent tokens the pipe
- * grant rule. The host only has to advertise `node.tunnel.v1`.
+ * grant rule. The host only has to advertise `node.tunnel.v1`. Without
+ * approval, a browser may still reach its own host over the loopback link,
+ * as the legacy local `localToken` path allowed; only the network path
+ * (relay) needs approval.
  */
 const resolveNodeAccess$ = command(
   async (
@@ -122,6 +132,29 @@ const resolveNodeAccess$ = command(
           };
         }
         case "device_access_required": {
+          const local = await set(
+            resolveLoopbackNodeAccess$,
+            {
+              orgId: auth.orgId,
+              userId: auth.userId,
+              targetHostId: connectionId,
+              requiredCapability: NODE_TUNNEL_CAPABILITY,
+            },
+            signal,
+          );
+          signal.throwIfAborted();
+          if (local.status === "allowed") {
+            return {
+              status: "loopback",
+              hostId: local.hostId,
+              localPort: local.localPort,
+            };
+          }
+          // N2: remove. Lets the browser fall back to the legacy Desktop
+          // loopback server, which also needed no approval.
+          if (local.status === "host_unsupported") {
+            return { status: "denied", response: tunnelUnsupported };
+          }
           return { status: "denied", response: deviceAccessRequired };
         }
         case "host_offline": {
@@ -219,12 +252,14 @@ const createTicketInner$ = command(
       return access.response;
     }
 
+    const loopbackOnly = access.status === "loopback";
     const { ticket, ticketExp } = signNodeTicket({
       nodeId: access.hostId,
       orgId: auth.orgId,
       userId: auth.userId,
       scope: body.data.services,
-      maxTtlSeconds: access.maxTtlSeconds,
+      maxTtlSeconds: loopbackOnly ? undefined : access.maxTtlSeconds,
+      loopbackOnly,
     });
     return {
       status: 200 as const,
@@ -252,6 +287,10 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (access.status === "denied") {
     return access.response;
+  }
+  // The relay reaches the node over the network, which needs approval.
+  if (access.status === "loopback") {
+    return deviceAccessRequired;
   }
 
   const grant = createPipeGrant({

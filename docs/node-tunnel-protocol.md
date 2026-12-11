@@ -214,6 +214,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `iat`   | Issued-at, Unix seconds                                           |
 | `exp`   | Expiry, Unix seconds; the API issues 5-minute tickets             |
 | `jti`   | Unique ticket ID                                                  |
+| `link`  | Optional. `loopback` limits the ticket to the loopback link       |
 
 - The signing key is derived by the API with HKDF-SHA256 from
   `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.
@@ -223,11 +224,19 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   (`{"keys":[{"kid":"v1","publicKey":"<base64url raw 32 bytes>"}]}`), cache it,
   and refetch at most once per minute when a ticket names an unknown `kid`.
 - A node accepts a ticket only when the signature verifies, `typ` and `alg`
-  match, `aud` equals its node ID, and `exp` is later than the current time
-  (60 s clock skew allowed on `iat` only).
-- The API issues `svc:meta` and `svc:fs` under the existing Remote Device access
-  approval, and `svc:exec` and `tcp` only when the caller also has
-  `computer-use:shell:write`. The browser App never receives `tcp`.
+  match, `iss` is `okou-api`, `aud` equals its node ID, `exp` is later than the
+  current time, and `link` is absent or `loopback`. The node does not check
+  `iat`.
+- A `link: "loopback"` ticket opens a session only on the loopback link. The
+  node rejects it with `ticket_invalid` in a relay `hello` and in a `reauth` on
+  a relay session.
+- Browser sessions may request only `svc:meta` and `svc:fs`. With Remote Device
+  access approval the API issues a normal ticket. Without approval it issues a
+  `link: "loopback"` ticket for the user's own online host that reports a
+  loopback port, since only a browser on the same machine can reach that link;
+  relay pipes still require approval.
+- Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
+  device authorized for the run, and may request every scope.
 
 ## L4 Targets
 

@@ -128,6 +128,7 @@ pub async fn run_relay_tunnel(
         },
         ctx.clone(),
         session_cancel.clone(),
+        session::LinkKind::Relay,
     ));
 
     let mut l2 = Reliability::default();

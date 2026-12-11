@@ -38,11 +38,23 @@ fn key_pair() -> Ed25519KeyPair {
 }
 
 fn sign_ticket(aud: &str, scope: &[&str], exp: u64) -> String {
-    let header = json!({ "alg": "EdDSA", "typ": "okou-node-ticket", "kid": "test" });
-    let payload = json!({
+    sign_payload(json!({
         "iss": "okou-api", "aud": aud, "sub": "org_1:user_1", "scope": scope,
         "iat": now_unix(), "exp": exp, "jti": uuid::Uuid::new_v4().to_string(),
-    });
+    }))
+}
+
+/// A ticket the API issues without Remote Device approval (or a forged `link`).
+fn link_ticket(scope: &[&str], link: &str) -> String {
+    sign_payload(json!({
+        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": scope,
+        "iat": now_unix(), "exp": now_unix() + 300,
+        "jti": uuid::Uuid::new_v4().to_string(), "link": link,
+    }))
+}
+
+fn sign_payload(payload: Value) -> String {
+    let header = json!({ "alg": "EdDSA", "typ": "okou-node-ticket", "kid": "test" });
     let input = format!(
         "{}.{}",
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
@@ -717,6 +729,91 @@ async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
         while let Some(Ok(_)) = ws.next().await {}
         drop(ws);
         assert_eq!(tunnel.await.unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
+    let node = start_node().await;
+    let mut client = Client::connect(node.port).await;
+    let welcome = client
+        .hello(&link_ticket(&["svc:fs"], "loopback"), "web")
+        .await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+
+    let mut client = Client::connect(node.port).await;
+    let unknown = client.hello(&link_ticket(&["svc:fs"], "lan"), "web").await;
+    assert!(
+        matches!(&unknown, Control::Error { code, .. } if code == "ticket_invalid"),
+        "{unknown:?}"
+    );
+
+    // Over the relay, the same ticket fails the handshake and a session opened
+    // with an approved ticket cannot re-authenticate to it.
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_port = relay.local_addr().unwrap().port();
+    for (hello_ticket, reauth_ticket) in [
+        (link_ticket(&["svc:fs"], "loopback"), None),
+        (
+            ticket(&["svc:fs"]),
+            Some(link_ticket(&["svc:fs"], "loopback")),
+        ),
+    ] {
+        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
+        let ctx = node.ctx.clone();
+        tokio::spawn(async move {
+            let cancel = ctx.session_token();
+            okou_gateway::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+        });
+        let mut ws = accept_relay(&relay).await;
+        ws.send(Message::Text(
+            json!({ "type": "paired" }).to_string().into(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(next_binary(&mut ws).await.frame_type, frame::RESUME);
+        ws.send(sequenced(frame::RESUME, 0, 0u32.to_be_bytes().to_vec()))
+            .await
+            .unwrap();
+        let hello = Control::Hello {
+            versions: [1, 1],
+            ticket: hello_ticket,
+            client: frame::ClientInfo {
+                kind: "web".to_string(),
+                version: "test".to_string(),
+            },
+        };
+        ws.send(sequenced(
+            frame::CONTROL,
+            0,
+            serde_json::to_vec(&hello).unwrap(),
+        ))
+        .await
+        .unwrap();
+        let reply: Control = serde_json::from_slice(&next_binary(&mut ws).await.payload).unwrap();
+        let Some(reauth_ticket) = reauth_ticket else {
+            assert!(
+                matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
+                "{reply:?}"
+            );
+            continue;
+        };
+        assert!(matches!(reply, Control::Welcome { .. }), "{reply:?}");
+        let reauth = Control::Reauth {
+            ticket: reauth_ticket,
+        };
+        ws.send(sequenced(
+            frame::CONTROL,
+            1,
+            serde_json::to_vec(&reauth).unwrap(),
+        ))
+        .await
+        .unwrap();
+        let reply: Control = serde_json::from_slice(&next_binary(&mut ws).await.payload).unwrap();
+        assert!(
+            matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
+            "{reply:?}"
+        );
     }
 }
 
