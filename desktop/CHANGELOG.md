@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/okou-ai/okou/compare/desktop-v1.4.0...desktop-v1.5.0) (2026-12-11)
+
+
+### Features
+
+* **desktop:** show remote access indicator and extend controls ([#55540](https://github.com/okou-ai/okou/issues/55540)) ([026698c](https://github.com/okou-ai/okou/commit/026698c8f87837c2ceb71b1f533a3f57d101ee85))
+
 ## [1.4.0](https://github.com/okou-ai/okou/compare/desktop-v1.3.1...desktop-v1.4.0) (2026-12-10)
 
 
