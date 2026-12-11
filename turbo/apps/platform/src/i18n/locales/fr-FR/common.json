@@ -6201,19 +6201,6 @@
       "imageModel": {
         "description": "La génération d’images intégrée utilise ce modèle pour vos tâches.",
         "label": "Modèle",
-        "modelDescriptions": {
-          "flux31Image": "Photos de produit réalistes en 4K",
-          "gptImage2": "Mises en page avec texte et images",
-          "gptImage25Flare": "Visuels rapides au quotidien",
-          "gptImage25Sunburst": "Retouches locales précises",
-          "gptImage26Sunburst": "Compositions complexes et détaillées",
-          "nanoBanana21": "Garder le même sujet d’une scène à l’autre",
-          "nanoBanana2Lite": "Brouillons à moindre coût en crédits",
-          "nanoBanana3": "Visuels transparents et retouches précises par masque",
-          "qwenImage3": "Texte en chinois et en plusieurs langues",
-          "recraft41Vector": "Graphismes vectoriels modifiables",
-          "seedream55": "Images à fond transparent"
-        },
         "saveError": "Votre modèle d’image n’a pas été enregistré."
       },
       "loadError": "Impossible de charger vos paramètres.",

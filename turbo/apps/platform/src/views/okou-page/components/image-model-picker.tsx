@@ -3,7 +3,6 @@ import {
   IMAGE_MODEL_PRICE_TIER,
   isImageModelRestrictedForPlan,
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
@@ -26,10 +25,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
 import type { ImageModelUpgradeDialogSignals } from "../../../signals/okou-page/image-model-picker.ts";
 import {
@@ -123,90 +121,28 @@ function ImageModelUpgradeDialog({
   );
 }
 
-function useImageModelDescriptions(): Partial<Record<ImageModel, string>> {
-  const { t } = useTranslation();
-  return {
-    "gpt-image-2": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.gptImage2;
-    }),
-    "gpt-image-2.5-flare": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.gptImage25Flare;
-    }),
-    "gpt-image-2.5-sunburst": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions
-        .gptImage25Sunburst;
-    }),
-    "openai/gpt-image-2.6-sunburst": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions
-        .gptImage26Sunburst;
-    }),
-    "google/nano-banana-2-lite": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana2Lite;
-    }),
-    "google/gemini-nano-banana-2.1": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana21;
-    }),
-    "google/gemini-nano-banana-3": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana3;
-    }),
-    "bytedance-seed/seedream-5-5": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.seedream55;
-    }),
-    "recraft/recraft-v4.1-vector": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.recraft41Vector;
-    }),
-    "alibaba/qwen-image-3/text-to-image": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.qwenImage3;
-    }),
-    "black-forest-labs/flux-3-1-image": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.flux31Image;
-    }),
-  };
-}
-
 function ImageModelOption({
   model,
   label,
   vendor,
-  description,
   restricted,
 }: {
   readonly model: ImageModel;
   readonly label: string;
   readonly vendor: ImageModelLogoVendor;
-  readonly description: string | undefined;
   readonly restricted: boolean;
 }) {
   const tier = IMAGE_MODEL_PRICE_TIER[model];
 
   return (
-    <SelectItem
-      value={model}
-      label={description ? label : undefined}
-      aria-description={description}
-      className="*:min-w-0 *:flex-1"
-    >
+    <SelectItem value={model} className="*:min-w-0 *:flex-1">
       <span className="flex min-w-0 items-center gap-2">
         <ImageModelLogo vendor={vendor} />
         <span className="min-w-0">
-          <span
-            className={
-              description
-                ? "flex min-w-0 items-center gap-2 leading-4"
-                : "flex min-w-0 items-center gap-2"
-            }
-          >
+          <span className="flex min-w-0 items-center gap-2">
             <span className="truncate">{label}</span>
             {restricted && <ProBadge />}
           </span>
-          {description && (
-            <span
-              aria-hidden="true"
-              className="block truncate text-xs text-muted-foreground"
-            >
-              {description}
-            </span>
-          )}
         </span>
         <span
           className="ml-auto shrink-0 pl-4 text-xs font-medium text-muted-foreground"
@@ -239,11 +175,6 @@ export function ImageModelPicker({
     readonly leadingIcon: ReactNode;
   };
 }) {
-  const descriptions = useImageModelDescriptions();
-  const showDescriptions =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ImageModelDescriptions
-    ] ?? false;
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
@@ -326,7 +257,6 @@ export function ImageModelPicker({
                 model={value}
                 label={modelLabel}
                 vendor={vendor}
-                description={showDescriptions ? descriptions[value] : undefined}
                 restricted={isRestricted(value)}
               />
             );
