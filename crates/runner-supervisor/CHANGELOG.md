@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.4...runner-supervisor-v0.33.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** wait for local home image reclamation ([#55719](https://github.com/okou-ai/okou/issues/55719)) ([4290e18](https://github.com/okou-ai/okou/commit/4290e18cab467c5ac18962a31e436ecde67260da))
+
 ## [0.33.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.3...runner-supervisor-v0.33.4) (2026-12-11)
 
 ## [0.33.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.2...runner-supervisor-v0.33.3) (2026-12-11)
