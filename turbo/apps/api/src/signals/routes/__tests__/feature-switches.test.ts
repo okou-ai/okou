@@ -5,10 +5,7 @@ import {
   CLIENT_TYPE_HEADER,
   CLIENT_VERSION_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
-import {
-  FeatureSwitchKey,
-  RELEASED_PREFILL_CAPABILITY,
-} from "@okouai/core/feature-switch-key";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -113,6 +110,11 @@ describe("/api/feature-switches", () => {
     };
     signIn(newUser(), newOrg());
     await update({ [realAgent]: true, [dummy]: false }, app);
+    const enabled = await accept(
+      api().enabled({ headers, extraHeaders: app }),
+      [200],
+    );
+    expect(enabled.body.enabled).toContain(realAgent);
 
     const updated = await update(
       {
@@ -131,27 +133,17 @@ describe("/api/feature-switches", () => {
     expect(updated.effectiveSwitches).toMatchObject({
       [realAgent]: false,
       [dummy]: false,
-      dailyCheckins: true,
-      [RELEASED_PREFILL_CAPABILITY]: true,
       batchConnectorPermissions: true,
       memberConnectorAccountAccess: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
         ...Object.values(FeatureSwitchKey),
-        "dailyCheckins",
-        RELEASED_PREFILL_CAPABILITY,
         "batchConnectorPermissions",
         "memberConnectorAccountAccess",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
-    const enabled = await accept(
-      api().enabled({ headers, extraHeaders: app }),
-      [200],
-    );
-    expect(enabled.body.enabled).toContain("dailyCheckins");
-    expect(enabled.body.enabled).toContain(RELEASED_PREFILL_CAPABILITY);
   });
 
   it("feature-switches-015 deletes the caller's overrides and organization keys without deleting a peer's personal override", async () => {
