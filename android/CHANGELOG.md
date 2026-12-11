@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.128.0](https://github.com/okou-ai/okou/compare/android-v0.127.0...android-v0.128.0) (2026-12-11)
+
+
+### Features
+
+* **android:** polish image and in-pane transitions ([#55565](https://github.com/okou-ai/okou/issues/55565)) ([6b958cf](https://github.com/okou-ai/okou/commit/6b958cf3b18c414558d86b4d17c645e95885415c))
+
 ## [0.127.0](https://github.com/okou-ai/okou/compare/android-v0.126.0...android-v0.127.0) (2026-12-11)
 
 
