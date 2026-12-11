@@ -1705,8 +1705,9 @@ if ! git merge-base --is-ancestor "$optional_storage_mount_path_floor" "$TARGET_
 fi
 
 # The active-installation partial index no longer supports the outgoing Lark
-# writer's explicit ON CONFLICT column target. Keep the prepared writer on
-# every API rollback after that schema change.
+# writer's explicit ON CONFLICT column target. Connection ownership is also
+# required after its backfill. Keep #55325's explicit organization writer,
+# which includes the index preparation, on every API rollback.
 feishu_active_installation_api_path=.github/rollback-floors/feishu-active-installation-api
 if ! feishu_active_installation_api=$(git show "origin/main:${feishu_active_installation_api_path}"); then
   fail "Cannot read the Feishu active-installation API rollback floor from main."
@@ -1718,7 +1719,7 @@ if ! git merge-base --is-ancestor "$feishu_active_installation_api" origin/main;
   fail "Feishu active-installation API rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$feishu_active_installation_api" "$TARGET_COMMIT"; then
-  fail "Rollback API target predates the Feishu active-installation writer preparation: ${feishu_active_installation_api}."
+  fail "Rollback API target predates the Feishu account-owned connection writer: ${feishu_active_installation_api}."
 fi
 
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
