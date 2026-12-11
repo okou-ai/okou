@@ -268,6 +268,7 @@ async fn cancelled_admission_keeps_entry_and_bytes_without_blocking_other_checko
     f.cache
         .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
         .await;
+    let started = tokio::time::Instant::now();
     drop(permit);
     assert_eq!(
         context.promote().await.unwrap(),
@@ -281,6 +282,7 @@ async fn cancelled_admission_keeps_entry_and_bytes_without_blocking_other_checko
         contended.checkout_observation().unwrap().reason.as_deref(),
         Some("finalizing")
     );
+    assert_eq!(started.elapsed(), Duration::ZERO);
     drop(context);
     let mut lease = f.lease("waiting").await;
     let Some(sandbox::HomeDriveSeedImage::Move(seed)) =

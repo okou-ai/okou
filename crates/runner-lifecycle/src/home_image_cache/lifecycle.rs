@@ -536,6 +536,7 @@ impl HomeImageCache {
         &self,
         cache_key: &str,
         before: Option<&HomeCacheLockObservation>,
+        allow_wait: bool,
     ) -> LocalReclamation {
         let mut owners = self
             .inner
@@ -543,13 +544,15 @@ impl HomeImageCache {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match owners.get_mut(cache_key) {
-            Some(registered) if registered.reclaiming_count > 0 => LocalReclamation::Waiting {
-                owner: registered.owner,
-                completion: registered
-                    .reclamation_wait
-                    .get_or_insert_with(|| watch::channel(ReclamationWaitState::Reclaiming).0)
-                    .subscribe(),
-            },
+            Some(registered) if allow_wait && registered.reclaiming_count > 0 => {
+                LocalReclamation::Waiting {
+                    owner: registered.owner,
+                    completion: registered
+                        .reclamation_wait
+                        .get_or_insert_with(|| watch::channel(ReclamationWaitState::Reclaiming).0)
+                        .subscribe(),
+                }
+            }
             Some(registered)
                 if before
                     .is_some_and(|before| Arc::ptr_eq(&before.identity, &registered.identity)) =>
@@ -603,11 +606,15 @@ impl HomeImageCache {
         let mut wait_started = None;
         let mut retry_after_owner_change = true;
         for _ in 0..MAX_RECLAMATION_WAIT_ATTEMPTS {
-            match self.local_reclamation_after_busy(cache_key, before.as_ref()) {
+            let allow_wait = wait_started.is_none_or(|started| {
+                Instant::now() < started + HOME_IMAGE_RECLAMATION_LOCK_TIMEOUT
+            });
+            match self.local_reclamation_after_busy(cache_key, before.as_ref(), allow_wait) {
                 LocalReclamation::Waiting {
                     owner,
                     mut completion,
                 } => {
+                    retry_after_owner_change = true;
                     let started = *wait_started.get_or_insert_with(Instant::now);
                     let state = timeout_at(
                         started + HOME_IMAGE_RECLAMATION_LOCK_TIMEOUT,
@@ -642,21 +649,11 @@ impl HomeImageCache {
             }
 
             before = self.local_entry_lock_observation(cache_key);
-            let attempt = runner_host::lock::try_acquire_or_busy(self.entry_lock_path(cache_key));
-            let result = if let Some(started) = wait_started {
-                match timeout_at(started + HOME_IMAGE_RECLAMATION_LOCK_TIMEOUT, attempt).await {
-                    Ok(result) => result?,
-                    Err(_) => {
-                        return Ok(PrepareLockOutcome::busy(
-                            self.stable_local_entry_lock_owner(cache_key, before.as_ref()),
-                            wait_started,
-                        ));
-                    }
-                }
-            } else {
-                attempt.await?
-            };
-            if let TryLock::Acquired(lock) = result {
+            // Complete the single non-blocking flock probe instead of dropping
+            // its blocking task handle on a boundary timeout.
+            if let TryLock::Acquired(lock) =
+                runner_host::lock::try_acquire_or_busy(self.entry_lock_path(cache_key)).await?
+            {
                 return Ok(PrepareLockOutcome::Acquired(lock));
             }
         }

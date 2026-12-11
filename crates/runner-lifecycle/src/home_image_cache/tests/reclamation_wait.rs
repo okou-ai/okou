@@ -112,6 +112,11 @@ async fn reclamation_policy_does_not_wait_for_parked_active_or_external_owners()
             .await;
         assert_busy(&lease, reason);
     }
+    {
+        let owners = fixture.cache.inner.entry_lock_owners.lock().unwrap();
+        assert!(owners[&fixture.key("thread")].reclamation_wait.is_none());
+        assert!(owners[&fixture.key("active")].reclamation_wait.is_none());
+    }
     let reclamation = parked.begin_reclamation().unwrap();
     let nonwaiting = fixture
         .cache
@@ -122,6 +127,18 @@ async fn reclamation_policy_does_not_wait_for_parked_active_or_external_owners()
         )
         .await;
     assert_busy(&nonwaiting, "finalizing");
+    assert!(
+        fixture
+            .cache
+            .inner
+            .entry_lock_owners
+            .lock()
+            .unwrap()
+            .get(&fixture.key("thread"))
+            .unwrap()
+            .reclamation_wait
+            .is_none()
+    );
     assert_eq!(started.elapsed(), Duration::ZERO);
     let legacy = fixture
         .cache
@@ -175,6 +192,21 @@ async fn timeout_and_cancellation_leave_the_home_entry_available_after_release()
         .wait_for_reclamation_checkout(&request, cancelled.as_mut(), 1)
         .await;
     drop(cancelled);
+    assert_eq!(
+        fixture
+            .cache
+            .inner
+            .entry_lock_owners
+            .lock()
+            .unwrap()
+            .get(&fixture.key("thread"))
+            .unwrap()
+            .reclamation_wait
+            .as_ref()
+            .unwrap()
+            .receiver_count(),
+        0
+    );
 
     let started = Instant::now();
     let mut checkout = Box::pin(fixture.cache.prepare_with_policy(
@@ -235,4 +267,78 @@ async fn two_waiters_share_release_and_the_first_holds_checkout_ownership() {
     assert_busy(&second.await, "active");
     assert_eq!(started.elapsed(), Duration::ZERO);
     drop((first, reclamation));
+}
+
+#[tokio::test(start_paused = true)]
+async fn release_at_deadline_boundary_acquires_without_cancelling_flock_probe() {
+    let fixture = Fixture::new().await;
+    let predecessor = predecessor(&fixture).await;
+    let reclamation = predecessor.begin_reclamation().unwrap();
+    let request = request("thread");
+    let mut checkout = Box::pin(fixture.cache.prepare_with_policy(
+        request.clone(),
+        LOCAL_WAIT,
+        Some(predecessor.run_id()),
+    ));
+    fixture
+        .cache
+        .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
+        .await;
+
+    tokio::time::advance(Duration::from_millis(499)).await;
+    assert!(futures_util::poll!(checkout.as_mut()).is_pending());
+    assert_eq!(
+        predecessor.promote().await.unwrap(),
+        HomeImagePromotionOutcome::Promoted
+    );
+    drop(predecessor);
+    drop(reclamation);
+    // Advance across the 500 ms boundary after release is already published so
+    // `wait_for` returns `Released` right at expiry and runs `try_acquire_or_busy`.
+    tokio::time::advance(Duration::from_millis(1)).await;
+    let lease = checkout.await;
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+}
+
+#[tokio::test(start_paused = true)]
+async fn second_reclaiming_owner_after_deadline_does_not_extend_wait_or_allocate_watch() {
+    let fixture = Fixture::new().await;
+    let first = predecessor(&fixture).await;
+    let first_reclamation = first.begin_reclamation().unwrap();
+    let request = request("thread");
+    let started = Instant::now();
+    let mut checkout = Box::pin(fixture.cache.prepare_with_policy(
+        request.clone(),
+        LOCAL_WAIT,
+        None,
+    ));
+    fixture
+        .cache
+        .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
+        .await;
+
+    tokio::time::advance(Duration::from_millis(499)).await;
+    assert!(futures_util::poll!(checkout.as_mut()).is_pending());
+    drop(first);
+    drop(first_reclamation);
+    let second = predecessor(&fixture).await;
+    let second_reclamation = second.begin_reclamation().unwrap();
+    tokio::time::advance(Duration::from_millis(1)).await;
+
+    let lease = checkout.await;
+    assert_busy(&lease, "finalizing");
+    assert_eq!(started.elapsed(), Duration::from_millis(500));
+    assert!(
+        fixture
+            .cache
+            .inner
+            .entry_lock_owners
+            .lock()
+            .unwrap()
+            .get(&fixture.key("thread"))
+            .unwrap()
+            .reclamation_wait
+            .is_none()
+    );
+    drop((second, second_reclamation));
 }
