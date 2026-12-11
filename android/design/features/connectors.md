@@ -112,7 +112,11 @@ the shared read feedback.
 Use a child page with the small `Permissions` app bar, a 720dp content limit
 and the standard 250ms horizontal shared-axis transition. Push in the detail
 pane on wide directory layouts. An entry from Chat Options opens full-window.
-Back restores the originating service view, scroll position and row focus.
+For clean and read-only permissions, use [predictive Back](../shared/layout-and-navigation.md#back-and-restoration).
+From the directory, preview the service detail in its pane and restore its
+scroll position and Permissions row focus on commit. From a direct Chat
+Options entry, return to the opening row in Chat Options. A pending edit
+requires discard confirmation on release, and saving keeps the page open.
 
 Firewall rules apply to the member's chats and saved accounts for this service
 throughout the current workspace. Any saved account enables editing, including
@@ -325,6 +329,10 @@ directly to the input, restoring draft, caret and keyboard.
   and the Chat Options service view. Verify editing eligibility, catalog-only
   reads for the unconnected service, focus restoration, and detail-pane
   navigation on wide screens.
+- Cancel and commit predictive Back from clean and read-only permissions at
+  each entry. Verify that cancel keeps permissions open and commit restores
+  the opening row. Repeat with an edit and during Apply to verify the surface
+  stays still and Back respects the discard confirmation or save lock.
 - Search across names and descriptions, change a category and an individual
   rule, and verify the separate Other endpoints rule. Apply a timed change,
   switch it to permanent, and reset to defaults with and without an additional

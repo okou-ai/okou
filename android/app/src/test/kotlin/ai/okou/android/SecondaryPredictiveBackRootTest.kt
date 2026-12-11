@@ -2,18 +2,26 @@ package ai.okou.android
 
 import android.graphics.Insets
 import android.view.WindowInsets
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
@@ -121,14 +129,125 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.commit()
         awaitText("View full code")
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+    }
 
-        compose.onNodeWithText("View full code").performClick()
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun expandedFullCodeKeepsItsExitAfterPredictiveBackCommits() {
+        val code = openFullCode()
+        val list = compose.onNodeWithTag("chat_list")
+        val listBounds = list.getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription("Expand code viewer").performClick()
         list.assertDoesNotExist()
+        val expanded = code.getUnclippedBoundsInRoot()
+        val back = PredictiveBackGesture(compose)
         back.assertShrinks(code)
-        back.commit()
+        back.cancel()
+        assertEquals(expanded, code.getUnclippedBoundsInRoot())
+        back.assertShrinks(code)
+
+        val listRow =
+            compose.onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
+        compose.mainClock.autoAdvance = false
+        try {
+            back.commit()
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
+            }
+            code.assertDoesNotExist()
+            // The list is already live beneath the finishing full-window exit.
+            assertEquals(listBounds, list.getUnclippedBoundsInRoot())
+            val finishing = listRow.captureToImage().toPixelMap()
+            compose.mainClock.advanceTimeBy(250)
+            val settled = listRow.captureToImage().toPixelMap()
+            assertTrue(
+                "Expected the returning list to be visible beneath the exit layer",
+                (0 until settled.height step 4).any { y ->
+                    (0 until settled.width step 4).any { x -> finishing[x, y] != settled[x, y] }
+                },
+            )
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         awaitText("View full code")
-        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun toolbarBackFromExpandedFullCodeAnimatesTheReturningWorkspace() {
+        val code = openFullCode()
+        val list = compose.onNodeWithTag("chat_list")
+        val original = list.getUnclippedBoundsInRoot()
+        compose.onNodeWithContentDescription("Expand code viewer").performClick()
+        list.assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasTestTag("conversation_full_code")),
+                )
+                .performClick()
+            compose.mainClock.advanceTimeBy(128)
+            code.assertDoesNotExist()
+            assertTrue(list.getUnclippedBoundsInRoot().left < original.left)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        awaitText("View full code")
+        assertEquals(original, list.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideSearchOwnsPredictiveBackWithFindResultsAndWithAnOpenMatch() {
+        app.fixture.historyReply = "Launch checklist"
+        openChat()
+        awaitText("Launch checklist")
+        val entry = compose.onNodeWithTag("workspace_search_entry")
+        val search = compose.onNodeWithTag("chat_search_query")
+        val find = compose.onNodeWithTag("conversation_find")
+        val findQuery = compose.onNodeWithTag("conversation_find_query")
+        val back = PredictiveBackGesture(compose)
+        // Search seeks only after Home has drawn a compatible preview.
+        compose.onRoot().captureToImage()
+        entry.performClick()
+        search.performTextReplacement("personal")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Find messages").performClick()
+        findQuery.performTextReplacement("checklist")
+        waitUntilMainIdle(10_000) {
+            compose.onAllNodes(hasFindMatchCount(1)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val findBounds = find.getUnclippedBoundsInRoot()
+        val searchBounds = search.getUnclippedBoundsInRoot()
+        back.assertShrinks(search)
+        assertEquals(findBounds, find.getUnclippedBoundsInRoot())
+        back.cancel()
+        assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
+        search.assertTextContains("personal")
+        back.assertShrinks(search)
+        back.commit()
+        search.assertDoesNotExist()
+        findQuery.assertTextContains("checklist")
+
+        compose
+            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
+            .performClick()
+        val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+        compose.onRoot().captureToImage()
+        entry.performClick()
+        val hitBounds = hit.getUnclippedBoundsInRoot()
+        back.assertShrinks(search)
+        assertEquals(hitBounds, hit.getUnclippedBoundsInRoot())
+        back.commit()
+        search.assertDoesNotExist()
+        hit.assertIsDisplayed()
+        back.start()
+        back.commit()
+        findQuery.assertTextContains("checklist")
     }
 
     @Test

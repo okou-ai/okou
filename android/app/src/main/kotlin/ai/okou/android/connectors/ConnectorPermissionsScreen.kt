@@ -80,6 +80,8 @@ internal fun ConnectorPermissionsScreen(
     model: ConnectorModel?,
     state: ConnectorUiState,
     actionsEnabled: Boolean,
+    now: Instant,
+    canApply: Boolean,
     onClose: () -> Unit,
     pendingExit: (() -> Unit)? = null,
     onDismissPendingExit: () -> Unit = {},
@@ -91,9 +93,7 @@ internal fun ConnectorPermissionsScreen(
     val saving = state.permissionSave == ConnectorPermissionSave.Saving
     val accountsKnown = access != ConnectorPermissionAccess.Pending
     val ready = catalog != null && accountsKnown && (readOnly || confirmed != null)
-    val now = rememberPermissionTime(confirmed)
     val draft = state.permissionDraft
-    val canApply = state.permissionSavePlan(now) != null
     val editable = actionsEnabled && model != null && ready && !readOnly
     val canReset = editable && confirmed != null && draft.canReset(catalog, confirmed, now)
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -114,7 +114,7 @@ internal fun ConnectorPermissionsScreen(
         if (canApply) confirmDiscard = true else onClose()
     }
 
-    BackHandler(onBack = ::close)
+    BackHandler(enabled = canApply || saving, onBack = ::close)
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
@@ -679,7 +679,9 @@ private fun policySummary(
     }
 
 @Composable
-private fun rememberPermissionTime(grants: Map<String, ConnectorPermissionGrant>?): Instant {
+internal fun rememberConnectorPermissionTime(
+    grants: Map<String, ConnectorPermissionGrant>?,
+): Instant {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val now by
         produceState(Clock.System.now(), grants, lifecycle) {
