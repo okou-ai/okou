@@ -44,11 +44,12 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it("issues Ed25519 node tickets, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
+  it("issues Ed25519 node tickets behind the nodeTunnel switch, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: false,
     });
     // The tunnel needs only `node.tunnel.v1`, so dropping the legacy pipe
     // capabilities later leaves it working.
@@ -74,6 +75,29 @@ describe("node tunnel routes", () => {
       connectionId: nodeHost.hostId,
       services: ["svc:meta", "svc:fs"],
     };
+
+    // With the `nodeTunnel` switch off, the App and CLI keep their legacy
+    // paths: both routes answer like a host that predates the tunnel.
+    for (const disabled of await Promise.all([
+      accept(
+        nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
+        [409],
+      ),
+      accept(
+        nodeTunnelApi.createPipe({
+          headers,
+          body: { connectionId: nodeHost.hostId },
+        }),
+        [409],
+      ),
+    ])) {
+      expect(disabled.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
+    }
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: true,
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
     // Without Remote Device approval, the browser may still reach its own
     // host on the same machine: the ticket is valid on the loopback link only.

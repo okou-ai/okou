@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
@@ -17,6 +19,7 @@ import {
   resolvePipeGrantAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
 import type { RouteEntry } from "../route-entry";
@@ -64,6 +67,24 @@ const hostOffline = Object.freeze({
     }),
   }),
 });
+
+/**
+ * The `nodeTunnel` switch is off for this user: answer like a host that
+ * predates the tunnel, so the App and CLI keep their legacy paths.
+ */
+const tunnelDisabled = Object.freeze({
+  status: 409 as const,
+  body: Object.freeze({
+    error: Object.freeze({
+      code: "NODE_TUNNEL_UNSUPPORTED",
+      message: "The node tunnel is not enabled for this account",
+    }),
+  }),
+});
+
+const featureContext$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
 
 const tunnelUnsupported = Object.freeze({
   status: 409 as const,
@@ -237,6 +258,11 @@ const createTicketInner$ = command(
     if (!body.ok) {
       return body.response;
     }
+    const features = await get(featureContext$);
+    signal.throwIfAborted();
+    if (!isFeatureEnabled(FeatureSwitchKey.NodeTunnel, features)) {
+      return tunnelDisabled;
+    }
     const auth = get(organizationAuthContext$);
     if (
       auth.tokenType !== "agent" &&
@@ -297,6 +323,11 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
+  }
+  const features = await get(featureContext$);
+  signal.throwIfAborted();
+  if (!isFeatureEnabled(FeatureSwitchKey.NodeTunnel, features)) {
+    return tunnelDisabled;
   }
   const auth = get(organizationAuthContext$);
   const access = await set(resolveNodeAccess$, body.data.connectionId, signal);

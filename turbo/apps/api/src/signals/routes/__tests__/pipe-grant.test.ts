@@ -205,6 +205,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     // 5. Authorized agent Run with RemoteDevices (grants computer-use:shell:write)
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: true,
     });
     const unsupportedHost = await hosts.start(
       member,
