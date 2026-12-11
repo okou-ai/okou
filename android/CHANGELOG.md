@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.129.2](https://github.com/okou-ai/okou/compare/android-v0.129.1...android-v0.129.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** backfill composer mention suggestions ([#55633](https://github.com/okou-ai/okou/issues/55633)) ([2c0df66](https://github.com/okou-ai/okou/commit/2c0df665f80a6ee1d03023c5251e0a19f4763cdf))
+* **android:** reconcile design specs and disabled new chat styling ([#55634](https://github.com/okou-ai/okou/issues/55634)) ([c3a64ad](https://github.com/okou-ai/okou/commit/c3a64ad0c4b5bedd4941c91136b912f2a5fdce14))
+* **android:** resolve conversation card and overlay edge cases (closes [#55577](https://github.com/okou-ai/okou/issues/55577)) ([#55593](https://github.com/okou-ai/okou/issues/55593)) ([9e49a82](https://github.com/okou-ai/okou/commit/9e49a824c97911e3c33b970792d37a526710d9e8))
+
 ## [0.129.1](https://github.com/okou-ai/okou/compare/android-v0.129.0...android-v0.129.1) (2026-12-11)
 
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.939.0](https://github.com/okou-ai/okou/compare/core-v8.938.6...core-v8.939.0) (2026-12-11)
+
+
+### Features
+
+* roll out drive picker and artifact browsing to everyone ([#55607](https://github.com/okou-ai/okou/issues/55607)) ([6cabad3](https://github.com/okou-ai/okou/commit/6cabad36668eacb5bce8090d80614cfcbecdec47))
+
+
+### Refactoring
+
+* abandon subscription model availability filtering ([#55602](https://github.com/okou-ai/okou/issues/55602)) ([ed4b034](https://github.com/okou-ai/okou/commit/ed4b03459d3ee0526d87f8a47744bac19da26997))
+* remove expanded image models feature switch ([#55620](https://github.com/okou-ai/okou/issues/55620)) ([118206a](https://github.com/okou-ai/okou/commit/118206a6858c58d5e837b2b80b6377340a81faba))
+* remove workflow sharing roles feature switch ([#55622](https://github.com/okou-ai/okou/issues/55622)) ([813ba09](https://github.com/okou-ai/okou/commit/813ba09deb4bf4425e1a763157654b67d1b85424))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.19.0
+
 ## [8.938.6](https://github.com/okou-ai/okou/compare/core-v8.938.5...core-v8.938.6) (2026-12-11)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.4.0...okou-gateway-v1.5.0) (2026-12-11)
+
+
+### Features
+
+* add remote direct pipe wake and directories over pipe (release 1) ([#55631](https://github.com/okou-ai/okou/issues/55631)) ([c15804d](https://github.com/okou-ai/okou/commit/c15804d4daf619da7422f163c9642ee9a22844ef))
+
 ## [1.4.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.3.0...okou-gateway-v1.4.0) (2026-12-10)
 
 
