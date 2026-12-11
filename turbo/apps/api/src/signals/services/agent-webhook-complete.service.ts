@@ -303,28 +303,7 @@ function createInitialCompletionRun(runId: string, userId: string) {
         autonomyBudget: terminal.autonomyBudget,
       });
     }
-    const [inputEvent] = await db
-      .select({
-        orgId: chatEvents.orgId,
-        userId: chatEvents.userId,
-        chatThreadId: chatEvents.chatThreadId,
-        autonomyBudget: chatEvents.autonomyBudget,
-      })
-      .from(chatEvents)
-      .where(and(eq(chatEvents.id, runId), eq(chatEvents.userId, userId)))
-      .limit(1);
-    if (!inputEvent) {
-      return null;
-    }
-    return buildFallbackCompletionRun({
-      id: runId,
-      orgId: inputEvent.orgId,
-      userId: inputEvent.userId,
-      chatThreadId: inputEvent.chatThreadId,
-      status: "cancelled",
-      failureReason: null,
-      autonomyBudget: inputEvent.autonomyBudget,
-    });
+    return null;
   });
 }
 
@@ -804,7 +783,11 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       const initialRun = await get(initialRun$);
       signal.throwIfAborted();
       if (!initialRun) {
-        return notFound("Agent run not found");
+        return {
+          status: 200,
+          body: { success: true, status: "failed" },
+          releasedSlots: [],
+        };
       }
       if (initialRun.status === "timeout") {
         return settledRunCompletionResponse(initialRun);
