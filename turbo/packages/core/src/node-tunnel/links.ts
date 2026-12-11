@@ -424,6 +424,12 @@ export class RelayLink implements TunnelLink {
       socket.addEventListener("error", () => {
         down(1006, "relay connection failed");
       });
+      // Closing the link (an abort) detaches the socket before its close
+      // event arrives, so settle a dial still in flight here.
+      this.state.onSettle((reason) => {
+        clearTimeout(timer);
+        reject(new Error(reason));
+      });
     });
   }
 

@@ -275,6 +275,48 @@ describe("node tunnel session", () => {
     expect(decodeUint32(connection.payload)).toBe(256 * 1024);
   });
 
+  it("returns connection credit for bytes read after END and bytes a reset drops", async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    const link = fakeNode((node, frame) => {
+      if (frame.type === FRAME.OPEN) {
+        node.reply(FRAME.OPEN_OK, frame.streamId);
+        if (frame.streamId === 3) {
+          node.reply(FRAME.DATA, 3, chunk);
+          node.reply(FRAME.DATA, 3, chunk);
+        }
+      }
+      // Stream 1 answers once the client has finished sending.
+      if (frame.type === FRAME.END && frame.streamId === 1) {
+        node.reply(FRAME.DATA, 1, chunk);
+        node.reply(FRAME.DATA, 1, chunk);
+        node.reply(FRAME.END, 1);
+      }
+    });
+    const session = await start(link);
+
+    // Both directions end before the reader drains the stream.
+    const answered = await session.openStream("svc:fs");
+    await answered.writable.close();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    let read = 0;
+    for await (const bytes of answered.readable) read += bytes.byteLength;
+    expect(read).toBe(128 * 1024);
+
+    // A cancelled reader drops what is still queued.
+    const dropped = await session.openStream("svc:fs");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    await dropped.readable.cancel();
+
+    const connection = await link.waitFor((f) => {
+      return f.type === FRAME.WINDOW && f.streamId === 0;
+    });
+    expect(decodeUint32(connection.payload)).toBe(256 * 1024);
+  });
+
   it("refuses new streams after GOAWAY", async () => {
     const link = fakeNode();
     const session = await start(link);

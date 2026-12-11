@@ -219,6 +219,7 @@ class TunnelStream implements NodeTunnelStream {
     switch (frame.type) {
       case FRAME.DATA:
         if (this.queuedBytes + frame.payload.byteLength > STREAM_WINDOW_BYTES) {
+          this.session.consumed(frame.payload.byteLength);
           this.reset("flow_control", "Flow control window exceeded");
           return;
         }
@@ -250,6 +251,10 @@ class TunnelStream implements NodeTunnelStream {
     if (this.done) return;
     this.done = true;
     this.failure = error;
+    // A failed stream delivers nothing more; return what it still holds.
+    this.session.consumed(this.queuedBytes);
+    this.queue.length = 0;
+    this.queuedBytes = 0;
     this.sendCredit.release();
     this.wakeReader();
     this.session.forget(this.id);
@@ -298,9 +303,10 @@ class TunnelStream implements NodeTunnelStream {
   }
 
   private consumed(bytes: number): void {
+    // The connection is owed every byte, including ones read after END.
+    this.session.consumed(bytes);
     if (this.done) return;
     this.unacknowledged += bytes;
-    this.session.consumed(bytes);
     if (this.unacknowledged < WINDOW_UPDATE_THRESHOLD_BYTES) return;
     const increment = this.unacknowledged;
     this.unacknowledged = 0;
@@ -484,8 +490,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
   }
 
-  /** Returns connection credit to the node after bytes reached the consumer. */
+  /**
+   * Returns connection credit to the node once bytes reached the consumer or
+   * were discarded.
+   */
   consumed(bytes: number): void {
+    if (this.closeReason !== null) return;
     this.connectionUnacknowledged += bytes;
     if (this.connectionUnacknowledged < WINDOW_UPDATE_THRESHOLD_BYTES) return;
     const increment = this.connectionUnacknowledged;
@@ -554,6 +564,9 @@ class TunnelSessionImpl implements NodeTunnelSession {
         this.streams.get(frame.streamId)?.receive(frame);
         return;
       }
+      case FRAME.DATA:
+        this.onData(frame);
+        return;
       case FRAME.OPEN:
         // N1 nodes never open streams toward clients.
         this.sendFrame(
@@ -570,6 +583,16 @@ class TunnelSessionImpl implements NodeTunnelSession {
       default:
         this.streams.get(frame.streamId)?.receive(frame);
     }
+  }
+
+  private onData(frame: TunnelFrame): void {
+    const stream = this.streams.get(frame.streamId);
+    if (stream) {
+      stream.receive(frame);
+      return;
+    }
+    // Data racing a local reset still used the connection window.
+    this.consumed(frame.payload.byteLength);
   }
 
   private shutdown(reason: string): void {
