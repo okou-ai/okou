@@ -233,11 +233,11 @@ import {
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract as OriginalCronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract as OriginalCronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
@@ -268,11 +268,11 @@ import {
   cronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract,
@@ -629,8 +629,6 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerRemoteAuditContract as OriginalRunnerRemoteAuditContract } from "../contracts/runner-remote-audit";
-import { runnerRemoteAuditContract } from "./runner-remote-audit";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
 import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
@@ -981,10 +979,6 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronCompactChatThreadSnapshotsContract,
   ],
   [cronCompactUsageEventsContract, OriginalCronCompactUsageEventsContract],
-  [
-    cronComputerUseScreenshotCleanupContract,
-    OriginalCronComputerUseScreenshotCleanupContract,
-  ],
   [cronConnectorCatalogContract, OriginalCronConnectorCatalogContract],
   [
     cronConnectorOauthStateCleanupContract,
@@ -998,6 +992,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronMonitorChatEventQueueContract,
     OriginalCronMonitorChatEventQueueContract,
   ],
+  [cronPhoneUseCleanupContract, OriginalCronPhoneUseCleanupContract],
   [cronProactiveContract, OriginalCronProactiveContract],
   [
     cronProcessBackgroundJobsContract,
@@ -1305,7 +1300,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerRemoteAuditContract, OriginalRunnerRemoteAuditContract],
   [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],

@@ -25,6 +25,8 @@ use runner_types::types::ExecutionContext;
 
 const STORAGE_MANIFEST_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RECORDED_STORAGE_BATCHES: usize = 16;
+const ORDERED_PAIR_PIPELINE_MIN_BYTES: usize = 4 * 1024 * 1024;
+const ORDERED_PAIR_PIPELINE_MIN_DECODED_BYTES: usize = 2 * 1024 * 1024;
 
 mod agent_instructions;
 pub(super) use agent_instructions::{
@@ -647,6 +649,24 @@ struct InlineDeliveryPolicy {
     allow_multi_batch_inline: bool,
 }
 
+fn should_split_ordered_pair(
+    policy: &InlineDeliveryPolicy,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+    ordinary_manifest_len: usize,
+    pending_archives: &PendingGuestArchives,
+    decoded_batch: &storage_files::PreparedInput<'_>,
+) -> bool {
+    // Large decoded tails can arrive while the Guest applies the intact
+    // archive phase. Cleanup still needs the combined path preflight.
+    !policy.has_cleanup
+        && cancel.is_none()
+        && decoded_batch.payload_len() >= ORDERED_PAIR_PIPELINE_MIN_DECODED_BYTES
+        && (decoded_batch.payload_len() >= ORDERED_PAIR_PIPELINE_MIN_BYTES
+            || pending_archives
+                .ordered_payload_len(ordinary_manifest_len, decoded_batch)
+                .is_none_or(|len| len >= ORDERED_PAIR_PIPELINE_MIN_BYTES))
+}
+
 struct StorageApplyTarget<'a> {
     sandbox: &'a dyn Sandbox,
     context: &'a ExecutionContext,
@@ -694,10 +714,17 @@ async fn apply_partitioned_with_archives<'a>(
     let sources_ready = ordinary_sources_ready(&ordinary);
 
     if policy.allow_inline {
-        // 1. Try single-RPC ordered pair when ordinary + decoded fits 15 MiB.
+        // 1. Try a single-RPC ordered pair for ready archives and decoded files.
         if policy.allow_direct_inline
             && sources_ready
             && let [decoded_batch] = decoded.as_slice()
+            && !should_split_ordered_pair(
+                &policy,
+                cancel,
+                ordinary_json.len(),
+                &pending_archives,
+                decoded_batch,
+            )
         {
             let encode_started = Instant::now();
             if let Some(vectored) =

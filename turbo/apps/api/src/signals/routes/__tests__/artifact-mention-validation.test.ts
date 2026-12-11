@@ -2,19 +2,16 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { projectRoutes } from "../projects";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -48,24 +45,6 @@ async function project(actor: ApiTestUser, name: string) {
       [201],
     )
   ).body;
-}
-
-async function setEnabled(
-  actor: ApiTestUser,
-  enabled: boolean,
-  key: FeatureSwitchKey,
-) {
-  await accept(
-    setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    ).update({
-      headers: fixture.sessionHeaders(actor),
-      body: {
-        switches: { [key]: enabled },
-      },
-    }),
-    [200],
-  );
 }
 
 function mention(artifactId: string, titleSnapshot = "Captured report") {
@@ -162,7 +141,6 @@ async function deleteResource(actor: ApiTestUser, artifactId: string) {
 
 test("offers a standalone Library reference and resolves it for the new chat only while authorized", async () => {
   const { actor } = await fixture.entitledNativeChatActor();
-  await setEnabled(actor, true, FeatureSwitchKey.ArtifactLibrary);
   const source = await fixture.chat.createThread(actor, {});
   const { artifactId, fileId } = await report(actor, source.id);
   const headers = fixture.sessionHeaders(actor);

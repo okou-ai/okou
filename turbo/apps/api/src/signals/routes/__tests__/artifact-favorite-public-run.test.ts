@@ -3,8 +3,7 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -23,10 +22,6 @@ import { createFirewallApi } from "./helpers/api-bdd-firewall";
 import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
@@ -59,12 +54,7 @@ test(
     if (!owner.actor.orgId) {
       throw new Error("Expected the publisher's workspace");
     }
-    owner.ownsFeatureSwitches();
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner.actor, orgId: owner.actor.orgId },
-      { [FeatureSwitchKey.ArtifactLibrary]: true },
-    );
+
     const viewer = createBddApi(context).user({
       orgId: owner.actor.orgId,
       orgRole: "org:member",
@@ -72,13 +62,7 @@ test(
     if (!viewer.orgId) {
       throw new Error("Expected a member of a separate workspace");
     }
-    const viewerWorkspace = { ...viewer, orgId: viewer.orgId };
-    await updateFeatureSwitchesForUser(context, viewerWorkspace, {
-      [FeatureSwitchKey.ArtifactLibrary]: true,
-    });
-    onTestFinished(() => {
-      return deleteFeatureSwitchesForUser(context, viewerWorkspace);
-    });
+
     const run = await owner.sendChatRun(owner.actor, {
       prompt: "Publish the maintenance guide.",
     });
@@ -227,13 +211,7 @@ test(
     if (!viewer.orgId) {
       throw new Error("Expected the member's workspace");
     }
-    const viewerWorkspace = { ...viewer, orgId: viewer.orgId };
-    await updateFeatureSwitchesForUser(context, viewerWorkspace, {
-      [FeatureSwitchKey.ArtifactLibrary]: true,
-    });
-    onTestFinished(() => {
-      return deleteFeatureSwitchesForUser(context, viewerWorkspace);
-    });
+
     const content = "Release readiness report.";
     const run = await publisher.sendChatRun(publisher.actor, {
       prompt: "Publish the readiness report.",

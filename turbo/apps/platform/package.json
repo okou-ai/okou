@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app",
-  "version": "0.1260.1",
+  "version": "0.1263.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -74,6 +74,7 @@
     "katex": "0.19.1",
     "lucide-react": "1.49.0",
     "marked": "17.0.5",
+    "marked-footnote": "^1.4.0",
     "mathjax-full": "^3.2.2",
     "micromark-util-sanitize-uri": "^2.0.1",
     "onnxruntime-web": "1.30.0",

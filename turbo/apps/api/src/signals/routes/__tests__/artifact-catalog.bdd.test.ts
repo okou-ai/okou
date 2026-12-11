@@ -16,13 +16,11 @@ import {
   chatThreadArtifactsContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welcome-chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -47,7 +45,6 @@ import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { hostRoutes } from "../host";
 import { projectRoutes } from "../projects";
 import { sharedThreadRoutes } from "../shared-threads";
@@ -311,7 +308,6 @@ describe("GET /api/artifacts/catalog", () => {
         ...artifactCatalogRoutes,
         ...artifactFavoritesRoutes,
         ...chatThreadRoutes,
-        ...featureSwitchesRoutes,
         ...projectRoutes,
         ...sharedThreadRoutes,
         ...welcomeChatThreadRoutes,
@@ -323,7 +319,6 @@ describe("GET /api/artifacts/catalog", () => {
     const projects = app(projectsContract);
     const catalog = app(artifactCatalogContract);
     const favorites = app(artifactFavoritesContract);
-    const switches = app(featureSwitchesContract);
 
     async function createThreadWithMessage() {
       const created = await accept(
@@ -396,25 +391,6 @@ describe("GET /api/artifacts/catalog", () => {
 
     const source = await createProject("Source", inside.threadId);
     const destination = await createProject("Destination");
-
-    await accept(
-      switches.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.ArtifactLibrary]: false } },
-      }),
-      [200],
-    );
-    await accept(
-      catalog.list({ headers, query: { projectId: source.id } }),
-      [403],
-    );
-    await accept(
-      switches.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.ArtifactLibrary]: true } },
-      }),
-      [200],
-    );
 
     const [all, insideListed] = await Promise.all([
       accept(catalog.list({ headers, query: {} }), [200]),
@@ -1124,13 +1100,6 @@ describe("artifact catalog with dispatched Runs", () => {
     );
   }
 
-  function featureSwitchesApi(actor: ApiTestUser) {
-    signIn(actor);
-    return setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    );
-  }
-
   function createCatalogRunTracker(
     options: { readonly clockRestoreMs?: number } = {},
   ) {
@@ -1511,14 +1480,6 @@ describe("artifact catalog with dispatched Runs", () => {
         publicSlug: firstPub.completed.publicSlug,
         url: firstPub.completed.aliasUrl,
       });
-
-      await accept(
-        featureSwitchesApi(actor).update({
-          headers,
-          body: { switches: { [FeatureSwitchKey.ArtifactLibrary]: true } },
-        }),
-        [200],
-      );
 
       const slugSearch = await accept(
         catalogApi(actor).list({

@@ -328,7 +328,6 @@ export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
   readonly selectedCategory$: Computed<ArtifactCatalogCategory | null>;
   readonly setCategory$: Command<void, [ArtifactCatalogCategory | null]>;
   readonly selectedKind$: Computed<ArtifactCatalogKind | null>;
-  readonly setKind$: Command<void, [ArtifactCatalogKind | null]>;
   readonly search$: Computed<string>;
   readonly isSearchQuery$: Computed<boolean>;
   readonly firstPage$: Computed<Promise<CatalogList>>;
@@ -519,9 +518,7 @@ function artifactLibraryPageRequest(
   };
 }
 
-function createArtifactLibraryQuerySignals(
-  enabled$: Computed<Promise<boolean>>,
-) {
+function createArtifactLibraryQuerySignals() {
   const internalCollection$ = state<ArtifactLibraryCollection>("all");
   const internalSearch$ = state("");
   const internalKeyword$ = state(Promise.resolve(""));
@@ -603,7 +600,6 @@ function createArtifactLibraryQuerySignals(
     set(internalKeyword$, Promise.resolve(get(internalSearch$).trim()));
   });
   return {
-    enabled$,
     collection$: computed((get) => {
       return get(internalCollection$);
     }),
@@ -695,22 +691,20 @@ function createCatalogSource(
     const kind = filter.kind === undefined ? get(kind$) : filter.kind;
     const category =
       filter.category === undefined ? get(category$) : filter.category;
-    const enabled = library ? get(library.enabled$) : false;
     const keyword = library ? get(library.keyword$) : "";
     const direction = library ? get(library.direction$) : null;
     const request = library ? get(library.request$) : null;
     const favoritesEnabled = library ? get(artifactFavoritesEnabled$) : false;
     const collection =
       filter.collection ?? (library ? get(library.collection$) : "all");
-    const libraryEnabled = await enabled;
-    const trimmedKeyword = libraryEnabled ? (await keyword).trim() : "";
+    const trimmedKeyword = (await keyword).trim();
     return {
       query: {
         limit: ARTIFACT_CATALOG_PAGE_SIZE,
         ...(kind ? { kind } : {}),
-        ...(libraryEnabled && category ? { category } : {}),
+        ...(library && category ? { category } : {}),
         ...(chatThreadId ? { chatThreadId } : {}),
-        ...(libraryEnabled && direction ? { direction } : {}),
+        ...(library && direction ? { direction } : {}),
         ...(trimmedKeyword ? { keyword: trimmedKeyword } : {}),
       },
       request,
@@ -1445,10 +1439,8 @@ function createActiveCatalogView(
   };
 }
 
-export function createArtifactCatalogSignals(
-  libraryEnabled$: Computed<Promise<boolean>>,
-): ArtifactCatalogSignals {
-  const library = createArtifactLibraryQuerySignals(libraryEnabled$);
+export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
+  const library = createArtifactLibraryQuerySignals();
   const source = createCatalogSource(undefined, undefined, library);
   const selection = createCatalogSelectionSignals(source);
   const { selectedTab$, activateTab$, deactivateTab$, cancelPrefetch$ } =
@@ -1459,15 +1451,6 @@ export function createArtifactCatalogSignals(
     source,
     selection.refreshArtifactPreviews$,
   );
-  const setKind$ = command(({ get, set }, kind: ArtifactCatalogKind | null) => {
-    if (get(source.kind$) === kind && get(source.category$) === null) {
-      return;
-    }
-    set(deactivateTab$);
-    set(source.kind$, kind);
-    set(source.category$, null);
-    set(activateTab$, get(pageSignal$));
-  });
   const setCategory$ = command(
     ({ get, set }, category: ArtifactCatalogCategory | null) => {
       if (get(source.category$) === category && get(source.kind$) === null) {
@@ -1532,7 +1515,6 @@ export function createArtifactCatalogSignals(
     selectedKind$: computed((get) => {
       return get(source.kind$);
     }),
-    setKind$,
     search$: library.search$,
     firstPage$: computed((get) => {
       return get(get(selectedTab$).firstPage$);

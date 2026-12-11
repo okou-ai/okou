@@ -1,5 +1,6 @@
 import { syncBuiltinESMExports } from "node:module";
 import { resetApiTestMocks } from "./mocks";
+import { apiTestRewardCatalog } from "../test-fixtures/reward-catalog";
 import { installClerkAuthorityHttp } from "./clerk-authority-http";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
@@ -33,6 +34,7 @@ beforeEach(() => {
     API_TEST_CONNECTOR_CATALOG_SOURCE.bucket,
   );
   mockEnv("SECRETS_KMS_KEY_ID", "alias/okou-secrets-test");
+  mockEnv("OKOU_REWARD_CATALOG_PRODUCT_ID", apiTestRewardCatalog.id);
   mockApiTestConnectorProviderConfiguration();
 });
 

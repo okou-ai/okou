@@ -12,10 +12,6 @@ import {
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  computerUseCommandAuditEvents,
-  computerUseCommands,
-} from "@okouai/db/schema/computer-use-host";
 import { remoteDevices } from "@okouai/db/schema/remote-device";
 import {
   and,
@@ -447,18 +443,6 @@ async function deleteRemoteDeviceRows(
       DELETE FROM ${connectionTables.desktop}
       WHERE remote_device_id = (SELECT id FROM target)
       RETURNING id, connection_generation, ${remoteConnectionAuditSql(connectionTables.desktop, "desktop", "connection.deleted")} AS audit_event_id
-    ), desktop_commands AS (
-      DELETE FROM ${computerUseCommands}
-      WHERE host_id IN (SELECT id FROM desktop)
-      RETURNING id
-    ), desktop_audit AS (
-      DELETE FROM ${computerUseCommandAuditEvents}
-      WHERE EXISTS (SELECT FROM desktop)
-        AND org_id = ${owner.orgId} AND user_id = ${owner.userId}
-        AND (
-          host_id IN (SELECT id FROM desktop)
-          OR command_id IN (SELECT id FROM desktop_commands)
-        )
     ), ios AS (
       DELETE FROM ${connectionTables.ios}
       WHERE remote_device_id = (SELECT id FROM target)

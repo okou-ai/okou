@@ -464,21 +464,6 @@
       "emptyDescription": "Artifacts will appear here when they are available.",
       "emptyTitle": "No artifacts found",
       "error": "Couldn't load artifacts.",
-      "filters": {
-        "avatar": "Avatars",
-        "avatarAria": "Show avatar artifacts",
-        "file": "Files",
-        "fileAria": "Show file artifacts",
-        "image": "Images",
-        "imageAria": "Show image artifacts",
-        "label": "Artifact kind filters",
-        "presentation": "Presentations",
-        "presentationAria": "Show presentation artifacts",
-        "sharedConversation": "Shared chats",
-        "sharedConversationAria": "Show shared chat artifacts",
-        "website": "Websites",
-        "websiteAria": "Show website artifacts"
-      },
       "kindIcon": "{{kind}} artifact",
       "loading": "Loading artifacts"
     },
@@ -2314,6 +2299,8 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} bounced",
+        "bouncedCount_other": "{{count}} bounced",
         "collapseAll": "Collapse all",
         "collapseEmail": "Collapse {{subject}}",
         "discard": "Discard",
@@ -2349,6 +2336,20 @@
         "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
       },
       "bcc": "bcc",
+      "bounceAll_one": "{{count}} recipient bounced",
+      "bounceAll_other": "All {{count}} recipients bounced",
+      "bounceMore_one": "{{count}} more bounced address",
+      "bounceMore_other": "{{count}} more bounced addresses",
+      "bounceReason": {
+        "address_not_found": "Address not found",
+        "domain_not_found": "Domain not found",
+        "mailbox_full": "Mailbox full",
+        "rejected": "Rejected by the recipient's server",
+        "sending_limit": "Sending limit reached",
+        "undeliverable": "Couldn't be delivered"
+      },
+      "bounceShowAddresses": "Show addresses",
+      "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
       "deleted": "This draft was deleted.",
@@ -4517,16 +4518,20 @@
       "columns_other": "{{formattedCount}} columns",
       "drive": "Save to Google Drive",
       "excel": "Export Excel",
+      "expand": "Expand table",
       "export": "Export",
       "filename": "Table",
       "googleUnavailable": "Open this table in your chat to save it to Google, or check your Google Drive connection.",
+      "listView": "Bullet list",
       "rows_one": "{{formattedCount}} row",
       "rows_other": "{{formattedCount}} rows",
       "savedDrive": "Saved to Google Drive",
       "savedSheets": "Saved to Google Sheets",
       "saving": "Saving…",
       "sheets": "Save to Google Sheets",
-      "uploadFailed": "Could not upload the table. Please try again."
+      "tableView": "Table",
+      "uploadFailed": "Could not upload the table. Please try again.",
+      "viewMode": "Table view"
     }
   },
   "myOkou": {
@@ -6112,19 +6117,6 @@
       "imageModel": {
         "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
-        "modelDescriptions": {
-          "flux31Image": "Realistic 4K product shots",
-          "gptImage2": "Text and image layouts",
-          "gptImage25Flare": "Quick everyday images",
-          "gptImage25Sunburst": "Precise edits to part of an image",
-          "gptImage26Sunburst": "Detailed, complex compositions",
-          "nanoBanana21": "Keep subjects consistent across scenes",
-          "nanoBanana2Lite": "Drafts for fewer credits",
-          "nanoBanana3": "Transparent assets and precise masked edits",
-          "qwenImage3": "Chinese and multilingual text",
-          "recraft41Vector": "Editable vector graphics",
-          "seedream55": "Images with transparent backgrounds"
-        },
         "saveError": "Your image model was not saved."
       },
       "loadError": "Your tool settings could not be loaded.",

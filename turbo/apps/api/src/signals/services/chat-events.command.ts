@@ -66,6 +66,7 @@ import {
   type ModelSettingsPatch,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -374,6 +375,54 @@ function normalSendTriggerSource(
 ): "web" | "agent" {
   return auth.tokenType === "agent" ? "agent" : "web";
 }
+/**
+ * Resolves a run a person forwarded from another Chat. The forwarded reply is
+ * usually finished, and a finished run no longer has an `active_agent_runs`
+ * row, so ownership comes from the run's chat events, which outlive the run.
+ */
+const resolveForwardedChatRunSource$ = command(
+  async (
+    { get },
+    auth: OrganizationAuthContext,
+    sourceRunId: string,
+    timing: ChatEnqueueTimingCollector | undefined,
+    signal: AbortSignal,
+  ): Promise<ChatRunSourceAnnotation | null> => {
+    const db = get(db$);
+    const statement = db
+      .select({ threadId: chatThreads.id, title: chatThreads.title })
+      .from(chatEvents)
+      .innerJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, auth.orgId),
+          eq(chatThreads.userId, auth.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatEvents.runId, sourceRunId),
+          eq(chatEvents.userId, auth.userId),
+          eq(chatEvents.orgId, auth.orgId),
+        ),
+      )
+      .limit(1);
+    const [source] = await (timing
+      ? timing.observeSourceRunQuery(statement)
+      : statement);
+    signal.throwIfAborted();
+    if (!source) {
+      return null;
+    }
+    return {
+      runId: sourceRunId,
+      threadId: source.threadId,
+      titleSnapshot: chatRunSourceTitleSnapshot(source.title),
+    };
+  },
+);
+/** Resolves the calling agent's own run, which is active while it sends. */
 const resolveChatRunSourceById$ = command(
   async (
     { get },
@@ -388,26 +437,26 @@ const resolveChatRunSourceById$ = command(
     const db = get(db$);
     const statement = db
       .select({
-        runId: activeAgentRuns.runId,
+        runId: agentRuns.id,
         threadId: chatThreads.id,
         title: chatThreads.title,
-        autonomyBudget: activeAgentRuns.autonomyBudget,
+        autonomyBudget: agentRuns.autonomyBudget,
       })
-      .from(activeAgentRuns)
+      .from(agentRuns)
       .leftJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          eq(chatThreads.id, agentRuns.chatThreadId),
           eq(chatThreads.orgId, auth.orgId),
           eq(chatThreads.userId, auth.userId),
         ),
       )
       .where(
         and(
-          eq(activeAgentRuns.runId, sourceRunId),
-          eq(activeAgentRuns.userId, auth.userId),
-          eq(activeAgentRuns.orgId, auth.orgId),
-          isNotNull(activeAgentRuns.triggerSource),
+          eq(agentRuns.id, sourceRunId),
+          eq(agentRuns.userId, auth.userId),
+          eq(agentRuns.orgId, auth.orgId),
+          isNotNull(agentRuns.triggerSource),
         ),
       )
       .limit(1);
@@ -466,24 +515,17 @@ const resolveNormalSendChatRunSource$ = command(
           ),
         };
       }
-      const resolved = await set(
-        resolveChatRunSourceById$,
+      const source = await set(
+        resolveForwardedChatRunSource$,
         params.auth,
         params.sourceRunId,
         params.enqueueTiming,
         signal,
       );
-      if (resolved === null) {
+      if (source === null) {
         return { response: badRequestMessage("Forward source run not found") };
       }
-      if (resolved.annotation === null) {
-        return {
-          response: badRequestMessage(
-            "Forward source run is not linked to a chat thread",
-          ),
-        };
-      }
-      return { source: resolved.annotation, sourceAutonomyBudget: null };
+      return { source, sourceAutonomyBudget: null };
     }
     if (params.auth.tokenType !== "agent") {
       return { source: null, sourceAutonomyBudget: null };

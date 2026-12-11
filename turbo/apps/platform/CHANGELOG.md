@@ -14,6 +14,66 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1263.0](https://github.com/okou-ai/okou/compare/app-v0.1262.0...app-v0.1263.0) (2026-12-11)
+
+
+### Features
+
+* **app:** add model logos to the image model picker ([#55704](https://github.com/okou-ai/okou/issues/55704)) ([a195b4f](https://github.com/okou-ai/okou/commit/a195b4f6ba33e4de6a39d172ec4b9a903cc0ef14))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.2
+    * @okouai/core bumped to 8.943.1
+    * @okouai/ui bumped to 1.28.16
+
+## [0.1262.0](https://github.com/okou-ai/okou/compare/app-v0.1261.0...app-v0.1262.0) (2026-12-11)
+
+
+### Features
+
+* **platform:** add beta wide markdown table dialog and bullet list view ([#55671](https://github.com/okou-ai/okou/issues/55671)) ([d12fce1](https://github.com/okou-ai/okou/commit/d12fce1424b6265a771cf1bf323396d690204f31))
+
+
+### Bug Fixes
+
+* **app:** refine the bounced-mail display ([#55612](https://github.com/okou-ai/okou/issues/55612)) ([8494c8d](https://github.com/okou-ai/okou/commit/8494c8d7ce8cdb855a9112c84be33dd50667fdaa))
+* **app:** title a directly opened tray and scroll covers from its edge ([#55635](https://github.com/okou-ai/okou/issues/55635)) ([a804cac](https://github.com/okou-ai/okou/commit/a804cac3aebf385e29ac3841a80a17d68319e2bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+    * @okouai/core bumped to 8.943.0
+    * @okouai/ui bumped to 1.28.15
+
+## [0.1261.0](https://github.com/okou-ai/okou/compare/app-v0.1260.1...app-v0.1261.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+* **platform:** update Pro and Team plan sandwich illustrations to Okou style ([#55611](https://github.com/okou-ai/okou/issues/55611)) ([24088eb](https://github.com/okou-ai/okou/commit/24088ebb0ba0f754b1f4de0abfeb81fed4a939f0))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+    * @okouai/core bumped to 8.942.0
+    * @okouai/ui bumped to 1.28.14
+
 ## [0.1260.1](https://github.com/okou-ai/okou/compare/app-v0.1260.0...app-v0.1260.1) (2026-12-11)
 
 

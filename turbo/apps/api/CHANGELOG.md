@@ -11,6 +11,68 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.23.2](https://github.com/okou-ai/okou/compare/api-v3.23.1...api-v3.23.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **api:** resolve forwarded source runs after they finish ([#55705](https://github.com/okou-ai/okou/issues/55705)) ([96ecdd4](https://github.com/okou-ai/okou/commit/96ecdd499da7d41f56d6582415d8a11eddcd0225))
+
+
+### Refactoring
+
+* retire remote audit receipts and require deletion audit ([#55693](https://github.com/okou-ai/okou/issues/55693)) ([37dc699](https://github.com/okou-ai/okou/commit/37dc699b9958865a63d40992a40df001757713e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.2
+    * @okouai/core bumped to 8.943.1
+    * @okouai/db bumped to 3.10.5
+    * @okouai/pi-agent-runtime bumped to 1.54.30
+
+## [3.23.1](https://github.com/okou-ai/okou/compare/api-v3.23.0...api-v3.23.1) (2026-12-11)
+
+
+### Refactoring
+
+* **guest-agent:** synthesize antigravity placeholder auth locally ([#55690](https://github.com/okou-ai/okou/issues/55690)) ([76dd57f](https://github.com/okou-ai/okou/commit/76dd57f4db4b3f89cb54c4d3d7db21e3e7842def))
+* require stripe reward catalog amounts ([#55689](https://github.com/okou-ai/okou/issues/55689)) ([7a9b56d](https://github.com/okou-ai/okou/commit/7a9b56deb7ec41af885f156919d35373f9852384))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+    * @okouai/core bumped to 8.943.0
+    * @okouai/db bumped to 3.10.4
+    * @okouai/pi-agent-runtime bumped to 1.54.29
+
+## [3.23.0](https://github.com/okou-ai/okou/compare/api-v3.22.1...api-v3.23.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+    * @okouai/core bumped to 8.942.0
+    * @okouai/db bumped to 3.10.3
+    * @okouai/pi-agent-runtime bumped to 1.54.28
+
 ## [3.22.1](https://github.com/okou-ai/okou/compare/api-v3.22.0...api-v3.22.1) (2026-12-11)
 
 

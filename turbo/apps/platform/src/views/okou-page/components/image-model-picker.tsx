@@ -37,6 +37,10 @@ import {
 import { isOrgAdmin$ } from "../../../signals/org.ts";
 import { pageSignal$ } from "../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../signals/utils.ts";
+import {
+  ImageModelLogo,
+  type ImageModelLogoVendor,
+} from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
@@ -47,7 +51,8 @@ const IMAGE_MODEL_PICKER_VENDORS = [
   "Recraft",
   "Alibaba",
   "Black Forest Labs",
-] as const satisfies readonly (typeof IMAGE_MODEL_CONFIGS)[ImageModel]["vendor"][];
+] as const satisfies readonly ((typeof IMAGE_MODEL_CONFIGS)[ImageModel]["vendor"] &
+  ImageModelLogoVendor)[];
 
 const HIDDEN_IMAGE_MODELS: ReadonlySet<ImageModel> = new Set([
   "fal-ai/nano-banana-2",
@@ -69,13 +74,14 @@ function imageModelOptions(current: ImageModel | null) {
   const options = withCurrent.filter((model) => {
     return !HIDDEN_IMAGE_MODELS.has(model);
   });
-  const sorted = IMAGE_MODEL_PICKER_VENDORS.flatMap((vendor) => {
-    return options.filter((model) => {
-      return IMAGE_MODEL_CONFIGS[model].vendor === vendor;
-    });
-  });
-  return sorted.map((value) => {
-    return { value, label: imageModelLabel(value) };
+  return IMAGE_MODEL_PICKER_VENDORS.flatMap((vendor) => {
+    return options
+      .filter((model) => {
+        return IMAGE_MODEL_CONFIGS[model].vendor === vendor;
+      })
+      .map((value) => {
+        return { value, label: imageModelLabel(value), vendor };
+      });
   });
 }
 
@@ -115,93 +121,36 @@ function ImageModelUpgradeDialog({
   );
 }
 
-function useImageModelDescriptions(): Partial<Record<ImageModel, string>> {
-  const { t } = useTranslation();
-  return {
-    "gpt-image-2": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.gptImage2;
-    }),
-    "gpt-image-2.5-flare": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.gptImage25Flare;
-    }),
-    "gpt-image-2.5-sunburst": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions
-        .gptImage25Sunburst;
-    }),
-    "openai/gpt-image-2.6-sunburst": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions
-        .gptImage26Sunburst;
-    }),
-    "google/nano-banana-2-lite": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana2Lite;
-    }),
-    "google/gemini-nano-banana-2.1": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana21;
-    }),
-    "google/gemini-nano-banana-3": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana3;
-    }),
-    "bytedance-seed/seedream-5-5": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.seedream55;
-    }),
-    "recraft/recraft-v4.1-vector": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.recraft41Vector;
-    }),
-    "alibaba/qwen-image-3/text-to-image": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.qwenImage3;
-    }),
-    "black-forest-labs/flux-3-1-image": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.flux31Image;
-    }),
-  };
-}
-
 function ImageModelOption({
   model,
   label,
-  description,
+  vendor,
   restricted,
 }: {
   readonly model: ImageModel;
   readonly label: string;
-  readonly description: string | undefined;
+  readonly vendor: ImageModelLogoVendor;
   readonly restricted: boolean;
 }) {
   const tier = IMAGE_MODEL_PRICE_TIER[model];
 
   return (
-    <SelectItem
-      value={model}
-      label={description ? label : undefined}
-      aria-description={description}
-      className={description ? "*:min-w-0" : undefined}
-    >
-      <span
-        className={
-          description
-            ? "flex min-w-0 items-center gap-2 leading-4"
-            : "flex min-w-0 flex-1 items-center gap-2"
-        }
-      >
-        <span className={description ? "truncate" : "min-w-0 flex-1 truncate"}>
-          {label}
+    <SelectItem value={model} className="*:min-w-0 *:flex-1">
+      <span className="flex min-w-0 items-center gap-2">
+        <ImageModelLogo vendor={vendor} />
+        <span className="min-w-0">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate">{label}</span>
+            {restricted && <ProBadge />}
+          </span>
         </span>
         <span
-          className="shrink-0 text-xs font-medium text-muted-foreground"
+          className="ml-auto shrink-0 pl-4 text-xs font-medium text-muted-foreground"
           aria-description={getMediaModelPriceTierLabel(tier)}
         >
           {tier}
         </span>
-        {restricted && <ProBadge />}
       </span>
-      {description && (
-        <span
-          aria-hidden="true"
-          className="block truncate text-xs text-muted-foreground"
-        >
-          {description}
-        </span>
-      )}
     </SelectItem>
   );
 }
@@ -226,7 +175,6 @@ export function ImageModelPicker({
     readonly leadingIcon: ReactNode;
   };
 }) {
-  const descriptions = useImageModelDescriptions();
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
@@ -298,17 +246,17 @@ export function ImageModelPicker({
           <SelectValue>{current && imageModelLabel(current)}</SelectValue>
         </SelectTrigger>
         <SelectContent
-          className="max-h-72 w-72 max-w-[calc(100vw-2rem)]"
+          className="w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]"
           side={composer ? "top" : "bottom"}
           align={composer ? "start" : "center"}
         >
-          {options.map(({ value, label: modelLabel }) => {
+          {options.map(({ value, label: modelLabel, vendor }) => {
             return (
               <ImageModelOption
                 key={value}
                 model={value}
                 label={modelLabel}
-                description={descriptions[value]}
+                vendor={vendor}
                 restricted={isRestricted(value)}
               />
             );

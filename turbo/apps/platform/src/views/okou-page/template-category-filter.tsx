@@ -2,29 +2,32 @@ import type { ReactNode } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 
 /**
- * A category is a pill rather than a tab: it narrows the choices below
- * instead of switching what the tray offers, so it stays a step lighter than
- * the tray's own tabs. The open one takes the segment control's raised fill,
- * which lifts off the tray's tint without a track. Its weight stays that of
- * the rest, so choosing a category never resizes a pill or shifts the line.
+ * A category is the shared plain tab, with the type, radius and selected
+ * layer every plain tab and segment carries, rather than a pill of its own:
+ * it narrows the choices below instead of switching what the tray offers, and
+ * having no tab shape of its own already keeps it a step lighter than the
+ * tray's tabs. Selection changes only colour and fill, so choosing a category
+ * never resizes one or shifts the line. The ring is inset, so the line's
+ * horizontal scroller cannot clip it.
  */
-const CATEGORY_PILL =
-  "h-8 rounded-full px-3 text-[13px] font-normal focus-visible:ring-inset data-active:bg-segment-selected data-active:shadow-segment-selected";
+const CATEGORY_TAB = "focus-visible:ring-inset";
 
 /**
  * The window under a category line: the tray's window less the line and the
- * gap under it, so a catalog with categories keeps the tray's height.
+ * gap under it, so a catalog with categories keeps the tray's height. The
+ * window takes that gap back inside (see `CapabilityTrayBody`), so covers
+ * scroll out from the foot of the line.
  */
 export const CATEGORY_FILTER_BODY =
-  "h-[calc(var(--capability-tray-body,15.25rem)_-_3rem)]";
+  "h-[calc(var(--capability-tray-body,15.25rem)_-_2.25rem)]";
 
 /**
  * A catalog's own categories, as one line at the top of its panel. A `search`
  * field ends the line, narrower in a narrow tray so the categories keep most
  * of it.
  *
- * The line keeps 4px above and below for a pill's focus ring, taken back with
- * a negative margin, so it stands 32px tall; the panel under it takes
+ * The line keeps 4px above and below for a category's focus ring, taken back
+ * with a negative margin, so it stands 32px tall; the panel under it takes
  * `CATEGORY_FILTER_BODY` for its window.
  */
 export function TemplateCategoryFilter<Value extends string>({
@@ -67,7 +70,7 @@ export function TemplateCategoryFilter<Value extends string>({
               <TabsTrigger
                 key={category.value}
                 value={category.value}
-                className={CATEGORY_PILL}
+                className={CATEGORY_TAB}
               >
                 {category.label}
               </TabsTrigger>

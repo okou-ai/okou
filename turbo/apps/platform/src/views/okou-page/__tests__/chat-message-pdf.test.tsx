@@ -1,5 +1,7 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { expect, test } from "vitest";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { click } from "../../../__tests__/page-helper.ts";
@@ -33,6 +35,29 @@ async function exportMessage(body: string, name = "Field-notes") {
   }
   return { link, pages: await readSavedPdf(blob) };
 }
+test.each([false, true])(
+  "Message PDF export follows the footnote switch enabled=%s",
+  async (enabled) => {
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: enabled ? [FeatureSwitchKey.MarkdownFootnotes] : [],
+      });
+    });
+    const { pages } = await exportMessage(
+      "The sample[^sample] is ready.\n\n[^sample]: Verified sample definition.",
+    );
+    const text = pages
+      .map((page) => {
+        return page.text;
+      })
+      .join("")
+      .replace(/\s/gu, "");
+    expect(text).toContain(
+      enabled ? "Thesample1isready." : "Thesample[^sample]isready.",
+    );
+    expect(text).toContain("Verifiedsampledefinition.");
+  },
+);
 test("chat-message-pdf-001 Enter generates a focused native link that survives two downloads until navigation", async () => {
   const naming = createDeferredPromise<string>(context.signal);
   const browser = pdfServices(context, naming.promise);

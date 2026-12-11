@@ -179,11 +179,12 @@ export const downloadMarkdownArtifact$ = command(
     const resolveResource: ResourceResolver = (url, resourceSignal) => {
       return set(requiredAttachmentSource$, url, resourceSignal);
     };
-    const htmlPreview =
-      input.format === "pdf" &&
-      (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview];
+    const features = await get(featureSwitches$);
     signal.throwIfAborted();
-    const tree = parseMessagePdfTree(source, htmlPreview);
+    const htmlPreview =
+      input.format === "pdf" && features[FeatureSwitchKey.MarkdownHtmlPreview];
+    const footnotes = features[FeatureSwitchKey.MarkdownFootnotes];
+    const tree = parseMessagePdfTree(source, htmlPreview, footnotes);
     const imageUrls = await resolveImageUrls(
       imageSources(tree, documentUrl),
       baseUrl,
@@ -195,7 +196,7 @@ export const downloadMarkdownArtifact$ = command(
       input.format === "pdf"
         ? await generateMessagePdfBlob(
             [source],
-            { imageUrls, htmlPreview },
+            { imageUrls, htmlPreview, footnotes },
             signal,
             htmlPreview ? documentUrl : baseUrl,
           )

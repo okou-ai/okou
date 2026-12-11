@@ -1,5 +1,47 @@
 # Changelog
 
+## [8.943.1](https://github.com/okou-ai/okou/compare/core-v8.943.0...core-v8.943.1) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.2
+
+## [8.943.0](https://github.com/okou-ai/okou/compare/core-v8.942.0...core-v8.943.0) (2026-12-11)
+
+
+### Features
+
+* **platform:** add beta wide markdown table dialog and bullet list view ([#55671](https://github.com/okou-ai/okou/issues/55671)) ([d12fce1](https://github.com/okou-ai/okou/commit/d12fce1424b6265a771cf1bf323396d690204f31))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.1
+
+## [8.942.0](https://github.com/okou-ai/okou/compare/core-v8.941.0...core-v8.942.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.0
+
 ## [8.941.0](https://github.com/okou-ai/okou/compare/core-v8.940.0...core-v8.941.0) (2026-12-11)
 
 

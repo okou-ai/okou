@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.30.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.14...runner-executor-v0.30.15) (2026-12-11)
+
+## [0.30.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.13...runner-executor-v0.30.14) (2026-12-11)
+
+## [0.30.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.12...runner-executor-v0.30.13) (2026-12-11)
+
+
+### Performance Improvements
+
+* **runner:** pipeline large ordered storage pairs ([#55629](https://github.com/okou-ai/okou/issues/55629)) ([1ffe687](https://github.com/okou-ai/okou/commit/1ffe687ad6589191a20ecd1a02330b59e77badbb))
+
 ## [0.30.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.11...runner-executor-v0.30.12) (2026-12-11)
 
 ## [0.30.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.10...runner-executor-v0.30.11) (2026-12-11)

@@ -463,21 +463,6 @@
       "emptyDescription": "Artefak akan muncul di sini saat tersedia.",
       "emptyTitle": "Tidak ada artefak ditemukan",
       "error": "Tidak dapat memuat artefak.",
-      "filters": {
-        "avatar": "Avatar",
-        "avatarAria": "Tampilkan artefak avatar",
-        "file": "File",
-        "fileAria": "Tampilkan artefak file",
-        "image": "Gambar",
-        "imageAria": "Tampilkan artefak gambar",
-        "label": "Filter jenis artefak",
-        "presentation": "Presentasi",
-        "presentationAria": "Tampilkan artefak presentasi",
-        "sharedConversation": "Percakapan yang dibagikan",
-        "sharedConversationAria": "Tampilkan artefak percakapan yang dibagikan",
-        "website": "Situs web",
-        "websiteAria": "Tampilkan artefak situs web"
-      },
       "kindIcon": "Artefak {{kind}}",
       "loading": "Memuat artefak"
     },
@@ -2305,6 +2290,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "{{count}} dikembalikan",
         "collapseAll": "Ciutkan semua",
         "collapseEmail": "Ciutkan {{subject}}",
         "discard": "Buang",
@@ -2332,6 +2318,18 @@
         "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
       },
       "bcc": "bcc",
+      "bounceAll_other": "Semua {{count}} penerima dikembalikan",
+      "bounceMore_other": "{{count}} alamat lain dikembalikan",
+      "bounceReason": {
+        "address_not_found": "Alamat tidak ditemukan",
+        "domain_not_found": "Domain tidak ditemukan",
+        "mailbox_full": "Kotak masuk penuh",
+        "rejected": "Ditolak oleh server penerima",
+        "sending_limit": "Batas pengiriman tercapai",
+        "undeliverable": "Tidak dapat dikirim"
+      },
+      "bounceShowAddresses": "Tampilkan alamat",
+      "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
       "deleted": "Draf ini telah dihapus.",
@@ -4493,15 +4491,19 @@
       "columns_other": "{{formattedCount}} kolom",
       "drive": "Simpan ke Google Drive",
       "excel": "Ekspor ke Excel",
+      "expand": "Perluas tabel",
       "export": "Ekspor",
       "filename": "Tabel",
       "googleUnavailable": "Buka tabel ini di chat Anda atau periksa koneksi Google Drive Anda.",
+      "listView": "Daftar berpoin",
       "rows_other": "{{formattedCount}} baris",
       "savedDrive": "Disimpan ke Google Drive",
       "savedSheets": "Disimpan ke Google Sheets",
       "saving": "Menyimpan…",
       "sheets": "Simpan ke Google Sheets",
-      "uploadFailed": "Tabel tidak dapat diunggah. Coba lagi."
+      "tableView": "Tabel",
+      "uploadFailed": "Tabel tidak dapat diunggah. Coba lagi.",
+      "viewMode": "Tampilan tabel"
     }
   },
   "myOkou": {
@@ -6083,19 +6085,6 @@
       "imageModel": {
         "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
-        "modelDescriptions": {
-          "flux31Image": "Foto produk 4K yang realistis",
-          "gptImage2": "Tata letak teks dan gambar",
-          "gptImage25Flare": "Buat gambar sehari-hari dengan cepat",
-          "gptImage25Sunburst": "Edit bagian gambar dengan presisi",
-          "gptImage26Sunburst": "Komposisi rumit dengan detail tinggi",
-          "nanoBanana21": "Subjek konsisten di berbagai adegan",
-          "nanoBanana2Lite": "Draf dengan lebih sedikit kredit",
-          "nanoBanana3": "Aset transparan dan pengeditan presisi dengan mask",
-          "qwenImage3": "Teks Mandarin dan multibahasa",
-          "recraft41Vector": "Grafik vektor yang dapat diedit",
-          "seedream55": "Gambar dengan latar transparan"
-        },
         "saveError": "Model gambar Anda tidak tersimpan."
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",

@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Alterar o plano do espaço de trabalho</string>
     <string name="handoff_plan_compare">Comparar planos</string>
+    <string name="handoff_plan_check_failed">Não foi possível consultar o plano do espaço de trabalho.</string>
     <string name="handoff_plan_current">Plano atual: %1$s</string>
     <string name="handoff_wallet_callback">A autorização da carteira Link foi concluída. Continue a tarefa anterior.</string>
     <string name="handoff_wallet_connect_title">Autorizar carteira Link</string>

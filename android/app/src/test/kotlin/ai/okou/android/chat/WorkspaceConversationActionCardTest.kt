@@ -240,11 +240,13 @@ class WorkspaceConversationActionCardTest {
         ChatListApiFixture().use { fixture ->
             val reads = AtomicInteger()
             val writes = AtomicInteger()
+            val approved = AtomicBoolean()
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             fixture.commandResponse = { request ->
                 when (request.path) {
                     "/api/browser/authorization-requests/$browserToken" ->
                         if (reads.incrementAndGet() == 1) MockResponse().setResponseCode(400)
-                        else browserRequest(threadId, false)
+                        else browserRequest(threadId, approved.get())
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
                         writes.incrementAndGet()
                         MockResponse().setResponseCode(400)
@@ -252,7 +254,7 @@ class WorkspaceConversationActionCardTest {
                     else -> null
                 }
             }
-            render(fixture, "/browser/authorize/$browserToken")
+            render(fixture, "/browser/authorize/$browserToken", invalidations = changes)
             waitFor("Couldn’t check this Cloud Browser request.")
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             assertStatusColor("Couldn’t check this Cloud Browser request.", colors.onSurfaceVariant)
@@ -264,7 +266,118 @@ class WorkspaceConversationActionCardTest {
             waitFor("Cloud Browser access is unconfirmed.")
             assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
+
+            compose.runOnIdle {
+                approved.set(true)
+                check(changes.tryEmit(ChatChanges(resync = true)))
+            }
+            waitFor("Cloud Browser access allowed")
+            compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
             assertEquals(1, writes.get())
+        }
+    }
+
+    @Test
+    fun browserResyncRecoversAnUnreadRequestAndOffersOnlyContinueAfterExternalApproval() {
+        ChatListApiFixture().use { fixture ->
+            val readable = AtomicBoolean()
+            val approved = AtomicBoolean()
+            val writes = AtomicInteger()
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val sent = CopyOnWriteArrayList<String?>()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/browser/authorization-requests/$browserToken" ->
+                        if (readable.get()) browserRequest(threadId, approved.get())
+                        else MockResponse().setResponseCode(400)
+                    "/api/browser/authorization-requests/$browserToken/apply" -> {
+                        writes.incrementAndGet()
+                        MockResponse().setResponseCode(400)
+                    }
+                    else -> null
+                }
+            }
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request.clientEventId
+                        return AcceptedInput(threadId)
+                    }
+                }
+            val link =
+                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
+            render(fixture, "[Enable browser]($link)", composer, invalidations = changes)
+            waitFor("Couldn’t check this Cloud Browser request.")
+
+            compose.runOnIdle {
+                readable.set(true)
+                check(changes.tryEmit(ChatChanges(resync = true)))
+            }
+            waitFor("Allow Cloud Browser")
+            compose.onNodeWithText("Cancel").assertIsEnabled()
+
+            compose.runOnIdle {
+                approved.set(true)
+                check(changes.tryEmit(ChatChanges(resync = true)))
+            }
+            waitFor("Cloud Browser access allowed")
+            compose.onNodeWithText("Cancel").assertDoesNotExist()
+            assertTrue(sent.isEmpty())
+            tap("Continue")
+            waitFor("Follow-up sent")
+            assertEquals(listOf(authorizationId), sent.toList())
+            assertEquals(0, writes.get())
+        }
+    }
+
+    @Test
+    fun browserResyncReconcilesAnUnconfirmedFollowupUsingTheOriginalReceipt() {
+        ChatListApiFixture().use { fixture ->
+            val approvalWrites = AtomicInteger()
+            val recorded = AtomicBoolean()
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val sent = CopyOnWriteArrayList<String?>()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/browser/authorization-requests/$browserToken" ->
+                        browserRequest(threadId, approvalWrites.get() > 0)
+                    "/api/browser/authorization-requests/$browserToken/apply" -> {
+                        approvalWrites.incrementAndGet()
+                        jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
+                    }
+                    else -> null
+                }
+            }
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(
+                            threadId,
+                            eventId,
+                            if (recorded.get()) TextDisposition.Consumed else null,
+                        )
+
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                        sent += request.clientEventId
+                        throw ApiFailure.Http(400, null, null, retryAfterSeconds = null)
+                    }
+                }
+            val link =
+                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
+            render(fixture, "[Enable browser]($link)", composer, invalidations = changes)
+            tap("Allow Cloud Browser")
+            waitFor("Access allowed. Couldn’t confirm the follow-up.")
+
+            compose.runOnIdle {
+                recorded.set(true)
+                check(changes.tryEmit(ChatChanges(resync = true)))
+            }
+            waitFor("Follow-up sent")
+            assertEquals(1, approvalWrites.get())
+            assertEquals(listOf(authorizationId), sent.toList())
         }
     }
 
@@ -434,18 +547,36 @@ class WorkspaceConversationActionCardTest {
     fun spendApprovalCanOpenInLinkWhenTheChatHasNoStatus() {
         ChatListApiFixture().use { fixture ->
             val url = "https://app.link.com/activity/approve/example?signature=a%2Bb_%2f"
+            val reads = AtomicInteger()
+            val releaseRefresh = CountDownLatch(1)
             fixture.commandResponse = { request ->
-                if (request.path == "/api/wallet/spend/status")
-                    jsonResponse("""{"status":"unavailable"}""")
-                else null
+                if (request.path != "/api/wallet/spend/status") null
+                else if (reads.incrementAndGet() == 1) jsonResponse("""{"status":"unavailable"}""")
+                else {
+                    check(releaseRefresh.await(5, TimeUnit.SECONDS))
+                    jsonResponse("""{"status":"approved"}""")
+                }
             }
-            render(fixture, "[Review purchase]($url)")
-            waitFor("Couldn’t check authorization.")
-            tap("Open Link")
-            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-            assertEquals(Intent.ACTION_VIEW, intent.action)
-            assertEquals(url, intent.dataString)
-            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+            try {
+                render(fixture, "[Review purchase]($url)")
+                waitFor("Couldn’t check authorization.")
+                tap("Open Link")
+                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+                assertEquals(url, intent.dataString)
+                assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                waitFor("Checking request…")
+                compose.onNodeWithText("Open Link").assertIsNotEnabled()
+                compose.onNodeWithText("Couldn’t check authorization.").assertDoesNotExist()
+                releaseRefresh.countDown()
+                waitFor("Approved. Waiting to continue.")
+            } finally {
+                releaseRefresh.countDown()
+            }
         }
     }
 
@@ -749,16 +880,19 @@ class WorkspaceConversationActionCardTest {
     fun visiblePlanShowsDisplayNamesAndRefreshesOnBillingChangeAndResync() {
         ChatListApiFixture().use { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val tier = AtomicReference("limited-free-1")
+            val tier = AtomicReference<String?>("limited-free-1")
             fixture.commandResponse = { request ->
-                if (request.path == "/api/billing/status")
-                    jsonResponse(
-                        RecoveryApiFixture.billing.replace(
-                            "\"tier\":\"free\"",
-                            "\"tier\":\"${tier.get()}\"",
-                        ),
-                    )
-                else null
+                if (request.path != "/api/billing/status") null
+                else {
+                    tier.get()?.let { value ->
+                        jsonResponse(
+                            RecoveryApiFixture.billing.replace(
+                                "\"tier\":\"free\"",
+                                "\"tier\":\"$value\"",
+                            ),
+                        )
+                    } ?: MockResponse().setResponseCode(400)
+                }
             }
             render(
                 fixture,
@@ -782,6 +916,13 @@ class WorkspaceConversationActionCardTest {
             }
             waitFor("Current plan: Team")
             compose.onNodeWithText("Compare plans").assertIsEnabled()
+
+            compose.runOnIdle {
+                tier.set(null)
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            waitFor("Couldn’t check the workspace plan.")
+            compose.onNodeWithText("Current plan: Team").assertIsDisplayed()
         }
     }
 

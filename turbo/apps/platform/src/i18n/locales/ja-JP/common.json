@@ -463,21 +463,6 @@
       "emptyDescription": "アーティファクトが利用可能になると、ここに表示されます。",
       "emptyTitle": "アーティファクトは見つかりませんでした",
       "error": "アーティファクトをロードできませんでした。",
-      "filters": {
-        "avatar": "アバター",
-        "avatarAria": "アバターのアーティファクトを表示する",
-        "file": "ファイル",
-        "fileAria": "ファイルアーティファクトを表示する",
-        "image": "画像",
-        "imageAria": "画像アーティファクトを表示する",
-        "label": "アーティファクトの種類のフィルター",
-        "presentation": "プレゼンテーション",
-        "presentationAria": "プレゼンテーションのアーティファクトを表示する",
-        "sharedConversation": "共有された会話",
-        "sharedConversationAria": "共有された会話のアーティファクトを表示",
-        "website": "ウェブサイト",
-        "websiteAria": "Web サイトのアーティファクトを表示する"
-      },
       "kindIcon": "{{kind}} アーティファクト",
       "loading": "アーティファクトをロードしています"
     },
@@ -2305,6 +2290,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "配信失敗 {{count}} 通",
         "collapseAll": "すべて折りたたむ",
         "collapseEmail": "{{subject}} を折りたたむ",
         "discard": "破棄",
@@ -2332,6 +2318,18 @@
         "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
       },
       "bcc": "BCC",
+      "bounceAll_other": "宛先 {{count}} 件すべてが配信失敗",
+      "bounceMore_other": "ほか {{count}} 件のアドレスが配信失敗",
+      "bounceReason": {
+        "address_not_found": "アドレスが見つかりません",
+        "domain_not_found": "ドメインが見つかりません",
+        "mailbox_full": "受信者のメールボックスがいっぱいです",
+        "rejected": "受信側のサーバーに拒否されました",
+        "sending_limit": "送信上限に達しました",
+        "undeliverable": "配信できませんでした"
+      },
+      "bounceShowAddresses": "アドレスを表示",
+      "bounceShowLess": "折りたたむ",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
       "deleted": "この下書きは削除されました。",
@@ -4493,15 +4491,19 @@
       "columns_other": "{{formattedCount}} 列",
       "drive": "Google Drive に保存",
       "excel": "Excel にエクスポート",
+      "expand": "表を拡大",
       "export": "エクスポート",
       "filename": "表",
       "googleUnavailable": "自分のチャットでこの表を開くか、Google Drive の接続を確認してください。",
+      "listView": "箇条書きリスト",
       "rows_other": "{{formattedCount}} 行",
       "savedDrive": "Google Drive に保存しました",
       "savedSheets": "Google Sheets に保存しました",
       "saving": "保存中…",
       "sheets": "Google Sheets に保存",
-      "uploadFailed": "表をアップロードできませんでした。もう一度お試しください。"
+      "tableView": "表",
+      "uploadFailed": "表をアップロードできませんでした。もう一度お試しください。",
+      "viewMode": "表の表示"
     }
   },
   "myOkou": {
@@ -6083,19 +6085,6 @@
       "imageModel": {
         "description": "組み込みの画像生成は、あなたのタスクでこのモデルを使用します。",
         "label": "モデル",
-        "modelDescriptions": {
-          "flux31Image": "リアルな 4K の商品画像",
-          "gptImage2": "文字と画像のレイアウト",
-          "gptImage25Flare": "普段使いの画像をすばやく作成",
-          "gptImage25Sunburst": "画像の一部を正確に編集",
-          "gptImage26Sunburst": "複雑な構図も細部まで描写",
-          "nanoBanana21": "シーンが変わっても被写体を維持",
-          "nanoBanana2Lite": "少ないクレジットで下書き作成",
-          "nanoBanana3": "透過素材とマスクによる精密な編集",
-          "qwenImage3": "中国語と多言語の文字表現",
-          "recraft41Vector": "編集できるベクター画像",
-          "seedream55": "背景が透明な画像を生成"
-        },
         "saveError": "画像モデルを保存できませんでした。"
       },
       "loadError": "ツールの設定を読み込めませんでした。",

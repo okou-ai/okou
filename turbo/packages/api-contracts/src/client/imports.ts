@@ -658,11 +658,11 @@ export const clientContractImportManifest = [
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
       "cronCompactUsageEventsContract",
-      "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
+      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
       "cronProcessGmailSendQueueContract",
@@ -1653,11 +1653,6 @@ export const clientContractImportManifest = [
   {
     module: "runner-browser",
     contracts: ["runnerBrowserContract"],
-    bindings: [],
-  },
-  {
-    module: "runner-remote-audit",
-    contracts: ["runnerRemoteAuditContract"],
     bindings: [],
   },
   {

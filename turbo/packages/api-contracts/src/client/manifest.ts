@@ -257,11 +257,11 @@ export const clientDescriptorManifest = [
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
       "cronCompactUsageEventsContract",
-      "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
+      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
       "cronProcessGmailSendQueueContract",
@@ -698,10 +698,6 @@ export const clientDescriptorManifest = [
   {
     module: "runner-browser",
     contracts: ["runnerBrowserContract"],
-  },
-  {
-    module: "runner-remote-audit",
-    contracts: ["runnerRemoteAuditContract"],
   },
   {
     module: "runner-ssh",

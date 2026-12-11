@@ -463,21 +463,6 @@
       "emptyDescription": "成果生成后会显示在这里。",
       "emptyTitle": "没有找到成果",
       "error": "无法加载成果。",
-      "filters": {
-        "avatar": "虚拟形象",
-        "avatarAria": "显示虚拟形象成果",
-        "file": "文件",
-        "fileAria": "显示文件成果",
-        "image": "图片",
-        "imageAria": "显示图片成果",
-        "label": "成果类型筛选",
-        "presentation": "演示文稿",
-        "presentationAria": "显示演示文稿成果",
-        "sharedConversation": "分享的对话",
-        "sharedConversationAria": "显示分享的对话成果",
-        "website": "网站",
-        "websiteAria": "显示网站成果"
-      },
       "kindIcon": "{{kind}}成果",
       "loading": "正在加载成果"
     },
@@ -2305,6 +2290,7 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收起",
         "collapseEmail": "收起 {{subject}}",
         "discard": "丢弃",
@@ -2332,6 +2318,18 @@
         "unknownDescription": "请先在邮件服务中确认状态，再决定是否重试。此邮件不会自动重新发送。"
       },
       "bcc": "密送",
+      "bounceAll_other": "全部 {{count}} 个收件人退信",
+      "bounceMore_other": "另外 {{count}} 个地址退信",
+      "bounceReason": {
+        "address_not_found": "地址不存在",
+        "domain_not_found": "域名不存在",
+        "mailbox_full": "对方邮箱已满",
+        "rejected": "被对方服务器拒收",
+        "sending_limit": "已达发送上限",
+        "undeliverable": "无法投递"
+      },
+      "bounceShowAddresses": "查看地址",
+      "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",
       "deleted": "这封草稿已删除。",
@@ -4493,15 +4491,19 @@
       "columns_other": "{{formattedCount}} 列",
       "drive": "保存到 Google Drive",
       "excel": "导出 Excel",
+      "expand": "展开表格",
       "export": "导出",
       "filename": "表格",
       "googleUnavailable": "请在你的聊天中保存表格，或检查 Google Drive 连接。",
+      "listView": "项目符号列表",
       "rows_other": "{{formattedCount}} 行",
       "savedDrive": "已保存到 Google Drive",
       "savedSheets": "已保存到 Google Sheets",
       "saving": "正在保存…",
       "sheets": "保存到 Google Sheets",
-      "uploadFailed": "表格上传失败，请重试。"
+      "tableView": "表格",
+      "uploadFailed": "表格上传失败，请重试。",
+      "viewMode": "表格视图"
     }
   },
   "myOkou": {
@@ -6083,19 +6085,6 @@
       "imageModel": {
         "description": "内置图片生成会在你的任务中使用这个模型。",
         "label": "模型",
-        "modelDescriptions": {
-          "flux31Image": "逼真的 4K 产品图",
-          "gptImage2": "擅长图文排版",
-          "gptImage25Flare": "快速出配图",
-          "gptImage25Sunburst": "精准局部修图",
-          "gptImage26Sunburst": "擅长复杂构图",
-          "nanoBanana21": "换场景，保持主体一致",
-          "nanoBanana2Lite": "省积分出草稿",
-          "nanoBanana3": "透明素材与精确局部编辑",
-          "qwenImage3": "中文和多语言排版",
-          "recraft41Vector": "可编辑的矢量图",
-          "seedream55": "直接生成透明底图"
-        },
         "saveError": "图片模型没有保存成功。"
       },
       "loadError": "无法加载你的工具设置。",

@@ -71,7 +71,7 @@ internal fun BankingAccessSheet(
         actions = {
             ConversationFormFooter(
                 statusLabels = bankingFormStatusLabels,
-                status = { BankingStatusNote(state, key, includeGrantSummary = false) },
+                status = { BankingStatusNote(state, key, request, includeGrantSummary = false) },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
@@ -116,7 +116,7 @@ internal fun BankingAccessSheet(
     ) {
         ConversationActionText(request.reason)
         ConversationActionText(stringResource(R.string.banking_scope))
-        BankingGrantSummary(state)
+        BankingGrantSummary(state, request)
         for (institution in state.status?.connection?.repairInstitutions.orEmpty()) key(
             institution.institutionLoginId,
         ) {

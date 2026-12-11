@@ -49,4 +49,9 @@
     <string name="mail_review_batch_page">Halaman %1$d dari %2$d</string>
     <string name="mail_review_recipient_summary">%1$s %2$s</string>
     <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">Penyedia email Anda belum dapat mengirim email ini. Coba lagi nanti.</string>
+    <string name="mail_review_dialer_unavailable">Tidak dapat membuka aplikasi telepon.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="other">%d dalam antrean</item>
+    </plurals>
 </resources>

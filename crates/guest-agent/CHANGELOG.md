@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.121.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.2...guest-agent-v0.121.3) (2026-12-11)
+
+## [0.121.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.1...guest-agent-v0.121.2) (2026-12-11)
+
+
+### Refactoring
+
+* **guest-agent:** synthesize antigravity placeholder auth locally ([#55690](https://github.com/okou-ai/okou/issues/55690)) ([76dd57f](https://github.com/okou-ai/okou/commit/76dd57f4db4b3f89cb54c4d3d7db21e3e7842def))
+
 ## [0.121.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.0...guest-agent-v0.121.1) (2026-12-11)
 
 

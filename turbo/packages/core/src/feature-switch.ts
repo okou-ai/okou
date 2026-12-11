@@ -87,6 +87,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.MarkdownTableReader]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Expand wide Markdown tables into a dialog that can also show them as nested bullet lists.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -188,16 +195,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ArtifactLibrary]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Browse artifacts in a searchable list with type filters, creation-time sorting, sidebar previews, and personal favorites for your own or shared artifacts.",
-    enabled: true,
-  },
   [FeatureSwitchKey.MarkdownHtmlPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.MarkdownFootnotes]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -370,8 +378,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Restrict Codex and Antigravity sandbox proxy rules to minimal runtime endpoint allowlists.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
 };
 

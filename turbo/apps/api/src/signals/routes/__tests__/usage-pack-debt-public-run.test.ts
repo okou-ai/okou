@@ -67,10 +67,30 @@ async function balances(actor: ApiTestUser) {
   const headers = session(actor);
   const status = await accept(billing.get({ headers }), [200]);
   const allocation = await accept(packs.get({ headers }), [200]);
+  const body = allocation.body;
+  // Timestamp ties have no grant ordering contract; compare exact grant identities.
+  const pack = {
+    ...body,
+    creditGrants: [...body.creditGrants].sort((left, right) => {
+      return left.id.localeCompare(right.id);
+    }),
+    ...(body.memberCredits
+      ? {
+          memberCredits: body.memberCredits.map((member) => {
+            return {
+              ...member,
+              creditGrants: [...member.creditGrants].sort((left, right) => {
+                return left.id.localeCompare(right.id);
+              }),
+            };
+          }),
+        }
+      : {}),
+  };
   return {
     tier: status.body.tier,
     credits: status.body.credits,
-    pack: allocation.body,
+    pack,
   };
 }
 

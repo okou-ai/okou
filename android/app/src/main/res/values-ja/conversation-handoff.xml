@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">ワークスペースのプランをアップグレード</string>
     <string name="handoff_plan_compare">プランを比較</string>
+    <string name="handoff_plan_check_failed">ワークスペースのプランを確認できませんでした。</string>
     <string name="handoff_plan_current">現在のプラン：%1$s</string>
     <string name="handoff_wallet_callback">Link ウォレットの認証が完了しました。前のタスクを続けてください。</string>
     <string name="handoff_wallet_connect_title">Link ウォレットを認証</string>

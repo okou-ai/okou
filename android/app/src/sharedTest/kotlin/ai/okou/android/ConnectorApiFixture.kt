@@ -106,6 +106,7 @@ internal class ConnectorApiFixture(
     @Volatile var losePolicyReply = false
     val policyWriteReplyStarted = CountDownLatch(1)
     val policyWriteChoices = CopyOnWriteArrayList<Pair<String, String>>()
+    @Volatile var loseMemberApprovalReply = false
     val memberApprovals = CopyOnWriteArrayList<String>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
@@ -752,7 +753,7 @@ internal class ConnectorApiFixture(
                     return rejected(403)
                 memberApprovals += id
                 memberPolicies[id] = true to (Clock.System.now() + 1.hours).toString()
-                json(policy(id))
+                if (loseMemberApprovalReply) rejected(503) else json(policy(id))
             }
             parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "policy" -> {
                 val id = parts[2]

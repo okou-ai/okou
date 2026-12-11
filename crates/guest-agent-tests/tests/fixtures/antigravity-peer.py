@@ -204,6 +204,11 @@ settings = json.loads(settings_path.read_text())
 assert settings["modelProvider"] == "" and settings["useG1Credits"] is False
 assert settings["enableTerminalSandbox"] is False
 assert settings["toolPermission"] == "always-proceed"
+credential_path = settings_path.with_name("antigravity-oauth-token")
+assert credential_path.stat().st_mode & 0o777 == 0o600
+credential = json.loads(credential_path.read_text())
+assert credential["access_token"] == "okou-antigravity-local-access-placeholder"
+assert "OKOU_ANTIGRAVITY_OAUTH_TOKEN" not in os.environ
 assert "GEMINI_API_KEY" not in os.environ
 assert "AGY_ADC_AUTH" not in os.environ
 assert "AGY_LLM_GATEWAY_URL" not in os.environ

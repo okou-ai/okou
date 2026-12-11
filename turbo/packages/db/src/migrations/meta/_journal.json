@@ -4646,8 +4646,15 @@
     {
       "idx": 1742,
       "version": "7",
-      "when": 1796965176478,
-      "tag": "1742_read_active_runs_in_audit_and_thread_deletion",
+      "when": 1796971707839,
+      "tag": "1742_require_connector_deletion_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 1743,
+      "version": "7",
+      "when": 1796981540199,
+      "tag": "1743_read_active_runs_in_audit_and_thread_deletion",
       "breakpoints": true
     }
   ]

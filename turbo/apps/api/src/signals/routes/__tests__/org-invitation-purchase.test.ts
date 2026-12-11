@@ -403,6 +403,24 @@ describe("paid organization invitation purchase", () => {
         usagePackUsd: 20,
       },
     ]);
-    expect(creditsAfterReplay.body).toStrictEqual(creditsBeforeReplay.body);
+    const normalizeCredits = (body: typeof creditsBeforeReplay.body) => {
+      return {
+        ...body,
+        creditGrants: [...body.creditGrants].sort((a, b) => {
+          return a.id.localeCompare(b.id);
+        }),
+        memberCredits: body.memberCredits?.map((member) => {
+          return {
+            ...member,
+            creditGrants: [...member.creditGrants].sort((a, b) => {
+              return a.id.localeCompare(b.id);
+            }),
+          };
+        }),
+      };
+    };
+    expect(normalizeCredits(creditsAfterReplay.body)).toStrictEqual(
+      normalizeCredits(creditsBeforeReplay.body),
+    );
   });
 });

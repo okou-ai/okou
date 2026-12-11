@@ -479,21 +479,6 @@
       "emptyDescription": "Les artéfacts apparaîtront ici lorsqu'ils seront disponibles.",
       "emptyTitle": "Aucun artéfact trouvé",
       "error": "Impossible de charger les artéfacts.",
-      "filters": {
-        "avatar": "Avatars",
-        "avatarAria": "Afficher les artéfacts d'avatar",
-        "file": "Fichiers",
-        "fileAria": "Afficher les artéfacts de fichiers",
-        "image": "Images",
-        "imageAria": "Afficher les artéfacts d'images",
-        "label": "Filtres par type d'artéfact",
-        "presentation": "Présentations",
-        "presentationAria": "Afficher les artéfacts de présentations",
-        "sharedConversation": "Conversations partagées",
-        "sharedConversationAria": "Afficher les artefacts de conversations partagées",
-        "website": "Sites Web",
-        "websiteAria": "Afficher les artéfacts du site web"
-      },
       "kindIcon": "Artéfact {{kind}}",
       "loading": "Chargement des artéfacts"
     },
@@ -2351,6 +2336,9 @@
     },
     "mail": {
       "batch": {
+        "bouncedCount_one": "{{count}} non remis",
+        "bouncedCount_many": "{{count}} non remis",
+        "bouncedCount_other": "{{count}} non remis",
         "collapseAll": "Tout réduire",
         "collapseEmail": "Réduire {{subject}}",
         "discard": "Supprimer",
@@ -2394,6 +2382,22 @@
         "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
       },
       "bcc": "bcc",
+      "bounceAll_one": "Non remis à {{count}} destinataire",
+      "bounceAll_many": "Non remis aux {{count}} destinataires",
+      "bounceAll_other": "Non remis aux {{count}} destinataires",
+      "bounceMore_one": "{{count}} autre adresse non remise",
+      "bounceMore_many": "{{count}} autres adresses non remises",
+      "bounceMore_other": "{{count}} autres adresses non remises",
+      "bounceReason": {
+        "address_not_found": "Adresse introuvable",
+        "domain_not_found": "Domaine introuvable",
+        "mailbox_full": "Boîte de réception pleine",
+        "rejected": "Refusé par le serveur du destinataire",
+        "sending_limit": "Limite d'envoi atteinte",
+        "undeliverable": "Impossible à remettre"
+      },
+      "bounceShowAddresses": "Afficher les adresses",
+      "bounceShowLess": "Afficher moins",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
       "deleted": "Ce brouillon a été supprimé.",
@@ -4586,9 +4590,11 @@
       "columns_other": "{{formattedCount}} colonnes",
       "drive": "Enregistrer dans Google Drive",
       "excel": "Exporter vers Excel",
+      "expand": "Agrandir le tableau",
       "export": "Exporter",
       "filename": "Tableau",
       "googleUnavailable": "Ouvre ce tableau dans ton chat ou vérifie ta connexion à Google Drive.",
+      "listView": "Liste à puces",
       "rows_one": "{{formattedCount}} ligne",
       "rows_many": "{{formattedCount}} lignes",
       "rows_other": "{{formattedCount}} lignes",
@@ -4596,7 +4602,9 @@
       "savedSheets": "Enregistré dans Google Sheets",
       "saving": "Enregistrement…",
       "sheets": "Enregistrer dans Google Sheets",
-      "uploadFailed": "Impossible d’importer le tableau. Réessaie."
+      "tableView": "Tableau",
+      "uploadFailed": "Impossible d’importer le tableau. Réessaie.",
+      "viewMode": "Vue du tableau"
     }
   },
   "myOkou": {
@@ -6193,19 +6201,6 @@
       "imageModel": {
         "description": "La génération d’images intégrée utilise ce modèle pour vos tâches.",
         "label": "Modèle",
-        "modelDescriptions": {
-          "flux31Image": "Photos de produit réalistes en 4K",
-          "gptImage2": "Mises en page avec texte et images",
-          "gptImage25Flare": "Visuels rapides au quotidien",
-          "gptImage25Sunburst": "Retouches locales précises",
-          "gptImage26Sunburst": "Compositions complexes et détaillées",
-          "nanoBanana21": "Garder le même sujet d’une scène à l’autre",
-          "nanoBanana2Lite": "Brouillons à moindre coût en crédits",
-          "nanoBanana3": "Visuels transparents et retouches précises par masque",
-          "qwenImage3": "Texte en chinois et en plusieurs langues",
-          "recraft41Vector": "Graphismes vectoriels modifiables",
-          "seedream55": "Images à fond transparent"
-        },
         "saveError": "Votre modèle d’image n’a pas été enregistré."
       },
       "loadError": "Impossible de charger vos paramètres.",

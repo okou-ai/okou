@@ -40,7 +40,12 @@ class ConnectorConversationServiceTest {
                 val request = MemberApproval(customId, custom = true, id, id)
 
                 assertEquals(
-                    MemberApprovalReview("Shared calendar", false),
+                    MemberApprovalReview(
+                        "Shared calendar",
+                        identity = "shared-calendar",
+                        reconnectRequired = true,
+                        enabled = false,
+                    ),
                     service.memberApproval(request),
                 )
                 service.approve(request)
@@ -146,7 +151,7 @@ class ConnectorConversationServiceTest {
     }
 
     private fun account(targetId: String) =
-        """{"missingRequiredFields":[],"configuredFieldKeys":[],"id":"$id","target":{"kind":"custom","customConnectorId":"$targetId"},"authMethod":"manual","displayName":"Shared calendar","isDefault":false,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"connected","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z"}"""
+        """{"missingRequiredFields":[],"configuredFieldKeys":[],"id":"$id","target":{"kind":"custom","customConnectorId":"$targetId"},"authMethod":"manual","displayName":"Shared calendar","isDefault":false,"externalId":null,"externalUsername":"shared-calendar","externalEmail":null,"oauthScopes":null,"connectionStatus":"reconnect-required","reconnectReason":"authorization_expired_or_revoked","tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z"}"""
 
     private fun json(body: String) =
         MockResponse().setHeader("Content-Type", "application/json").setBody(body)

@@ -1,5 +1,48 @@
 # Changelog
 
+## [11.9.2](https://github.com/okou-ai/okou/compare/cli-v11.9.1...cli-v11.9.2) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.20.2
+    * @okouai/core bumped to 8.943.1
+    * @okouai/pi-agent-runtime bumped to 1.54.30
+
+## [11.9.1](https://github.com/okou-ai/okou/compare/cli-v11.9.0...cli-v11.9.1) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.20.1
+    * @okouai/core bumped to 8.943.0
+    * @okouai/pi-agent-runtime bumped to 1.54.29
+
+## [11.9.0](https://github.com/okou-ai/okou/compare/cli-v11.8.2...cli-v11.9.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+
+### Refactoring
+
+* remove artifact library feature switch ([#55674](https://github.com/okou-ai/okou/issues/55674)) ([a70087c](https://github.com/okou-ai/okou/commit/a70087c3ddd0f2ad126c86161ec66e9eeeeb9126))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.20.0
+    * @okouai/core bumped to 8.942.0
+    * @okouai/pi-agent-runtime bumped to 1.54.28
+
 ## [11.8.2](https://github.com/okou-ai/okou/compare/cli-v11.8.1...cli-v11.8.2) (2026-12-11)
 
 

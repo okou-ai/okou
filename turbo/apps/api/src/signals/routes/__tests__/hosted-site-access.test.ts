@@ -4,7 +4,6 @@ import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og"
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -18,7 +17,6 @@ import { hostRoutes } from "../host";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -269,14 +267,6 @@ function clerkProfile(user: ApiTestUser) {
       },
     ],
   };
-}
-
-async function enableLibrary(viewer: ApiTestUser, orgId: string) {
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...viewer, orgId },
-    { [FeatureSwitchKey.ArtifactLibrary]: true },
-  );
 }
 
 async function bannerFavorite(
@@ -825,31 +815,6 @@ describe("hosted site access", () => {
       return favoriteSite(site, favorited, token);
     };
 
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...viewer, orgId: siteWorkspace },
-      { [FeatureSwitchKey.ArtifactLibrary]: false },
-    );
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...viewer, orgId: openWorkspace },
-      { [FeatureSwitchKey.ArtifactLibrary]: false },
-    );
-    // Without the library, the site and its favorite route never wait on a
-    // workspace lookup.
-    context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValue(
-      new Error("Clerk is unavailable"),
-    );
-    await expect(banner()).resolves.toBeUndefined();
-    await accept(favorite(true), [403]);
-    clerkWorkspaces(viewer.userId, [siteWorkspace, openWorkspace]);
-
-    // The open workspace does not collect a site shared with another one.
-    await enableLibrary(viewer, openWorkspace);
-    await expect(banner()).resolves.toBeUndefined();
-    await accept(favorite(true), [403]);
-
-    await enableLibrary(viewer, siteWorkspace);
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
     const added = await accept(favorite(true), [200]);
     expect(added.body).toStrictEqual({ favorited: true });
@@ -911,17 +876,6 @@ describe("hosted site access", () => {
       return favoriteSite(site, favorited, session);
     };
 
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...viewer, orgId: openWorkspace },
-      { [FeatureSwitchKey.ArtifactLibrary]: false },
-    );
-    // The site's workspace does not collect a personal share.
-    await enableLibrary(viewer, siteWorkspace);
-    await expect(banner()).resolves.toBeUndefined();
-    await accept(favorite(true), [403]);
-
-    await enableLibrary(viewer, openWorkspace);
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
     const added = await accept(favorite(true), [200]);
     expect(added.body).toStrictEqual({ favorited: true });
@@ -954,17 +908,6 @@ describe("hosted site access", () => {
       return bannerFavorite(storage, site, session);
     };
 
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: siteWorkspace },
-      { [FeatureSwitchKey.ArtifactLibrary]: false },
-    );
-    // The open workspace does not collect the owner's own site.
-    await enableLibrary(owner, openWorkspace);
-    await expect(banner()).resolves.toBeUndefined();
-    await accept(favoriteSite(site, true, session), [403]);
-
-    await enableLibrary(owner, siteWorkspace);
     await expect(banner()).resolves.toStrictEqual({ favorited: false });
     const added = await accept(favoriteSite(site, true, session), [200]);
     expect(added.body).toStrictEqual({ favorited: true });

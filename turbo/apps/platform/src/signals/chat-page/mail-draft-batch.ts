@@ -52,7 +52,8 @@ export interface MailDraftBatchCardPreview {
   readonly drafts: number;
   readonly queued: number;
   readonly sent: number;
-  readonly bounced: boolean;
+  /** Sent members with at least one bounced recipient. */
+  readonly bounced: number;
 }
 
 type MemberStatus = Pick<
@@ -67,9 +68,9 @@ function mailDraftBatchCardPreview(
   const provider = members[0]?.provider;
   return {
     title,
-    bounced: members.some((row) => {
+    bounced: members.filter((row) => {
       return row.bounced;
-    }),
+    }).length,
     count: members.length,
     provider:
       provider &&

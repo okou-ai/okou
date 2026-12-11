@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   CircleAlert,
   CircleCheck,
   Clock,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import type {
   MailAttachment,
+  MailBounce,
   MailDraft,
   MailProvider,
   MailInlineImage,
@@ -44,6 +46,7 @@ import {
   PreviewableAudioAttachmentChip,
   PreviewableFileAttachmentChip,
 } from "./attachment-chips.tsx";
+import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
 export const STANDALONE_ACTION_CLASS_NAME =
@@ -232,32 +235,31 @@ function MailMessageHeader({
                 return $.chat.mail.noSubject;
               })}
           </h1>
-          <span
-            className={
-              bounced
-                ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive"
-                : draft.status === "sent"
-                  ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
-                  : draft.status === "queued"
-                    ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
-                    : "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+          {/* The same badge as the chat card and batch rows, plus an icon. */}
+          <MailDraftStatusBadge
+            status={status}
+            className="relative top-0.5"
+            icon={
+              bounced ? (
+                <CircleAlert aria-hidden="true" className="shrink-0" />
+              ) : draft.status === "sending" ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="shrink-0 motion-safe:animate-spin"
+                />
+              ) : draft.status === "queued" ? (
+                <Clock aria-hidden="true" className="shrink-0" />
+              ) : active ? (
+                <Pencil aria-hidden="true" className="shrink-0" />
+              ) : (
+                <CircleCheck aria-hidden="true" className="shrink-0" />
+              )
             }
           >
-            {bounced ? (
-              <CircleAlert size={11} />
-            ) : draft.status === "sending" ? (
-              <Loader2 size={11} />
-            ) : draft.status === "queued" ? (
-              <Clock size={11} />
-            ) : active ? (
-              <Pencil size={11} />
-            ) : (
-              <CircleCheck size={11} />
-            )}
             {t(($) => {
               return $.chat.mail.status[status];
             })}
-          </span>
+          </MailDraftStatusBadge>
         </div>
         <SidebarCloseButton close={close} />
       </div>
@@ -318,7 +320,167 @@ function MailMessageHeader({
           </div>
         </div>
       </div>
+      {/* Lined up with the recipients, past the sender's avatar. */}
+      <MailBounceNotice draft={draft} className="mt-1 pl-12" />
     </header>
+  );
+}
+
+/** Bounce lines shown in full; a longer list folds behind a toggle. */
+const BOUNCE_LINES_SHOWN = 3;
+
+const BOUNCE_ICON_CLASS_NAME =
+  "mt-[3px] size-3.5 shrink-0 text-destructive dark:text-red-300";
+
+function MailBounceLine({ bounce }: { readonly bounce: MailBounce }) {
+  const { t } = useTranslation();
+  return (
+    <li className="flex min-w-0 items-start gap-1.5 text-foreground">
+      <CircleAlert aria-hidden="true" className={BOUNCE_ICON_CLASS_NAME} />
+      <span className="min-w-0 break-words">
+        {bounce.recipient}
+        {" · "}
+        {t(($) => {
+          return $.chat.mail.bounceReason[bounce.reason];
+        })}
+      </span>
+    </li>
+  );
+}
+
+function MailBounceLines({
+  bounces,
+}: {
+  readonly bounces: readonly MailBounce[];
+}) {
+  return (
+    <ul className="grid gap-0.5">
+      {bounces.map((bounce) => {
+        return (
+          <MailBounceLine
+            key={`${bounce.recipient}-${bounce.reason}`}
+            bounce={bounce}
+          />
+        );
+      })}
+    </ul>
+  );
+}
+
+function everyRecipientBounced(
+  draft: MailDraft,
+  bounces: readonly MailBounce[],
+): boolean {
+  const bounced = new Set(
+    bounces.map((bounce) => {
+      return bounce.recipient.toLowerCase();
+    }),
+  );
+  return [...draft.to, ...draft.cc, ...draft.bcc].every((recipient) => {
+    return bounced.has(recipient.toLowerCase());
+  });
+}
+
+/** One line for an email every recipient of which bounced. */
+function MailBounceSummary({
+  bounces,
+  first,
+}: {
+  readonly bounces: readonly MailBounce[];
+  readonly first: MailBounce;
+}) {
+  const { t } = useTranslation();
+  const { reason } = first;
+  const sameReason = bounces.every((bounce) => {
+    return bounce.reason === reason;
+  });
+  return (
+    <p className="flex min-w-0 items-start gap-1.5 text-foreground">
+      <CircleAlert aria-hidden="true" className={BOUNCE_ICON_CLASS_NAME} />
+      <span className="min-w-0 break-words">
+        {t(
+          ($) => {
+            return $.chat.mail.bounceAll;
+          },
+          { count: bounces.length },
+        )}
+        {sameReason ? (
+          <>
+            {" · "}
+            {t(($) => {
+              return $.chat.mail.bounceReason[reason];
+            })}
+          </>
+        ) : null}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Names each recipient a delivery status notification reported as failed,
+ * with the reason, so a multi-recipient email shows which address bounced.
+ * Past three, the first lines (or, when every recipient bounced, one summary
+ * line) stay and the rest fold behind a native disclosure.
+ */
+export function MailBounceNotice({
+  draft,
+  className,
+}: {
+  readonly draft: MailDraft;
+  readonly className?: string;
+}) {
+  const { t } = useTranslation();
+  const bounces = draft.bounces;
+  const first = bounces?.[0];
+  if (!bounces || !first) {
+    return null;
+  }
+  if (bounces.length <= BOUNCE_LINES_SHOWN) {
+    return (
+      <div className={cn("text-xs leading-5", className)}>
+        <MailBounceLines bounces={bounces} />
+      </div>
+    );
+  }
+  const everyone = everyRecipientBounced(draft, bounces);
+  const lead = everyone ? [] : bounces.slice(0, BOUNCE_LINES_SHOWN - 1);
+  const folded = bounces.slice(lead.length);
+  return (
+    <div className={cn("grid gap-0.5 text-xs leading-5", className)}>
+      {everyone ? (
+        <MailBounceSummary bounces={bounces} first={first} />
+      ) : (
+        <MailBounceLines bounces={lead} />
+      )}
+      {/* The toggle follows the lines it opens, so it ends the list either way. */}
+      <details className="group flex flex-col gap-0.5">
+        <summary className="order-last flex w-fit cursor-default list-none items-center gap-1 rounded-sm pl-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <span className="group-open:hidden">
+            {everyone
+              ? t(($) => {
+                  return $.chat.mail.bounceShowAddresses;
+                })
+              : t(
+                  ($) => {
+                    return $.chat.mail.bounceMore;
+                  },
+                  { count: folded.length },
+                )}
+          </span>
+          <span className="hidden group-open:inline">
+            {t(($) => {
+              return $.chat.mail.bounceShowLess;
+            })}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-3.5 motion-safe:transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <MailBounceLines bounces={folded} />
+      </details>
+    </div>
   );
 }
 

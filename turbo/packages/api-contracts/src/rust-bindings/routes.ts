@@ -2,7 +2,6 @@ import { integrationsHeartbeatContract } from "../contracts/integrations-heartbe
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnerBrowserContract } from "../contracts/runner-browser";
 import { runnerSshContract } from "../contracts/runner-ssh";
-import { runnerRemoteAuditContract } from "../contracts/runner-remote-audit";
 import { runnerVncContract } from "../contracts/runner-vnc";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
@@ -30,11 +29,6 @@ export interface RustRouteBinding {
 }
 
 export const rustRouteBindings = [
-  {
-    route: runnerRemoteAuditContract.record,
-    rustModulePath: ["runners", "runs", "by_run_id", "remote_audit"],
-    rustConstName: "RECORD",
-  },
   {
     route: runnersRunStartupContract.setStartup,
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],

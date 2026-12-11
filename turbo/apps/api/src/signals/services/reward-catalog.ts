@@ -63,12 +63,10 @@ function parseRewardCatalog(
 const cached = envSingleton<{ catalog: RewardCatalog | undefined }>(() => {
   return { catalog: undefined };
 });
-export async function readConfiguredRewardCatalog(): Promise<RewardCatalog | null> {
+export async function readConfiguredRewardCatalog(): Promise<RewardCatalog> {
   const id = env("OKOU_REWARD_CATALOG_PRODUCT_ID");
-  // #1122 retires the unconfigured display path after catalog readers/writers
-  // are deployed and retained legacy producers and queues are reconciled.
   if (!id) {
-    return null;
+    throw new Error("Reward catalog is not configured");
   }
   const cache = cached();
   if (cache.catalog) {

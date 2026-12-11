@@ -110,7 +110,7 @@ private fun BrowserAuthorizationCard(
                         ),
                     )
                 }
-                if (ready) {
+                if (ready && !entry.browserCompleted) {
                     OutlinedButton(onClick = { model.cancel(request) }) {
                         Text(stringResource(R.string.settings_cancel))
                     }

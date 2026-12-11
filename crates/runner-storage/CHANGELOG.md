@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.25](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.24...runner-storage-v0.13.25) (2026-12-11)
+
+## [0.13.24](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.23...runner-storage-v0.13.24) (2026-12-11)
+
+## [0.13.23](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.22...runner-storage-v0.13.23) (2026-12-11)
+
+
+### Performance Improvements
+
+* **runner:** pipeline large ordered storage pairs ([#55629](https://github.com/okou-ai/okou/issues/55629)) ([1ffe687](https://github.com/okou-ai/okou/commit/1ffe687ad6589191a20ecd1a02330b59e77badbb))
+
 ## [0.13.22](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.21...runner-storage-v0.13.22) (2026-12-11)
 
 ## [0.13.21](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.20...runner-storage-v0.13.21) (2026-12-11)
