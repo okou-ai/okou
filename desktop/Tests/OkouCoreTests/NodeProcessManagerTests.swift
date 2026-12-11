@@ -98,13 +98,12 @@ final class NodeProcessManagerTests: XCTestCase {
       permissions: .object([
         "accessibility": .bool(true), "screenRecording": .bool(false),
         "automation": .object([:]),
-      ]),
-      shellEnabled: true
+      ])
     ).line
     XCTAssertEqual(configure.last, 0x0A)
     XCTAssertEqual(
       String(decoding: configure.dropLast(), as: UTF8.self),
-      #"{"hostId":"00000000-0000-0000-0000-000000000001","localToken":"token","permissions":{"accessibility":true,"screenRecording":false},"shellEnabled":true,"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
+      #"{"hostId":"00000000-0000-0000-0000-000000000001","localToken":"token","permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
     )
 
     // Ably delivers numbers as doubles; the node parses integral JSON numbers.
@@ -204,47 +203,42 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testExecutorForwardsWakesUnderShellPolicyAndAdvertisesTunnel() async throws {
+  func testExecutorForwardsWakesAndAdvertisesTunnelOnceTheNodeIsReady() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
     let executor = CommandExecutor(node: manager)
 
-    // The node is not running yet: only legacy directories are advertised.
+    // The node is not running yet: only the legacy pipe capabilities are advertised.
     let beforeStart = await executor.supportedCapabilities()
-    XCTAssertEqual(beforeStart, [NodeProcessManager.directoriesPipeCapability])
+    XCTAssertEqual(
+      beforeStart,
+      [NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability])
 
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
     let started = await executor.supportedCapabilities()
     XCTAssertEqual(
       started,
-      [NodeProcessManager.directoriesPipeCapability, NodeProcessManager.nodeTunnelCapability])
+      [
+        NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability,
+        NodeProcessManager.nodeTunnelCapability,
+      ])
 
-    let blockedRemote = await executor.handlePipeWake(.object(["mode": .string("remote")]))
-    XCTAssertFalse(blockedRemote)
-    let tunnel = await executor.handlePipeWake(.object(["mode": .string("tunnel")]))
-    XCTAssertTrue(tunnel)
-    let directories = await executor.handlePipeWake(.object(["mode": .string("directories")]))
-    XCTAssertTrue(directories)
+    for mode in ["tunnel", "directories", "remote", "forward"] {
+      let forwarded = await executor.handlePipeWake(.object(["mode": .string(mode)]))
+      XCTAssertTrue(forwarded, mode)
+    }
     let unknown = await executor.handlePipeWake(.object(["mode": .string("other")]))
     XCTAssertFalse(unknown)
-
-    await executor.configureShell(enabled: true, policyRevision: 1)
-    let withShell = await executor.supportedCapabilities()
-    XCTAssertTrue(withShell.contains(NodeProcessManager.pipeDirectCapability))
-    let remote = await executor.handlePipeWake(.object(["mode": .string("remote")]))
-    XCTAssertTrue(remote)
     XCTAssertEqual(
       node.messages.filter { $0["type"].string == "pipeWake" }.compactMap {
         $0["payload"]["mode"].string
       },
-      ["tunnel", "directories", "remote"])
+      ["tunnel", "directories", "remote", "forward"])
 
-    // Disabling shell and revocation end every session inside the node.
-    await executor.configureShell(enabled: false, policyRevision: 2)
-    XCTAssertEqual(node.messageTypes.last, "accessRevoked")
+    // Revocation ends every session inside the node.
     await executor.terminateActivePipes()
-    XCTAssertEqual(node.messageTypes.filter { $0 == "accessRevoked" }.count, 2)
+    XCTAssertEqual(node.messageTypes.last, "accessRevoked")
 
     await manager.stop()
   }

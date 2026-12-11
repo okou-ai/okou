@@ -121,12 +121,7 @@ fn parse_target(raw: &str) -> Option<Target> {
     }
 }
 
-fn target_policy(
-    target: Target,
-    claims: &TicketClaims,
-    client: &ClientInfo,
-    ctx: &NodeContext,
-) -> Result<(), String> {
+fn target_policy(target: Target, claims: &TicketClaims, client: &ClientInfo) -> Result<(), String> {
     let scope = match target {
         Target::Service(scope) => scope,
         Target::Tcp(_) => SCOPE_TCP,
@@ -134,12 +129,10 @@ fn target_policy(
     if !claims.allows(scope) {
         return Err(format!("Ticket scope does not allow {scope}"));
     }
-    let shell_target = matches!(target, Target::Tcp(_) | Target::Service(SCOPE_EXEC));
-    if shell_target && client.kind == "web" {
+    // `svc:exec` and `tcp` are CLI-only targets.
+    let cli_only = matches!(target, Target::Tcp(_) | Target::Service(SCOPE_EXEC));
+    if cli_only && client.kind == "web" {
         return Err("Browser clients cannot open this target".to_string());
-    }
-    if shell_target && !ctx.shell_enabled() {
-        return Err("Shell execution is disabled on this node".to_string());
     }
     Ok(())
 }
@@ -304,7 +297,7 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
                                 .and_then(|open| parse_target(&open.target).map(|t| (t, open)))
                             {
                                 None => Some(reject("refused", "Unknown target")),
-                                Some((target, open)) => match target_policy(target, &claims, &client, &ctx) {
+                                Some((target, open)) => match target_policy(target, &claims, &client) {
                                     Err(message) => Some(reject("policy_denied", &message)),
                                     Ok(()) => {
                                         if let Some(reason) = open.reason.as_deref() {

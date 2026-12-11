@@ -51,8 +51,8 @@ import { publishRemoteConnectionDevice } from "./remote-device-publication";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
-const PIPE_DIRECT_CAPABILITY = "pipe.direct";
-const DIRECTORIES_PIPE_CAPABILITY = "directories.pipe";
+export const PIPE_DIRECT_CAPABILITY = "pipe.direct";
+export const DIRECTORIES_PIPE_CAPABILITY = "directories.pipe";
 const L = logger("ComputerUse");
 
 const DEFAULT_COMPUTER_USE_AUTOMATION_PERMISSIONS = {
@@ -888,9 +888,9 @@ const availableCommandHosts$ = command(
 );
 
 /**
- * Verifies that the target host currently has active Shell / Remote Device
- * authorization and supports `pipe.direct` before minting a pipe grant,
- * returning the remaining TTL in seconds so a pipe never outlives its approval.
+ * Verifies that the target host currently has active Remote Device access and
+ * advertises the capability the grant needs before minting it, returning the
+ * remaining TTL in seconds so a pipe never outlives its approval.
  */
 export const resolvePipeGrantAccess$ = command(
   async (
@@ -901,11 +901,8 @@ export const resolvePipeGrantAccess$ = command(
       readonly runId: string;
       readonly deviceMode: boolean;
       readonly targetHostId: string;
-      /**
-       * Host capability the grant requires in addition to `pipe.direct`, which
-       * the host advertises only while Shell is enabled.
-       */
-      readonly additionalCapability?: string;
+      /** Host capability the grant needs: `pipe.direct` or `node.tunnel.v1`. */
+      readonly requiredCapability: string;
     },
     signal: AbortSignal,
   ): Promise<
@@ -943,11 +940,7 @@ export const resolvePipeGrantAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (
-      !host.supportedCapabilities.includes(PIPE_DIRECT_CAPABILITY) ||
-      (params.additionalCapability !== undefined &&
-        !host.supportedCapabilities.includes(params.additionalCapability))
-    ) {
+    if (!host.supportedCapabilities.includes(params.requiredCapability)) {
       return { status: "host_unsupported" };
     }
     const allowedBase = {
@@ -1032,8 +1025,8 @@ export const resolveDirectoryPipeAccess$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly targetHostId: string;
-      /** Host capability the pipe requires in addition to `directories.pipe`. */
-      readonly additionalCapability?: string;
+      /** Host capability the pipe needs: `directories.pipe` or `node.tunnel.v1`. */
+      readonly requiredCapability: string;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1094,11 +1087,7 @@ export const resolveDirectoryPipeAccess$ = command(
     if (!host) {
       return { status: "host_offline" };
     }
-    if (
-      !host.supportedCapabilities.includes(DIRECTORIES_PIPE_CAPABILITY) ||
-      (params.additionalCapability !== undefined &&
-        !host.supportedCapabilities.includes(params.additionalCapability))
-    ) {
+    if (!host.supportedCapabilities.includes(params.requiredCapability)) {
       return { status: "host_unsupported" };
     }
     const [device] = await get(db$)

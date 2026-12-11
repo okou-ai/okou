@@ -59,8 +59,6 @@ final class DesktopModel: ObservableObject {
   private var accessTickerTask: Task<Void, Never>?
   @Published var error: String?
   @Published var busy = false
-  @Published var shellEnabled = false
-  private var shellPolicyRevision = 0
   @Published var keepAwake = false
   @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
@@ -183,15 +181,6 @@ final class DesktopModel: ObservableObject {
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
-        // Shell follows the signed-in workspace.
-        self.shellEnabled = state.canAuthenticateHost
-        self.shellPolicyRevision += 1
-        let revision = self.shellPolicyRevision
-        let enabled = self.shellEnabled
-        Task {
-          await self.executor.configureShell(enabled: enabled, policyRevision: revision)
-          await self.host.refreshAdvertisement()
-        }
         self.error = state.error
         if state.updateRequired {
           self.compatibilityRevision += 1
@@ -311,8 +300,6 @@ final class DesktopModel: ObservableObject {
     guard !preparing, wantsOnline, ready, !online else { return }
     await drainTask?.value
     drainTask = nil
-    guard !preparing, wantsOnline, ready, !online else { return }
-    await executor.configureShell(enabled: shellEnabled, policyRevision: shellPolicyRevision)
     guard !preparing, wantsOnline, ready, !online else { return }
     await host.start()
   }

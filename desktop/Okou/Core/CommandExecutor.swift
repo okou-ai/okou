@@ -10,8 +10,6 @@ public actor CommandExecutor {
   public let directories: DirectoryBrowser
   public let node: NodeProcessManager
   private let permissionsProvider: DesktopPermissions
-  private var shellEnabled = false
-  private var shellPolicyRevision = -1
 
   public init(
     directories: DirectoryBrowser = DirectoryBrowser(),
@@ -37,41 +35,28 @@ public actor CommandExecutor {
     return Int(rl.rlim_cur)
   }
 
-  public func configureShell(enabled: Bool, policyRevision: Int) async {
-    guard policyRevision >= shellPolicyRevision else { return }
-    shellPolicyRevision = policyRevision
-    guard enabled != shellEnabled else { return }
-    shellEnabled = enabled
-    await node.setShellEnabled(enabled)
-    if !enabled {
-      // Pipes run inside the node, which cannot end only the shell pipes;
-      // fail closed by ending every session.
-      await node.revokeAccess()
-    }
-  }
-
+  /// Device authorization grants every capability; there is no separate shell switch.
   public func supportedCapabilities() async -> [String] {
     guard node.isAvailable else { return [] }
-    var supported = [NodeProcessManager.directoriesPipeCapability]
-    if shellEnabled {
-      supported.append(NodeProcessManager.pipeDirectCapability)
-    }
+    var supported = [
+      NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability,
+    ]
     if await node.currentEndpoint() != nil {
       supported.append(NodeProcessManager.nodeTunnelCapability)
     }
     return supported
   }
 
-  /// Forwards an Ably `pipeWake` to the node. Legacy shell modes stay gated by
-  /// the Desktop shell policy; the node validates the payload and grant.
+  /// Forwards an Ably `pipeWake` to the node, which validates the payload and grant.
   @discardableResult
   public func handlePipeWake(_ payload: JSONValue) async -> Bool {
     guard node.isAvailable, let mode = payload["mode"].string else { return false }
     switch mode {
-    case "directories", "tunnel":
+    case "tunnel":
       break
-    case "remote", "forward":
-      guard shellEnabled else { return false }
+    // N2: remove — legacy directories/remote/forward pipe modes.
+    case "directories", "remote", "forward":
+      break
     default:
       return false
     }

@@ -423,15 +423,6 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
         "mode": "directories",
         "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
     });
-    let blocked_remote_wake = json!({
-        "pipeId": "r".repeat(43),
-        "sub": "org_1:user_1",
-        "port": 1,
-        "exp": future_exp,
-        "hostSig": host_sig,
-        "mode": "remote",
-        "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
-    });
 
     let ws_task = tokio::spawn(async move {
         let (tcp, _) = ws_listener.accept().await.unwrap();
@@ -479,16 +470,11 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                         .await
                         .unwrap();
 
-                    // Send blocked remote wake (--no-shell), valid directories wake, and duplicate directories wake.
+                    // Send a directories wake and a duplicate of it.
                     let wakes = ProtocolMessage {
                         action: action::MESSAGE,
                         channel: Some(channel_for_ws.clone()),
                         messages: Some(vec![
-                            AblyMessage {
-                                name: Some(PIPE_WAKE_EVENT.to_string()),
-                                data: Some(blocked_remote_wake.clone()),
-                                ..Default::default()
-                            },
                             AblyMessage {
                                 name: Some(PIPE_WAKE_EVENT.to_string()),
                                 data: Some(wake_payload.clone()),
@@ -628,7 +614,6 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
                 home_dir: temp_home.path().to_path_buf(),
                 allowed_dir: None,
                 pipe_pids_dir: Some(temp_home.path().join("pipes")),
-                enable_shell: false,
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
                 node_port: 0,
@@ -656,7 +641,10 @@ async fn ably_pipe_wake_serves_directories_deduplicates_and_revokes_active_pipes
     assert!(*stop_called.lock().unwrap());
 
     let caps = advertised_caps.lock().unwrap();
-    assert_eq!(caps.as_slice(), ["directories.pipe", "node.tunnel.v1"]);
+    assert_eq!(
+        caps.as_slice(),
+        ["directories.pipe", "pipe.direct", "node.tunnel.v1"]
+    );
     assert!(
         advertised_port.lock().unwrap().is_some_and(|port| port > 0),
         "registration reports the bound node port"

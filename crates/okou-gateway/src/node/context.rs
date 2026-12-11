@@ -1,7 +1,7 @@
 //! Shared node state used by the HTTP services, tunnel sessions, and control.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -53,9 +53,7 @@ pub struct NodeContext {
     pub kind: NodeKind,
     pub node_version: String,
     pub desktop_version: Option<String>,
-    /// Desktop updates this through `configure`; it starts closed until then.
-    shell_enabled: AtomicBool,
-    /// Optional root that confines `svc:fs` on a `--no-shell` / `--allow-dir` Gateway.
+    /// Optional root that confines `svc:fs` on an `--allow-dir` Gateway.
     pub fs_root: Option<PathBuf>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
@@ -70,7 +68,6 @@ pub struct NodeContext {
 pub struct NodeContextOptions {
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
-    pub shell_enabled: bool,
     pub fs_root: Option<PathBuf>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
@@ -85,7 +82,6 @@ impl NodeContext {
             kind: options.kind,
             node_version: crate::config::GATEWAY_VERSION.to_string(),
             desktop_version: options.desktop_version,
-            shell_enabled: AtomicBool::new(options.shell_enabled),
             fs_root: options.fs_root,
             keys: options.keys,
             directories: options.directories,
@@ -171,19 +167,7 @@ impl NodeContext {
         self.shutdown.clone()
     }
 
-    pub fn shell_enabled(&self) -> bool {
-        self.shell_enabled.load(Ordering::Acquire)
-    }
-
-    pub fn set_shell_enabled(&self, enabled: bool) {
-        self.shell_enabled.store(enabled, Ordering::Release);
-    }
-
     pub fn services(&self) -> Vec<&'static str> {
-        let mut services = vec!["svc:meta", "svc:fs"];
-        if self.shell_enabled() {
-            services.extend(["svc:exec", "tcp"]);
-        }
-        services
+        vec!["svc:meta", "svc:fs", "svc:exec", "tcp"]
     }
 }

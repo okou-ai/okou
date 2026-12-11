@@ -76,7 +76,6 @@ pub struct GatewayRuntimeOptions {
     pub home_dir: PathBuf,
     pub allowed_dir: Option<PathBuf>,
     pub pipe_pids_dir: Option<PathBuf>,
-    pub enable_shell: bool,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
     /// Preferred loopback node port (`node::server::PREFERRED_PORT` in production).
@@ -90,12 +89,8 @@ pub async fn run_gateway(
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;
 
-    // When `--no-shell` is enabled, confine directory browsing to `$HOME` by default
-    // unless an explicit `--allow-dir` root is supplied.
-    let dir_boundary = options
-        .allowed_dir
-        .clone()
-        .or_else(|| (!options.enable_shell).then(|| options.home_dir.clone()));
+    // `--allow-dir` confines directory browsing and `svc:fs` to one root.
+    let dir_boundary = options.allowed_dir.clone();
     let directories = Arc::new(DirectoryBrowser::new(
         options.home_dir.clone(),
         dir_boundary.clone(),
@@ -104,7 +99,6 @@ pub async fn run_gateway(
     let node = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Gateway,
         desktop_version: None,
-        shell_enabled: options.enable_shell,
         fs_root: dir_boundary,
         keys: TicketKeys::from_api(&options.api_url),
         directories: directories.clone(),
@@ -116,7 +110,7 @@ pub async fn run_gateway(
     let local_port = node_listener.local_addr().ok().map(|addr| addr.port());
     let node_server = tokio::spawn(server::serve(node_listener, node.clone()));
 
-    let capabilities = supported_capabilities(options.enable_shell);
+    let capabilities = supported_capabilities();
     let os_version = os_version_string();
     let permissions = HostPermissions {
         accessibility: false,
@@ -163,7 +157,6 @@ pub async fn run_gateway(
         host_id = %host_id,
         generation,
         uses_presence,
-        shell_enabled = options.enable_shell,
         host_name = %options.host_name,
         "okou-gateway registered"
     );
@@ -290,15 +283,6 @@ pub async fn run_gateway(
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
                                     Ok(req) => {
-                                        if matches!(req.mode, PipeHostMode::Forward | PipeHostMode::Remote)
-                                            && !options.enable_shell
-                                        {
-                                            tracing::warn!(
-                                                mode = ?req.mode,
-                                                "Rejecting pipeWake because shell execution is disabled"
-                                            );
-                                            continue;
-                                        }
                                         let Some(pipe_cancel) =
                                             direct_pipes.lock().await.try_claim(&req.pipe_id)
                                         else {
@@ -395,15 +379,12 @@ pub async fn run_gateway(
     Ok(())
 }
 
-pub fn supported_capabilities(enable_shell: bool) -> Vec<String> {
-    let mut caps = vec![
+pub fn supported_capabilities() -> Vec<String> {
+    vec![
         DIRECTORIES_PIPE_CAPABILITY.to_string(),
+        PIPE_DIRECT_CAPABILITY.to_string(),
         NODE_TUNNEL_CAPABILITY.to_string(),
-    ];
-    if enable_shell {
-        caps.push(PIPE_DIRECT_CAPABILITY.to_string());
-    }
-    caps
+    ]
 }
 
 async fn register_with_retry(

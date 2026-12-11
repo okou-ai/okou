@@ -88,9 +88,8 @@ type NodeAccessDenied =
 
 /**
  * Applies the existing access rules: browser sessions follow the folder
- * browsing rule (Remote Device access approval), agent tokens follow the
- * Shell / Remote Device pipe rule, which already required
- * `computer-use:shell:write` at the route.
+ * browsing rule (Remote Device access approval) and agent tokens the pipe
+ * grant rule. The host only has to advertise `node.tunnel.v1`.
  */
 const resolveNodeAccess$ = command(
   async (
@@ -106,7 +105,7 @@ const resolveNodeAccess$ = command(
           orgId: auth.orgId,
           userId: auth.userId,
           targetHostId: connectionId,
-          additionalCapability: NODE_TUNNEL_CAPABILITY,
+          requiredCapability: NODE_TUNNEL_CAPABILITY,
         },
         signal,
       );
@@ -152,7 +151,7 @@ const resolveNodeAccess$ = command(
         runId: target.runId,
         deviceMode: target.deviceMode ?? false,
         targetHostId: target.targetHostId,
-        additionalCapability: NODE_TUNNEL_CAPABILITY,
+        requiredCapability: NODE_TUNNEL_CAPABILITY,
       },
       signal,
     );

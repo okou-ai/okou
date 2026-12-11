@@ -19,8 +19,7 @@ public struct NodeEndpoint: Equatable, Sendable {
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, localToken: String, workspaces: [String: String], permissions: JSONValue,
-    shellEnabled: Bool)
+    hostId: String?, localToken: String, workspaces: [String: String], permissions: JSONValue)
   case pipeWake(JSONValue)
   case accessRevoked
   case goaway(reason: String)
@@ -28,8 +27,7 @@ public enum NodeControlMessage: Sendable, Equatable {
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(
-      let hostId, let localToken, let workspaces, let permissions, let shellEnabled):
+    case .configure(let hostId, let localToken, let workspaces, let permissions):
       value = .object([
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
@@ -42,7 +40,6 @@ public enum NodeControlMessage: Sendable, Equatable {
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
-        "shellEnabled": .bool(shellEnabled),
       ])
     case .pipeWake(let payload):
       value = .object(["type": .string("pipeWake"), "payload": payload])
@@ -137,8 +134,6 @@ public actor NodeProcessManager {
   private var endpoint: NodeEndpoint?
   private var localToken: String?
   private var hostId: String?
-  /// Desktop's Shell setting; the node keeps `svc:exec` and `tcp` closed without it.
-  private var shellEnabled = false
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
@@ -239,12 +234,6 @@ public actor NodeProcessManager {
     sendConfiguration()
   }
 
-  public func setShellEnabled(_ enabled: Bool) {
-    guard shellEnabled != enabled else { return }
-    shellEnabled = enabled
-    sendConfiguration()
-  }
-
   public func updatePermissions(_ value: JSONValue) {
     guard permissions != value else { return }
     permissions = value
@@ -323,8 +312,7 @@ public actor NodeProcessManager {
     guard let localToken else { return }
     _ = send(
       .configure(
-        hostId: hostId, localToken: localToken, workspaces: workspaces, permissions: permissions,
-        shellEnabled: shellEnabled))
+        hostId: hostId, localToken: localToken, workspaces: workspaces, permissions: permissions))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {

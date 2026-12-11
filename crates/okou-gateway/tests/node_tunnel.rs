@@ -60,7 +60,7 @@ struct Node {
     ctx: Arc<NodeContext>,
 }
 
-async fn start_node(shell: bool) -> Node {
+async fn start_node() -> Node {
     let mut keys = HashMap::new();
     keys.insert(
         "test".to_string(),
@@ -70,7 +70,6 @@ async fn start_node(shell: bool) -> Node {
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some("9.9.9".to_string()),
-        shell_enabled: shell,
         fs_root: None,
         keys: TicketKeys::from_static(keys),
         directories: Arc::new(DirectoryBrowser::new(home, None)),
@@ -178,7 +177,7 @@ fn rst_code(frame: &Frame) -> String {
 
 #[tokio::test]
 async fn handshake_rejects_expired_wrong_audience_and_tampered_tickets() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let cases = [
         (
             sign_ticket(NODE_ID, &["svc:meta"], now_unix() - 1),
@@ -209,7 +208,7 @@ async fn handshake_rejects_expired_wrong_audience_and_tampered_tickets() {
 
 #[tokio::test]
 async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let meta_ticket = ticket(&["svc:meta", "svc:fs"]);
     let mut client = Client::connect(node.port).await;
     match client.hello(&meta_ticket, "web").await {
@@ -264,7 +263,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
 
 #[tokio::test]
 async fn tcp_stream_stops_at_the_window_until_the_client_grants_credit() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target_port = target.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -300,7 +299,7 @@ async fn tcp_stream_stops_at_the_window_until_the_client_grants_credit() {
 
 #[tokio::test]
 async fn browser_clients_cannot_open_tcp_targets() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let mut client = Client::connect(node.port).await;
     client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
     assert_eq!(
@@ -363,7 +362,7 @@ async fn read_exec_messages(client: &mut Client, mut pending: Vec<u8>) -> Vec<(u
 
 #[tokio::test]
 async fn exec_streams_stdio_and_reports_exit() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
     let mut client = Client::connect(node.port).await;
     client.hello(&exec_ticket, "cli").await;
@@ -396,7 +395,7 @@ async fn exec_streams_stdio_and_reports_exit() {
 
 #[tokio::test]
 async fn resetting_an_exec_stream_kills_the_process() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
     let mut client = Client::connect(node.port).await;
     client.hello(&exec_ticket, "cli").await;
@@ -438,7 +437,7 @@ async fn resetting_an_exec_stream_kills_the_process() {
 
 #[tokio::test]
 async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target_port = target.local_addr().unwrap().port();
     let held = tokio::spawn(async move { target.accept().await.unwrap() });
@@ -493,7 +492,7 @@ fn sequenced(frame_type: u8, seq: u32, payload: Vec<u8>) -> Message {
 
 #[tokio::test]
 async fn relay_link_resumes_and_replays_unacknowledged_frames_after_a_drop() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let relay_port = relay.local_addr().unwrap().port();
     let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
@@ -585,7 +584,7 @@ async fn relay_link_resumes_and_replays_unacknowledged_frames_after_a_drop() {
 #[tokio::test]
 async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
     for (revoke, expected) in [(true, "access_revoked"), (false, "shutdown")] {
-        let node = start_node(true).await;
+        let node = start_node().await;
         let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let relay_port = relay.local_addr().unwrap().port();
         let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
@@ -630,7 +629,7 @@ async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
 
 #[tokio::test]
 async fn reauth_extends_the_ticket_for_the_same_subject() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let mut client = Client::connect(node.port).await;
     client.hello(&ticket(&["svc:meta"]), "web").await;
     let exp = now_unix() + 600;
@@ -654,7 +653,7 @@ async fn direct_http(port: u16, request: &str) -> String {
 
 #[tokio::test]
 async fn legacy_endpoints_keep_origin_and_local_token_rules() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let ok = direct_http(
         node.port,
         &format!("GET /ping HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nAuthorization: Bearer {LOCAL_TOKEN}\r\n\r\n"),
@@ -695,7 +694,7 @@ async fn legacy_endpoints_keep_origin_and_local_token_rules() {
 
 #[tokio::test]
 async fn direct_service_requests_need_a_ticket() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let missing = direct_http(node.port, "GET /v1/meta HTTP/1.1\r\n\r\n").await;
     assert!(missing.starts_with("HTTP/1.1 401"), "{missing}");
     let meta_ticket = ticket(&["svc:fs"]);
@@ -709,7 +708,7 @@ async fn direct_service_requests_need_a_ticket() {
 
 #[tokio::test]
 async fn fs_write_then_ranged_read_round_trips() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("note.txt");
     let fs_ticket = ticket(&["svc:fs"]);
@@ -737,7 +736,7 @@ async fn fs_write_then_ranged_read_round_trips() {
 
 #[tokio::test]
 async fn expired_session_tickets_reject_new_streams_until_reauth() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let mut client = Client::connect(node.port).await;
     client
         .hello(&sign_ticket(NODE_ID, &["svc:meta"], now_unix() + 1), "web")
@@ -757,7 +756,7 @@ async fn expired_session_tickets_reject_new_streams_until_reauth() {
 
 #[tokio::test]
 async fn access_revocation_closes_every_session() {
-    let node = start_node(true).await;
+    let node = start_node().await;
     let mut first = Client::connect(node.port).await;
     let mut second = Client::connect(node.port).await;
     first.hello(&ticket(&["svc:meta"]), "web").await;

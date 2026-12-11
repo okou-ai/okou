@@ -8,6 +8,7 @@ import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
   listComputerUseHosts$,
+  PIPE_DIRECT_CAPABILITY,
   resolvePipeGrantAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
@@ -134,6 +135,7 @@ const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       runId: target.runId,
       deviceMode: target.deviceMode ?? false,
       targetHostId: target.targetHostId,
+      requiredCapability: PIPE_DIRECT_CAPABILITY,
     },
     signal,
   );
@@ -222,6 +224,7 @@ const pipeWakeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       runId: target.runId,
       deviceMode: target.deviceMode ?? false,
       targetHostId: target.targetHostId,
+      requiredCapability: PIPE_DIRECT_CAPABILITY,
     },
     signal,
   );

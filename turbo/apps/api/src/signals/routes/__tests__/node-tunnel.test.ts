@@ -50,13 +50,11 @@ describe("node tunnel routes", () => {
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
     });
+    // The tunnel needs only `node.tunnel.v1`, so dropping the legacy pipe
+    // capabilities later leaves it working.
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
-      supportedCapabilities: [
-        "pipe.direct",
-        "directories.pipe",
-        "node.tunnel.v1",
-      ],
+      supportedCapabilities: ["node.tunnel.v1"],
       localPort: 43_127,
     });
     const legacyHost = await desktops.startComputerUseHost(owner, {

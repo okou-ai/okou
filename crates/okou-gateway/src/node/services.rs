@@ -81,18 +81,7 @@ where
         ("GET", "/v1/fs/search") => fs_search(&mut io, &ctx, &request).await,
         ("GET", "/v1/fs/read") => fs_read(&mut io, &ctx, &request).await,
         ("PUT", "/v1/fs/write") => fs_write(&mut io, &ctx, &request, rest, reason).await,
-        ("POST", "/v1/exec") => {
-            if !ctx.shell_enabled() {
-                return http::write_error(
-                    &mut io,
-                    403,
-                    "policy_denied",
-                    "Shell execution is disabled on this node",
-                )
-                .await;
-            }
-            exec::serve(io, request, rest, &claims, reason).await
-        }
+        ("POST", "/v1/exec") => exec::serve(io, request, rest, &claims, reason).await,
         _ => http::write_error(&mut io, 405, "bad_request", "Method not allowed").await,
     }
 }
