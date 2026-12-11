@@ -54,6 +54,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.StrictModelProviderFirewall,
     FeatureSwitchKey.MarkdownTableReader,
+    FeatureSwitchKey.MarkdownFootnotes,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
