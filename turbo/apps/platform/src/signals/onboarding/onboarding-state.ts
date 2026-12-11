@@ -1,5 +1,4 @@
 import type { MarketingHandoffFile } from "@okouai/api-contracts/contracts/marketing-handoffs";
-import { marketingHandoffsContract } from "@okouai/api-contracts/client/marketing-handoffs";
 import {
   MARKETING_HANDOFF_MAX_FILE_BYTES,
   MARKETING_HANDOFF_MAX_FILES,
@@ -7,9 +6,13 @@ import {
 } from "@okouai/api-contracts/validators/marketing-handoffs";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import {
+  createDraftSignals,
+  uploadFileToStorage$,
+  type AttachmentFileInfo,
+} from "../okou-page/chat-draft.ts";
+import { pageVersion$ } from "../page-signal.ts";
 import { locale$ } from "../locale.ts";
 import { pastedTextFile$ } from "../pasted-text.ts";
 import { defaultOnboardingOutputFormat } from "./onboarding-default-output-format.ts";
@@ -20,9 +23,16 @@ import {
   type OnboardingOutputFormat,
 } from "./onboarding-output-format.ts";
 
+export type OnboardingFile =
+  MarketingHandoffFile | (AttachmentFileInfo & { readonly filename: string });
+
+export function onboardingFileKey(file: OnboardingFile): string {
+  return `${"id" in file ? file.id : file.hash}:${file.filename}`;
+}
+
 export interface OnboardingDraft {
   readonly prompt: string;
-  readonly files: MarketingHandoffFile[];
+  readonly files: OnboardingFile[];
   readonly outputs: readonly OnboardingOutputFormat[];
   readonly multipleOutputs: boolean;
 }
@@ -95,53 +105,12 @@ export const onboardingPastedFileUploads$ = computed((get) => {
   });
 });
 
-const onboardingFileClient$ = computed((get) => {
-  return get(apiClient$)(marketingHandoffsContract);
+// The first request must not replace the member's saved workspace composer.
+export const onboardingRequestDraft$ = computed((get) => {
+  get(pageVersion$);
+  get(authenticatedSessionKey$);
+  return createDraftSignals();
 });
-
-/** Import extra pasted files through the same transport that uploaded them. */
-export const importOnboardingPastedFiles$ = command(
-  async (
-    { get },
-    files: OnboardingDraft["files"],
-    intentId: string,
-    signal: AbortSignal,
-  ) => {
-    const owner = get(authenticatedSessionKey$);
-    const checkOwner = () => {
-      signal.throwIfAborted();
-      if (owner !== get(authenticatedSessionKey$)) {
-        throw new DOMException("Session changed", "AbortError");
-      }
-    };
-    const client = get(onboardingFileClient$);
-    const saved = await accept(
-      client.create({
-        body: {
-          version: 1,
-          prompt: get(onboardingDraft$).prompt,
-          options: {},
-          files,
-        },
-        fetchOptions: { signal, credentials: "include" },
-      }),
-      [200],
-      signal,
-    );
-    checkOwner();
-    const result = await accept(
-      client.import({
-        params: { hash: saved.body.shortHash },
-        body: { intentId },
-        fetchOptions: { signal, credentials: "include" },
-      }),
-      [200],
-      signal,
-    );
-    checkOwner();
-    return result.body.files;
-  },
-);
 
 const uploadOnboardingPastedFile$ = command(
   async (
@@ -150,27 +119,18 @@ const uploadOnboardingPastedFile$ = command(
     attempt: string,
     signal: AbortSignal,
   ): Promise<void> => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    signal.throwIfAborted();
-    const parts: string[] = [];
-    for (let index = 0; index < bytes.length; index += 0x80_00) {
-      parts.push(
-        String.fromCharCode(...bytes.subarray(index, index + 0x80_00)),
-      );
-    }
-    const result = await accept(
-      get(onboardingFileClient$).upload({
-        body: {
-          filename: file.name,
-          contentType: file.type,
-          data: btoa(parts.join("")),
-        },
-        fetchOptions: { signal, credentials: "include" },
-      }),
-      [200],
+    const owner = get(authenticatedSessionKey$);
+    const result = await set(
+      uploadFileToStorage$,
+      file,
+      undefined,
+      true,
       signal,
     );
     signal.throwIfAborted();
+    if (owner !== get(authenticatedSessionKey$)) {
+      throw new DOMException("Session changed", "AbortError");
+    }
     if (
       !get(pastedFileUploads$).some((upload) => {
         return upload.file === file && upload.attempt === attempt;
@@ -179,7 +139,10 @@ const uploadOnboardingPastedFile$ = command(
       return;
     }
     set(internalOnboardingDraft$, (current) => {
-      return { ...current, files: [...current.files, result.body] };
+      return {
+        ...current,
+        files: [...current.files, { ...result, filename: file.name }],
+      };
     });
     set(pastedFileUploads$, (uploads) => {
       return uploads.filter((upload) => {
@@ -253,14 +216,12 @@ export const removeOnboardingPastedFile$ = command(({ set }, file: File) => {
 });
 
 export const removeOnboardingFile$ = command(
-  ({ set }, file: MarketingHandoffFile) => {
+  ({ set }, file: OnboardingFile) => {
     set(internalOnboardingDraft$, (current) => {
       return {
         ...current,
         files: current.files.filter((candidate) => {
-          return (
-            candidate.hash !== file.hash || candidate.filename !== file.filename
-          );
+          return onboardingFileKey(candidate) !== onboardingFileKey(file);
         }),
       };
     });

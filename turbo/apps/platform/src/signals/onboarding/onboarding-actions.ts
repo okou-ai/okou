@@ -1,12 +1,9 @@
 import {
   loadMarketingHandoff$,
-  marketingHandoff$,
-  saveMarketingHandoff$,
+  legacyPrompt$,
+  importSelectedLegacyPromptFiles$,
+  finishLegacyPrompt$,
 } from "../prompt-page/marketing-handoff.ts";
-import type {
-  MarketingHandoffFile,
-  MarketingHandoffManifest,
-} from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
@@ -19,11 +16,17 @@ import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
 import { browserTimeZone$ } from "../locale-formatters.ts";
 import { invalidateUserModels$, userModels$ } from "../external/user-models.ts";
-import type { PrefillManifest } from "@okouai/api-contracts/contracts/prefills";
+import type { PersistedAttachment } from "@okouai/api-contracts/contracts/chat-threads";
 import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
-import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
 import { rootSignal$ } from "../root-signal.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import {
+  promptModelSelectionFromParam,
+  resolvePromptGenerationTemplate$,
+} from "../prompt-page/prompt-page-setup.ts";
+import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
+import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import {
   onboardingPrefill$,
   createOnboardingPrefillDraft$,
@@ -35,12 +38,7 @@ import {
 } from "../okou-page/onboarding.ts";
 import { refreshOrg$ } from "../org.ts";
 import { ROUTES } from "../route-paths.ts";
-import {
-  detachedNavigateTo$,
-  replaceSearchParams$,
-  pathname$,
-  searchParams$,
-} from "../route.ts";
+import { detachedNavigateTo$, pathname$, searchParams$ } from "../route.ts";
 import {
   clearSourcesFirstDraft$,
   sourcesFirstDraft$,
@@ -50,6 +48,8 @@ import {
   onboardingDraft$,
   onboardingPromptOutputs$,
   onboardingPromptTooLong$,
+  onboardingRequestDraft$,
+  type OnboardingFile,
 } from "./onboarding-state.ts";
 import {
   onboardingOutputSuffix,
@@ -182,37 +182,90 @@ export const skipPreviewOnboarding$ = command(
   },
 );
 
-const saveOnboardingRequestHandoff$ = command(
+const restoreOnboardingRequestDraft$ = command(
   async (
     { get, set },
-    request: {
-      readonly prompt: string;
-      readonly files: MarketingHandoffFile[];
-      readonly template: string | null;
-    },
+    hash: string | null,
+    files: readonly OnboardingFile[],
     signal: AbortSignal,
-  ): Promise<string> => {
-    const searchParams = get(searchParams$);
-    const handoff = searchParams.get("handoff")
-      ? (get(marketingHandoff$) ?? (await set(loadMarketingHandoff$, signal)))
+  ) => {
+    const owner = get(authenticatedSessionKey$);
+    const checkOwner = () => {
+      signal.throwIfAborted();
+      if (owner !== get(authenticatedSessionKey$)) {
+        throw new DOMException("Session changed", "AbortError");
+      }
+    };
+    const handoff = hash
+      ? (get(legacyPrompt$) ?? (await set(loadMarketingHandoff$, signal)))
       : null;
-    if (searchParams.get("handoff") && !handoff) {
+    checkOwner();
+    if (hash && !handoff) {
       throw new Error("Marketing handoff has not been loaded");
     }
-    const manifest: MarketingHandoffManifest = {
-      version: 1,
-      prompt: request.prompt,
-      files: request.files,
-      options: {
-        ...(handoff?.manifest.options ?? {
-          model: searchParams.get("model")?.trim() || undefined,
-          connector: searchParams.get("connector")?.trim() || undefined,
-          showcase: searchParams.get("showcase") || undefined,
+    const attachments: PersistedAttachment[] = [];
+    const selected = files.filter((file) => {
+      return "hash" in file;
+    });
+    if (handoff && selected.length > 0) {
+      const indices = handoff.manifest.files.flatMap((original, index) => {
+        return selected.some((file) => {
+          return (
+            file.hash === original.hash && file.filename === original.filename
+          );
+        })
+          ? [index]
+          : [];
+      });
+      const imported = await set(
+        importSelectedLegacyPromptFiles$,
+        indices,
+        signal,
+      );
+      checkOwner();
+      if (imported.length !== selected.length) {
+        throw new Error("The handoff attachments could not be restored");
+      }
+      attachments.push(...imported);
+    }
+    attachments.push(
+      ...files.filter((file) => {
+        return "id" in file;
+      }),
+    );
+    const draft = get(onboardingRequestDraft$);
+    set(draft.clear$);
+    await set(draft.restoreAttachments$, attachments, signal);
+    checkOwner();
+    if (get(draft.attachments$).length !== files.length) {
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
         }),
-        template: request.template ?? undefined,
-      },
-    };
-    return await set(saveMarketingHandoff$, manifest, signal);
+      );
+    }
+    return { draft, attachments, handoff };
+  },
+);
+
+const validateOnboardingModel$ = command(
+  async ({ get }, model: string | null | undefined, signal: AbortSignal) => {
+    if (!model) {
+      return;
+    }
+    const models = await get(userModels$);
+    signal.throwIfAborted();
+    if (
+      !models.models.some((choice) => {
+        return choice.id === model && isV2ModelAvailable(choice);
+      })
+    ) {
+      throw new Error(
+        i18n.t(($) => {
+          return $.chat.composer.selectedModelUnavailableToast;
+        }),
+      );
+    }
   },
 );
 
@@ -251,35 +304,106 @@ export const runOnboardingRequest$ = command(
       searchParams.has("handoff") || searchParams.has("prompt")
         ? get(onboardingDraft$).files
         : [];
-    if (searchParams.get("handoff") || files.length > 0) {
-      const hash = await set(
-        saveOnboardingRequestHandoff$,
-        { prompt, files, template },
-        signal,
-      );
-      handoffParams.delete("prompt");
-      handoffParams.delete("template");
-      handoffParams.set("handoff", hash);
-      // Persist the edited reference before completion can change the route's guard.
-      // A failed/uncertain completion must not make a refresh run the old task.
-      const pending = new URLSearchParams(searchParams);
-      pending.delete("prompt");
-      pending.delete("template");
-      pending.set("handoff", hash);
-      set(replaceSearchParams$, pending);
-    } else {
+    if (!searchParams.get("handoff") && files.length === 0) {
       handoffParams.set("prompt", prompt);
       if (template) {
         handoffParams.set("template", template);
       } else {
         handoffParams.delete("template");
       }
+      await set(completeOnboarding$, signal);
+      set(detachedNavigateTo$, ROUTES.prompt, {
+        searchParams: handoffParams,
+        replace: true,
+      });
+      return;
+    }
+
+    const owner = get(authenticatedSessionKey$);
+    const checkOwner = () => {
+      signal.throwIfAborted();
+      if (owner !== get(authenticatedSessionKey$)) {
+        throw new DOMException("Session changed", "AbortError");
+      }
+    };
+    const { draft, attachments, handoff } = await set(
+      restoreOnboardingRequestDraft$,
+      searchParams.get("handoff"),
+      files,
+      signal,
+    );
+    checkOwner();
+    const resolvedTemplate = await set(
+      resolvePromptGenerationTemplate$,
+      template,
+      signal,
+    );
+    checkOwner();
+    const model = handoff?.manifest.options.model ?? searchParams.get("model");
+    if (!template || resolvedTemplate) {
+      await set(validateOnboardingModel$, model, signal);
+      checkOwner();
     }
     await set(completeOnboarding$, signal);
-    set(detachedNavigateTo$, ROUTES.prompt, {
-      searchParams: handoffParams,
-      replace: true,
-    });
+    checkOwner();
+    for (const key of ["prompt", "handoff", "model", "template", "connector"]) {
+      handoffParams.delete(key);
+    }
+    if (template && !resolvedTemplate) {
+      // Retired styles keep the edited brief and selected files in the composer.
+      const persisted = buildDraftPersistencePayload({
+        input: prompt,
+        editorDocument: null,
+        restoredUserMessage: null,
+        generationTemplate: undefined,
+        attachments,
+        voiceClipIds: [],
+      });
+      const workspaceDraft = await set(ensureDraft$, signal);
+      checkOwner();
+      await set(
+        workspaceDraft.draft.prependComposerDraft$,
+        {
+          draftUserMessage: persisted.userMessage,
+          draftAttachments: persisted.attachments,
+        },
+        signal,
+      );
+      checkOwner();
+      set(detachedNavigateTo$, ROUTES.home, {
+        searchParams: handoffParams,
+        replace: true,
+      });
+      return;
+    }
+    const sent = await set(
+      sendNewThread$,
+      {
+        prompt,
+        draft,
+        preserveWorkspaceDraft: true,
+        modelSelection: promptModelSelectionFromParam(model),
+        generationTemplate: resolvedTemplate?.template,
+        generationTemplateTitleSnapshot: resolvedTemplate?.titleSnapshot,
+        routeSearchParams: handoffParams,
+        ...(handoff
+          ? {
+              onOptimisticSend: () => {
+                return set(finishLegacyPrompt$, handoff);
+              },
+            }
+          : {}),
+      },
+      get(rootSignal$),
+    );
+    signal.throwIfAborted();
+    if (!sent) {
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
+        }),
+      );
+    }
   },
 );
 
@@ -287,7 +411,10 @@ export const runOnboardingRequest$ = command(
 export const sendOnboardingPrefillRequest$ = command(
   async (
     { get, set },
-    request: Pick<PrefillManifest, "prompt" | "files">,
+    request: {
+      readonly prompt: string;
+      readonly files: readonly OnboardingFile[];
+    },
     signal: AbortSignal,
   ): Promise<void> => {
     const prefill = get(onboardingPrefill$);
@@ -299,21 +426,7 @@ export const sendOnboardingPrefillRequest$ = command(
       return;
     }
     const model = prefill.manifest?.model;
-    if (model) {
-      const models = await get(userModels$);
-      signal.throwIfAborted();
-      if (
-        !models.models.some((choice) => {
-          return choice.id === model && isV2ModelAvailable(choice);
-        })
-      ) {
-        throw new Error(
-          i18n.t(($) => {
-            return $.chat.composer.selectedModelUnavailableToast;
-          }),
-        );
-      }
-    }
+    await set(validateOnboardingModel$, model, signal);
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
     if (prefill !== get(onboardingPrefill$)) {
@@ -333,12 +446,7 @@ export const sendOnboardingPrefillRequest$ = command(
         prompt,
         draft,
         preserveWorkspaceDraft: true,
-        modelSelection: model
-          ? {
-              selectedModel: isAutoSelectedModel(model) ? null : model,
-              modelSettings: {},
-            }
-          : null,
+        modelSelection: promptModelSelectionFromParam(model),
         generationTemplate: undefined,
         routeSearchParams: new URLSearchParams(),
       },
@@ -388,7 +496,7 @@ export const runPromptOnboarding$ = command(
     const { prompt } = get(onboardingDraft$);
     const output = get(onboardingPromptOutputs$);
     const template = get(searchParams$).get("handoff")
-      ? (get(marketingHandoff$)?.manifest.options.template ?? null)
+      ? (get(legacyPrompt$)?.manifest.options.template ?? null)
       : get(searchParams$).get("template")?.trim() || null;
     await set(runOnboardingRequest$, prompt, template, output, signal);
   },

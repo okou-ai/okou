@@ -15,7 +15,7 @@ import { artifactUrlSchema } from "./artifact-references";
 import {
   MARKETING_HANDOFF_PROMPT_MAX_CHARS,
   MARKETING_HANDOFF_MAX_FILE_BYTES,
-  MARKETING_HANDOFF_MAX_FILES,
+  MARKETING_HANDOFF_MAX_FILES as MAX_FILES,
 } from "../validators/marketing-handoffs";
 export {
   MARKETING_HANDOFF_PROMPT_MAX_CHARS,
@@ -63,7 +63,7 @@ export const marketingHandoffManifestSchema = object({
   version: literal(1),
   prompt: string().max(MARKETING_HANDOFF_PROMPT_MAX_CHARS),
   options: marketingHandoffOptionsSchema,
-  files: array(marketingHandoffFileSchema).max(MARKETING_HANDOFF_MAX_FILES),
+  files: array(marketingHandoffFileSchema).max(MAX_FILES),
 })
   .strict()
   .refine(
@@ -127,7 +127,13 @@ export const marketingHandoffsContract = c.router({
     method: "GET",
     path: "/api/marketing-handoffs/config",
     headers: authHeadersSchema,
-    responses: { 200: object({ enabled: boolean() }), ...errors },
+    responses: {
+      200: object({
+        enabled: boolean(),
+        supportsFileSelection: literal(true).optional(),
+      }),
+      ...errors,
+    },
   },
   session: {
     method: "POST",
@@ -167,7 +173,20 @@ export const marketingHandoffsContract = c.router({
     path: "/api/marketing-handoffs/:hash/import",
     headers: authHeadersSchema,
     pathParams: object({ hash: marketingHandoffHashSchema }),
-    body: object({ intentId: uuid() }).strict(),
+    body: object({
+      intentId: uuid(),
+      indices: array(
+        number()
+          .int()
+          .min(0)
+          .max(MAX_FILES - 1),
+      )
+        .max(MAX_FILES)
+        .refine((indices) => {
+          return new Set(indices).size === indices.length;
+        })
+        .optional(),
+    }).strict(),
     responses: { 200: object({ files: array(importedFileSchema) }), ...errors },
   },
 });
