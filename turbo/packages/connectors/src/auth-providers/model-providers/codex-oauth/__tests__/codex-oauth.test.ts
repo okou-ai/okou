@@ -5,6 +5,7 @@ import {
   getChatgptSecretName,
   getChatgptRefreshSecretName,
   isChatgptRefreshError,
+  isTerminalChatgptRefreshErrorCode,
   refreshChatgptToken,
   type ChatgptRefreshError,
 } from "../oauth";
@@ -138,7 +139,7 @@ describe("connector/providers/codex-oauth", () => {
       );
     });
 
-    it("classifies unknown 401 codes into refresh_token_other", async () => {
+    it("classifies unknown 401 codes into refresh_token_other and preserves upstreamCode", async () => {
       const handler = http.post(TOKEN_URL, () => {
         return HttpResponse.json(
           { error: { code: "weird_unrelated_error", message: "huh" } },
@@ -156,6 +157,76 @@ describe("connector/providers/codex-oauth", () => {
       });
       expect(isChatgptRefreshError(error)).toBe(true);
       expect((error as ChatgptRefreshError).code).toBe("refresh_token_other");
+      expect((error as ChatgptRefreshError).upstreamCode).toBe(
+        "weird_unrelated_error",
+      );
+      expect(
+        isTerminalChatgptRefreshErrorCode((error as ChatgptRefreshError).code),
+      ).toBe(false);
+    });
+
+    it("classifies 401 invalid_grant responses as terminal", async () => {
+      server.use(
+        http.post(TOKEN_URL, () => {
+          return HttpResponse.json(
+            {
+              error: "invalid_grant",
+              error_description:
+                "Could not validate your refresh token. Please try signing in again.",
+            },
+            { status: 401 },
+          );
+        }),
+      );
+
+      const error = await refreshChatgptToken(
+        CODEX_PUBLIC_CLIENT_ID,
+        "old-rt",
+        testRefreshSignal(),
+      ).catch((e: unknown) => {
+        return e;
+      });
+      expect(isChatgptRefreshError(error)).toBe(true);
+      expect((error as ChatgptRefreshError).code).toBe("invalid_grant");
+      expect((error as ChatgptRefreshError).upstreamCode).toBe("invalid_grant");
+      expect(
+        isTerminalChatgptRefreshErrorCode((error as ChatgptRefreshError).code),
+      ).toBe(true);
+    });
+
+    it("classifies 401 refresh-token validation refusals with unmapped codes as refresh_token_invalidated", async () => {
+      server.use(
+        http.post(TOKEN_URL, () => {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "token_validation_failed",
+                message:
+                  "Could not validate your refresh token. Please try signing in again.",
+              },
+            },
+            { status: 401 },
+          );
+        }),
+      );
+
+      const error = await refreshChatgptToken(
+        CODEX_PUBLIC_CLIENT_ID,
+        "old-rt",
+        testRefreshSignal(),
+      ).catch((e: unknown) => {
+        return e;
+      });
+      expect(isChatgptRefreshError(error)).toBe(true);
+      expect((error as ChatgptRefreshError).code).toBe(
+        "refresh_token_invalidated",
+      );
+      expect((error as ChatgptRefreshError).upstreamCode).toBe(
+        "token_validation_failed",
+      );
+      expect(
+        isTerminalChatgptRefreshErrorCode((error as ChatgptRefreshError).code),
+      ).toBe(true);
     });
 
     it("throws non-typed error on 5xx so caller can retry", async () => {
