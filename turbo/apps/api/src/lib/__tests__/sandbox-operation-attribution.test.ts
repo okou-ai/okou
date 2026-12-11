@@ -5,7 +5,6 @@ import { sandboxOperationSourceDimensions } from "../sandbox-operation-attributi
 describe("sandbox operation attribution", () => {
   it("emits framework and subscription_provider_type for Antigravity runs", () => {
     const dimensions = sandboxOperationSourceDimensions({
-      framework: "claude-code",
       launchFramework: "antigravity",
       modelProvider: "antigravity",
     });
@@ -17,23 +16,8 @@ describe("sandbox operation attribution", () => {
     });
   });
 
-  it("falls back to the run framework when launchSnapshot is null", () => {
-    const dimensions = sandboxOperationSourceDimensions({
-      framework: "codex",
-      launchFramework: null,
-      modelProvider: "codex-oauth-token",
-    });
-
-    expect(dimensions).toStrictEqual({
-      source: "sandbox",
-      framework: "codex",
-      subscription_provider_type: "codex-oauth-token",
-    });
-  });
-
   it("omits subscription_provider_type for built-in and non-subscription runs", () => {
     const dimensions = sandboxOperationSourceDimensions({
-      framework: "pi",
       launchFramework: "pi",
       modelProvider: "built-in",
     });
@@ -44,9 +28,8 @@ describe("sandbox operation attribution", () => {
     });
   });
 
-  it("omits framework when both launchSnapshot and framework are absent", () => {
+  it("omits framework when launchSnapshot is absent", () => {
     const dimensions = sandboxOperationSourceDimensions({
-      framework: null,
       launchFramework: null,
       modelProvider: null,
     });

@@ -59,6 +59,9 @@ export const activeAgentRuns = pgTable(
       "runner_cancellation_mode",
     ).$type<RunnerCancellationMode>(),
     cancellationRecoveryCompleted: boolean("cancellation_recovery_completed"),
+    // Retired: the Thread binding owns native session identity; telemetry
+    // reads `launch_snapshot.framework`. No reader or writer remains. Dropped
+    // in a later release.
     framework: varchar("framework", { length: 64 }),
     frameworkSessionId: varchar("framework_session_id", { length: 255 }),
     // Retired: callbacks and activity summaries read the request from the
