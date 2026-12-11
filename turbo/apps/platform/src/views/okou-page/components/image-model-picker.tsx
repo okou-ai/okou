@@ -8,7 +8,6 @@ import {
   IMAGE_MODEL_CONFIGS,
   PUBLIC_IMAGE_MODELS,
   EXPANDED_IMAGE_MODELS,
-  isExpandedImageModel,
   resolveImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
@@ -27,8 +26,6 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
@@ -52,7 +49,7 @@ const IMAGE_MODEL_PICKER_VENDORS = [
   "Black Forest Labs",
 ] as const satisfies readonly (typeof IMAGE_MODEL_CONFIGS)[ImageModel]["vendor"][];
 
-const IMAGE_MODELS_HIDDEN_WHEN_EXPANDED: ReadonlySet<ImageModel> = new Set([
+const HIDDEN_IMAGE_MODELS: ReadonlySet<ImageModel> = new Set([
   "fal-ai/nano-banana-2",
   "fal-ai/flux-2-pro",
   "fal-ai/bytedance/seedream/v4/text-to-image",
@@ -62,20 +59,16 @@ function imageModelLabel(model: ImageModel) {
   return IMAGE_MODEL_CONFIGS[model].label;
 }
 
-function imageModelOptions(
-  current: ImageModel | null,
-  expandedModelsEnabled: boolean,
-) {
-  const models: readonly ImageModel[] = expandedModelsEnabled
-    ? [...PUBLIC_IMAGE_MODELS, ...EXPANDED_IMAGE_MODELS]
-    : PUBLIC_IMAGE_MODELS;
+function imageModelOptions(current: ImageModel | null) {
+  const models: readonly ImageModel[] = [
+    ...PUBLIC_IMAGE_MODELS,
+    ...EXPANDED_IMAGE_MODELS,
+  ];
   const withCurrent =
     current && !models.includes(current) ? [...models, current] : models;
-  const options = expandedModelsEnabled
-    ? withCurrent.filter((model) => {
-        return !IMAGE_MODELS_HIDDEN_WHEN_EXPANDED.has(model);
-      })
-    : withCurrent;
+  const options = withCurrent.filter((model) => {
+    return !HIDDEN_IMAGE_MODELS.has(model);
+  });
   const sorted = IMAGE_MODEL_PICKER_VENDORS.flatMap((vendor) => {
     return options.filter((model) => {
       return IMAGE_MODEL_CONFIGS[model].vendor === vendor;
@@ -246,17 +239,9 @@ export function ImageModelPicker({
   const isRestricted = (model: ImageModel) => {
     return isImageModelRestrictedForPlan(model, planKey);
   };
-  const switches = useLoadable(featureSwitches$);
-  const expandedModelsEnabled =
-    switches.state === "hasData" &&
-    switches.data[FeatureSwitchKey.ExpandedImageModels];
   const current =
-    preferred &&
-    (isRestricted(preferred) ||
-      (!expandedModelsEnabled && isExpandedImageModel(preferred)))
-      ? DEFAULT_IMAGE_MODEL
-      : preferred;
-  const options = imageModelOptions(current, expandedModelsEnabled);
+    preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
+  const options = imageModelOptions(current);
   const unavailable =
     disabled || current === null || billing.state !== "hasData";
   const handleChange = (
@@ -313,11 +298,7 @@ export function ImageModelPicker({
           <SelectValue>{current && imageModelLabel(current)}</SelectValue>
         </SelectTrigger>
         <SelectContent
-          className={
-            expandedModelsEnabled
-              ? "max-h-72 w-72 max-w-[calc(100vw-2rem)]"
-              : "max-h-72"
-          }
+          className="max-h-72 w-72 max-w-[calc(100vw-2rem)]"
           side={composer ? "top" : "bottom"}
           align={composer ? "start" : "center"}
         >
@@ -327,9 +308,7 @@ export function ImageModelPicker({
                 key={value}
                 model={value}
                 label={modelLabel}
-                description={
-                  expandedModelsEnabled ? descriptions[value] : undefined
-                }
+                description={descriptions[value]}
                 restricted={isRestricted(value)}
               />
             );

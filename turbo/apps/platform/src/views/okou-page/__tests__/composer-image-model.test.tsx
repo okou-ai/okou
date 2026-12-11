@@ -24,13 +24,12 @@ import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const chatModel = "GPT 5.6 Sol, Max";
 
-function openHome(enabled = true, expandedModelsEnabled = false) {
+function openHome(enabled = true) {
   return setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerImageModelPicker]: enabled,
-      [FeatureSwitchKey.ExpandedImageModels]: expandedModelsEnabled,
     },
   });
 }
@@ -91,68 +90,45 @@ test("The composer retains its chat model label in Image mode when the switch is
   );
 });
 
-test.each([
-  {
-    enabled: false,
-    selectedLabel: "GPT Image 2",
-    expectedOptions: [
-      ["GPT Image 2 $$$", ""],
-      ["GPT Image 2.5 Flare $$$ Pro", ""],
-      ["GPT Image 2.5 Sunburst $$$ Pro", ""],
-      ["Nano Banana 2 $$$ Pro", ""],
-      ["Nano Banana 2 Lite $$", ""],
-      ["Qwen Image 3 $$", ""],
-      ["FLUX.2 Pro $$", ""],
-    ],
-  },
-  {
-    enabled: true,
-    selectedLabel: "Seedream 5.5",
-    expectedOptions: [
-      ["GPT Image 2 $$$", "Text and image layouts"],
-      ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
-      ["GPT Image 2.5 Sunburst $$$ Pro", "Precise edits to part of an image"],
-      ["GPT Image 2.6 Sunburst $$$ Pro", "Detailed, complex compositions"],
-      ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
-      ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes"],
-      ["Nano Banana 3 $$", "Transparent assets and precise masked edits"],
-      ["Seedream 5.5 $$", "Images with transparent backgrounds"],
-      ["Recraft V4.1 Vector $$$ Pro", "Editable vector graphics"],
-      ["Qwen Image 3 $$", "Chinese and multilingual text"],
-      ["FLUX 3.1 Image $$", "Realistic 4K product shots"],
-    ],
-  },
-])(
-  "The composer lists available image models by vendor priority (expanded models: $enabled)",
-  async ({ enabled, selectedLabel, expectedOptions }) => {
-    configureChatModel();
-    context.mocks.data.userModelPreference({
-      selectedModel: "gpt-5.6-sol",
-      serviceTier: null,
-      modelSettings: {},
-      selectedImageModel: null,
-      selectedExpandedImageModel: "bytedance-seed/seedream-5-5",
-      updatedAt: "2026-12-04T07:00:00.000Z",
-    });
-    await openHome(true, enabled);
-    click(await findFastControl("button", "Image"));
-    const picker = await imageModelPicker();
-    await waitFor(() => {
-      expect(picker).toBeEnabled();
-      expect(picker).toHaveTextContent(selectedLabel);
-    });
-    click(picker);
-    const options = await screen.findAllByRole("option");
-    expect(options).toHaveLength(expectedOptions.length);
-    for (const [index, [name, description]] of expectedOptions.entries()) {
-      expect(options[index]).toHaveAccessibleName(name);
-      expect(options[index]).toHaveAccessibleDescription(description);
-      expect(options[index]).toHaveTextContent(
-        description || name.split(" $")[0],
-      );
-    }
-  },
-);
+test("The composer lists available image models with descriptions by vendor priority", async () => {
+  const expectedOptions = [
+    ["GPT Image 2 $$$", "Text and image layouts"],
+    ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
+    ["GPT Image 2.5 Sunburst $$$ Pro", "Precise edits to part of an image"],
+    ["GPT Image 2.6 Sunburst $$$ Pro", "Detailed, complex compositions"],
+    ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
+    ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes"],
+    ["Nano Banana 3 $$", "Transparent assets and precise masked edits"],
+    ["Seedream 5.5 $$", "Images with transparent backgrounds"],
+    ["Recraft V4.1 Vector $$$ Pro", "Editable vector graphics"],
+    ["Qwen Image 3 $$", "Chinese and multilingual text"],
+    ["FLUX 3.1 Image $$", "Realistic 4K product shots"],
+  ];
+  configureChatModel();
+  context.mocks.data.userModelPreference({
+    selectedModel: "gpt-5.6-sol",
+    serviceTier: null,
+    modelSettings: {},
+    selectedImageModel: null,
+    selectedExpandedImageModel: "bytedance-seed/seedream-5-5",
+    updatedAt: "2026-12-04T07:00:00.000Z",
+  });
+  await openHome();
+  click(await findFastControl("button", "Image"));
+  const picker = await imageModelPicker();
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+    expect(picker).toHaveTextContent("Seedream 5.5");
+  });
+  click(picker);
+  const options = await screen.findAllByRole("option");
+  expect(options).toHaveLength(expectedOptions.length);
+  for (const [index, [name, description]] of expectedOptions.entries()) {
+    expect(options[index]).toHaveAccessibleName(name);
+    expect(options[index]).toHaveAccessibleDescription(description);
+    expect(options[index]).toHaveTextContent(description);
+  }
+});
 
 async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
   const held = context.mocks.deferred<void>();

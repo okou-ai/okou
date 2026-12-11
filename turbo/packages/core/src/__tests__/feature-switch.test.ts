@@ -50,7 +50,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.ComposerImageModelPicker,
-    FeatureSwitchKey.ExpandedImageModels,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,

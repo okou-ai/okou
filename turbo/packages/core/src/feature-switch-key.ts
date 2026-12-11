@@ -10,7 +10,6 @@ export enum FeatureSwitchKey {
   ComposerPlaceholder = "composerPlaceholder",
   ComposerImageModelPicker = "composerImageModelPicker",
   ComposerTrayCategories = "composerTrayCategories",
-  ExpandedImageModels = "expandedImageModels",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
   AuditEvents = "auditEvents",
