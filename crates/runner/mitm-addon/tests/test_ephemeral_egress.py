@@ -6,14 +6,16 @@ from collections import deque
 from collections.abc import Iterable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from mitmproxy import connection, http, options, tls
+from mitmproxy import connection, http, options, tcp, tls
 from mitmproxy.addons.proxyserver import Proxyserver
+from mitmproxy.addons.script import ScriptLoader
 from mitmproxy.flow import Error
-from mitmproxy.proxy import commands, events
+from mitmproxy.proxy import commands, events, layer, layers
 from mitmproxy.proxy.context import Context
 from mitmproxy.proxy.layers.http import (
     GetHttpConnection,
@@ -36,11 +38,13 @@ from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook, HttpReque
 from mitmproxy.proxy.layers.tls import parse_client_hello
 from mitmproxy.proxy.server_hooks import ServerConnectionHookData
 from mitmproxy.test import taddons, tutils
+from mitmproxy.tools.dump import DumpMaster
 
 import ephemeral_registry
 import mitm_addon
 import request_classification
 import runner_control
+import upstream_destination_binding
 from tests.control_helpers import exchange, running_control_server, status_request
 from tests.mitmproxy_http_framing_helpers import CLIENT_IP, start_http2_request, start_http_layer
 
@@ -384,6 +388,99 @@ def test_tls_prebinds_exact_origin_and_rejects_expired_registration(
         mitm_addon.server_connect(ServerConnectionHookData(expired, client))
         assert expired.error == "ephemeral egress denied"
         assert expired.address == ("203.0.113.10", 443)
+
+
+@pytest.mark.usefixtures("fresh_usage_executor")
+@pytest.mark.parametrize(
+    ("transport", "port", "alpn", "tls_version", "selected_layer"),
+    [
+        pytest.param("tcp", 443, None, None, layers.TCPLayer, id="tcp"),
+        pytest.param("udp", 443, None, None, layers.UDPLayer, id="udp"),
+        pytest.param("udp", 53, None, None, layers.DNSLayer, id="dns"),
+        pytest.param("udp", 443, b"test", "QUICv1", layers.RawQuicLayer, id="raw-quic"),
+        pytest.param("tcp", 443, b"h2", "TLSv1.3", layers.HttpLayer, id="http"),
+    ],
+)
+async def test_default_addons_enforce_ephemeral_transport_after_selection(
+    tmp_path: Path,
+    owner: ephemeral_registry.EphemeralRegistry,
+    transport: Literal["tcp", "udp"],
+    port: int,
+    alpn: bytes | None,
+    tls_version: connection.TlsVersion | None,
+    selected_layer: type[layer.Layer],
+) -> None:
+    opts = options.Options(confdir=str(tmp_path), server=False)
+    master = DumpMaster(opts, with_termlog=False, with_dumper=False)
+    default_chain = tuple(master.addons.chain)
+    await master.running()
+    try:
+        opts.update(scripts=[mitm_addon.__file__])
+        script_loader = master.addons.get("scriptloader")
+        assert isinstance(script_loader, ScriptLoader)
+        [script] = script_loader.addons
+        # Load the configured script through its native loader without waiting for its watcher.
+        script.loadscript()
+        rejects_transport = selected_layer is not layers.HttpLayer
+        for registered in (False, True):
+            if registered:
+                owner.register(_registration())
+            client = connection.Client(
+                peername=(CLIENT_IP, 12345),
+                sockname=("127.0.0.1", 8123),
+                transport_protocol=transport,
+                alpn=alpn,
+                tls_version=tls_version,
+            )
+            context = Context(client, opts)
+            context.server.address = ("203.0.113.10", port)
+            layers.modes.TransparentProxy(context)
+            native = layer.NextLayer(context, ask_on_start=True)
+            [hook] = native.handle_event(events.Start())
+            assert isinstance(hook, layer.NextLayerHook)
+            await master.addons.handle_lifecycle(hook)
+            if registered and rejects_transport:
+                [close] = native.handle_event(events.HookCompleted(hook))
+                assert isinstance(close, commands.CloseConnection)
+                assert close.connection is client
+            else:
+                assert isinstance(native.layer, selected_layer)
+
+        assert owner.unregister(_IDENTITY)["egress"] == {
+            "requests": [],
+            "requestsTruncated": False,
+            "deniedCount": int(rejects_transport),
+        }
+    finally:
+        opts.update(scripts=[])
+        await master.done()
+    assert tuple(master.addons.chain) == default_chain
+
+
+@pytest.mark.parametrize("tls_enabled", [False, True], ids=["plaintext", "tls"])
+def test_tcp_rejection_preserves_the_server_error_and_counts_once(
+    owner: ephemeral_registry.EphemeralRegistry, mitm_ctx, tls_enabled: bool
+) -> None:
+    owner.register(_registration())
+    client = connection.Client(peername=(CLIENT_IP, 12345), sockname=("127.0.0.1", 8123))
+    client.sni = _HOST if tls_enabled else None
+    address = ("203.0.113.10", 443)
+    server = connection.Server(address=address, tls=tls_enabled)
+    flow = tcp.TCPFlow(client, server, live=True)
+
+    with mitm_ctx():
+        mitm_addon.tcp_start(flow)
+        assert server.error == "ephemeral egress denied"
+        mitm_addon.server_connect(ServerConnectionHookData(server, client))
+
+    assert server.error == "ephemeral egress denied"
+    assert server.address == address
+    assert not upstream_destination_binding.has_server_binding(server)
+    assert owner.unregister(_IDENTITY)["egress"] == {
+        "requests": [],
+        "requestsTruncated": False,
+        "deniedCount": 1,
+    }
 
 
 @pytest.mark.parametrize("alpn", [b"http/1.1", b"h2"])
