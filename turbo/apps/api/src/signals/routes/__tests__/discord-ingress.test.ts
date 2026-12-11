@@ -604,7 +604,7 @@ describe("canonical Discord ingress runs", () => {
   afterEach(async () => {
     // End Runs the case left running while its provider fakes are still live.
     for (const run of launchedRuns.splice(0)) {
-      await runsApi.requestCancelRun(run.actor, run.runId, [200, 400]);
+      await runsApi.requestCancelRun(run.actor, run.runId, [200, 404]);
     }
     await flushWaitUntilForTest();
   });

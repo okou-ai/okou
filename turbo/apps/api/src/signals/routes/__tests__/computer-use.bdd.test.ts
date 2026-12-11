@@ -156,7 +156,7 @@ async function createRunLauncher(testCtx: TestContext, actor: ApiTestUser) {
     activeRun = undefined;
     const savedNow = now();
     mockNow(toCancel.issuedAt);
-    await runs.requestCancelRun(actor, toCancel.runId, [200, 400]);
+    await runs.requestCancelRun(actor, toCancel.runId, [200, 404]);
     await createWebhookCallbackApi(testCtx).requestAgentComplete(
       { runId: toCancel.runId, exitCode: 1, error: "Run cancelled" },
       { authorization: `Bearer ${toCancel.sandboxToken}` },
