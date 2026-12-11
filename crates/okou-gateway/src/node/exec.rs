@@ -99,6 +99,44 @@ fn parse_signal(name: &str) -> Option<libc::c_int> {
     }
 }
 
+/// Owns the final activity record of a running exec. `finish` writes it once
+/// the child is reaped. If the exec future is dropped first (the session aborts
+/// a service that outlives its cancel grace), the guard kills the whole process
+/// group and records the exec as cancelled instead of leaving it running.
+struct RunningExec {
+    pgid: Option<libc::pid_t>,
+    record: Option<PipeActivityRecord>,
+}
+
+impl RunningExec {
+    fn finish(mut self, status: &'static str, exit: Option<ExitPayload>) {
+        if let Some(mut record) = self.record.take() {
+            record.status = status;
+            record.finished_at = Some(now_iso8601());
+            record.exit_code = exit.as_ref().and_then(|e| e.code);
+            record.signal = exit.and_then(|e| e.signal);
+            append_activity_record(&record);
+        }
+    }
+}
+
+impl Drop for RunningExec {
+    fn drop(&mut self) {
+        let Some(mut record) = self.record.take() else {
+            return;
+        };
+        if let Some(pgid) = self.pgid {
+            // SAFETY: SIGKILL to the exec's own process group, which is not reaped yet.
+            unsafe {
+                libc::killpg(pgid, libc::SIGKILL);
+            }
+        }
+        record.status = "cancelled";
+        record.finished_at = Some(now_iso8601());
+        append_activity_record(&record);
+    }
+}
+
 async fn terminate(child: &mut Child) {
     signal_process_group(child, libc::SIGTERM);
     if tokio::time::timeout(KILL_GRACE, child.wait())
@@ -208,9 +246,23 @@ where
         started_at: started_at.clone(),
         ..Default::default()
     });
+    let running = RunningExec {
+        pgid: child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()),
+        record: Some(PipeActivityRecord {
+            id: activity_id,
+            kind: activity_kind,
+            status: "running",
+            reason,
+            command: Some(display),
+            destination,
+            pid: child.id(),
+            started_at,
+            ..Default::default()
+        }),
+    };
 
     let outcome = run(&mut io, &mut child, exec_request.timeout_ms).await;
-    let (status, exit) = match outcome {
+    match outcome {
         RunOutcome::Exited(exit) => {
             let frame = exec_codec::encode_json(exec_codec::EXIT, &exit);
             let _ = io.write_all(&frame).await;
@@ -221,26 +273,13 @@ where
             } else {
                 "failed"
             };
-            (status, Some(exit))
+            running.finish(status, Some(exit));
         }
         RunOutcome::Cancelled => {
             terminate(&mut child).await;
-            ("cancelled", None)
+            running.finish("cancelled", None);
         }
-    };
-    append_activity_record(&PipeActivityRecord {
-        id: activity_id,
-        kind: activity_kind,
-        status,
-        reason,
-        command: Some(display),
-        destination,
-        started_at,
-        finished_at: Some(now_iso8601()),
-        exit_code: exit.as_ref().and_then(|e| e.code),
-        signal: exit.and_then(|e| e.signal),
-        ..Default::default()
-    });
+    }
     Ok(())
 }
 

@@ -30,6 +30,7 @@ const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 const OUTBOUND_CAPACITY: usize = 32;
 const SERVICE_PIPE_BYTES: usize = 64 * 1024;
+const SERVICE_CANCEL_GRACE: Duration = Duration::from_secs(5);
 
 /// Encoded frames flowing between a session and its link.
 pub struct LinkIo {
@@ -81,9 +82,81 @@ impl Credit {
     }
 }
 
+/// Connection-level receive accounting. Received bytes hold the peer's
+/// connection window until a stream writes or discards them. Credit is returned
+/// in batches shared by every stream, so streams shorter than the batch never
+/// strand it; the session loop sends the WINDOW when `flush` fires.
+struct ConnRecv {
+    pending: AtomicUsize,
+    unacked: AtomicUsize,
+    flush: Notify,
+}
+
+impl ConnRecv {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            pending: AtomicUsize::new(0),
+            unacked: AtomicUsize::new(0),
+            flush: Notify::new(),
+        })
+    }
+
+    /// Records buffered bytes; false once the connection window is exceeded.
+    fn buffer(&self, len: usize) -> bool {
+        self.pending.fetch_add(len, Ordering::AcqRel) + len <= CONNECTION_WINDOW_BYTES
+    }
+
+    /// Releases buffered bytes that were written to the target or discarded.
+    fn release(&self, len: usize) {
+        self.pending.fetch_sub(len, Ordering::AcqRel);
+        self.acknowledge(len);
+    }
+
+    /// Credits bytes that consumed the peer's window, buffered or not.
+    fn acknowledge(&self, len: usize) {
+        if len > 0
+            && self.unacked.fetch_add(len, Ordering::AcqRel) + len >= WINDOW_UPDATE_THRESHOLD_BYTES
+        {
+            self.flush.notify_one();
+        }
+    }
+
+    fn take_unacked(&self) -> u32 {
+        u32::try_from(self.unacked.swap(0, Ordering::AcqRel)).unwrap_or(u32::MAX)
+    }
+}
+
 enum Inbound {
     Data(Vec<u8>),
     End,
+}
+
+/// A stream's inbound queue. Whatever is still queued when the stream task
+/// lets go of it is released, so an early end never leaks connection credit.
+struct InboundQueue {
+    rx: mpsc::UnboundedReceiver<Inbound>,
+    conn_recv: Arc<ConnRecv>,
+}
+
+impl InboundQueue {
+    async fn recv(&mut self) -> Option<Inbound> {
+        self.rx.recv().await
+    }
+}
+
+impl Drop for InboundQueue {
+    fn drop(&mut self) {
+        self.rx.close();
+        let mut dropped = 0;
+        while let Ok(item) = self.rx.try_recv() {
+            if let Inbound::Data(bytes) = item {
+                dropped += bytes.len();
+            }
+        }
+        if dropped > 0 {
+            self.conn_recv.release(dropped);
+        }
+    }
 }
 
 enum Outbound {
@@ -214,7 +287,7 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
     }
 
     let conn_send_credit = Credit::new(CONNECTION_WINDOW_BYTES);
-    let conn_recv_pending = Arc::new(AtomicUsize::new(0));
+    let conn_recv = ConnRecv::new();
     let (out_tx, mut out_rx) = mpsc::channel::<Outbound>(OUTBOUND_CAPACITY);
     let mut streams: HashMap<u32, StreamSlot> = HashMap::new();
     let mut last_client_stream: u32 = 0;
@@ -235,6 +308,12 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
         tokio::select! {
             () = cancel.cancelled() => break ctx.cancel_reason().to_string(),
             () = drain_deadline => break "going_away".to_string(),
+            () = conn_recv.flush.notified() => {
+                let inc = conn_recv.take_unacked();
+                if inc > 0 && !send_frame(&link, Frame::new(frame::WINDOW, 0, encode_u32(inc))).await {
+                    break "link closed".to_string();
+                }
+            }
             changed = goaway_rx.changed(), if draining.is_none() => {
                 if changed.is_err() {
                     continue;
@@ -309,7 +388,7 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
                                             ctx.clone(),
                                             out_tx.clone(),
                                             conn_send_credit.clone(),
-                                            conn_recv_pending.clone(),
+                                            conn_recv.clone(),
                                             session_cancel.child_token(),
                                         );
                                         streams.insert(id, slot);
@@ -329,12 +408,19 @@ pub async fn run(mut link: LinkIo, ctx: Arc<NodeContext>, cancel: CancellationTo
                         let overflow = match streams.get(&frame.stream_id) {
                             Some(slot) => {
                                 let pending = slot.recv_pending.fetch_add(len, Ordering::AcqRel) + len;
-                                let conn = conn_recv_pending.fetch_add(len, Ordering::AcqRel) + len;
-                                pending > STREAM_WINDOW_BYTES
-                                    || conn > CONNECTION_WINDOW_BYTES
-                                    || slot.inbound.send(Inbound::Data(frame.payload)).is_err()
+                                let within = conn_recv.buffer(len) && pending <= STREAM_WINDOW_BYTES;
+                                let queued = within
+                                    && slot.inbound.send(Inbound::Data(frame.payload)).is_ok();
+                                if !queued {
+                                    conn_recv.release(len);
+                                }
+                                !queued
                             }
-                            None => false,
+                            // Data for a stream that already ended still used the window.
+                            None => {
+                                conn_recv.acknowledge(len);
+                                false
+                            }
                         };
                         if overflow {
                             if let Some(slot) = streams.remove(&frame.stream_id) {
@@ -406,10 +492,11 @@ fn open_stream(
     ctx: Arc<NodeContext>,
     out: mpsc::Sender<Outbound>,
     conn_send_credit: Arc<Credit>,
-    conn_recv_pending: Arc<AtomicUsize>,
+    conn_recv: Arc<ConnRecv>,
     cancel: CancellationToken,
 ) -> StreamSlot {
-    let (inbound_tx, inbound_rx) = mpsc::unbounded_channel();
+    let (inbound_tx, rx) = mpsc::unbounded_channel();
+    let inbound_rx = InboundQueue { rx, conn_recv };
     let recv_pending = Arc::new(AtomicUsize::new(0));
     let send_credit = Credit::new(STREAM_WINDOW_BYTES);
     let slot = StreamSlot {
@@ -423,7 +510,7 @@ fn open_stream(
             Target::Service(scope) => {
                 let (node_side, service_side) = tokio::io::duplex(SERVICE_PIPE_BYTES);
                 let via = Via::Tunnel(scope);
-                let service = tokio::spawn(async move {
+                let mut service = tokio::spawn(async move {
                     if let Err(err) = services::serve(service_side, ctx, via).await {
                         tracing::warn!(error = %err, "Tunnel service request failed");
                     }
@@ -435,14 +522,20 @@ fn open_stream(
                     true,
                     inbound_rx,
                     recv_pending,
-                    conn_recv_pending,
                     send_credit,
                     conn_send_credit,
                     out,
                     cancel.clone(),
                 )
                 .await;
-                if cancel.is_cancelled() {
+                // Closing the stream ends the service's input; an exec then
+                // terminates its process group (SIGTERM, SIGKILL after 2 s).
+                // Abort only a service that does not finish within the grace.
+                if cancel.is_cancelled()
+                    && tokio::time::timeout(SERVICE_CANCEL_GRACE, &mut service)
+                        .await
+                        .is_err()
+                {
                     service.abort();
                 }
             }
@@ -460,7 +553,6 @@ fn open_stream(
                             false,
                             inbound_rx,
                             recv_pending,
-                            conn_recv_pending,
                             send_credit,
                             conn_send_credit,
                             out,
@@ -498,9 +590,8 @@ async fn bridge<S>(
     id: u32,
     io: S,
     service: bool,
-    mut inbound: mpsc::UnboundedReceiver<Inbound>,
+    mut inbound: InboundQueue,
     recv_pending: Arc<AtomicUsize>,
-    conn_recv_pending: Arc<AtomicUsize>,
     send_credit: Arc<Credit>,
     conn_send_credit: Arc<Credit>,
     out: mpsc::Sender<Outbound>,
@@ -524,17 +615,17 @@ async fn bridge<S>(
             match next {
                 Some(Inbound::Data(bytes)) => {
                     let len = bytes.len();
-                    if writer.write_all(&bytes).await.is_err() {
+                    let written = writer.write_all(&bytes).await.is_ok();
+                    recv_pending.fetch_sub(len, Ordering::AcqRel);
+                    inbound.conn_recv.release(len);
+                    if !written {
                         return;
                     }
-                    recv_pending.fetch_sub(len, Ordering::AcqRel);
-                    conn_recv_pending.fetch_sub(len, Ordering::AcqRel);
                     since_update += len;
                     if since_update >= WINDOW_UPDATE_THRESHOLD_BYTES {
                         let inc = u32::try_from(since_update).unwrap_or(u32::MAX);
                         since_update = 0;
                         let _ = write_out.send(Outbound::Window(id, inc)).await;
-                        let _ = write_out.send(Outbound::Window(0, inc)).await;
                     }
                 }
                 Some(Inbound::End) => {

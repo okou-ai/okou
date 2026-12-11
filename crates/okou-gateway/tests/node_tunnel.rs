@@ -12,6 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use okou_gateway::directories::DirectoryBrowser;
 use okou_gateway::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
 use okou_gateway::node::frame::{self, Control, Frame};
+use okou_gateway::node::session::WINDOW_UPDATE_THRESHOLD_BYTES;
 use okou_gateway::node::ticket::{TicketKeys, now_unix};
 use okou_gateway::node::{exec_codec, server};
 use serde_json::{Value, json};
@@ -298,6 +299,59 @@ async fn tcp_stream_stops_at_the_window_until_the_client_grants_credit() {
 }
 
 #[tokio::test]
+async fn short_streams_return_connection_credit_for_every_byte_they_consume() {
+    let node = start_node().await;
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = target.accept().await {
+            tokio::spawn(async move {
+                let mut sink = Vec::new();
+                let _ = socket.read_to_end(&mut sink).await;
+            });
+        }
+    });
+    let mut client = Client::connect(node.port).await;
+    client.hello(&ticket(&["tcp"]), "cli").await;
+
+    // Each stream stays below the 256 KiB batch; together they exceed the 4 MiB
+    // connection window, which only returned credit keeps open.
+    const STREAMS: u32 = 24;
+    const PER_STREAM: usize = 200 * 1024;
+    let mut credited = 0usize;
+    for index in 0..STREAMS {
+        let id = index * 2 + 1;
+        assert_eq!(
+            client
+                .open(id, &format!("tcp://127.0.0.1:{target_port}"))
+                .await
+                .frame_type,
+            frame::OPEN_OK
+        );
+        for chunk in vec![5u8; PER_STREAM].chunks(frame::MAX_FRAME_PAYLOAD_BYTES) {
+            client.send(frame::DATA, id, chunk.to_vec()).await;
+        }
+        client.send(frame::END, id, Vec::new()).await;
+        loop {
+            let frame = client.recv().await.unwrap();
+            match (frame.frame_type, frame.stream_id) {
+                (frame::WINDOW, 0) => {
+                    credited += u32::from_be_bytes(frame.payload.try_into().unwrap()) as usize;
+                }
+                (frame::END, end) if end == id => break,
+                (frame::WINDOW, _) => {}
+                (other, stream) => panic!("unexpected frame {other:#x} on stream {stream}"),
+            }
+        }
+    }
+    let sent = STREAMS as usize * PER_STREAM;
+    assert!(
+        credited + WINDOW_UPDATE_THRESHOLD_BYTES >= sent,
+        "credited {credited} of {sent} bytes"
+    );
+}
+
+#[tokio::test]
 async fn browser_clients_cannot_open_tcp_targets() {
     let node = start_node().await;
     let mut client = Client::connect(node.port).await;
@@ -393,46 +447,85 @@ async fn exec_streams_stdio_and_reports_exit() {
     assert_eq!(exit.code, Some(3));
 }
 
+/// True while `pid` runs; a killed process that lingers as a zombie until its
+/// new parent reaps it counts as gone.
+fn process_alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only probes whether the process exists.
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        !stat
+            .rsplit(')')
+            .next()
+            .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+    })
+}
+
 #[tokio::test]
-async fn resetting_an_exec_stream_kills_the_process() {
+async fn resetting_an_exec_stream_ends_its_process_group_and_records_the_cancel() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
     let mut client = Client::connect(node.port).await;
     client.hello(&exec_ticket, "cli").await;
+    // The shell and its background child share the exec's process group.
     let mut pending = start_exec(
         &mut client,
         1,
         &exec_ticket,
-        json!({ "script": "echo $$; exec sleep 30" }),
+        json!({ "script": "sleep 30 & echo $$ $!; wait" }),
     )
     .await;
     let mut decoder = exec_codec::Decoder::default();
-    let pid = loop {
+    let pids: Vec<i32> = loop {
         decoder.push(&pending);
         pending.clear();
         if let Some((exec_codec::STDOUT, payload)) = decoder.next_message().unwrap() {
             break String::from_utf8(payload)
                 .unwrap()
-                .trim()
-                .parse::<i32>()
-                .unwrap();
+                .split_whitespace()
+                .map(|pid| pid.parse().unwrap())
+                .collect();
         }
         pending = client.recv().await.unwrap().payload;
     };
-    // SAFETY: signal 0 only probes whether the process exists.
-    assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+    assert_eq!(pids.len(), 2);
+    assert!(pids.iter().all(|pid| process_alive(*pid)));
     let rst = json!({ "code": "cancelled", "message": "cancelled" }).to_string();
     client.send(frame::RST, 1, rst.into_bytes()).await;
-    let mut gone = false;
+    let mut survivors = pids.clone();
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        // SAFETY: signal 0 only probes whether the process exists.
-        if unsafe { libc::kill(pid, 0) } != 0 {
-            gone = true;
+        survivors.retain(|pid| process_alive(*pid));
+        if survivors.is_empty() {
             break;
         }
     }
-    assert!(gone, "exec process {pid} survived stream reset");
+    assert!(
+        survivors.is_empty(),
+        "exec processes {survivors:?} survived stream reset"
+    );
+
+    let log = okou_gateway::config::home_dir()
+        .unwrap()
+        .join(".okou/pipe/activity.jsonl");
+    let shell_pid = pids[0];
+    let mut cancelled = false;
+    for _ in 0..50 {
+        cancelled = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|record| record["pid"] == shell_pid && record["status"] == "cancelled");
+        if cancelled {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        cancelled,
+        "no cancelled activity record for exec {shell_pid}"
+    );
 }
 
 #[tokio::test]
