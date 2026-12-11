@@ -462,16 +462,24 @@ call-site `z-10` is not part of the surface contract or a pattern to copy.
 
 ### The composer's width
 
-Every width-dependent utility inside the composer reads the composer, through
-`composer-wide` — `@container composer (width >= 600px)` — and nothing else. A
-chat panel beside the Cloud Browser is about 550px wide inside a 1600px window,
-so a viewport breakpoint there keeps the full-width layout in a box that cannot
-hold it, and controls that belong to the same row stop expanding at different
-widths.
+Every width-dependent utility inside the composer reads the composer, never the
+viewport. A chat panel beside the Cloud Browser is about 550px wide inside a
+1600px window, so a viewport breakpoint there keeps the full-width layout in a
+box that cannot hold it, and controls that belong to the same row stop
+expanding at different widths. Controls size against one rule,
+`composer-wide` — `@container composer (width >= 600px)`.
 
 The variant is mobile-first and has no `max-` counterpart: compact is the base
 style and a wider composer adds to it. Where a control simply runs out of room,
 the footer wraps rather than taking a second breakpoint to squeeze it.
+
+`composer-task-inline` — `@container composer (width >= 358px)` — places
+rather than sizes. Below `composer-wide` it lets the footer keep a task and one
+parameter on the action row instead of a row above it, and changes no
+control's size. Its threshold is the action row's fixed width plus the task's
+narrowest useful line, so revisit it when either changes. Anything that
+competes for that row, such as a Project chip, sends the task line above
+regardless of width.
 
 `@container/composer` sits on the group around the card, not on the card, so
 the surfaces rendered beside it at the same width — the model-scope notice, the
