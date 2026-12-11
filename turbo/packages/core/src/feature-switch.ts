@@ -64,8 +64,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ComposerPlaceholder]: {
     maintainer: "bingjie@okou.ai",
     description: "Show a default prompt in the empty web chat composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ComposerImageModelPicker]: {
     maintainer: "bingjie@okou.ai",

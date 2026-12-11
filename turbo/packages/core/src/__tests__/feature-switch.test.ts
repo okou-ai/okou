@@ -47,7 +47,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
-    FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
@@ -71,6 +70,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.ChatFollowupV2,
     FeatureSwitchKey.ArtifactLibrary,
