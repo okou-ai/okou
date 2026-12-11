@@ -188,7 +188,8 @@ function assertNativeCodexDispatch(args: {
     expect.objectContaining({ name: CODEX_FIREWALL_NAME }),
   );
   expect(execution.networkPolicies?.[CODEX_FIREWALL_NAME]).toMatchObject({
-    allow: ["codex:api"],
+    allow: ["codex:api", "codex:api-broad"],
+    deny: [],
     unknownPolicy: "deny",
   });
   expect(execution.billableFirewalls).toStrictEqual([]);

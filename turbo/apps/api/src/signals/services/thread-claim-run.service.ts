@@ -1689,8 +1689,14 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
+    const strictModelProviderFirewall = isFeatureEnabled(
+      FeatureSwitchKey.StrictModelProviderFirewall,
+      featureSwitchContext,
+    );
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars);
+      return modelProviderPermissionManifest(route.modelProvider, vars, {
+        strictAllowlist: strictModelProviderFirewall,
+      });
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {

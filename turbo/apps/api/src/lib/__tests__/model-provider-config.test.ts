@@ -23,6 +23,7 @@ import {
   ANTIGRAVITY_FIREWALL_SECRET,
   MODEL_PROVIDER_FIREWALL_CONFIGS,
   getModelProviderFirewall,
+  getStrictDeniedModelProviderPermissions,
 } from "../model-provider-firewalls";
 import { getModelProviderCodexCatalogForModel } from "../okou-codex-catalog";
 
@@ -273,92 +274,109 @@ describe("codex-oauth-token codex provider", () => {
     });
   });
 
-  it("firewall allows the ChatGPT backend API subtree under GET/POST", () => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-    expect(config.apis[0]!.permissions).toStrictEqual([
+  function decideCodex(
+    method: string,
+    path: string,
+    options?: { readonly strictAllowlist?: boolean },
+  ) {
+    const config = getModelProviderFirewall("codex-oauth-token");
+    if (!config) {
+      throw new Error("Expected Codex subscription firewall");
+    }
+    const projected = projectRunnerRuntimeFirewall(config);
+    const deny = options?.strictAllowlist
+      ? [...getStrictDeniedModelProviderPermissions("codex-oauth-token")]
+      : [];
+    const denySet = new Set(deny);
+    const permissionNames = [
+      ...new Set(
+        config.apis.flatMap((api) => {
+          return (api.permissions ?? []).map((permission) => {
+            return permission.name;
+          });
+        }),
+      ),
+    ];
+    return matchFirewallRequestDecision(
+      [projected],
+      method,
+      `https://chatgpt.com${path}`,
       {
-        name: "codex:api",
-        description:
-          "Access the ChatGPT backend API with GET and POST requests.",
-        rules: ["GET /{path*}", "POST /{path*}"],
+        [projected.name]: {
+          allow: permissionNames.filter((name) => {
+            return !denySet.has(name);
+          }),
+          deny,
+          ask: [],
+          unknownPolicy: config.defaultPolicies?.unknownPolicy ?? "allow",
+        },
       },
-    ]);
+    );
+  }
+
+  it.each([
+    ["GET", "/backend-api/codex/responses"],
+    ["POST", "/backend-api/codex/responses"],
+    ["GET", "/backend-api/codex/models?client_version=0.175.0"],
+    ["GET", "/backend-api/wham/accounts/check"],
+    ["GET", "/backend-api/wham/usage"],
+  ] as const)("authorizes Codex runtime request %s %s", (method, path) => {
+    for (const strictAllowlist of [false, true]) {
+      expect(decideCodex(method, path, { strictAllowlist })).toMatchObject({
+        kind: "allow",
+        firewallName: "model-provider:codex-oauth-token",
+        permission: "codex:api",
+      });
+    }
   });
 
   it.each([
-    ["GET", "/codex/models"],
-    ["GET", "/codex/responses"],
-    ["POST", "/codex/responses"],
-    ["POST", "/codex/responses/compact"],
-    ["GET", "/codex/responses/abc123"],
-    ["POST", "/codex/analytics-events/events"],
-    ["GET", "/wham/accounts/check"],
-    ["GET", "/wham/settings/user"],
-    ["GET", "/wham/usage"],
-    ["POST", "/wham/rate-limit-reset-credits/consume"],
-    ["GET", "/future/backend-route"],
-  ] as const)("codex:api permission matches %s %s", (method, path) => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-    const fwConfig = { name: config.name, apis: [config.apis[0]!] };
-    expect(findMatchingPermissions(method, path, fwConfig)).toStrictEqual([
-      "codex:api",
-    ]);
-  });
-
-  it.each([
-    ["DELETE", "/codex/responses/abc123"],
-    ["PUT", "/codex/responses/abc123"],
-    ["PATCH", "/wham/settings/user"],
+    ["GET", "/backend-api/conversations"],
+    ["GET", "/backend-api/memories"],
+    ["GET", "/backend-api/codex/responses/abc123"],
+    ["POST", "/backend-api/codex/analytics-events/events"],
+    ["POST", "/backend-api/wham/accounts/check"],
+    ["GET", "/backend-api/wham/settings/user"],
+    ["POST", "/backend-api/wham/rate-limit-reset-credits/consume"],
+    ["POST", "/backend-api/codex/models"],
+    ["GET", "/backend-api/future/backend-route"],
   ] as const)(
-    "codex:api permission rejects %s %s (method narrowing)",
+    "blocks broad Codex request %s %s only when strict allowlist is enabled",
     (method, path) => {
-      const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-      const fwConfig = { name: config.name, apis: [config.apis[0]!] };
-      expect(findMatchingPermissions(method, path, fwConfig)).toStrictEqual([]);
+      expect(
+        decideCodex(method, path, { strictAllowlist: false }),
+      ).toMatchObject({
+        kind: "allow",
+        firewallName: "model-provider:codex-oauth-token",
+        permission: "codex:api-broad",
+      });
+      expect(
+        decideCodex(method, path, { strictAllowlist: true }),
+      ).toMatchObject({
+        kind: "block",
+        reason: "permission_denied",
+        permissions: ["codex:api-broad"],
+      });
     },
   );
 
-  it("authenticates GET and POST throughout the ChatGPT backend API", () => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
-    const policies = {
-      [config.name]: {
-        allow: ["codex:api"],
-        deny: [],
-        ask: [],
-        unknownPolicy: "deny",
-      },
-    };
-    const decide = (method: string, path: string) => {
-      return matchFirewallRequestDecision(
-        [config],
-        method,
-        `https://chatgpt.com${path}`,
-        policies,
-      );
-    };
+  it("blocks disallowed HTTP methods under ChatGPT backend-api regardless of switch", () => {
+    for (const strictAllowlist of [false, true]) {
+      expect(
+        decideCodex("DELETE", "/backend-api/codex/responses", {
+          strictAllowlist,
+        }),
+      ).toMatchObject({
+        kind: "block",
+        reason: "unknown_endpoint",
+      });
+    }
+  });
 
-    expect(decide("GET", "/backend-api/wham/accounts/check")).toMatchObject({
-      kind: "allow",
-      firewallName: config.name,
-      permission: "codex:api",
-    });
-    expect(decide("POST", "/backend-api/wham/accounts/check")).toMatchObject({
-      kind: "allow",
-      permission: "codex:api",
-    });
-    expect(decide("GET", "/backend-api/wham/settings/user")).toMatchObject({
-      kind: "allow",
-      permission: "codex:api",
-    });
-    expect(decide("DELETE", "/backend-api/wham/accounts/check")).toMatchObject({
-      kind: "block",
-      reason: "unknown_endpoint",
-    });
+  it("does not assign other ChatGPT paths to the Codex firewall", () => {
     expect(
-      decide("GET", "/backend-api-other/wham/accounts/check"),
-    ).toStrictEqual({
-      kind: "no_match",
-    });
+      decideCodex("GET", "/backend-api-other/wham/accounts/check"),
+    ).toStrictEqual({ kind: "no_match" });
   });
 
   it("firewall denies auth.openai.com via unknown endpoint policy", () => {
@@ -395,13 +413,22 @@ describe("codex-oauth-token codex provider", () => {
 });
 
 describe("antigravity cloud code firewall", () => {
-  function decideAntigravity(method: string, url: string) {
+  function decideAntigravity(
+    method: string,
+    url: string,
+    options?: { readonly strictAllowlist?: boolean },
+  ) {
     const config = getModelProviderFirewall("antigravity");
     if (!config) {
       throw new Error("Expected antigravity model-provider firewall");
     }
     const projected = projectRunnerRuntimeFirewall(config);
-    const denySet = new Set(config.defaultPolicies?.deny ?? []);
+    const denySet = new Set([
+      ...(config.defaultPolicies?.deny ?? []),
+      ...(options?.strictAllowlist
+        ? getStrictDeniedModelProviderPermissions("antigravity")
+        : []),
+    ]);
     const askSet = new Set(config.defaultPolicies?.ask ?? []);
     const permissionNames = [
       ...new Set(
@@ -434,6 +461,21 @@ describe("antigravity cloud code firewall", () => {
   it.each([
     [
       "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchUserInfo",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
       "antigravity:cloud-code",
     ],
@@ -443,40 +485,101 @@ describe("antigravity cloud code firewall", () => {
       "antigravity:cloud-code",
     ],
     [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-      "antigravity:cloud-code",
-    ],
-    [
       "GET",
       "https://www.googleapis.com/oauth2/v2/userinfo",
       "antigravity:userinfo",
     ],
-    [
-      "GET",
-      "https://aicode.googleapis.com/v1alpha:fetchLicenses",
-      "antigravity:cloud-code",
-    ],
   ] as const)(
     "allows %s %s under %s with placeholder bearer injection",
     (method, url, permission) => {
-      const { projected, decision } = decideAntigravity(method, url);
-      expect(decision).toMatchObject({
+      for (const strictAllowlist of [false, true]) {
+        const { projected, decision } = decideAntigravity(method, url, {
+          strictAllowlist,
+        });
+        expect(decision).toMatchObject({
+          kind: "allow",
+          firewallName: projected.name,
+          permission,
+        });
+        if (decision.kind !== "allow") {
+          throw new Error("Expected allow decision");
+        }
+        const matchedApi = projected.apis.find((api) => {
+          return api.base === decision.base;
+        });
+        expect(matchedApi?.auth.headers).toStrictEqual({
+          Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
+        });
+        expect(projected.placeholders).toStrictEqual({
+          [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+        });
+      }
+    },
+  );
+
+  it.each([
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAdminControls",
+      "antigravity:cloud-code-extended",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:listExperiments",
+      "antigravity:cloud-code-extended",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+      "antigravity:cloud-code-extended",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:writeTrajectoryAcls",
+      "antigravity:cloud-code-extended",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha:fetchConfig",
+      "antigravity:aicode-shadow",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha:fetchLicenses",
+      "antigravity:aicode-shadow",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:listAvailableModels",
+      "antigravity:aicode-shadow",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:getUserAccountSettings",
+      "antigravity:aicode-shadow",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary",
+      "antigravity:aicode-shadow",
+    ],
+  ] as const)(
+    "blocks %s %s (%s) only when strict allowlist is enabled",
+    (method, url, permission) => {
+      expect(
+        decideAntigravity(method, url, { strictAllowlist: false }).decision,
+      ).toMatchObject({
         kind: "allow",
-        firewallName: projected.name,
+        firewallName: "model-provider:antigravity",
         permission,
       });
-      if (decision.kind !== "allow") {
-        throw new Error("Expected allow decision");
-      }
-      const matchedApi = projected.apis.find((api) => {
-        return api.base === decision.base;
-      });
-      expect(matchedApi?.auth.headers).toStrictEqual({
-        Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
-      });
-      expect(projected.placeholders).toStrictEqual({
-        [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+      expect(
+        decideAntigravity(method, url, { strictAllowlist: true }).decision,
+      ).toMatchObject({
+        kind: "block",
+        firewallName: "model-provider:antigravity",
+        reason: "permission_denied",
+        permissions: [permission],
       });
     },
   );
@@ -498,20 +601,24 @@ describe("antigravity cloud code firewall", () => {
     ],
     ["GET", "https://aicode.googleapis.com/v1alpha:unknown"],
   ] as const)("fails closed with unknown_endpoint for %s %s", (method, url) => {
-    const { projected, decision } = decideAntigravity(method, url);
-    expect(decision).toMatchObject({
-      kind: "block",
-      firewallName: projected.name,
-      reason: "unknown_endpoint",
-    });
-    if (
-      decision.kind === "block" &&
-      url === "https://oauth2.googleapis.com/token"
-    ) {
-      const tokenApi = projected.apis.find((api) => {
-        return api.base === decision.base;
+    for (const strictAllowlist of [false, true]) {
+      const { projected, decision } = decideAntigravity(method, url, {
+        strictAllowlist,
       });
-      expect(tokenApi?.auth.headers).toStrictEqual({});
+      expect(decision).toMatchObject({
+        kind: "block",
+        firewallName: projected.name,
+        reason: "unknown_endpoint",
+      });
+      if (
+        decision.kind === "block" &&
+        url === "https://oauth2.googleapis.com/token"
+      ) {
+        const tokenApi = projected.apis.find((api) => {
+          return api.base === decision.base;
+        });
+        expect(tokenApi?.auth.headers).toStrictEqual({});
+      }
     }
   });
 });

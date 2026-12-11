@@ -197,6 +197,16 @@ describe("Runner execution and builtin firewalls", () => {
           permissions: [
             {
               name: "codex:api",
+              rules: [
+                "GET /codex/responses",
+                "POST /codex/responses",
+                "GET /codex/models",
+                "GET /wham/accounts/check",
+                "GET /wham/usage",
+              ],
+            },
+            {
+              name: "codex:api-broad",
               rules: ["GET /{path*}", "POST /{path*}"],
             },
           ],
