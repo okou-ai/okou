@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.20.3](https://github.com/okou-ai/okou/compare/api-v3.20.2...api-v3.20.3) (2026-12-11)
+
+
+### Refactoring
+
+* **app:** retire hosted download api compatibility ([#55604](https://github.com/okou-ai/okou/issues/55604)) ([f0b7800](https://github.com/okou-ai/okou/commit/f0b78002e4cafc753d9a3068b7597c6731648c16))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.18.1
+    * @okouai/core bumped to 8.938.6
+    * @okouai/db bumped to 3.9.5
+    * @okouai/pi-agent-runtime bumped to 1.54.24
+
 ## [3.20.2](https://github.com/okou-ai/okou/compare/api-v3.20.1...api-v3.20.2) (2026-12-11)
 
 
