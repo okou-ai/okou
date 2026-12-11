@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.126.0](https://github.com/okou-ai/okou/compare/android-v0.125.0...android-v0.126.0) (2026-12-11)
+
+
+### Features
+
+* **android:** animate phone contextual connector hub navigation (closes [#55551](https://github.com/okou-ai/okou/issues/55551)) ([#55564](https://github.com/okou-ai/okou/issues/55564)) ([30fb1a3](https://github.com/okou-ai/okou/commit/30fb1a3ee140d547b7fdb81c01ef86a96ffe59f7))
+
+
+### Bug Fixes
+
+* **android:** preserve and deduplicate predictive back previews ([#55562](https://github.com/okou-ai/okou/issues/55562)) ([c71025f](https://github.com/okou-ai/okou/commit/c71025fac8796fbd935c737dd5de97a1f23bb40e))
+
 ## [0.125.0](https://github.com/okou-ai/okou/compare/android-v0.124.0...android-v0.125.0) (2026-12-10)
 
 

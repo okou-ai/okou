@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.20.0](https://github.com/okou-ai/okou/compare/api-v3.19.1...api-v3.20.0) (2026-12-11)
+
+
+### Features
+
+* **desktop:** show remote access indicator and extend controls ([#55540](https://github.com/okou-ai/okou/issues/55540)) ([026698c](https://github.com/okou-ai/okou/commit/026698c8f87837c2ceb71b1f533a3f57d101ee85))
+
+
+### Refactoring
+
+* **db,api:** cut over runtime readers to active_agent_runs and drop runtime foreign keys ([#55543](https://github.com/okou-ai/okou/issues/55543)) ([5a0a3da](https://github.com/okou-ai/okou/commit/5a0a3da2f1c77d8623914522b4da4ca37bcaf5a2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.16.0
+    * @okouai/core bumped to 8.938.3
+    * @okouai/db bumped to 3.9.2
+    * @okouai/pi-agent-runtime bumped to 1.54.21
+
 ## [3.19.1](https://github.com/okou-ai/okou/compare/api-v3.19.0...api-v3.19.1) (2026-12-10)
 
 
