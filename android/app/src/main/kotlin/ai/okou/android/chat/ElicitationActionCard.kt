@@ -148,9 +148,9 @@ internal fun ElicitationStatus(entry: ElicitationEntry) {
                 entry.receipt != ElicitationReceipt.Unconfirmed ->
                 R.string.elicitation_submitting to false
             entry.receipt == ElicitationReceipt.Unconfirmed ->
-                R.string.elicitation_unconfirmed to true
+                R.string.elicitation_unconfirmed to false
             entry.problem == ElicitationProblem.ReadFailed ->
-                R.string.chat_remote_check_failed to true
+                R.string.chat_remote_check_failed to false
             entry.problem == ElicitationProblem.WriteFailed ->
                 R.string.elicitation_write_failed to true
             else -> null

@@ -125,17 +125,13 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                     else -> null
                 }
         }
-    val error =
-        status in
-            listOf(
-                R.string.browser_input_expired,
-                R.string.chat_remote_check_failed,
-                R.string.browser_input_write_failed,
-                R.string.browser_input_write_unconfirmed,
-                R.string.browser_input_followup_unconfirmed,
-                R.string.browser_input_uncertain,
-            )
-    if (status != null) RecoveryNote(stringResource(status), error = error, announced = true)
+    if (status != null) {
+        RecoveryNote(
+            stringResource(status),
+            error = status == R.string.browser_input_write_failed,
+            announced = true,
+        )
+    }
 }
 
 @Composable

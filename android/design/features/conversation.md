@@ -959,7 +959,8 @@ supporting text. Use a 24dp `chevron_right` for in-app navigation or a 20dp
 Follow the [shared color roles](../shared/components.md#theme-and-color).
 Use `OnSurfaceVariant` for supporting text, stopped states and temporary
 read failures, `Primary` for live status, and `Error` for actionable account
-or authorization problems. Describe the status in text.
+or authorization problems and confirmed email delivery failure (`Bounced`).
+Describe the status in text.
 
 When cached history opens while workspace access is being checked, keep
 valid standalone Mail links and Browser Session previews in their resource
@@ -972,9 +973,13 @@ applies once the Mail owner attaches.
 Use the [failure feedback card](#failed-replies-and-recovery) container
 (`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
 `OutlineVariant` border, 12dp corners, and 16dp horizontal and 12dp vertical
-padding. Use `titleMedium` for the title and wrapping `bodyMedium`
-`OnSurfaceVariant` for descriptions and status. Use `Error` for unsuccessful
-reads, operations or confirmation. Announce changes to request status politely.
+padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
+descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
+and [write reconciliation rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
+Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
+unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
+write failures or rejections and for actionable account or authorization errors.
+Describe the status in text and announce changes politely.
 
 Leave 8dp before the inline action row and 8dp between controls on both axes.
 Place the filled Material 3 `Button` first and the secondary `OutlinedButton`
@@ -1882,6 +1887,11 @@ are reached through Find.
   Codex reset checks, submission and readback, verify the account summary
   stays visible. Check the unsupported-account notice and verify that billing
   changes update the current plan name and available plan action.
+- In light and dark themes, compare a confirmed action rejection or account
+  error with a temporary read failure, an unconfirmed outcome with
+  `Check status`, and an expired request. Verify `Error` for the rejection or
+  account error and `OnSurfaceVariant` for the read, reconciliation and expiry
+  notices. Verify that `Bounced` uses `Error` on a sent email resource card.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue
   remains available with no paid reset offered. Verify `Open Model accounts`
