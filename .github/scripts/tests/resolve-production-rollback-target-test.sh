@@ -44,6 +44,7 @@ decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-st
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
+antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 remote_direct_pipe_release_1_floor=$(<"${repo_root}/.github/rollback-floors/remote-direct-pipe-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
@@ -219,6 +220,10 @@ case "${1:-}" in
           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID:-1}" = "1" ] ;;
           *) [ "${MOCK_RUNNER_BROWSER_RPC_API_VALID:-1}" = "1" ] ;;
         esac
+        ;;
+      "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR")
+        [ "${4:-}" != bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] ||
+          [ "${MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID:-1}" = "1" ]
         ;;
       "$MOCK_RUN_EVENTS_FLOOR")
         case "${4:-}" in
@@ -1022,6 +1027,9 @@ case "${1:-}" in
         [ "${MOCK_RUNNER_BROWSER_RPC_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_RUNNER_BROWSER_RPC_COMMIT-$MOCK_RUNNER_BROWSER_RPC_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/antigravity-guest-auth-synthesis")
+        printf '%s\n' "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
@@ -1214,6 +1222,7 @@ run_resolver() {
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
+    MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR="$remote_direct_pipe_release_1_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
@@ -1667,6 +1676,8 @@ queue_rejection "Rollback API target predates Runner Browser RPC cutover" '^(cur
   MOCK_RUNNER_BROWSER_RPC_API_VALID=0
 queue_rejection "Runner release runner-rs-v1.2.3 predates Runner Browser RPC cutover" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates Antigravity Guest auth synthesis" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID=0
 
 browser_rpc_boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 run_resolver "${tmp_dir}/browser-rpc-exact.output" \

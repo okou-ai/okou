@@ -165,9 +165,7 @@ export const MODEL_PROVIDER_TYPES = {
       OPENAI_MODEL: "$model",
     } satisfies ModelProviderEnvBindings,
   },
-  // Internal staff pilot: stores the member's Google refresh token and optional
-  // cached access token. It has no launch framework until runs can be admitted
-  // for this provider.
+  // Member credentials used to authorize Antigravity requests at egress.
   antigravity: {
     secretName: "ANTIGRAVITY_REFRESH_TOKEN",
     optionalSecretNames: ["ANTIGRAVITY_ACCESS_TOKEN"] as const,

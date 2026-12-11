@@ -1,8 +1,8 @@
 //! Launch the official Antigravity CLI in ACP (`agy acp`) mode.
 
 mod acp;
-mod auth;
 mod backend;
+mod config;
 mod events;
 #[cfg(target_os = "linux")]
 mod memory;
@@ -122,11 +122,7 @@ impl Launch {
         write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
         write_skills_manifest(&agents_dir)?;
 
-        // `agy acp` reads settings from `~/.gemini/antigravity-cli/settings.json`
-        // rather than a `--settings` CLI flag.
-        auth::write_settings(runtime.home_dir.as_ref(), &settings())?;
-
-        auth::write_placeholder_credential(runtime.home_dir.as_ref())?;
+        config::write_launch_config(runtime.home_dir.as_ref(), &settings())?;
 
         let argv = vec![
             binary.to_owned(),
@@ -335,13 +331,10 @@ fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
 }
 
 pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
-    // The API still sends the legacy login document for older Guests. Remove
-    // this filter with API emission in #55688 after those Runners drain.
     values.retain(|(key, _)| {
         // Strip gateway, custom-endpoint, and alternate-auth overrides so
         // model generation stays on the firewall-managed Cloud Code path.
-        key.as_str() != auth::CREDENTIAL_ENV
-            && !key.starts_with("AGY_LLM_GATEWAY_")
+        !key.starts_with("AGY_LLM_GATEWAY_")
             && !key.starts_with("BAICODE_")
             && !matches!(
                 key.as_str(),
