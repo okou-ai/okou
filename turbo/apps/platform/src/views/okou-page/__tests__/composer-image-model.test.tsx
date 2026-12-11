@@ -92,17 +92,29 @@ test("The composer retains its chat model label in Image mode when the switch is
 
 test.each([undefined, false, true])("Image descriptions: %s", async (show) => {
   const expectedOptions = [
-    ["GPT Image 2 $$$", "Text and image layouts"],
-    ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
-    ["GPT Image 2.5 Sunburst $$$ Pro", "Precise edits to part of an image"],
-    ["GPT Image 2.6 Sunburst $$$ Pro", "Detailed, complex compositions"],
-    ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
-    ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes"],
-    ["Nano Banana 3 $$", "Transparent assets and precise masked edits"],
-    ["Seedream 5.5 $$", "Images with transparent backgrounds"],
-    ["Recraft V4.1 Vector $$$ Pro", "Editable vector graphics"],
-    ["Qwen Image 3 $$", "Chinese and multilingual text"],
-    ["FLUX 3.1 Image $$", "Realistic 4K product shots"],
+    ["GPT Image 2 $$$", "Text and image layouts", "OpenAI"],
+    ["GPT Image 2.5 Flare Pro $$$", "Quick everyday images", "OpenAI"],
+    [
+      "GPT Image 2.5 Sunburst Pro $$$",
+      "Precise edits to part of an image",
+      "OpenAI",
+    ],
+    [
+      "GPT Image 2.6 Sunburst Pro $$$",
+      "Detailed, complex compositions",
+      "OpenAI",
+    ],
+    ["Nano Banana 2 Lite $$", "Drafts for fewer credits", "Google"],
+    ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes", "Google"],
+    [
+      "Nano Banana 3 $$",
+      "Transparent assets and precise masked edits",
+      "Google",
+    ],
+    ["Seedream 5.5 $$", "Images with transparent backgrounds", "ByteDance"],
+    ["Recraft V4.1 Vector Pro $$$", "Editable vector graphics", "Recraft"],
+    ["Qwen Image 3 $$", "Chinese and multilingual text", "Alibaba"],
+    ["FLUX 3.1 Image $$", "Realistic 4K product shots", "Black Forest Labs"],
   ];
   configureChatModel();
   context.mocks.data.userModelPreference({
@@ -130,8 +142,14 @@ test.each([undefined, false, true])("Image descriptions: %s", async (show) => {
   click(picker);
   const options = await screen.findAllByRole("option");
   expect(options).toHaveLength(expectedOptions.length);
-  for (const [index, [name, description]] of expectedOptions.entries()) {
+  for (const [
+    index,
+    [name, description, vendor],
+  ] of expectedOptions.entries()) {
     expect(options[index]).toHaveAccessibleName(name);
+    expect(
+      options[index]?.querySelector('[data-slot="image-model-logo"]'),
+    ).toHaveAttribute("data-vendor", vendor);
     expect(options[index]).toHaveAccessibleDescription(show ? description : "");
     expect(within(options[index]).queryAllByText(description)).toHaveLength(
       show ? 1 : 0,
