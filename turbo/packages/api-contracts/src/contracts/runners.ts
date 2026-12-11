@@ -762,15 +762,12 @@ const executionContextObjectSchema = object({
   startupInputs: startupInputsSchema,
   // Chat execution telemetry context.
   isFirstRun: boolean().optional(),
-  // Rollout fallback (surface: new Runner -> old API): optional while older
-  // API builds predating subscriptionUsageIdentity remain serving or retained
-  // for rollback. Make required once those API builds have drained.
   subscriptionUsageIdentity: object({
     userId: string(),
     orgId: string(),
     providerType: string().optional(),
     accountId: string().optional(),
-  }).optional(),
+  }),
   runId: uuid(),
   reuseKey: string().nullable().optional(),
   prompt: string(),
