@@ -2,7 +2,6 @@ import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
@@ -66,7 +65,6 @@ test("renders titles before batched covers and displays appended-page covers", a
   await setupPage({
     context,
     path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: true },
   });
   try {
     await expect(
@@ -94,35 +92,6 @@ test("renders titles before batched covers and displays appended-page covers", a
     ).toHaveAttribute("src", `https://covers.example.test/${ids[2]}.png`);
   });
   expect(batches).toContainEqual(ids.slice(2));
-});
-
-test("keeps legacy cover resolution when Artifact Library is disabled", async () => {
-  const entries = createEntries();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [entries[0]!], nextCursor: null });
-  });
-  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
-    return respond(200, {
-      url: "https://covers.example.test/legacy.png",
-      downloadUrl: "https://covers.example.test/legacy.png",
-      expiresAt: "2099-01-01T00:00:00Z",
-      filename: "cover-0.png",
-      contentType: "image/png",
-      target: { kind: "file", id: ids[0]! },
-    });
-  });
-  await setupPage({
-    context,
-    path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: false },
-  });
-  await expect(findArtifactAction("cover-0.png")).resolves.toBeInTheDocument();
-  await waitFor(() => {
-    expect(screen.getByTestId("artifact-catalog-thumbnail")).toHaveAttribute(
-      "src",
-      "https://covers.example.test/legacy.png",
-    );
-  });
 });
 
 test("cancels an inactive cover batch without resolving its covers individually", async () => {
@@ -176,7 +145,6 @@ test("cancels an inactive cover batch without resolving its covers individually"
   await setupPage({
     context,
     path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: true },
   });
   try {
     await expect(

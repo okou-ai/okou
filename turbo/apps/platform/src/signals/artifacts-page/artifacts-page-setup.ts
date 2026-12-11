@@ -22,10 +22,7 @@ import {
   reloadArtifactCatalog$,
 } from "./artifact-catalog-signals.ts";
 
-import {
-  artifactCatalogSidebar,
-  artifactLibraryEnabled$,
-} from "./artifact-catalog-instance.ts";
+import { artifactCatalogSidebar } from "./artifact-catalog-instance.ts";
 
 const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
   set(reloadArtifactCatalog$);
@@ -44,8 +41,6 @@ export const setupArtifactsPage$ = command(
       },
       { once: true },
     );
-    const libraryEnabled = await get(artifactLibraryEnabled$);
-    signal.throwIfAborted();
     const favoritesEnabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
     const routeSearchParams = new URLSearchParams(get(searchParams$));
@@ -54,7 +49,6 @@ export const setupArtifactsPage$ = command(
     set(
       initializeArtifactCatalogQueryFromRoute$,
       routeSearchParams,
-      libraryEnabled,
       favoritesEnabled,
       signal,
     );

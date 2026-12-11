@@ -3,7 +3,6 @@ import {
   type ArtifactCatalogListQuery,
   type ArtifactDetail,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   act,
   fireEvent,
@@ -44,9 +43,6 @@ function setupLibraryPage(path = "/artifacts") {
   return setupPage({
     context,
     path,
-    featureSwitches: {
-      [FeatureSwitchKey.ArtifactLibrary]: true,
-    },
   });
 }
 
@@ -293,36 +289,6 @@ test("The view chooser keeps exactly one checked choice through clicks and arrow
   });
   expect(grid).toHaveFocus();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
-});
-
-test("A disabled Library switch keeps the Presentation gallery", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query).toStrictEqual({ limit: 60, kind: "presentation" });
-    return respond(200, {
-      artifacts: [
-        artifact({ kind: "presentation", title: "Existing launch deck" }),
-      ],
-      nextCursor: null,
-    });
-  });
-
-  await setupPage({
-    context,
-    path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: false },
-  });
-
-  await expect(
-    findArtifactAction("Existing launch deck"),
-  ).resolves.toBeInTheDocument();
-  expect(getButtonByName("Show presentation artifacts")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  expect(screen.getByLabelText("Artifact kind filters")).toBeInTheDocument();
-  expect(
-    screen.queryByRole("searchbox", { name: "Search artifacts" }),
-  ).not.toBeInTheDocument();
 });
 
 test("Search debounces to the latest keyword and finds matches outside the loaded page", async () => {

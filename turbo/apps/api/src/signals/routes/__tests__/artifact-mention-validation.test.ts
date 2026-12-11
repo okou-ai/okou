@@ -50,18 +50,14 @@ async function project(actor: ApiTestUser, name: string) {
   ).body;
 }
 
-async function setEnabled(
-  actor: ApiTestUser,
-  enabled: boolean,
-  key = FeatureSwitchKey.ProjectArtifactMentions,
-) {
+async function setEnabled(actor: ApiTestUser, enabled: boolean) {
   await accept(
     setupApp({ context, routes: featureSwitchesRoutes })(
       featureSwitchesContract,
     ).update({
       headers: fixture.sessionHeaders(actor),
       body: {
-        switches: { [key]: enabled },
+        switches: { [FeatureSwitchKey.ProjectArtifactMentions]: enabled },
       },
     }),
     [200],
@@ -163,7 +159,6 @@ async function deleteResource(actor: ApiTestUser, artifactId: string) {
 
 test("offers a standalone Library reference and resolves it for the new chat only while authorized", async () => {
   const { actor } = await fixture.entitledNativeChatActor();
-  await setEnabled(actor, true, FeatureSwitchKey.ArtifactLibrary);
   const source = await fixture.chat.createThread(actor, {});
   const { artifactId, fileId } = await report(actor, source.id);
   const headers = fixture.sessionHeaders(actor);
@@ -454,7 +449,7 @@ describe("Project artifact reference send and materialization", () => {
     },
   );
 
-  it("gates new writes but retains persisted active readers when disabled and reports later deletion without a URL", async () => {
+  it("reports later deletion of a persisted active reference without a URL", async () => {
     const item = await resource();
     const active = await fixture.sendChatRun(item.actor, {
       threadId: item.destinationId,
@@ -471,17 +466,6 @@ describe("Project artifact reference send and materialization", () => {
         userMessage: document(item.artifactId),
       },
       [201],
-    );
-    await setEnabled(item.actor, false);
-    await setEnabled(item.actor, false, FeatureSwitchKey.ArtifactLibrary);
-    await fixture.chat.requestSendEvent(
-      item.actor,
-      {
-        threadId: item.destinationId,
-        prompt: "New reference while off",
-        userMessage: document(item.artifactId),
-      },
-      [403],
     );
     await deleteResource(item.actor, item.artifactId);
     const delivered = await fixture.api.nextSteerableInput(

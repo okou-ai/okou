@@ -5,7 +5,6 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   setupPage,
@@ -115,17 +114,10 @@ function rights(
   );
   return ownerUrl;
 }
-async function route(other = false, favorites = false) {
+async function route(other = false) {
   await setupPage({
     context,
     host: "app.okou.ai",
-    ...(favorites
-      ? {
-          featureSwitches: {
-            [FeatureSwitchKey.ArtifactLibrary]: true,
-          },
-        }
-      : {}),
     path:
       "/chats/" +
       ATTACHMENT_THREAD_ID +
@@ -138,7 +130,6 @@ async function page(
     owner?: Hold;
     title?: string;
     filename?: string;
-    favorites?: boolean;
     meta?: Hold;
     readOnly?: boolean;
     onOwnerReturned?: () => void;
@@ -162,7 +153,7 @@ async function page(
   }
   const ownerUrl = rights(r, options);
   options.configureRights?.(r);
-  await route(false, options.favorites);
+  await route(false);
   const button = await findAction("link", r.item.title);
   click(button);
   const panel = await screen.findByTestId("artifact-sidebar");
@@ -186,7 +177,6 @@ async function ready(panel: HTMLElement) {
 }
 test("A chat artifact favorites its resolved catalog identity through the existing more menu", async () => {
   const entry = await page({
-    favorites: true,
     configureRights: (resource) => {
       context.mocks.api(artifactFavoritesContract.resolve, ({ respond }) => {
         return respond(200, { artifactId: resource.item.id, favorited: false });

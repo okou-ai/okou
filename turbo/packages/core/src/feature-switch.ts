@@ -189,12 +189,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ArtifactLibrary]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Browse artifacts in a searchable list with type filters, creation-time sorting, sidebar previews, and personal favorites for your own or shared artifacts.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ArtifactLinkHoverCard]: {
     maintainer: "ethan@okou.ai",
     description:

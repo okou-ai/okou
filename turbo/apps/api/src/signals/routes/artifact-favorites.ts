@@ -1,14 +1,8 @@
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactFavorites } from "@okouai/db/schema/artifact-favorite";
-import {
-  badRequestMessage,
-  notFound,
-  resourceUnavailable,
-} from "../../lib/error";
+import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
@@ -25,20 +19,6 @@ import {
   listArtifactFavorites$,
   removeArtifactFavorite$,
 } from "../services/artifact-favorites.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-
-const favoritesEnabled$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
-  const context = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  signal.throwIfAborted();
-  return isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context);
-});
 
 const statusInput$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -52,9 +32,7 @@ const statusInput$ = computed((get) => {
 const status$ = artifactFavoriteStatus(statusInput$);
 
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(favoritesEnabled$, signal))) {
-    return resourceUnavailable("Favorites are not available");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const parsed = await get(bodyResultOf(artifactFavoritesContract.create));
   signal.throwIfAborted();
@@ -82,9 +60,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(favoritesEnabled$, signal))) {
-    return resourceUnavailable("Favorites are not available");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactFavoritesContract.remove));
   const result = await set(
@@ -96,9 +72,7 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(favoritesEnabled$, signal))) {
-    return resourceUnavailable("Favorites are not available");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(artifactFavoritesContract.list));
   const result = await set(
@@ -124,18 +98,14 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const readStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(favoritesEnabled$, signal))) {
-    return resourceUnavailable("Favorites are not available");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   const favorites = await get(status$);
   signal.throwIfAborted();
   return { status: 200 as const, body: { favorites } };
 });
 
 const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(favoritesEnabled$, signal))) {
-    return resourceUnavailable("Favorites are not available");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const { url } = get(queryOf(artifactFavoritesContract.resolve));
   const artifactId = await set(favoriteArtifactIdFromUrl$, url, signal);
@@ -165,9 +135,7 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const get$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(favoritesEnabled$, signal))) {
-    return resourceUnavailable("Favorites are not available");
-  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactFavoritesContract.get));
   const artifact = await set(
