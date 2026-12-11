@@ -81,7 +81,6 @@ describe("Okou CLI program", () => {
       "sms",
       "whoami",
       "intro",
-      "computer-use",
       "browser",
       "generate",
       "web",

@@ -249,34 +249,20 @@ export const chatThreadHandlers = [
 
   // POST /api/chat-threads/workspaces/directories/pipe
   mockApi(chatThreadWorkspaceContract.createDirectoryPipe, ({ respond }) => {
-    return respond(200, { mode: "legacy" });
+    return respond(200, {
+      mode: "pipe",
+      pipeId: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      sub: "org_mock:user_mock",
+      port: 1,
+      exp: 1_900_000_000,
+      clientSig: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      relayUrl: "wss://pipe.okou.site",
+    });
   }),
 
   // POST /api/chat-threads/workspaces/directories/pipe/wake
   mockApi(chatThreadWorkspaceContract.wakeDirectoryPipe, ({ respond }) => {
     return respond(200, { ok: true });
-  }),
-
-  // POST /api/chat-threads/workspaces/directories
-  mockApi(chatThreadWorkspaceContract.browseDirectories, ({ respond }) => {
-    return respond(200, {
-      commandId: "b0000000-0000-4000-a000-000000000099",
-      status: "queued",
-    });
-  }),
-
-  // GET /api/chat-threads/workspaces/directories/:commandId
-  mockApi(chatThreadWorkspaceContract.getDirectoryListing, ({ respond }) => {
-    return respond(200, {
-      status: "succeeded",
-      listing: {
-        path: "/Users/okou",
-        parentPath: "/Users",
-        homePath: "/Users/okou",
-        directories: [],
-        truncated: false,
-      },
-    });
   }),
 
   // POST /api/chat-thread-unreads/mark-read

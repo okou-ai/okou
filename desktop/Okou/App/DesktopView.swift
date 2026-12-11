@@ -1286,7 +1286,7 @@ struct DesktopView: View {
           model.runtime.lastHeartbeat?.formatted(date: .omitted, time: .standard) ?? "Never")
         runtimeCell(
           "Last command",
-          model.runtime.lastCommand?.formatted(date: .omitted, time: .standard) ?? "Never")
+          model.logEntries.first?.startedAt.formatted(date: .omitted, time: .standard) ?? "Never")
       }
       HStack {
         Toggle(

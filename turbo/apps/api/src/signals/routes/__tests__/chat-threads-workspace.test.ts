@@ -341,174 +341,6 @@ describe("chat thread workspace routes and prompt injection", () => {
     },
   );
 
-  it("requires device access to browse folders, dispatches directories.list to capable Desktop hosts, and fails closed on revocation", async () => {
-    const desktops = createComputerUseBddApi(context);
-    const owner = member();
-    const other = member(owner.orgId);
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
-
-    const legacyHost = await desktops.startComputerUseHost(owner, {
-      installationId: randomUUID(),
-      hostName: "Legacy Mac",
-      supportedCapabilities: ["apps.list"],
-    });
-    const host = await desktops.startComputerUseHost(owner, {
-      installationId: randomUUID(),
-      hostName: "Ethan's MacBook Air",
-      supportedCapabilities: ["apps.list", "directories.list"],
-    });
-
-    signIn(owner);
-    const blockedBeforeApproval = await workspaceApi.browseDirectories({
-      headers,
-      body: { connectionId: host.hostId },
-    });
-    expect(blockedBeforeApproval.status).toBe(403);
-    if (blockedBeforeApproval.status === 403) {
-      expect(blockedBeforeApproval.body.error.code).toBe(
-        "REMOTE_DEVICE_ACCESS_REQUIRED",
-      );
-    }
-
-    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    const findDeviceId = (connectionId: string) => {
-      const device = directory.body.devices.find((item) => {
-        return item.connections.some((conn) => {
-          return conn.id === connectionId;
-        });
-      });
-      expect(device).toBeDefined();
-      return device!.id;
-    };
-    const hostDeviceId = findDeviceId(host.hostId);
-    const legacyDeviceId = findDeviceId(legacyHost.hostId);
-
-    await accept(
-      remoteDevicesApi.setAccess({
-        headers,
-        params: { deviceId: legacyDeviceId },
-        body: { mode: "for", hours: 1 },
-      }),
-      [200],
-    );
-    const unsupported = await workspaceApi.browseDirectories({
-      headers,
-      body: { connectionId: legacyHost.hostId },
-    });
-    expect(unsupported.status).toBe(409);
-    if (unsupported.status === 409) {
-      expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
-    }
-
-    await accept(
-      remoteDevicesApi.setAccess({
-        headers,
-        params: { deviceId: hostDeviceId },
-        body: { mode: "for", hours: 1 },
-      }),
-      [200],
-    );
-
-    const queued = await accept(
-      workspaceApi.browseDirectories({
-        headers,
-        body: { connectionId: host.hostId, path: "~/workspace" },
-      }),
-      [200],
-    );
-    expect(queued.body.status).toBe("queued");
-
-    const claimed = await desktops.claimNextComputerUseCommand(
-      host.connection,
-      ["apps.list", "directories.list"],
-    );
-    expect(claimed.status).toBe("command");
-    if (claimed.status !== "command") {
-      throw new Error("Expected directories.list command");
-    }
-    expect(claimed.command.id).toBe(queued.body.commandId);
-    expect(claimed.command.kind).toBe("directories.list");
-    expect(claimed.command.payload).toStrictEqual({ path: "~/workspace" });
-
-    const listing = {
-      path: "/Users/ethan/workspace",
-      parentPath: "/Users/ethan",
-      homePath: "/Users/ethan",
-      directories: [
-        { name: "coffee-watch", path: "/Users/ethan/workspace/coffee-watch" },
-        { name: "okou", path: "/Users/ethan/workspace/okou" },
-      ],
-      truncated: false,
-    };
-    await desktops.completeComputerUseCommandWith(
-      host.connection,
-      queued.body.commandId,
-      { status: "succeeded", result: listing },
-    );
-
-    signIn(owner);
-    const completed = await accept(
-      workspaceApi.getDirectoryListing({
-        headers,
-        params: { commandId: queued.body.commandId },
-      }),
-      [200],
-    );
-    expect(completed.body).toStrictEqual({
-      status: "succeeded",
-      listing,
-    });
-
-    // Cross-member cannot browse or read another member's listing.
-    signIn(other);
-    const otherBrowse = await workspaceApi.browseDirectories({
-      headers,
-      body: { connectionId: host.hostId },
-    });
-    expect(otherBrowse.status).toBe(404);
-    const otherRead = await workspaceApi.getDirectoryListing({
-      headers,
-      params: { commandId: queued.body.commandId },
-    });
-    expect(otherRead.status).toBe(404);
-
-    // Revoking device access blocks both Desktop claiming and Web polling.
-    signIn(owner);
-    const secondQueued = await accept(
-      workspaceApi.browseDirectories({
-        headers,
-        body: { connectionId: host.hostId },
-      }),
-      [200],
-    );
-    await accept(
-      remoteDevicesApi.setAccess({
-        headers,
-        params: { deviceId: hostDeviceId },
-        body: { mode: "denied" },
-      }),
-      [200],
-    );
-
-    const revokedClaim = await desktops.claimNextComputerUseCommand(
-      host.connection,
-      ["apps.list", "directories.list"],
-    );
-    expect(revokedClaim).toStrictEqual({ status: "idle" });
-
-    signIn(owner);
-    const revokedRead = await workspaceApi.getDirectoryListing({
-      headers,
-      params: { commandId: secondQueued.body.commandId },
-    });
-    expect(revokedRead.status).toBe(403);
-    if (revokedRead.status === 403) {
-      expect(revokedRead.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
-    }
-  });
-
   it("allows deleting a remote device even when a local-folder project references its Desktop connection", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
@@ -574,7 +406,7 @@ describe("chat thread workspace routes and prompt injection", () => {
     });
   });
 
-  it("issues browser directory pipe grants without hostSig, wakes the host via Ably, and falls back to legacy for older hosts", async () => {
+  it("issues browser directory pipe grants without hostSig, wakes the host via Ably, and rejects hosts without directories.pipe", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     await updateFeatureSwitchesForUser(context, owner, {
@@ -583,11 +415,11 @@ describe("chat thread workspace routes and prompt injection", () => {
 
     const modernHost = await desktops.startComputerUseHost(owner, {
       hostName: "Direct Dir Mac",
-      supportedCapabilities: ["directories.list", "directories.pipe"],
+      supportedCapabilities: ["directories.pipe"],
     });
-    const legacyHost = await desktops.startComputerUseHost(owner, {
-      hostName: "Legacy Dir Mac",
-      supportedCapabilities: ["directories.list"],
+    const unsupportedHost = await desktops.startComputerUseHost(owner, {
+      hostName: "Unsupported Dir Mac",
+      supportedCapabilities: ["pipe.direct"],
     });
 
     signIn(owner);
@@ -606,7 +438,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       return id;
     };
     const modernDeviceId = findDeviceId(modernHost.hostId);
-    const legacyDeviceId = findDeviceId(legacyHost.hostId);
+    const unsupportedDeviceId = findDeviceId(unsupportedHost.hostId);
 
     // Without device authorization, createDirectoryPipe fails closed with 403.
     const unauthorized = await accept(
@@ -630,22 +462,22 @@ describe("chat thread workspace routes and prompt injection", () => {
       accept(
         remoteDevicesApi.setAccess({
           headers,
-          params: { deviceId: legacyDeviceId },
+          params: { deviceId: unsupportedDeviceId },
           body: { mode: "always" },
         }),
         [200],
       ),
     ]);
 
-    // Legacy host without directories.pipe gets { mode: "legacy" } and no pipeWake.
-    const legacyResponse = await accept(
+    // Host without directories.pipe is rejected with 409 HOST_UNSUPPORTED and no pipeWake.
+    const unsupportedResponse = await accept(
       workspaceApi.createDirectoryPipe({
         headers,
-        body: { connectionId: legacyHost.hostId },
+        body: { connectionId: unsupportedHost.hostId },
       }),
-      [200],
+      [409],
     );
-    expect(legacyResponse.body).toStrictEqual({ mode: "legacy" });
+    expect(unsupportedResponse.body.error.code).toBe("HOST_UNSUPPORTED");
     expect(
       publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
     ).toHaveLength(0);
@@ -660,9 +492,6 @@ describe("chat thread workspace routes and prompt injection", () => {
     );
     expect(pipeResponse.body.mode).toBe("pipe");
     expect("hostSig" in pipeResponse.body).toBeFalsy();
-    if (pipeResponse.body.mode !== "pipe") {
-      throw new Error("Expected pipe mode grant");
-    }
 
     const wakes = publishedChannelMessages(
       context.mocks,

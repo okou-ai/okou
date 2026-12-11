@@ -3340,7 +3340,6 @@ name = "okou-gateway"
 version = "1.5.0"
 dependencies = [
  "ably-subscriber",
- "base64 0.23.1",
  "bytes",
  "chrono",
  "clap",

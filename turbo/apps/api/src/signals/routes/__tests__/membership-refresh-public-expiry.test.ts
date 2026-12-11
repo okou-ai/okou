@@ -1,8 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { randomUUID } from "node:crypto";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
-import { computerUseCommandContract } from "@okouai/api-contracts/contracts/computer-use";
+import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -29,7 +28,7 @@ const issued = createRunExecutionCredentials(context, {
 const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
 const auth = setupApp({ context, routes: authMeRoutes })(authContract);
 const computer = setupApp({ context, routes: computerUseRoutes })(
-  computerUseCommandContract,
+  computerUseHostsContract,
 );
 
 async function issueDesktopActor(actor: ApiTestUser) {
@@ -135,9 +134,8 @@ test(
     membership.pop();
     mockNow(start + 120_000);
     await accept(
-      computer.get({
+      computer.list({
         headers: bearer(agent.token),
-        params: { commandId: randomUUID() },
       }),
       [401],
     );
@@ -163,15 +161,8 @@ test(
         { userId: second.userId, orgId: second.orgId, role: "org:member" },
       ];
     });
-    const params = { commandId: randomUUID() };
-    await accept(
-      computer.get({ headers: bearer(firstRun.token), params }),
-      [401],
-    );
-    await accept(
-      computer.get({ headers: bearer(secondRun.token), params }),
-      [404],
-    );
+    await accept(computer.list({ headers: bearer(firstRun.token) }), [401]);
+    await accept(computer.list({ headers: bearer(secondRun.token) }), [200]);
     expect(checked).toStrictEqual([first.userId, first.userId]);
   },
 );
@@ -190,11 +181,10 @@ test(
       ];
     });
     await accept(
-      computer.get({
+      computer.list({
         headers: bearer(run.token),
-        params: { commandId: randomUUID() },
       }),
-      [404],
+      [200],
     );
     expect(checked).toStrictEqual([member.userId]);
   },

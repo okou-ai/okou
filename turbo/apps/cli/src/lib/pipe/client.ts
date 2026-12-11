@@ -43,9 +43,16 @@ export function isAllowedPipeRelayUrl(raw: string): boolean {
   return false;
 }
 
+type SignedPipeGrant = Pick<
+  DesktopShellPipeGrant,
+  "pipeId" | "sub" | "port" | "exp" | "clientSig"
+> & {
+  readonly hostSig?: string;
+};
+
 /** Builds an authenticated role- and port-bound relay WebSocket URL from an API-issued pipe grant. */
 export function buildSignedPipeUrl(
-  grant: DesktopShellPipeGrant,
+  grant: SignedPipeGrant,
   role: "client" | "host",
   relayUrl = pipeRelayUrl(),
 ): string {
@@ -54,15 +61,16 @@ export function buildSignedPipeUrl(
       "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
     );
   }
+  const sig = role === "client" ? grant.clientSig : grant.hostSig;
+  if (!sig) {
+    throw new Error(`Pipe grant does not include a ${role} signature`);
+  }
   const url = new URL(`/v1/pipes/${grant.pipeId}`, relayUrl);
   url.searchParams.set("role", role);
   url.searchParams.set("sub", grant.sub);
   url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));
-  url.searchParams.set(
-    "sig",
-    role === "client" ? grant.clientSig : grant.hostSig,
-  );
+  url.searchParams.set("sig", sig);
   return url.toString();
 }
 

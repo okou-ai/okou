@@ -27,9 +27,6 @@ public enum ApiConstants {
   /// The `:product` segment of the Desktop update, release, and download routes.
   public static let desktopUpdateLineOkou = "ai-okou-desktop"
 
-  /// Error code of a `409` whose work was already recorded by the API.
-  public static let apiErrorCodeConflict = "CONFLICT"
-
   /// Ably host channel event notifying Desktop that workspace bindings changed.
   public static let computerUseWorkspacesChangedEvent = "workspacesChanged"
 

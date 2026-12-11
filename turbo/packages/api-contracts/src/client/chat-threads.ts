@@ -465,30 +465,6 @@ export const chatThreadWorkspaceContract: ClientDescriptor<
       404: true,
     },
   },
-  browseDirectories: {
-    method: "POST",
-    path: "/api/chat-threads/workspaces/directories",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  getDirectoryListing: {
-    method: "GET",
-    path: "/api/chat-threads/workspaces/directories/:commandId",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   createDirectoryPipe: {
     method: "POST",
     path: "/api/chat-threads/workspaces/directories/pipe",

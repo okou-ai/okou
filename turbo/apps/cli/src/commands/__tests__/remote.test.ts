@@ -10,7 +10,6 @@ import {
   ensurePrivateDir,
 } from "../../lib/remote/paths";
 import { server } from "../../mocks/server";
-import { buildHostLaunchCommand } from "../pipe/wake";
 import { remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
@@ -202,16 +201,6 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     });
     expect(reasonOpt?.required).toBe(true);
   }
-});
-
-it("builds a remote-mode wake command with gateway capability check and node fallback", () => {
-  const cmd = buildHostLaunchCommand(
-    "console.log('host');",
-    "wss://pipe.okou.site/v1/pipes/abc?role=host&sub=o:u&port=1&exp=9999999999&sig=sig",
-    "remote",
-  );
-  expect(cmd).toContain("--mode remote");
-  expect(cmd).toContain("pipe-host --help");
 });
 
 it("supports --stdin on remote exec and rejects ambiguous or empty input", async () => {

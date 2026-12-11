@@ -11,8 +11,8 @@ use okou_gateway::api::{
     ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager,
 };
 use okou_gateway::config::{
-    GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, audit_log_path, config_path, home_dir,
-    os_version_string, pipe_pids_dir,
+    GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, config_path, home_dir, os_version_string,
+    pipe_pids_dir, raise_open_file_limit,
 };
 use okou_gateway::directories::DirectoryBrowser;
 use okou_gateway::pipe_host::{
@@ -22,13 +22,12 @@ use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabi
 use okou_gateway::service::{
     InstallOptions, install_user_service, service_file_path, uninstall_user_service,
 };
-use okou_gateway::shell::raise_open_file_limit;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "okou-gateway",
     version = GATEWAY_VERSION,
-    about = "Okou device host daemon for Linux and macOS (Desktop Shell, directories, and built-in pipe host)"
+    about = "Okou device host daemon for Linux and macOS (remote execution, directories, and built-in pipe host)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -77,10 +76,10 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Disable Desktop Shell commands (advertise only directory listing)
+        /// Disable remote execution and port forwarding (advertise only directory browsing)
         #[arg(long)]
         no_shell: bool,
-        /// Restrict directory listing (`directories.list`) to this root directory
+        /// Restrict directory browsing (`directories.pipe`) to this root directory
         #[arg(long)]
         allow_dir: Option<PathBuf>,
     },
@@ -104,10 +103,10 @@ enum Command {
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
-        /// Disable Desktop Shell commands in the installed service
+        /// Disable remote execution and port forwarding in the installed service
         #[arg(long)]
         no_shell: bool,
-        /// Restrict directory listing (`directories.list`) to this root directory
+        /// Restrict directory browsing (`directories.pipe`) to this root directory
         #[arg(long)]
         allow_dir: Option<PathBuf>,
     },
@@ -324,7 +323,7 @@ async fn run_login(
                     host_name: cfg.resolved_host_name(None),
                     app_version: GATEWAY_VERSION.to_string(),
                     os_version: os_version_string(),
-                    supported_capabilities: supported_capabilities(None),
+                    supported_capabilities: supported_capabilities(false),
                     permissions: HostPermissions {
                         accessibility: false,
                         screen_recording: false,
@@ -372,7 +371,6 @@ async fn run_foreground(
     let api_url = api_url_override.unwrap_or_else(|| cfg.api_url.clone());
     let host_name = cfg.resolved_host_name(name_override.as_deref());
     let home = home_dir().map_err(|err| err.to_string())?;
-    let gateway_bin = std::env::current_exe().ok();
 
     let shutdown = CancellationToken::new();
     let shutdown_for_signals = shutdown.clone();
@@ -390,9 +388,7 @@ async fn run_foreground(
             host_name,
             home_dir: home,
             allowed_dir: allow_dir,
-            audit_log_path: audit_log_path().ok(),
             pipe_pids_dir: pipe_pids_dir().ok(),
-            gateway_bin,
             enable_shell: !no_shell,
             ably_host: None,
             ably_rest_host: None,

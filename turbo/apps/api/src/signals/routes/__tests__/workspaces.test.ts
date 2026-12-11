@@ -79,9 +79,9 @@ describe("local-folder projects, skills sync, and local connections", () => {
         body: {
           installationId: randomUUID(),
           hostName: "Ethan's MacBook Pro",
-          appVersion: "0.99.0",
+          appVersion: "1.6.0",
           osVersion: "macOS 15.0",
-          supportedCapabilities: ["directories.list"],
+          supportedCapabilities: ["directories.pipe"],
           permissions: { accessibility: false, screenRecording: false },
           localPort: 43_127,
           localToken: "secret-loopback-token-1",
@@ -308,9 +308,9 @@ describe("local-folder projects, skills sync, and local connections", () => {
         body: {
           installationId: randomUUID(),
           hostName: "Ethan's MacBook Pro",
-          appVersion: "0.99.0",
+          appVersion: "1.6.0",
           osVersion: "macOS 15.0",
-          supportedCapabilities: ["directories.list"],
+          supportedCapabilities: ["directories.pipe"],
           permissions: { accessibility: false, screenRecording: false },
         },
       }),

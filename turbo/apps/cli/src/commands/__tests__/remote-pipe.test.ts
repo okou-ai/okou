@@ -14,12 +14,20 @@ const DIRECTORY_URL = "http://localhost:3000/api/run/remote-devices/directory";
 const CHAT_THREAD_ID = "a0000000-0000-4000-8000-000000000001";
 const DEVICE_ID = "b0000000-0000-4000-8000-000000000001";
 const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
-const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
-const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
 const TEST_PIPE_SUB = "org_test:user_test";
 const TEST_PIPE_CLIENT_SIG = "C".repeat(43);
 const TEST_PIPE_HOST_SIG = "H".repeat(43);
 const TEST_PIPE_EXP = Math.floor(Date.now() / 1000) + 60 * 60;
+
+function buildHostPipeUrl(pipeId: string, port: number): string {
+  const url = new URL(`/v1/pipes/${pipeId}`, relay.url);
+  url.searchParams.set("role", "host");
+  url.searchParams.set("sub", TEST_PIPE_SUB);
+  url.searchParams.set("port", String(port));
+  url.searchParams.set("exp", String(TEST_PIPE_EXP));
+  url.searchParams.set("sig", TEST_PIPE_HOST_SIG);
+  return url.toString();
+}
 
 function createSandboxToken(capabilities: readonly string[]): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
@@ -181,7 +189,8 @@ beforeEach(async () => {
         port: body.port ?? 3000,
         exp: TEST_PIPE_EXP,
         clientSig: TEST_PIPE_CLIENT_SIG,
-        hostSig: TEST_PIPE_HOST_SIG,
+        wakeMode: "direct",
+        relayUrl: relay.url,
       });
     }),
     ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
@@ -214,7 +223,7 @@ describe("okou remote pipe command", () => {
 
   it("rejects invalid ports at argument parsing", async () => {
     const parse = async (args: string[]) => {
-      const command = createRemoteCommand({ hostScript: "" });
+      const command = createRemoteCommand();
       command.exitOverride();
       command.configureOutput({ writeErr: () => {} });
       for (const sub of command.commands) {
@@ -258,7 +267,7 @@ describe("okou remote pipe command", () => {
     ).rejects.toThrow("Expected a TCP port from 1 to 65535");
   });
 
-  it("wakes the host via a self-exiting Desktop Shell session, forwards TCP, and cleans up signal listeners", async () => {
+  it("wakes the host via direct pipe wake, forwards TCP, and cleans up signal listeners", async () => {
     const echo = createServer((socket) => {
       socket.on("data", (chunk: Buffer) => {
         socket.end(chunk);
@@ -270,58 +279,33 @@ describe("okou remote pipe command", () => {
     const remotePort = (echo.address() as AddressInfo).port;
     const localPort = await allocateFreePort();
 
-    const shellRequests: Array<Record<string, unknown>> = [];
+    const grantRequests: Array<Record<string, unknown>> = [];
     const hostState: {
       done?: Promise<string>;
       pipeUrl?: string;
     } = {};
 
     server.use(
-      http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
-        const body = (await request.json()) as Record<string, unknown>;
-        shellRequests.push(body);
-        if (body.kind === "shell.cmd") {
-          const match = /'(wss?:\/\/[^']+)'/.exec(String(body.command));
-          if (!match?.[1]) {
-            throw new Error(
-              "Expected pipe URL in Desktop Shell launch command",
-            );
-          }
-          hostState.pipeUrl = match[1];
-          hostState.done = runPipeHost(match[1], () => {});
-        }
-        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
-      }),
-      http.get(`${API_BASE}/commands/${SHELL_COMMAND_ID}`, () => {
+      http.post(`${API_BASE}/shell/pipes`, async ({ request }) => {
+        const body = (await request.json()) as {
+          port?: number;
+          hostId?: string;
+          mode?: string;
+        };
+        grantRequests.push(body);
+        const pipeId = randomBytes(32).toString("base64url");
+        const port = body.port ?? 3000;
+        const hostUrl = buildHostPipeUrl(pipeId, port);
+        hostState.pipeUrl = hostUrl;
+        hostState.done = runPipeHost(hostUrl, () => {});
         return HttpResponse.json({
-          id: SHELL_COMMAND_ID,
-          hostId: DESKTOP_CONNECTION_ID,
-          hostName: "Test Mac",
-          kind: "shell.cmd",
-          status: "completed",
-          result: {
-            outputBase64: Buffer.from("okou-pipe-host-ready-42\n").toString(
-              "base64",
-            ),
-            session: {
-              id: SHELL_SESSION_ID,
-              state: "closed",
-              initialCwd: "/Users/test",
-              cwd: "/Users/test",
-              commandState: "unknown",
-              exitCode: null,
-              shellExitCode: 0,
-              shellExitSignal: null,
-              closeReason: "shell_exited",
-              oldestCursor: 0,
-              endCursor: 24,
-              cols: 120,
-              rows: 40,
-            },
-          },
-          error: null,
-          createdAt: "2026-12-07T00:00:00.000Z",
-          completedAt: "2026-12-07T00:00:01.000Z",
+          pipeId,
+          sub: TEST_PIPE_SUB,
+          port,
+          exp: TEST_PIPE_EXP,
+          clientSig: TEST_PIPE_CLIENT_SIG,
+          wakeMode: "direct",
+          relayUrl: relay.url,
         });
       }),
     );
@@ -329,9 +313,7 @@ describe("okou remote pipe command", () => {
     const sigintBefore = process.listenerCount("SIGINT");
     const sigtermBefore = process.listenerCount("SIGTERM");
 
-    const commandPromise = createRemoteCommand({
-      hostScript: 'console.log("stub");',
-    }).parseAsync([
+    const commandPromise = createRemoteCommand().parseAsync([
       "node",
       "okou",
       "pipe",
@@ -365,13 +347,12 @@ describe("okou remote pipe command", () => {
     });
 
     expect(echoed).toBe("hello through okou remote pipe");
-    expect(shellRequests).toHaveLength(1);
-    expect(shellRequests[0]).toMatchObject({
-      kind: "shell.cmd",
+    expect(grantRequests).toHaveLength(1);
+    expect(grantRequests[0]).toMatchObject({
       hostId: DESKTOP_CONNECTION_ID,
-      newSession: true,
+      port: remotePort,
+      mode: "forward",
     });
-    expect(String(shellRequests[0]?.command)).toMatch(/; exit$/);
 
     expect(hostState.pipeUrl).toBeDefined();
     const terminatorUrl = new URL(hostState.pipeUrl!);
@@ -395,51 +376,26 @@ describe("okou remote pipe command", () => {
     echo.close();
   });
 
-  it("fails without another Shell request when the computer does not print the ready marker", async () => {
-    const shellKinds: string[] = [];
+  it("aborts pairing immediately when direct wake retry reports revoked access", async () => {
+    const wakeRequests: Array<Record<string, unknown>> = [];
     server.use(
-      http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
-        const body = (await request.json()) as { kind: string };
-        shellKinds.push(body.kind);
-        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
-      }),
-      http.get(`${API_BASE}/commands/${SHELL_COMMAND_ID}`, () => {
-        return HttpResponse.json({
-          id: SHELL_COMMAND_ID,
-          hostId: DESKTOP_CONNECTION_ID,
-          hostName: "Test Mac",
-          kind: "shell.cmd",
-          status: "completed",
-          result: {
-            outputBase64: Buffer.from(
-              "okou pipe: Node.js 22 or newer is required on this computer\n",
-            ).toString("base64"),
-            session: {
-              id: SHELL_SESSION_ID,
-              state: "closed",
-              initialCwd: "/Users/test",
-              cwd: "/Users/test",
-              commandState: "unknown",
-              exitCode: null,
-              shellExitCode: 3,
-              shellExitSignal: null,
-              closeReason: "shell_exited",
-              oldestCursor: 0,
-              endCursor: 60,
-              cols: 120,
-              rows: 40,
+      http.post(`${API_BASE}/shell/pipes/wake`, async ({ request }) => {
+        wakeRequests.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json(
+          {
+            error: {
+              message: "Device access revoked",
+              code: "FORBIDDEN",
             },
           },
-          error: null,
-          createdAt: "2026-12-07T00:00:00.000Z",
-          completedAt: "2026-12-07T00:00:01.000Z",
-        });
+          { status: 403 },
+        );
       }),
     );
 
     const localPort = await allocateFreePort();
     await expect(
-      createRemoteCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+      createRemoteCommand().parseAsync([
         "node",
         "okou",
         "pipe",
@@ -451,9 +407,14 @@ describe("okou remote pipe command", () => {
       ]),
     ).rejects.toThrow("process.exit called");
 
-    expect(shellKinds).toEqual(["shell.cmd"]);
+    expect(wakeRequests).toHaveLength(1);
+    expect(wakeRequests[0]).toMatchObject({
+      hostId: DESKTOP_CONNECTION_ID,
+      port: localPort,
+      mode: "forward",
+    });
     expect(errorSpy.mock.calls.flat().join("\n")).toContain(
-      "Could not start the pipe host on the computer.",
+      "Device access revoked",
     );
   });
 
@@ -466,56 +427,32 @@ describe("okou remote pipe command", () => {
 
     let hostReasonPromise: Promise<string> | null = null;
     server.use(
-      http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
-        const body = (await request.json()) as Record<string, unknown>;
-        if (body.kind === "shell.cmd") {
-          const match = /'(wss?:\/\/[^']+)'/.exec(String(body.command));
-          if (!match?.[1]) {
-            throw new Error(
-              "Expected pipe URL in Desktop Shell launch command",
-            );
-          }
-          hostReasonPromise = runPipeHost(match[1], () => {});
-        }
-        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
-      }),
-      http.get(`${API_BASE}/commands/${SHELL_COMMAND_ID}`, () => {
+      http.post(`${API_BASE}/shell/pipes`, async ({ request }) => {
+        const body = (await request.json()) as {
+          port?: number;
+          hostId?: string;
+        };
+        const pipeId = randomBytes(32).toString("base64url");
+        const port = body.port ?? busyPort;
+        hostReasonPromise = runPipeHost(
+          buildHostPipeUrl(pipeId, port),
+          () => {},
+        );
         return HttpResponse.json({
-          id: SHELL_COMMAND_ID,
-          hostId: DESKTOP_CONNECTION_ID,
-          hostName: "Test Mac",
-          kind: "shell.cmd",
-          status: "completed",
-          result: {
-            outputBase64: Buffer.from("okou-pipe-host-ready-42\n").toString(
-              "base64",
-            ),
-            session: {
-              id: SHELL_SESSION_ID,
-              state: "closed",
-              initialCwd: "/Users/test",
-              cwd: "/Users/test",
-              commandState: "unknown",
-              exitCode: null,
-              shellExitCode: 0,
-              shellExitSignal: null,
-              closeReason: "shell_exited",
-              oldestCursor: 0,
-              endCursor: 24,
-              cols: 120,
-              rows: 40,
-            },
-          },
-          error: null,
-          createdAt: "2026-12-07T00:00:00.000Z",
-          completedAt: "2026-12-07T00:00:01.000Z",
+          pipeId,
+          sub: TEST_PIPE_SUB,
+          port,
+          exp: TEST_PIPE_EXP,
+          clientSig: TEST_PIPE_CLIENT_SIG,
+          wakeMode: "direct",
+          relayUrl: relay.url,
         });
       }),
     );
 
     try {
       await expect(
-        createRemoteCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+        createRemoteCommand().parseAsync([
           "node",
           "okou",
           "pipe",
@@ -536,8 +473,8 @@ describe("okou remote pipe command", () => {
     }
   });
 
-  it("aborts before opening the relay or Desktop Shell when pipe grant authorization fails", async () => {
-    let shellCalled = false;
+  it("aborts before opening the relay when pipe grant authorization fails", async () => {
+    let wakeCalled = false;
     server.use(
       http.post(`${API_BASE}/shell/pipes`, () => {
         return HttpResponse.json(
@@ -550,15 +487,15 @@ describe("okou remote pipe command", () => {
           { status: 403 },
         );
       }),
-      http.post(`${API_BASE}/shell/commands`, () => {
-        shellCalled = true;
-        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
+      http.post(`${API_BASE}/shell/pipes/wake`, () => {
+        wakeCalled = true;
+        return HttpResponse.json({ ok: true });
       }),
     );
 
     const localPort = await allocateFreePort();
     await expect(
-      createRemoteCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+      createRemoteCommand().parseAsync([
         "node",
         "okou",
         "pipe",
@@ -571,7 +508,7 @@ describe("okou remote pipe command", () => {
     ).rejects.toThrow("process.exit called");
 
     expect(relay.connections()).toBe(0);
-    expect(shellCalled).toBe(false);
+    expect(wakeCalled).toBe(false);
     expect(errorSpy.mock.calls.flat().join("\n")).toContain(
       "Missing required capability: computer-use:shell:write",
     );

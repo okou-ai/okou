@@ -11,13 +11,10 @@ import {
   sessionOutputChannelName,
   computerUseHostChannelScope,
   computerUseHostChannelName,
-  computerUseCommandsChangedEvent,
   computerUseAccessChangedEvent,
   computerUseAccessRevokedEvent,
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
-  computerUseCommandResultChannelName,
-  computerUseCommandResultChangedEvent,
   workspacesChangedEvent,
   workspaceSkillsChangedEvent,
   type RealtimeSubscription,
@@ -300,60 +297,6 @@ export async function createPlatformRealtimeToken(
   return tokenRequest;
 }
 
-/** Wake one registered connection; HTTP remains authoritative for claiming. */
-async function publishComputerUseCommandsChangedNow(
-  channelName: string,
-): Promise<void> {
-  const channel = ablyClient().channels.get(channelName);
-  const first = await settle(
-    channel.publish(computerUseCommandsChangedEvent, null),
-  );
-  if (!first.ok) {
-    // Repeating a wakeup is safe: only the HTTP queue claim can admit an action.
-    await ablyClient()
-      .channels.get(channelName)
-      .publish(computerUseCommandsChangedEvent, null);
-  }
-}
-
-export function publishComputerUseCommandsChanged(target: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly hostId: string;
-  readonly connectionGeneration: number;
-}): Promise<void> {
-  return publishComputerUseCommandsChangedNow(
-    computerUseHostChannelName(
-      target.userId,
-      target.orgId,
-      target.hostId,
-      target.connectionGeneration,
-    ),
-  );
-}
-
-export function publishComputerUseCommandsChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly hostId: string;
-  readonly connectionGeneration: number;
-}): void {
-  const channelName = computerUseHostChannelName(
-    target.userId,
-    target.orgId,
-    target.hostId,
-    target.connectionGeneration,
-  );
-  waitUntil(
-    tapError(publishComputerUseCommandsChangedNow(channelName), (error) => {
-      L.warn("Unable to publish computer-use command wakeup", {
-        error,
-        channelName,
-      });
-    }),
-  );
-}
-
 /** Notify an online host immediately when its active workspaces change. */
 export function publishComputerUseWorkspacesChangedSafely(target: {
   readonly userId: string;
@@ -503,30 +446,6 @@ export async function createBuiltInGenerationRealtimeSubscription(
   };
 }
 
-export function createComputerUseResultSubscription(
-  target: {
-    readonly userId: string;
-    readonly orgId: string;
-    readonly commandId: string;
-    readonly timeoutMs: number;
-  },
-  signal: AbortSignal,
-): Promise<RealtimeSubscription | undefined> {
-  signal.throwIfAborted();
-  const channelName = computerUseCommandResultChannelName(
-    target.userId,
-    target.orgId,
-    target.commandId,
-  );
-  return createResultSubscription(
-    channelName,
-    computerUseCommandResultChangedEvent,
-    target.userId,
-    target.timeoutMs,
-    signal,
-  );
-}
-
 async function createResultSubscription(
   channelName: string,
   eventName: string,
@@ -554,34 +473,6 @@ async function createResultSubscription(
     eventName,
     tokenRequest: token.value,
   };
-}
-
-async function publishComputerUseResultChangedNow(
-  channelName: string,
-): Promise<void> {
-  await ablyClient()
-    .channels.get(channelName)
-    .publish(computerUseCommandResultChangedEvent, null);
-}
-
-export function publishComputerUseResultChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly id: string;
-}): void {
-  const channelName = computerUseCommandResultChannelName(
-    target.userId,
-    target.orgId,
-    target.id,
-  );
-  waitUntil(
-    tapError(publishComputerUseResultChangedNow(channelName), (error) => {
-      L.warn("Unable to publish computer-use result change", {
-        error,
-        channelName,
-      });
-    }),
-  );
 }
 
 export async function createRunnerGroupRealtimeToken(
