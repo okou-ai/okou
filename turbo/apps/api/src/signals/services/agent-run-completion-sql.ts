@@ -35,8 +35,7 @@ interface CompletionPublicationInput {
 }
 
 /** The active row is the only completion authority. Its Run has no committed
- * result yet, so every accepted output is a first publication. The latest
- * framework result is read here because the same statement deletes the row. */
+ * result yet, so every accepted output is a first publication. */
 const completionRunColumns = Object.freeze({
   id: sql`${activeAgentRuns.runId}`.mapWith(activeAgentRuns.runId).as("id"),
   orgId: activeAgentRuns.orgId,
@@ -47,7 +46,6 @@ const completionRunColumns = Object.freeze({
   triggerSource: activeAgentRuns.triggerSource,
   launchSnapshot: activeAgentRuns.launchSnapshot,
   storageMounts: activeAgentRuns.storageMounts,
-  frameworkSessionId: activeAgentRuns.frameworkSessionId,
   modelProvider: activeAgentRuns.modelProvider,
   modelProviderId: activeAgentRuns.modelProviderId,
   modelProviderCredentialScope: activeAgentRuns.modelProviderCredentialScope,
@@ -59,8 +57,6 @@ const completionRunColumns = Object.freeze({
   runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
   sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
   startedAt: activeAgentRuns.startedAt,
-  latestResultSequence: activeAgentRuns.latestResultSequence,
-  latestResultText: activeAgentRuns.latestResultText,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -125,9 +121,9 @@ function outputIdentity(input: CompletionPublicationInput) {
 
 function outputDecision(input: CompletionPublicationInput) {
   const identity = outputIdentity(input);
-  const matchesPiSession = sql`(${identity.sessionId}::text = COALESCE(r.framework_session_id,
+  const matchesPiSession = sql`(${identity.sessionId}::text =
     CASE WHEN r.trigger_source = 'proactive'
-      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END))`;
+      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END)`;
   return sql`SELECT r.*,
     (jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
@@ -146,8 +142,6 @@ function outputDecision(input: CompletionPublicationInput) {
           OR r.launch_snapshot->>'framework' IS DISTINCT FROM ${identity.type}::text
           OR r.launch_snapshot->>'framework' = 'pi' AND ${matchesPiSession} IS NOT TRUE) THEN 'native'
       WHEN COALESCE(r.launch_snapshot->>'framework' = 'pi',false) <> ${identity.type === "pi"} THEN 'type'
-      WHEN r.launch_snapshot->'schemaVersion' = '5'::jsonb AND r.framework_session_id IS NOT NULL
-        AND r.framework_session_id <> ${identity.sessionId}::text THEN 'native'
       WHEN r.missing_version THEN 'invalid-version'
       ELSE 'ready' END AS decision
     FROM completion_output_facts AS r`;
@@ -300,8 +294,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         sandboxStartupPath: locked.sandboxStartupPath,
         startedAt: locked.startedAt,
       },
-      latestResultSequence: locked.latestResultSequence,
-      latestResultText: locked.latestResultText,
       decision: sql`(SELECT decision FROM completion_decision)`.mapWith(
         zodDriverValueDecoder(
           zEnum([

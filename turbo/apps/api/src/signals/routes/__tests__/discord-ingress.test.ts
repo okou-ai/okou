@@ -1562,7 +1562,7 @@ describe("internal Discord run callbacks", () => {
   );
 
   it(
-    "internal-callbacks-discord-049 replies with the result when the Run streamed no assistant text",
+    "internal-callbacks-discord-049 sends the completion notice instead of the result when the Run streamed no assistant text",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, provider, thread, execution } = await startThreadRun({
@@ -1577,19 +1577,20 @@ describe("internal Discord run callbacks", () => {
         ],
       });
 
+      // A framework result is not a reply; only output messages are.
       expect(provider.sentMessages).toHaveLength(1);
       expect(provider.sentMessages[0]).toMatchObject({
         channel_id: thread.id,
-        content: "Result-only summary.",
+        content: "Task completed successfully.",
       });
       await expect(
         threadRunOutputs(actor, execution.runId),
-      ).resolves.toStrictEqual(["Result-only summary."]);
+      ).resolves.toStrictEqual(["Task completed successfully."]);
     },
   );
 
   it(
-    "internal-callbacks-discord-050 replies with a newer distinct result after streamed progress",
+    "internal-callbacks-discord-050 replies with the last streamed message even when a newer result differs",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, provider, thread, execution } = await startThreadRun({
@@ -1614,26 +1615,28 @@ describe("internal Discord run callbacks", () => {
       expect(provider.sentMessages).toHaveLength(1);
       expect(provider.sentMessages[0]).toMatchObject({
         channel_id: thread.id,
-        content: "Deploy is healthy.",
+        content: "Reading the deploy logs.",
       });
       await expect(
         threadRunOutputs(actor, execution.runId),
-      ).resolves.toStrictEqual([
-        "Reading the deploy logs.",
-        "Deploy is healthy.",
-      ]);
+      ).resolves.toStrictEqual(["Reading the deploy logs."]);
     },
   );
 
   it(
-    "internal-callbacks-discord-051 keeps the result reply when the Runner resends its result and completion",
+    "internal-callbacks-discord-051 keeps one reply when the Runner resends its output and completion",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, provider, thread, execution } = await startThreadRun({
         content: "Answer despite lost responses",
       });
       const events = [
-        { type: "result", sequenceNumber: 0, result: "Survives resends." },
+        {
+          type: "assistant",
+          sequenceNumber: 0,
+          message: { content: [{ type: "text", text: "Survives resends." }] },
+        },
+        { type: "result", sequenceNumber: 1, result: "Survives resends." },
       ];
 
       // Lost responses make the Runner resend the batch and the completion.

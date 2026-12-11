@@ -9,6 +9,7 @@ import {
   type RunFailureReasonToken,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -68,10 +69,7 @@ export interface CancelRunArgs {
 }
 
 type LockedCancellationRun = ActiveTerminalRun &
-  Pick<
-    typeof activeAgentRuns.$inferSelect,
-    "prompt" | "lastEventSequence" | "autonomyBudget"
-  >;
+  Pick<typeof activeAgentRuns.$inferSelect, "autonomyBudget">;
 
 /** Build only result values; this helper has no capabilities. */
 function cancellationResult(
@@ -81,10 +79,6 @@ function cancellationResult(
   runnerCancellationChanged: boolean,
   alreadyCancelled: boolean,
 ): CancelRunResult {
-  // Launch always writes the prompt with the active row.
-  if (run.prompt === null) {
-    throw new Error(`Active Run ${run.runId} has no launch prompt`);
-  }
   return {
     apiStartTime,
     runId: run.runId,
@@ -103,14 +97,12 @@ function cancellationResult(
       triggerSource: run.triggerSource,
       orgId: run.orgId,
       userId: run.userId,
-      prompt: run.prompt,
       status: "cancelled",
       failureReason: null,
       modelProvider: run.modelProvider,
       modelRuntimeProvider: run.modelRuntimeProvider,
       selectedModel: run.selectedModel,
-      lastEventSequence: run.lastEventSequence,
-      latestResult: null,
+      lastEventSequence: null,
       autonomyBudget: run.autonomyBudget,
       completedAt: new Date(apiStartTime),
     },
@@ -144,7 +136,15 @@ const activeTerminalRunFields = {
   userId: activeAgentRuns.userId,
   chatThreadId: activeAgentRuns.chatThreadId,
   status: activeAgentRuns.status,
-  sessionId: activeAgentRuns.frameworkSessionId,
+  // The native session this Run published to its Thread, if it initialized
+  // one. Single-table selections render columns unqualified, so the outer row
+  // is named explicitly.
+  sessionId:
+    sql`(SELECT thread.framework_session_id FROM ${chatThreads} AS thread
+    WHERE thread.id = ${activeAgentRuns}.chat_thread_id
+      AND thread.framework_session_run_id = ${activeAgentRuns}.run_id)`
+      .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+      .as("thread_native_session_id"),
   framework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("launch_framework"),
@@ -240,8 +240,6 @@ function cancellationActiveScope(args: CancelRunArgs): SQL {
 
 const lockedCancellationRunFields = {
   ...activeTerminalRunFields,
-  prompt: activeAgentRuns.prompt,
-  lastEventSequence: activeAgentRuns.lastEventSequence,
   autonomyBudget: activeAgentRuns.autonomyBudget,
 } as const;
 

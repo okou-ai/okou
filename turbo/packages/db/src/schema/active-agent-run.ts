@@ -43,6 +43,8 @@ export const activeAgentRuns = pgTable(
     nextAttemptAt: timestamp("next_attempt_at"),
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at"),
+    // Retired: no reader or writer. Kept physically until the outgoing API
+    // drains; a later release drops it.
     debugRun: boolean("debug_run"),
     /** Monotonic per-run built-in generation admissions started while active. */
     builtInStartedCount: integer("built_in_started_count").notNull().default(0),
@@ -57,8 +59,13 @@ export const activeAgentRuns = pgTable(
       "runner_cancellation_mode",
     ).$type<RunnerCancellationMode>(),
     cancellationRecoveryCompleted: boolean("cancellation_recovery_completed"),
+    // Retired: the Thread binding owns native session identity; telemetry
+    // reads `launch_snapshot.framework`. No reader or writer remains. Dropped
+    // in a later release.
     framework: varchar("framework", { length: 64 }),
     frameworkSessionId: varchar("framework_session_id", { length: 255 }),
+    // Retired: callbacks and activity summaries read the request from the
+    // Run's `input.prompt` chat event. Dropped in a later release.
     prompt: text("prompt"),
     storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
     launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),
@@ -77,9 +84,11 @@ export const activeAgentRuns = pgTable(
     firstAssistantEventAcknowledgedAt: timestamp(
       "first_assistant_event_acknowledged_at",
     ),
+    // Retired: never written; completion uses the Runner-reported sequence.
+    // Dropped in a later release.
     lastEventSequence: integer("last_event_sequence"),
-    // Newest framework `result` event text, kept only while the Run is
-    // active. Completion reads it from the locked row before deleting it.
+    // Retired with the completion result fallback: no reader or writer.
+    // Dropped in a later release.
     latestResultSequence: integer("latest_result_sequence"),
     latestResultText: text("latest_result_text"),
     modelProvider: varchar("model_provider", { length: 100 }),

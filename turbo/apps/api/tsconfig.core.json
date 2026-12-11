@@ -672,7 +672,6 @@
     "src/signals/services/pick-chat-run.service.ts",
     "src/signals/services/queued-chat-thread.service.ts",
     "src/signals/services/run-execution-publication.service.ts",
-    "src/signals/services/run-output.service.ts",
     "src/signals/services/thread-run-prompt/agent.ts",
     "src/signals/services/thread-run-prompt/agentphone.ts",
     "src/signals/services/thread-run-prompt/automation.ts",

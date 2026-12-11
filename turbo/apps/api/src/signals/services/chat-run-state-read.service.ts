@@ -1,3 +1,4 @@
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -61,42 +62,27 @@ export interface ChatThreadForRunRow {
   readonly hidden: boolean;
 }
 
-/** Newest framework `result` event kept on the active row. */
-export interface ActiveRunLatestResult {
-  readonly sequenceNumber: number;
-  readonly content: string;
-}
-
-/** Both active-row columns are written together; either null means none. */
-export function activeRunLatestResult(columns: {
-  readonly latestResultSequence: number | null;
-  readonly latestResultText: string | null;
-}): ActiveRunLatestResult | null {
-  return columns.latestResultSequence === null ||
-    columns.latestResultText === null
-    ? null
-    : {
-        sequenceNumber: columns.latestResultSequence,
-        content: columns.latestResultText,
-      };
-}
-
 export interface ChatRunInfo {
+  /** User request projected from the Run's `input.prompt` event. */
   readonly prompt: string;
   readonly status: string;
   readonly failureReason: RunFailureReasonToken | null;
   readonly modelProvider: string | null;
   readonly modelRuntimeProvider: string | null;
   readonly selectedModel: string | null;
+  /** Newest event sequence the Runner reported delivering; only a completion
+   * webhook reports it. */
   readonly lastEventSequence: number | null;
-  /** Newest framework result read from the active row before its release.
-   * Only a completed Run uses it; other terminal paths carry null. */
-  readonly latestResult: ActiveRunLatestResult | null;
   readonly autonomyBudget: number | null;
   readonly completedAt?: Date | null;
 }
 
-export interface TerminalRunCallbackSnapshot extends ChatRunInfo {
+/** Terminal facts read before the active row is released. The callback reads
+ * the prompt from the Run's input event. */
+export interface TerminalRunCallbackSnapshot extends Omit<
+  ChatRunInfo,
+  "prompt"
+> {
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
   readonly orgId: string;
@@ -139,6 +125,11 @@ const joinedThreadCallbackColumns = Object.freeze({
   joinedMuted: chatThreads.muted,
   joinedHidden: chatThreads.hidden,
 });
+
+/** The user's own request from the Run's `input.prompt` event (`id = run_id`). */
+function runInputPrompt(userMessage: UserMessageDocument | null): string {
+  return userMessage ? projectUserMessage(userMessage).agentPrompt : "";
+}
 
 function buildReadyCallbackContext(args: {
   readonly runId: string;
@@ -205,6 +196,7 @@ const loadSnapshotCallbackContext$ = command(
         ...joinedThreadCallbackColumns,
         inputContextType: chatEvents.contextType,
         inputContextId: chatEvents.contextId,
+        userMessage: canonicalChatEventUserMessage(),
       })
       .from(chatThreads)
       .leftJoin(
@@ -229,14 +221,13 @@ const loadSnapshotCallbackContext$ = command(
       persistedThreadId: snapshot.chatThreadId,
       orgId: snapshot.orgId,
       run: {
-        prompt: snapshot.prompt,
+        prompt: runInputPrompt(row?.userMessage ?? null),
         status: snapshot.status,
         failureReason: snapshot.failureReason,
         modelProvider: snapshot.modelProvider,
         modelRuntimeProvider: snapshot.modelRuntimeProvider,
         selectedModel: snapshot.selectedModel,
         lastEventSequence: snapshot.lastEventSequence,
-        latestResult: snapshot.latestResult,
         autonomyBudget: snapshot.autonomyBudget,
         ...(snapshot.completedAt !== undefined
           ? { completedAt: snapshot.completedAt }
@@ -260,19 +251,16 @@ const loadActiveRunCallbackContext$ = command(
       .select({
         chatThreadId: activeAgentRuns.chatThreadId,
         triggerSource: activeAgentRuns.triggerSource,
-        prompt: activeAgentRuns.prompt,
         status: activeAgentRuns.status,
         modelProvider: activeAgentRuns.modelProvider,
         modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
         selectedModel: activeAgentRuns.selectedModel,
-        lastEventSequence: activeAgentRuns.lastEventSequence,
-        latestResultSequence: activeAgentRuns.latestResultSequence,
-        latestResultText: activeAgentRuns.latestResultText,
         autonomyBudget: activeAgentRuns.autonomyBudget,
         orgId: activeAgentRuns.orgId,
         ...joinedThreadCallbackColumns,
         inputContextType: chatEvents.contextType,
         inputContextId: chatEvents.contextId,
+        userMessage: canonicalChatEventUserMessage(),
         terminalFailureReason: terminalEvent.failureReason,
         terminalCreatedAt: terminalEvent.createdAt,
       })
@@ -314,14 +302,13 @@ const loadActiveRunCallbackContext$ = command(
       persistedThreadId: activeRow.chatThreadId,
       orgId: activeRow.orgId,
       run: {
-        prompt: activeRow.prompt ?? "",
+        prompt: runInputPrompt(activeRow.userMessage),
         status: activeRow.status ?? args.callbackStatus,
         failureReason: activeRow.terminalFailureReason ?? null,
         modelProvider: activeRow.modelProvider,
         modelRuntimeProvider: activeRow.modelRuntimeProvider,
         selectedModel: activeRow.selectedModel,
-        lastEventSequence: activeRow.lastEventSequence,
-        latestResult: activeRunLatestResult(activeRow),
+        lastEventSequence: null,
         autonomyBudget: activeRow.autonomyBudget,
         completedAt: activeRow.terminalCreatedAt ?? null,
       },
@@ -389,16 +376,13 @@ const loadEventCallbackContext$ = command(
       persistedThreadId: eventRow.chatThreadId,
       orgId: eventRow.orgId,
       run: {
-        prompt: eventRow.userMessage
-          ? projectUserMessage(eventRow.userMessage).agentPrompt
-          : "",
+        prompt: runInputPrompt(eventRow.userMessage),
         status,
         failureReason: eventRow.terminalFailureReason ?? null,
         modelProvider: null,
         modelRuntimeProvider: null,
         selectedModel: eventRow.modelSelection?.selectedModel ?? null,
         lastEventSequence: null,
-        latestResult: null,
         autonomyBudget: eventRow.autonomyBudget,
         completedAt: eventRow.terminalCreatedAt ?? null,
       },

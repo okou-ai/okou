@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
@@ -18,6 +19,8 @@ import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
 import { generateVertexText } from "../external/vertex-text";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 import { generateAuxiliary } from "./auxiliary-generation.service";
+import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
+import { projectUserMessage } from "./chat-user-message.service";
 import { activityClock } from "./run-activity.service";
 
 const ATTEMPT_INTERVAL_MS = 15_000;
@@ -342,7 +345,8 @@ export const requestActivitySummary$ = command(
         threadId: chatThreads.id,
         runId: activeAgentRuns.runId,
         status: activeAgentRuns.status,
-        prompt: activeAgentRuns.prompt,
+        // The Run's `input.prompt` event shares its id.
+        userMessage: canonicalChatEventUserMessage(),
         runnerId: activeAgentRuns.runnerId,
         runnerHostname: activeAgentRuns.runnerHostname,
         runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
@@ -356,6 +360,13 @@ export const requestActivitySummary$ = command(
           eq(activeAgentRuns.chatThreadId, chatThreads.id),
           eq(activeAgentRuns.orgId, identity.orgId),
           eq(activeAgentRuns.userId, identity.userId),
+        ),
+      )
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.id, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, chatThreads.id),
         ),
       )
       .where(
@@ -387,7 +398,7 @@ export const requestActivitySummary$ = command(
     const response = await set(
       generateSummary$,
       identity,
-      row.prompt ?? "",
+      row.userMessage ? projectUserMessage(row.userMessage).agentPrompt : "",
       runnerTarget,
       signal,
     );

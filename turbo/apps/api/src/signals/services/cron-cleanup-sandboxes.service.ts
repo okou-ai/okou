@@ -159,11 +159,9 @@ interface StaleRun {
   readonly runnerGroup: string | null;
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
-  readonly prompt: string;
   readonly modelProvider: string | null;
   readonly modelRuntimeProvider: string | null;
   readonly selectedModel: string | null;
-  readonly lastEventSequence: number | null;
   readonly autonomyBudget: number | null;
   readonly lastHeartbeatAt: Date;
 }
@@ -283,14 +281,12 @@ const cleanupSingleRun$ = command(
             triggerSource: run.triggerSource,
             orgId: committed.orgId,
             userId: committed.userId,
-            prompt: run.prompt,
             status: "timeout",
             failureReason: "unknown",
             modelProvider: run.modelProvider,
             modelRuntimeProvider: run.modelRuntimeProvider,
             selectedModel: run.selectedModel,
-            lastEventSequence: run.lastEventSequence,
-            latestResult: null,
+            lastEventSequence: null,
             autonomyBudget: run.autonomyBudget,
             completedAt: nowDate(),
           },
@@ -564,11 +560,9 @@ export const cleanupSandboxes$ = command(
         runnerGroup: activeAgentRuns.runnerGroup,
         chatThreadId: activeAgentRuns.chatThreadId,
         triggerSource: activeAgentRuns.triggerSource,
-        prompt: activeAgentRuns.prompt,
         modelProvider: activeAgentRuns.modelProvider,
         modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
         selectedModel: activeAgentRuns.selectedModel,
-        lastEventSequence: activeAgentRuns.lastEventSequence,
         autonomyBudget: activeAgentRuns.autonomyBudget,
         lastHeartbeatAt: activeAgentRuns.lastHeartbeatAt,
       })
@@ -580,7 +574,6 @@ export const cleanupSandboxes$ = command(
       return {
         ...row,
         status: row.status ?? "pending",
-        prompt: row.prompt ?? "",
       };
     });
 
