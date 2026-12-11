@@ -54,22 +54,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WorkflowSharingRoles]: {
-    maintainer: "yuma@okou.ai",
-    description: "Let workflow owners share with workspace viewers or editors.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
     description:
       "Review your connector and remote device audit history in the current workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ExpandedImageModels]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Enable the expanded image generation model catalog.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -205,8 +193,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Browse artifacts in a searchable list with type filters, creation-time sorting, sidebar previews, and personal favorites for your own or shared artifacts.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ArtifactLinkHoverCard]: {
     maintainer: "ethan@okou.ai",
@@ -225,9 +212,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ProjectArtifactMentions]: {
     maintainer: "bingjie@okou.ai",
     description: "Mention artifacts from the current Project in chat.",
-    enabled: false,
-    enabledUserHashes: ["032a75d8"],
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
@@ -334,18 +319,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description: "Allow adding a personal Google AI subscription.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.CodexSubscriptionUltrafast]: {
     maintainer: "ethan@okou.ai",
     description: "Offer Ultrafast on supported personal Codex routes.",
     enabled: false,
-  },
-  [FeatureSwitchKey.SubscriptionModelAvailability]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Filter personal subscription models and speeds by the current account's permissions.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
@@ -383,8 +362,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Try the official Google Drive file picker without importing files.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.UsageSubscriptionTokens]: {
     maintainer: "ethan@okou.ai",

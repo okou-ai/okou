@@ -398,6 +398,13 @@ describe("GET /api/artifacts/catalog", () => {
     const destination = await createProject("Destination");
 
     await accept(
+      switches.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.ArtifactLibrary]: false } },
+      }),
+      [200],
+    );
+    await accept(
       catalog.list({ headers, query: { projectId: source.id } }),
       [403],
     );

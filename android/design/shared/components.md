@@ -602,6 +602,18 @@ transition the heading text. Keep the short-window full-screen Back visible
 during the transition. If the header must scroll with the content to keep
 controls reachable, replace the header and body in place.
 
+On Android 14 and later, a system Back gesture from a Chat Options or batch
+mail review child moves the body up to 20dp toward the logical end and fades
+it from 100% to 55% opacity using standard easing. Clip the motion and the
+retained parent preview to the body viewport. Fill missing preview pixels
+with the panel surface. Keep the panel frame, title and pinned footer steady
+during the drag. Fade the Back icon in its fixed slot when the parent has no
+Back icon, and keep full-screen Back visible. Cancellation restores the
+current body and icon from the dragged position. On release, reveal the live
+parent and finish the compact pop from the same position and opacity over
+120–200ms, proportional to the remaining distance. A scrolling header and
+zero animation scale settle directly.
+
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a
 single level. For either kind of change, use `animateSize = true` to animate

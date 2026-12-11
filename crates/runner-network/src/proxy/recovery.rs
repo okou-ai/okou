@@ -53,6 +53,11 @@ impl MitmRecovery {
         self.restart_at.filter(|_| self.task.is_none())
     }
 
+    /// A crash has been observed, even if replacement has yet to start.
+    pub fn is_recovering(&self) -> bool {
+        self.restart_at.is_some() || self.task.is_some()
+    }
+
     pub fn maybe_start(&mut self, mitm: &mut MitmProxy, crash_rx: &mut mpsc::Receiver<()>) {
         if self.retry_deadline().is_none_or(|at| Instant::now() < at) {
             return;

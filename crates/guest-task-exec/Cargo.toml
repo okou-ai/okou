@@ -1,6 +1,6 @@
 [package]
 name = "guest-task-exec"
-version = "0.2.150"
+version = "0.2.151"
 edition.workspace = true
 
 [dependencies]

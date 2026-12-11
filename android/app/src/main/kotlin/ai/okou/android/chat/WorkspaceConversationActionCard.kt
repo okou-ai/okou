@@ -135,7 +135,9 @@ private fun CodexResetCard(
     val refreshing = entry.phase == Phase.Reading
     val canReset = entry.phase == Phase.Ready && account?.canReset() == true
     var reviewed by
-        remember(request, model) { mutableStateOf<RecoverySubscriptionsSubscriptionsItem?>(null) }
+        remember(request, model, LocalConversationOverlayEpoch.current) {
+            mutableStateOf<RecoverySubscriptionsSubscriptionsItem?>(null)
+        }
     reviewed?.let { selection ->
         OkouConfirmationDialog(
             title = stringResource(R.string.recovery_reset_title),

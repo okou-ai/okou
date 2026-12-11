@@ -478,6 +478,7 @@ class WorkspaceConversationActionCardTest {
                 releaseRetry.countDown()
             }
             waitFor("This reset request has already been redeemed.")
+            waitFor("0")
             compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
             assertEquals(
                 List(2) {
@@ -549,7 +550,8 @@ class WorkspaceConversationActionCardTest {
             fixture.commandResponse = { request ->
                 when (request.path) {
                     "/api/me/subscriptions/$accountId" -> {
-                        val response = subscriptionResponse(1, email.get())
+                        val response =
+                            subscriptionResponse(if (writes.get() == 0) 1 else 0, email.get())
                         if (reads.incrementAndGet() == 2) {
                             preflightStarted.countDown()
                             check(releasePreflight.await(5, TimeUnit.SECONDS))
@@ -589,6 +591,7 @@ class WorkspaceConversationActionCardTest {
                 .assertIsEnabled()
                 .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             waitFor("Codex usage reset")
+            waitFor("0")
             compose.onNodeWithText(replacement).assertIsDisplayed()
             assertEquals(1, writes.get())
         }
@@ -663,6 +666,45 @@ class WorkspaceConversationActionCardTest {
             }
             waitFor("There are no reset credits available.")
             compose.onNode(reset).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun completedResetRefreshesQuotaAndCreditsWithoutLosingTheOutcome() {
+        ChatListApiFixture().use { fixture ->
+            val writes = AtomicInteger()
+            val credits = AtomicInteger(1)
+            val remaining = AtomicInteger(62)
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/me/subscriptions/$accountId" ->
+                        subscriptionResponse(credits.get(), weeklyRemaining = remaining.get())
+                    "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                        writes.incrementAndGet()
+                        credits.set(0)
+                        remaining.set(100)
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                    else -> null
+                }
+            }
+            render(fixture, "[Reset usage]($resetLink)", resetInvalidations = changes)
+            tap("Reset usage")
+            tap("Reset usage", fromDialog = true)
+            waitFor("Codex usage reset")
+            waitFor("100%")
+            waitFor("0")
+            compose.runOnIdle {
+                credits.set(2)
+                remaining.set(97)
+                check(changes.tryEmit(Unit))
+            }
+            waitFor("97%")
+            waitFor("2")
+            compose.onNodeWithText("Codex usage reset").assertIsDisplayed()
+            compose.onNode(hasText("Reset usage") and hasClickAction()).assertDoesNotExist()
+            assertEquals(1, writes.get())
         }
     }
 
@@ -748,8 +790,9 @@ class WorkspaceConversationActionCardTest {
         email: String = identity,
         type: String = "codex-oauth-token",
         framework: String = "codex",
+        weeklyRemaining: Int = 62,
     ): MockResponse =
         jsonResponse(
-            """{"id":"$accountId","type":"$type","framework":"$framework","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":62,"usedPercent":38,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
+            """{"id":"$accountId","type":"$type","framework":"$framework","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
         )
 }

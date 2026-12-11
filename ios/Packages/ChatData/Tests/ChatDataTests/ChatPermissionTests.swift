@@ -32,6 +32,40 @@ final class ChatPermissionTests: XCTestCase {
     XCTAssertEqual(arrivals.withLock { $0 }, [path])
   }
 
+  func testInvalidGrantCannotConsumeTheNextWriteOrWakeTheGmailObserver() async throws {
+    let rejections = Mutex(0)
+    let arrivals = Mutex(0)
+    var state = PermissionHTTPFixture.State()
+    state.failApplyOnce = true
+    let fixture = PermissionHTTPFixture(
+      initial: state, onUnhandledRequest: { _ in rejections.withLock { $0 += 1 } },
+      beforeRequest: { _ in arrivals.withLock { $0 += 1 } })
+    let path = "/api/connector-permissions"
+    let valid =
+      #"{"target":{"kind":"builtin","connectorSlug":"gmail"},"mode":"patch","grants":[{"permission":"mail.send","action":"allow","expiresIn":"1h"}]}"#
+    let invalid = [
+      "{}", valid.replacingOccurrences(of: "gmail", with: "slack"),
+      valid.replacingOccurrences(of: "mail.send", with: "mail.read"),
+      valid.replacingOccurrences(of: "1h", with: "unknown")
+    ]
+    for body in invalid {
+      do {
+        _ = try await fixture.http.client.data(path, method: "PUT", body: Data(body.utf8))
+        XCTFail("Malformed or foreign grant was accepted")
+      } catch let error as URLError { XCTAssertEqual(error.code, .unsupportedURL) }
+    }
+    XCTAssertEqual(rejections.withLock { $0 }, invalid.count)
+    XCTAssertEqual(arrivals.withLock { $0 }, 0)
+    XCTAssertTrue(
+      fixture.state.withLock { $0.requests.isEmpty && $0.failApplyOnce && $0.grants == "[]" })
+    do {
+      _ = try await fixture.http.client.data(path, method: "PUT", body: Data(valid.utf8))
+      XCTFail("The first valid write must encounter the configured failure")
+    } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 503) }
+    XCTAssertEqual(arrivals.withLock { $0 }, 1)
+    XCTAssertFalse(fixture.state.withLock { $0.failApplyOnce })
+  }
+
   func testMetadataServiceAndAuthorizationFailuresRemainErrors() async throws {
     for status in [403, 503] {
       var state = PermissionHTTPFixture.State()

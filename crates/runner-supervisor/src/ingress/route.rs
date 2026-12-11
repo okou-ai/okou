@@ -5,6 +5,7 @@ use uuid::Uuid;
 pub(super) enum ControlRoute {
     Health,
     MemoryWarm,
+    EphemeralTasks,
     Dispatch(RunId),
     Activity(RunId),
     WssTicket(RunId),
@@ -25,6 +26,7 @@ impl IngressRoute {
         match path {
             "control/health" => return Some(Self::Control(ControlRoute::Health)),
             "control/memory-warm" => return Some(Self::Control(ControlRoute::MemoryWarm)),
+            "control/ephemeral-tasks" => return Some(Self::Control(ControlRoute::EphemeralTasks)),
             _ => {}
         }
         if let Some(rest) = path.strip_prefix("control/runs/") {

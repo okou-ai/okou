@@ -88,6 +88,8 @@ internal data class WorkspacePredictiveBackSpec(
     val previousKey: Any,
     val onBack: () -> Unit,
     val fadeOnly: Boolean = false,
+    // A confirmed action hands off to previousKey, possibly in a later composition.
+    val confirmNavigation: (() -> Boolean)? = null,
 )
 
 internal data class WorkspacePredictiveBackCommit(
@@ -96,6 +98,7 @@ internal data class WorkspacePredictiveBackCommit(
     val startProgress: Float,
     val swipeEdge: Int,
     val fadeOnly: Boolean,
+    val awaitParent: Boolean = false,
 )
 
 private class WorkspaceBackRebound(val release: WorkspacePredictiveBackCommit) {
@@ -123,8 +126,14 @@ internal fun rememberWorkspacePredictiveBack(
     spec: WorkspacePredictiveBackSpec?,
     durationMillis: Int = OkouMotion.Medium1,
 ): WorkspacePredictiveBackState {
-    val navigation = rememberNavigationEventState(NavigationEventInfo.None)
+    // A modal child can be replaced by a directory refresh during a gesture.
+    val guardedPage = currentKey.takeIf { spec?.confirmNavigation != null }
+    val navigation = key(guardedPage) { rememberNavigationEventState(NavigationEventInfo.None) }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val previousTransition =
+        remember(navigation, dispatcher) {
+            if (guardedPage == null) null else dispatcher?.transitionState?.value
+        }
     val seek = spec != null && enabled && !rememberReducedMotion() && !WindowInsets.isImeVisible
     val dragging by
         remember(navigation, seek) {
@@ -137,7 +146,15 @@ internal fun rememberWorkspacePredictiveBack(
         if (spec == null) return null
         // The Compose handler publishes Idle before calling us. The dispatcher still holds
         // the last event during its callback, even if it arrived between rendered frames.
-        val event = if (seek) dispatcher?.transitionState?.value?.workspaceBackEvent() else null
+        // The dispatcher can still hold progress from a handler retired by a page change.
+        val event =
+            if (seek) {
+                dispatcher
+                    ?.transitionState
+                    ?.value
+                    ?.takeUnless { it === previousTransition }
+                    ?.workspaceBackEvent()
+            } else null
         return WorkspacePredictiveBackCommit(
             currentKey,
             spec.previousKey,
@@ -156,15 +173,28 @@ internal fun rememberWorkspacePredictiveBack(
         onBackCompleted = {
             // Android dispatches Back to the IME first. Insets can outlive its window.
             if (spec != null && pending == null) {
-                pending = release()
+                val commit = release()
+                val confirm = spec.confirmNavigation
+                val confirmed = confirm?.invoke() != false
+                pending =
+                    if (confirmed && confirm != null) {
+                        commit?.copy(awaitParent = commit.startProgress > 0f)
+                    } else commit
                 rebound = null
-                spec.onBack()
+                if (confirmed) spec.onBack()
             }
         },
     )
 
     val completion = pending
-    if (completion != null) {
+    // An accepted modal pop can recompose its source subcomposition before the caller
+    // delivers the new page key. Preserve the release until that handoff.
+    val waitingForParent =
+        completion?.awaitParent == true &&
+            seek &&
+            currentKey == completion.fromKey &&
+            spec.previousKey == completion.toKey
+    if (completion != null && !waitingForParent) {
         SideEffect {
             if (seek && currentKey == completion.fromKey && completion.startProgress > 0f) {
                 rebound = WorkspaceBackRebound(completion)
@@ -305,11 +335,12 @@ internal class WorkspacePageFrame<T : Any>(
 internal fun <T : Any> Modifier.workspacePageLayer(
     frame: WorkspacePageFrame<T>,
     page: T,
+    usePredictiveBack: Boolean = true,
 ): Modifier {
     val segment = frame.segment ?: return this
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val exits = frame.pageKey(page) == frame.pageKey(segment.from)
-    val commit = segment.predictiveCommit
+    val commit = segment.predictiveCommit.takeIf { usePredictiveBack }
     if (commit != null) {
         return if (exits) {
             workspacePredictiveBackLayer(

@@ -21,7 +21,7 @@ consumer = next(step for step in jobs['detect']['steps'] if step.get('id') == 'r
 gate = jobs['ci-gate-crates']
 gate_step = next(step for step in gate['steps'] if step.get('name') == 'Validate CI results')
 standalone = 'runner-firewall-contract-test'
-corpus = 'turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json'
+corpus = 'turbo/packages/connectors/src/__tests__/firewall-semantics-contract.json'
 
 
 def run(args, cwd, env=None):
@@ -113,6 +113,7 @@ scenarios = [
     ('guest-contracts', ['crates/guest-contracts/src/disk_cleanup.rs'], 'coverage', True, True, False, False),
     ('guest-api-contracts', ['crates/api-contracts/src/lib.rs'], 'coverage', True, True, False, False),
     ('runner-types', ['crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
+    ('gateway-only', ['crates/okou-gateway/src/pipe_host.rs'], 'coverage', False, False, False, False),
     ('rfb-client', ['crates/rfb-client/src/qemu_gssapi.rs'], 'coverage', True, True, False, True),
     ('kerberos-worker', ['crates/kerberos-worker/src/lib.rs'], 'coverage', True, True, True, True),
     ('vnc-admission', ['crates/runner-remote/src/vnc/authority.rs'], 'coverage', True, True, True, False),
@@ -134,6 +135,17 @@ scenarios = [
     ('qemu-producer', ['crates/rfb-client/tests/fixtures/prepare-qemu-gssapi-fixture.py'], 'coverage', True, True, False, True),
     ('qemu-download', ['.github/scripts/download-verified.sh'], 'coverage', True, True, False, False),
     ('fixture-only', [corpus], standalone, False, True, False, False),
+    ('fixture-renamed', [corpus], standalone, False, True, False, False),
+    ('pi-fixture', ['turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json'],
+     'coverage', False, False, False, False),
+    ('storage-contract-fixture',
+     ['turbo/packages/api-contracts/src/contracts/__tests__/fixtures/storage-content-hash.json'],
+     'coverage', False, False, False, False),
+    ('public-destination-fixture', ['turbo/packages/connectors/src/__tests__/public-destination-policy-contract.json'],
+     'coverage', False, True, False, False),
+    ('turbo-source', ['turbo/packages/pi-agent-runtime/src/model-request-diagnostics.ts'],
+     None, False, False, False, False),
+    ('desktop-generated', ['desktop/Okou/Core/Generated/ApiTypes.swift'], None, False, False, False, False),
     ('fixture-and-rust', [corpus, 'crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('fixture-and-ci', [corpus, '.github/workflows/crates.yml'], 'coverage', True, True, True, True),
     ('web-only', ['.github/scripts/tests/staging-workflow-test.sh'],
@@ -143,9 +155,9 @@ scenarios = [
     ('web-and-rust', ['.github/scripts/tests/staging-workflow-test.sh',
                       'crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('unrelated', ['README.md'], None, False, False, False, False),
-    ('firewall-semantics-fixture',
-     ['turbo/packages/connectors/src/__tests__/firewall-semantics-contract.json'],
-     standalone, False, True, False, False),
+    ('firewall-base-url-fixture',
+     ['turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json'],
+     'coverage', False, True, False, False),
 ]
 home_needed_labels = {
     'guest-agent', 'guest-contracts', 'guest-api-contracts', 'workspace-lock',
@@ -328,7 +340,7 @@ CHECK
     metadata = directory / 'metadata.json'
     names = ['ably-subscriber', 'api-contracts', 'runner', 'runner-types', 'runner-remote', 'sandbox-firecracker',
              'nbd-cow', 'guest-control-tests', 'xtask', 'rfb-client', 'kerberos-worker',
-             'kerberos-credentials', 'guest-agent', 'guest-contracts']
+             'kerberos-credentials', 'guest-agent', 'guest-contracts', 'okou-gateway']
     dependencies = {
         'runner': ['runner-types', 'rfb-client', 'runner-remote'],
         'runner-remote': ['runner-types', 'rfb-client'],
@@ -375,8 +387,11 @@ cat "$CARGO_METADATA_FIXTURE"
         shutil.copytree(repo, case_repo)
         try:
             for relative in paths:
-                with (case_repo / relative).open('a') as changed:
-                    changed.write(f'# {label} change\n')
+                if label == 'fixture-renamed':
+                    run(['git', 'mv', relative, 'renamed-contract.json'], case_repo)
+                else:
+                    with (case_repo / relative).open('a') as changed:
+                        changed.write(f'# {label} change\n')
             run(['git', 'add', '.'], case_repo)
             run(['git', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', label], case_repo)
             output = directory / f'{label}.output'
@@ -438,6 +453,15 @@ cat "$CARGO_METADATA_FIXTURE"
     for label, values, checks in scenario_results:
         contexts[label] = values
         pending_gate_checks.extend(checks)
+
+    gateway = contexts['gateway-only']
+    for name in ['check', 'check-docs']:
+        assert selected(name, gateway), f'gateway-only must select {name}'
+        for label in ['desktop-generated', 'fixture-only']:
+            assert not selected(name, contexts[label]), f'{label} must skip {name}'
+        pending_gate_checks.append((gateway, {name: 'skipped'}, False, f'gateway-only: {name} skipped'))
+    assert not selected('mitm-addon-packaged-control', gateway)
+    assert selected('api-contracts-rust-bindings', contexts['desktop-generated'])
 
     # Optional jobs may skip, but their failures must still fail the gate.
     unrelated = contexts['unrelated']

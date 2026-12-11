@@ -1,6 +1,7 @@
 #!/usr/bin/env tsx
 
 import { validateFeedItemStorage } from "./test-feed-item-storage-permanent";
+import { validateFeishuConnectionOwnershipMigration } from "./test-feishu-connection-ownership-migration";
 
 import { validateUserNotificationStorage } from "./test-user-notification-storage-permanent";
 
@@ -3041,6 +3042,10 @@ async function main(): Promise<void> {
     await validateRevokedDesktopHostCleanup(
       dbUrl1,
       await migrationTimestamp("1689_delete_revoked_desktop_hosts"),
+    );
+    await validateFeishuConnectionOwnershipMigration(
+      dbUrl1,
+      await migrationTimestamp("1740_require_feishu_connection_org"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");

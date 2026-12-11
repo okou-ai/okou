@@ -220,6 +220,11 @@ internal constructor(
         }
     }
 
+    internal fun dismissEditorForNavigation() {
+        val editor = state.value.editor ?: return
+        closeEditor(editor.request.receiptKey)
+    }
+
     internal fun edit(
         request: ElicitationActionRequest,
         source: String,

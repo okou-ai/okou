@@ -7415,19 +7415,15 @@
         "slug": "슬러그",
         "slugHelp": "소문자, 숫자, -만 사용하세요. 채팅에서 {{command}}로 이 워크플로를 사용하세요.",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "소문자, 숫자, 하이픈만 사용하세요",
-        "visibility": "가시성",
-        "visibilityHelp": "워크스페이스 내에서 이 워크플로가 공유되는 방식을 선택하세요."
+        "slugTitle": "소문자, 숫자, 하이픈만 사용하세요"
       },
       "notFound": "워크플로를 찾을 수 없습니다.",
       "refineWith": "{{assistantName}}와 함께 다듬기",
       "sectionNavigation": "워크플로 상세 섹션",
       "visibility": {
-        "automationWarning": "자동화가 중지됩니다",
         "confirmDescription": "이 작업은 위험합니다. 이 워크플로가 비공개인 동안 다른 멤버가 만든 자동화가 중지됩니다.",
         "confirmTitle": "이 워크플로를 비공개로 전환하시겠습니까?",
         "makePrivate": "비공개로 전환",
-        "publishAria": "워크플로 공개하기",
         "workflowHidden": "{{title}}가 다른 멤버에게 숨겨지고 해당 자동화가 중지됩니다."
       }
     },
@@ -7505,7 +7501,6 @@
       "openPrivateCopy": "비공개 사본 열기",
       "overridden": "내 비공개 버전 사용 중",
       "overrideHelp": "/{{name}}은 내 비공개 사본을 사용합니다. 현재 공유 정의를 보고 있습니다.",
-      "publicationPermissionRequired": "이 워크스페이스에서 워크플로를 게시할 권한이 없습니다.",
       "sharedWith": "{{workspace}}와 공유",
       "usedFor": "/{{name}}에 사용"
     }

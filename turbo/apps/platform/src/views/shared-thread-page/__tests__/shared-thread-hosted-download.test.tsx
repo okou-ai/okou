@@ -4,6 +4,8 @@ import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { strFromU8, unzipSync } from "fflate";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
+import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { click } from "../../../__tests__/page-helper.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
@@ -81,6 +83,30 @@ test.each(["site", "reference"] as const)(
     expect(strFromU8(files["index.html"]!)).toBe(entryHtml);
     expect(strFromU8(files["assets/site.css"]!)).toBe(stylesheet);
     expect(files["assets/cat.png"]).toStrictEqual(catPng);
+  },
+);
+
+test.each(["site", "reference"] as const)(
+  "an unavailable public %s cannot download its readable preview",
+  async (kind) => {
+    const browser = context.mocks.browser.blobDownload();
+    captureDownloadFailure(context);
+    serveGrantedPublication(context);
+    context.mocks.api(hostContract.publicFiles, ({ respond }) => {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Publication unavailable" },
+      });
+    });
+    context.mocks.api(artifactDownloadsContract.publicFiles, ({ respond }) => {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Publication unavailable" },
+      });
+    });
+    await openPublication(kind);
+    await expect(
+      screen.findByText("Download failed"),
+    ).resolves.toBeInTheDocument();
+    expect(browser.downloads).toHaveLength(0);
   },
 );
 

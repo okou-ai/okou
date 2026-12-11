@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.265.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.0...runner-rs-v0.265.1) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.264.2...runner-rs-v0.265.0) (2026-12-11)
+
+
+### Features
+
+* **runner:** execute ephemeral sandbox tasks ([#55561](https://github.com/okou-ai/okou/issues/55561)) ([adee8a8](https://github.com/okou-ai/okou/commit/adee8a80a4ddfaafe13ad3d7f04869f3c7f9c633))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.264.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.264.1...runner-rs-v0.264.2) (2026-12-11)
 
 ### Release Dependencies

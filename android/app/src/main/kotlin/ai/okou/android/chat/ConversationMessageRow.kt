@@ -650,13 +650,16 @@ private fun MessageBody(
             images,
             threadId,
             interactiveLinks,
+            links?.canOpenNonMail,
             showCode,
             actionContext,
         ) {
             val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyPreviewPages(interactiveLinks, showCode, actionContext)
+                    message.replyPreviewPages(interactiveLinks, showCode, actionContext) {
+                        links?.canOpen(it) == true
+                    }
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->

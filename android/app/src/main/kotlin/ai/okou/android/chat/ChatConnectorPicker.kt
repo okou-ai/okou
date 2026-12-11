@@ -6,6 +6,7 @@ import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetBackPreview
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
@@ -378,18 +379,21 @@ internal fun ChatConnectorOptionsButton(
     }
 
     fun back() {
-        if (presentation.fromRecovery && presentation.page == ComposerOptionsPage.Model) {
+        val current = presentation
+        // A release can arrive after the page changes and before the modal recomposes.
+        if (current.page != page || current.connectorSlug != slug) return
+        if (current.fromRecovery && page == ComposerOptionsPage.Model) {
             close()
             return
         }
-        when (val currentPage = presentation.page) {
+        when (page) {
             ComposerOptionsPage.ConnectorAccounts -> returnToConnectorOverview()
             ComposerOptionsPage.Connectors,
             ComposerOptionsPage.Workflow,
             ComposerOptionsPage.Model -> {
-                restoreEntry = currentPage
+                restoreEntry = page
                 presentation =
-                    presentation.copy(
+                    current.copy(
                         page = ComposerOptionsPage.Options,
                         returnAccount = null,
                         connectorSlug = null,
@@ -824,6 +828,16 @@ internal fun ChatConnectorOptionsButton(
             },
         contentKey = contentKey,
         navigationDepth = navigationDepth,
+        backPreview =
+            if (presentation.fromRecovery) null
+            else
+                SettingsSheetBackPreview(
+                    when {
+                        showingAccounts -> ComposerOptionsPage.Connectors.name
+                        showingSubpage -> ComposerOptionsPage.Options.name
+                        else -> null
+                    },
+                ),
         animateSize = true,
         centerCompactContent =
             showingConnectors &&

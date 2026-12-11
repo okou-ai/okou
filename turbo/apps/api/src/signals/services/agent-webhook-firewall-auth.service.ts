@@ -155,9 +155,10 @@ const NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS = 30;
 const LOW_BILLABLE_FIREWALL_LEASE_SECONDS = 5;
 const BUILTIN_MCP_AUTH_LEASE_SECONDS = 30;
 const LOW_BILLABLE_FIREWALL_CREDIT_THRESHOLD = 1000;
+const DATA_ROUTER_RUN_BUDGET_DIVISOR = 10;
+const DATA_ROUTER_RUN_BUDGET_MIN_CREDITS = 500;
 const FREE_DATA_ROUTER_PLAN_KEY = "limited-free-1";
 const FREE_DATA_ROUTER_RUN_CREDIT_LIMIT = 1000;
-const FREE_DATA_ROUTER_RUN_LIMIT_MESSAGE = `Free plan limit reached: up to ${FREE_DATA_ROUTER_RUN_CREDIT_LIMIT} Data Router credits per run. Deliver the results already gathered and do not retry. Upgrade to Pro for higher limits.`;
 const REFRESH_TIMEOUT_ERROR_CODE = "oauth_refresh_timeout";
 const ACTIVE_FIREWALL_AUTH_RUN_STATUSES = ["pending", "running"] as const;
 
@@ -494,6 +495,29 @@ function dataRouterBillingUnavailable(): ResolveFirewallAuthErrorResult {
   };
 }
 
+function dataRouterRunCreditBudget(
+  spendableCredits: number,
+  planKey: string,
+): number {
+  const shareBudget = Math.min(
+    spendableCredits,
+    Math.max(
+      DATA_ROUTER_RUN_BUDGET_MIN_CREDITS,
+      Math.floor(spendableCredits / DATA_ROUTER_RUN_BUDGET_DIVISOR),
+    ),
+  );
+  return planKey === FREE_DATA_ROUTER_PLAN_KEY
+    ? Math.min(FREE_DATA_ROUTER_RUN_CREDIT_LIMIT, shareBudget)
+    : shareBudget;
+}
+
+function dataRouterRunLimitMessage(budget: number, planKey: string): string {
+  if (planKey === FREE_DATA_ROUTER_PLAN_KEY) {
+    return `Free plan limit reached: up to ${budget} Data Router credits for this run. Deliver the results already gathered and do not retry. Upgrade to Pro for higher limits.`;
+  }
+  return `Data Router per-run credit limit reached: up to ${budget} Data Router credits for this run. Deliver the results already gathered and do not retry.`;
+}
+
 function isDataRouterSecretRequest(
   body: FirewallAuthBody,
   referenced: ReferencedAuthKeys,
@@ -647,24 +671,6 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     if (!availability || availability.status !== "active") {
       return insufficientCredits();
     }
-    const isFreeDataRouterRun =
-      isDataRouterRequest && availability.planKey === FREE_DATA_ROUTER_PLAN_KEY;
-    if (isFreeDataRouterRun) {
-      const spent = await settleIncludingAbort(
-        set(readDataRouterRunCredits$, params.auth.runId, signal),
-      );
-      signal.throwIfAborted();
-      if (!spent.ok) {
-        L.warn(
-          `[${params.auth.runId}] Failed to verify free-plan Data Router spend`,
-          { error: spent.error },
-        );
-        return dataRouterBillingUnavailable();
-      }
-      if (spent.value >= FREE_DATA_ROUTER_RUN_CREDIT_LIMIT) {
-        return insufficientCredits(FREE_DATA_ROUTER_RUN_LIMIT_MESSAGE);
-      }
-    }
     if (
       run.triggerSource === "proactive" &&
       isManagedBuiltInModelFirewallRequest(params.body)
@@ -681,8 +687,34 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     if (spendableCredits <= 0) {
       return insufficientCredits();
     }
+    if (isDataRouterRequest) {
+      const budget = dataRouterRunCreditBudget(
+        spendableCredits,
+        availability.planKey,
+      );
+      const spent = await settleIncludingAbort(
+        set(readDataRouterRunCredits$, params.auth.runId, signal),
+      );
+      signal.throwIfAborted();
+      if (!spent.ok) {
+        L.warn(
+          `[${params.auth.runId}] Failed to verify Data Router run spend`,
+          { error: spent.error },
+        );
+        return dataRouterBillingUnavailable();
+      }
+      if (spent.value >= budget) {
+        return insufficientCredits(
+          dataRouterRunLimitMessage(budget, availability.planKey),
+        );
+      }
+      return {
+        expiresAt:
+          Math.floor(nowDate().getTime() / 1000) +
+          LOW_BILLABLE_FIREWALL_LEASE_SECONDS,
+      };
+    }
     const leaseSeconds =
-      isFreeDataRouterRun ||
       spendableCredits <= LOW_BILLABLE_FIREWALL_CREDIT_THRESHOLD
         ? LOW_BILLABLE_FIREWALL_LEASE_SECONDS
         : NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS;

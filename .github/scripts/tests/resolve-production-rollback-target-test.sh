@@ -2289,13 +2289,13 @@ queue_rejection "Rollback target predates the agent_run_callbacks table removal"
 queue_rejection "Cannot resolve the merged agent_run_callbacks contraction on main" '^(curl|ssh) ' '' '' \
   MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_COMMIT=
 
-# Contracted installation indexes must reject incompatible API rollbacks before
-# any provider access, and a broken main-owned floor must fail closed.
+# Required connection ownership and active-installation indexes must reject
+# incompatible API rollbacks before provider access; broken floors fail closed.
 for feishu_floor_case in \
   "MOCK_FEISHU_ACTIVE_INSTALLATION_API_AVAILABLE=0|Cannot read the Feishu active-installation API rollback floor from main" \
   "MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT=invalid|Missing or invalid Feishu active-installation API rollback floor" \
   "MOCK_FEISHU_ACTIVE_INSTALLATION_API_ON_MAIN=0|Feishu active-installation API rollback floor is not on main" \
-  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID=0|Rollback API target predates the Feishu active-installation writer preparation"; do
+  "MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID=0|Rollback API target predates the Feishu account-owned connection writer"; do
   queue_rejection "${feishu_floor_case#*|}" '^(curl|ssh) ' '' '' "${feishu_floor_case%%|*}"
 done
 

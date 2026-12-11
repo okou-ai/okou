@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/okou-ai/okou/compare/runner-network-v0.9.0...runner-network-v0.10.0) (2026-12-11)
+
+
+### Features
+
+* **runner:** execute ephemeral sandbox tasks ([#55561](https://github.com/okou-ai/okou/issues/55561)) ([adee8a8](https://github.com/okou-ai/okou/commit/adee8a80a4ddfaafe13ad3d7f04869f3c7f9c633))
+
 ## [0.9.0](https://github.com/okou-ai/okou/compare/runner-network-v0.8.6...runner-network-v0.9.0) (2026-12-10)
 
 

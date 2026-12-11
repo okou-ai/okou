@@ -27,9 +27,7 @@ export const feishuOrgConnections = pgTable(
       ),
     feishuOpenId: varchar("feishu_open_id", { length: 255 }).notNull(),
     userId: text("user_id").notNull(),
-    // Null is the outgoing API's installation-owned connection. New connections
-    // retain their execution organization independently of the bot owner.
-    orgId: text("org_id"),
+    orgId: text("org_id").notNull(),
     connectorId: uuid("connector_id").references(
       () => {
         return connectors.id;

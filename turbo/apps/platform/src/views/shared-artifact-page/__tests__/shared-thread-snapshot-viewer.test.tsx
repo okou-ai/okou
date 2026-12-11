@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -62,6 +64,10 @@ test("shared-thread-snapshot-viewer-001 shares the snapshot address and download
 test("shared-thread-snapshot-viewer-003 previews the requested HTML slide and saves its authorized original", async () => {
   const filename = "Coast slides.html";
   const preview = `https://ps-${"253d".repeat(12)}.okou.app/index.html`;
+  const original =
+    "<!doctype html><section id='slide-7'>Coast survey</section>";
+  const deploymentId = crypto.randomUUID();
+  const downloadUrl = `https://dpl-${deploymentId}.okou.app/.okou/download/${"a".repeat(48)}?path=%2Findex.html`;
   context.mocks.api(artifactDownloadsContract.files, ({ respond }) => {
     return respond(401, {
       error: {
@@ -70,8 +76,29 @@ test("shared-thread-snapshot-viewer-003 previews the requested HTML slide and sa
       },
     });
   });
-  const downloadUrl =
-    "https://media.example.test/coast.html?credential=archive25";
+  context.mocks.api(artifactDownloadsContract.publicFiles, ({ respond }) => {
+    return respond(200, {
+      siteId: crypto.randomUUID(),
+      deploymentId,
+      publicSlug: "coast-slides",
+      url: preview,
+      downloadExpiresAt: "2099-01-01T00:00:00.000Z",
+      fileCount: 1,
+      size: new TextEncoder().encode(original).length,
+      files: [
+        {
+          path: "/index.html",
+          contentType: "text/html",
+          size: new TextEncoder().encode(original).length,
+          sha256: createHash("sha256").update(original).digest("hex"),
+          downloadUrl,
+        },
+      ],
+    });
+  });
+  context.mocks.http.get(downloadUrl.split("?")[0], () => {
+    return HttpResponse.html(original);
+  });
   context.mocks.api(artifactReferencesContract.publicUrl, ({ respond }) => {
     return respond(200, {
       url: preview,
@@ -96,10 +123,7 @@ test("shared-thread-snapshot-viewer-003 previews the requested HTML slide and sa
   ]);
   await download();
   await waitFor(() => {
-    return expect(browser.downloads).toContainEqual({
-      url: downloadUrl,
-      filename,
-      blob: null,
-    });
+    return expect(browser.downloads[0]?.filename).toBe(filename);
   });
+  await expect(browser.downloads[0]!.blob!.text()).resolves.toBe(original);
 });

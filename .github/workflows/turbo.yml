@@ -2623,6 +2623,7 @@ jobs:
       - deploy-api
       - deploy-runner-prepare
       - deploy-runner-start
+      - select-runner-placement
       - cli-e2e-03-runner-prepare
       - cli-e2e-03-runner-bootstrap
     if: |
@@ -2734,6 +2735,9 @@ jobs:
           done
           exit "$status"
         env:
+          OFFICIAL_RUNNER_SECRET: ${{ secrets.OFFICIAL_RUNNER_SECRET }}
+          RUNNER_RECEIPT: ${{ needs.deploy-runner-start.outputs.runner-receipt }}
+          SELECTED_HOST: ${{ needs.select-runner-placement.outputs.host }}
           AXIOM_DATASET_SUFFIX: dev
           AXIOM_TOKEN_TELEMETRY: ${{ secrets.AXIOM_TOKEN_TELEMETRY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}

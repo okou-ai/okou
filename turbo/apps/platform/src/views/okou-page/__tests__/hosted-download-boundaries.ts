@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { HttpResponse } from "msw";
+import { now } from "../../../lib/time.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 export const publication = "https://launch-site.okou.app/";
 export const entryHtml =
@@ -39,6 +40,7 @@ export function servePublication(
       contentType: "image/png",
     },
   ].slice(0, mode === "single" ? 1 : 3);
+  const downloadUrl = new URL(`/.okou/download/${"a".repeat(48)}`, publication);
   context.mocks.api(hostContract.sitePreview, ({ params, query, respond }) => {
     if (
       params.publicSlug !== "launch-site" ||
@@ -69,6 +71,7 @@ export function servePublication(
       deploymentId: crypto.randomUUID(),
       publicSlug: "launch-site",
       url: publication,
+      downloadExpiresAt: new Date(now() + 300_000).toISOString(),
       fileCount: files.length,
       size: files.reduce((n, f) => {
         return n + f.bytes.length;
@@ -79,10 +82,20 @@ export function servePublication(
           contentType: f.contentType,
           size: f.bytes.length,
           sha256: createHash("sha256").update(f.bytes).digest("hex"),
-          downloadUrl: new URL(f.path, publication).href,
+          downloadUrl: `${downloadUrl.href}?${new URLSearchParams({ path: f.path })}`,
         };
       }),
     });
+  });
+  context.mocks.http.get(downloadUrl.href, ({ request }) => {
+    const file = files.find((member) => {
+      return member.path === new URL(request.url).searchParams.get("path");
+    });
+    return !file || (mode === "broken-css" && file.path.endsWith(".css"))
+      ? new HttpResponse(null, { status: 404 })
+      : new HttpResponse(file.bytes, {
+          headers: { "content-type": file.contentType },
+        });
   });
   for (const f of files) {
     context.mocks.http.get(new URL(f.path, publication).href, () => {

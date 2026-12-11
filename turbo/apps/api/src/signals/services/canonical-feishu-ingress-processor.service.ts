@@ -194,7 +194,6 @@ function parseMatchingMessage(
 const loadConnection$ = command(
   async (
     { get },
-    orgId: string,
     message: CanonicalFeishuInboundMessage,
   ): Promise<FeishuDispatchConnection | undefined> => {
     const db = get(db$);
@@ -217,10 +216,9 @@ const loadConnection$ = command(
     if (!connection) {
       return undefined;
     }
-    const executionOrgId = connection.orgId ?? orgId;
     const connectorId = await (async () => {
       const scope = {
-        orgId: executionOrgId,
+        orgId: connection.orgId,
         userId: connection.userId,
         installationId: message.installationId,
         memberConnectorId: connection.connectorId,
@@ -284,9 +282,7 @@ const loadConnection$ = command(
         .limit(1);
       return matchedConnection?.id ?? null;
     })();
-    return connectorId
-      ? { ...connection, orgId: executionOrgId, connectorId }
-      : undefined;
+    return connectorId ? { ...connection, connectorId } : undefined;
   },
 );
 
@@ -707,7 +703,7 @@ const loadFeishuIngressDispatchContext$ = command(
       }
     })();
     signal.throwIfAborted();
-    const connection = await set(loadConnection$, ingress.orgId, message);
+    const connection = await set(loadConnection$, message);
     signal.throwIfAborted();
     return { ingress, message, installation, connection };
   },

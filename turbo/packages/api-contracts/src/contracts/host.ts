@@ -283,9 +283,7 @@ export const hostedSiteFilesResponseSchema = object({
   deploymentVersion: number().int().positive().optional(),
   artifactUrl: artifactUrlSchema.optional(),
   aliasUrl: url().optional(),
-  // Older API rollback targets omit expiry; current grants expose it for renewal.
-  // Require it once that API is neither serving nor retained for rollback (#55493).
-  downloadExpiresAt: iso.datetime().optional(),
+  downloadExpiresAt: iso.datetime(),
   fileCount: number().int().nonnegative(),
   size: number().int().nonnegative(),
   files: array(hostedSiteDownloadFileSchema),

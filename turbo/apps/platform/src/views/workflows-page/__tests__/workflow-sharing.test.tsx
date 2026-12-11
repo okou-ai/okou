@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   workflowVisibilityContract,
   workflowsDetailContract,
@@ -49,7 +48,6 @@ test("an owner sets scope and workspace role with paired selects and confirms wi
   await setupPage({
     context,
     path: `/workflows/${work.id}/info`,
-    featureSwitches: { [FeatureSwitchKey.WorkflowSharingRoles]: true },
   });
   const audience = await screen.findByRole("combobox", { name: "Access" });
   expect(audience).toHaveTextContent("Only me");
@@ -123,7 +121,6 @@ test("a shared editor can save the original instructions while sharing and delet
   await setupPage({
     context,
     path: `/workflows/${work.id}/instructions`,
-    featureSwitches: { [FeatureSwitchKey.WorkflowSharingRoles]: true },
   });
   await screen.findByLabelText("Workflow instruction");
   await waitFor(() => {

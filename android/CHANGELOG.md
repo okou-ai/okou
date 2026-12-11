@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.129.1](https://github.com/okou-ai/okou/compare/android-v0.129.0...android-v0.129.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** enable platform back callbacks at the application level ([#55598](https://github.com/okou-ai/okou/issues/55598)) ([cdb4a2b](https://github.com/okou-ai/okou/commit/cdb4a2b6c18b58e57b998f704e91565a63c1eae0))
+
+
+### Refactoring
+
+* **app:** retire hosted download api compatibility ([#55604](https://github.com/okou-ai/okou/issues/55604)) ([f0b7800](https://github.com/okou-ai/okou/commit/f0b78002e4cafc753d9a3068b7597c6731648c16))
+
+## [0.129.0](https://github.com/okou-ai/okou/compare/android-v0.128.0...android-v0.129.0) (2026-12-11)
+
+
+### Features
+
+* **android:** add predictive back to settings sheet subpages ([#55567](https://github.com/okou-ai/okou/issues/55567)) ([cece97e](https://github.com/okou-ai/okou/commit/cece97e8b23b771da91f93de12857775f3b0515b))
+
+
+### Bug Fixes
+
+* **android:** repair inline markdown and streaming link boundaries (closes [#55579](https://github.com/okou-ai/okou/issues/55579)) ([#55589](https://github.com/okou-ai/okou/issues/55589)) ([f11315a](https://github.com/okou-ai/okou/commit/f11315ae7bb52a134bdc459fa2fd9d6e88bf8e69))
+
 ## [0.128.0](https://github.com/okou-ai/okou/compare/android-v0.127.0...android-v0.128.0) (2026-12-11)
 
 

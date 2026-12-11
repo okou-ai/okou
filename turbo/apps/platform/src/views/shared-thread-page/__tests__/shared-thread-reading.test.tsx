@@ -22,6 +22,8 @@ import {
   findAction,
   queryAction,
 } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import { serveGrantedPublication } from "../../okou-page/__tests__/hosted-download-grant-boundaries.ts";
+import { entryHtml } from "../../okou-page/__tests__/hosted-download-boundaries.ts";
 
 const context = testContext();
 
@@ -223,6 +225,7 @@ async function cover(card: HTMLElement, url: string) {
 test("shared-thread-artifact-lightbox-001 a signed-out reader keeps the slide and copies the stable site link", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText(),
     browser = context.mocks.browser.blobDownload();
+  serveGrantedPublication(context, { single: true });
   const { unauthenticated } = await publicConversation(
     context,
     [site],
@@ -247,12 +250,9 @@ test("shared-thread-artifact-lightbox-001 a signed-out reader keeps the slide an
   });
   await press(panel, "Download");
   await waitFor(() => {
-    return expect(browser.downloads).toContainEqual({
-      filename: site.name,
-      url: site.download,
-      blob: null,
-    });
+    return expect(browser.downloads[0]?.filename).toBe(site.name);
   });
+  await expect(browser.downloads[0]!.blob!.text()).resolves.toBe(entryHtml);
   await display(panel, "iframe", site.url + site.fragment);
   await press(panel, "Enter fullscreen");
   await press(panel, "Exit fullscreen");
@@ -319,6 +319,7 @@ test("shared-thread-artifact-lightbox-010 separate prompt covers keep both origi
 });
 test("shared-thread-artifact-lightbox-011 revocation leaves the shared conversation and its site open", async () => {
   const browser = context.mocks.browser.blobDownload();
+  serveGrantedPublication(context, { single: true });
   const { grants } = await publicConversation(
     context,
     [site],
@@ -342,10 +343,9 @@ test("shared-thread-artifact-lightbox-011 revocation leaves the shared conversat
   grants.set(site.name, site);
   await press(panel, "Download");
   await waitFor(() => {
-    expect(browser.downloads).toStrictEqual([
-      { filename: site.name, url: site.download, blob: null },
-    ]);
+    expect(browser.downloads[0]?.filename).toBe(site.name);
   });
+  await expect(browser.downloads[0]!.blob!.text()).resolves.toBe(entryHtml);
   expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
 });
 test("the shared preview keeps a download error in the dialog when the service fails", async () => {

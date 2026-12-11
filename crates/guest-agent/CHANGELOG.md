@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.121.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.120.0...guest-agent-v0.121.0) (2026-12-11)
+
+
+### Features
+
+* **runner:** execute ephemeral sandbox tasks ([#55561](https://github.com/okou-ai/okou/issues/55561)) ([adee8a8](https://github.com/okou-ai/okou/commit/adee8a80a4ddfaafe13ad3d7f04869f3c7f9c633))
+
 ## [0.120.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.15...guest-agent-v0.120.0) (2026-12-10)
 
 

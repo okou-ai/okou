@@ -8,37 +8,30 @@ import {
   type AuditPageSize,
 } from "../../signals/audit-page/audit-page-model.ts";
 import { AuditEventRow } from "./audit-event-row.tsx";
-import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
 import { formatAuditDayHeading } from "./audit-labels.ts";
 import { AuditPaginationFooter } from "./audit-shared.tsx";
 
-export function AuditSplitView({
+export function AuditResourceView({
   events,
   formatters,
-  inlineSelectedEvent,
   activeRowId,
   pageIndex,
   limit,
   hasNext,
   loading,
   onSelectEvent,
-  onCloseDetail,
-  onFilterByRun,
   onPrevious,
   onNext,
   onPageSizeChange,
 }: {
   readonly events: readonly AuditEvent[];
   readonly formatters: AuditFormatters;
-  readonly inlineSelectedEvent: AuditEvent | null;
   readonly activeRowId: string | null;
   readonly pageIndex: number;
   readonly limit: AuditPageSize;
   readonly hasNext: boolean;
   readonly loading: boolean;
-  readonly onSelectEvent: (eventId: string) => void;
-  readonly onCloseDetail: () => void;
-  readonly onFilterByRun: (runId: string) => void;
+  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
   readonly onPrevious: () => void;
   readonly onNext: () => void;
   readonly onPageSizeChange: (size: AuditPageSize) => void;
@@ -51,17 +44,12 @@ export function AuditSplitView({
 
   return (
     <div
-      data-audit-layout="split"
+      data-audit-layout="resource"
       className={surfaceVariants({
-        className: cn(
-          "grid min-h-[420px] overflow-clip",
-          inlineSelectedEvent !== null
-            ? "grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px]"
-            : "grid-cols-1",
-        ),
+        className: "flex min-h-[420px] flex-col overflow-clip",
       })}
     >
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex-1">
           {sections.map((section, index) => {
             const heading = formatAuditDayHeading(
@@ -115,18 +103,6 @@ export function AuditSplitView({
           />
         </div>
       </div>
-      {inlineSelectedEvent !== null && (
-        <div className="hidden lg:block">
-          <div className="h-full">
-            <AuditEventDetailPanel
-              event={inlineSelectedEvent}
-              formatters={formatters}
-              onClose={onCloseDetail}
-              onFilterByRun={onFilterByRun}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

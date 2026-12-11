@@ -1,6 +1,6 @@
 [package]
 name = "runner-supervisor"
-version = "0.32.28"
+version = "0.33.0"
 edition.workspace = true
 description = "Runner start-loop idle, finalization, heartbeat, and orphan orchestration"
 
@@ -17,6 +17,7 @@ async-trait.workspace = true
 base64 = { workspace = true, features = ["alloc"] }
 getrandom = { workspace = true, features = ["std"] }
 guest-contracts.workspace = true
+guest-control-proto.workspace = true
 hex = { workspace = true, features = ["std"] }
 flate2 = { workspace = true, features = ["runtime_detection", "rust_backend"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }

@@ -18,8 +18,6 @@ import {
   type CopyWorkflowDatabaseResult,
 } from "./workflow-copy-publication-plans";
 import { randomUUID } from "node:crypto";
-import { FeatureSwitchKey, isFeatureEnabled } from "@okouai/core";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 import { command, computed } from "ccstate";
 import {
@@ -1702,15 +1700,6 @@ const loadWorkflowSharing$ = command(
   async ({ get, set }, workflowId: string, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = get(organizationAuthContext$);
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    if (!isFeatureEnabled(FeatureSwitchKey.WorkflowSharingRoles, context)) {
-      return forbidden("Workflow sharing roles are not available");
-    }
     return await set(
       loadVisibilityTransition$,
       {

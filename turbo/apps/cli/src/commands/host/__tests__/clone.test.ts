@@ -73,6 +73,7 @@ describe("okou host clone command", () => {
       deploymentId: "00000000-0000-4000-8000-000000000002",
       publicSlug: "demo-site-a1b2c3d4-release-01",
       url: HOSTED_SITE_URL,
+      downloadExpiresAt: "2099-01-01T00:00:00.000Z",
       deploymentVersion: 1,
       artifactUrl: ARTIFACT_URL,
       aliasUrl: HOSTED_SITE_URL,
@@ -201,6 +202,7 @@ describe("okou host clone command", () => {
             deploymentId: "00000000-0000-4000-8000-000000000002",
             publicSlug: "demo-site-a1b2c3d4-release-01",
             url: HOSTED_SITE_URL,
+            downloadExpiresAt: "2099-01-01T00:00:00.000Z",
             fileCount: 1,
             size: index.byteLength,
             files: [

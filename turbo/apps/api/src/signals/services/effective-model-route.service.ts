@@ -1,9 +1,4 @@
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
-import {
-  subscriptionModelAccessSchema,
-  type SubscriptionModelAccessContext,
-} from "./subscription-model-access.service";
 import { computed, type Computed } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { db$ } from "../external/db";
@@ -20,7 +15,7 @@ const PERSONAL_TYPES = [
 ] as const;
 type PersonalType = (typeof PERSONAL_TYPES)[number];
 
-interface PersonalCandidate extends SubscriptionModelAccessContext {
+interface PersonalCandidate {
   readonly type: PersonalType;
   readonly providerId: string | null;
   readonly needsReconnect: boolean;
@@ -52,8 +47,6 @@ export function memberModelRouteContext(
         providerId: modelProviderAccounts.modelProviderId,
         isActive: modelProviderAccounts.isActive,
         needsReconnect: modelProviderAccounts.needsReconnect,
-        planType: modelProviderAccounts.planType,
-        subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
       })
       .from(modelProviderAccounts)
       .where(
@@ -100,8 +93,6 @@ export function memberModelRouteContextFromAccounts(
     readonly providerId: string;
     readonly isActive: boolean;
     readonly needsReconnect: boolean;
-    readonly planType?: string | null;
-    readonly subscriptionUsageCache?: ModelProviderSubscriptionUsageCache | null;
   }[],
 ): MemberModelRouteContext {
   return {
@@ -110,22 +101,11 @@ export function memberModelRouteContextFromAccounts(
         return account.type === type;
       });
       const first = connected[0];
-      const current = connected.find((account) => {
-        return account.isActive;
-      });
       return first
         ? [
             {
               type,
               providerId: first.providerId,
-              planType: current?.planType ?? null,
-              ...(current?.subscriptionUsageCache?.modelAccess !== undefined
-                ? {
-                    modelAccess: subscriptionModelAccessSchema.parse(
-                      current.subscriptionUsageCache.modelAccess,
-                    ),
-                  }
-                : {}),
               needsReconnect: connected.some((account) => {
                 return account.isActive && account.needsReconnect;
               }),

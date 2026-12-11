@@ -109,6 +109,7 @@ internal constructor(
     private val refreshBrowserAgain = mutableSetOf<ConversationWorkspaceRequest.Browser>()
     private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
     private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
+    private val refreshingCompletedResets = mutableSetOf<ConversationWorkspaceRequest.Reset>()
     internal val state = mutable.asStateFlow()
 
     init {
@@ -181,9 +182,15 @@ internal constructor(
     }
 
     private fun refreshReset(request: ConversationWorkspaceRequest.Reset) {
+        if (request in refreshingCompletedResets) {
+            refreshResetAgain.add(request)
+            return
+        }
         when (mutable.value[request]?.phase) {
             Phase.Reading,
-            Phase.CheckingReset -> refreshResetAgain.add(request)
+            Phase.CheckingReset,
+            Phase.Applying -> refreshResetAgain.add(request)
+            Phase.ResetDone -> refreshCompletedReset(request, mutable.value.getValue(request))
             else -> read(request)
         }
     }
@@ -234,7 +241,27 @@ internal constructor(
     }
 
     private fun drainResetRefresh(request: ConversationWorkspaceRequest.Reset) {
-        if (refreshResetAgain.remove(request) && request in visibleResets.keys) read(request)
+        if (refreshResetAgain.remove(request) && request in visibleResets.keys)
+            refreshReset(request)
+    }
+
+    private fun refreshCompletedReset(request: ConversationWorkspaceRequest.Reset, entry: Entry) {
+        refreshingCompletedResets.add(request)
+        viewModelScope.launch {
+            try {
+                val account =
+                    readWithBoundedRetry({ viewModelScope.isActive }) {
+                        resetAccount(request)
+                    }
+                put(request, entry.copy(account = account))
+            } catch (error: ApiFailure) {
+                if (error.targetUnavailable()) put(request, entry.copy(account = null))
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
+            } finally {
+                refreshingCompletedResets.remove(request)
+                drainResetRefresh(request)
+            }
+        }
     }
 
     internal fun cancel(request: ConversationWorkspaceRequest.Browser) {
@@ -418,7 +445,12 @@ internal constructor(
             } catch (error: ApiFailure) {
                 fail(request, submission, error, Phase.RetryApply)
             } finally {
-                drainResetRefresh(request)
+                if (mutable.value[request]?.phase == Phase.ResetDone) {
+                    refreshResetAgain.remove(request)
+                    refreshReset(request)
+                } else {
+                    drainResetRefresh(request)
+                }
             }
         }
     }
@@ -460,10 +492,15 @@ internal constructor(
         error: ApiFailure,
         fallback: Phase,
     ) {
-        val unavailable = error is ApiFailure.Http && error.status in setOf(403, 404, 410)
-        put(request, entry.copy(phase = if (unavailable) Phase.Unavailable else fallback))
+        put(
+            request,
+            entry.copy(phase = if (error.targetUnavailable()) Phase.Unavailable else fallback),
+        )
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
+
+    private fun ApiFailure.targetUnavailable() =
+        this is ApiFailure.Http && status in setOf(403, 404, 410)
 
     private fun put(request: ConversationWorkspaceRequest, entry: Entry) = mutable.update {
         it + (request to entry)

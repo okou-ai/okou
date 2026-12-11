@@ -7447,19 +7447,15 @@
         "slug": "Slug",
         "slugHelp": "Lowercase letters, numbers, and - only. Use {{command}} in chat to use this workflow.",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "Use lowercase letters, numbers, and hyphens only",
-        "visibility": "Visibility",
-        "visibilityHelp": "Choose how this workflow is shared inside your workspace."
+        "slugTitle": "Use lowercase letters, numbers, and hyphens only"
       },
       "notFound": "Workflow not found.",
       "refineWith": "Refine with {{assistantName}}",
       "sectionNavigation": "Workflow details section",
       "visibility": {
-        "automationWarning": "Automations will stop",
         "confirmDescription": "This is a dangerous operation. While this workflow is private, automations other members built on it stop running.",
         "confirmTitle": "Make this workflow private?",
         "makePrivate": "Make private",
-        "publishAria": "Make workflow public",
         "workflowHidden": "{{title}} will be hidden from other members and their automations will stop."
       }
     },
@@ -7537,7 +7533,6 @@
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
-      "publicationPermissionRequired": "You don’t have permission to publish workflows in this workspace.",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }

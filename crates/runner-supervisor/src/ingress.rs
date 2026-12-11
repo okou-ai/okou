@@ -1,10 +1,11 @@
 //! Host ingress with startup-only public reachability validation.
 //! Caddy's runtime availability never acquires or cancels Run ownership.
-//! Health, dispatch, activity, Memory warm and WebSocket ticket issuance use
+//! Health, dispatch, activity, Memory warm, ephemeral tasks and WebSocket ticket issuance use
 //! service authentication. Sandbox routes use scoped credentials. Caddy
 //! terminates TLS and preserves the original URI.
 
 pub(crate) mod dispatch;
+pub(crate) mod ephemeral_tasks;
 mod framing;
 mod memory_warm;
 mod route;
@@ -59,6 +60,7 @@ struct IngressHandler {
     token: String,
     runner_version: &'static str,
     dispatch: OnceLock<dispatch::DispatchIntake>,
+    ephemeral_tasks: OnceLock<ephemeral_tasks::EphemeralTaskIntake>,
     memory_warm: OnceLock<memory_warm::MemoryWarm>,
     active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
@@ -78,6 +80,7 @@ impl IngressHandler {
             token: token.to_owned(),
             runner_version,
             dispatch: OnceLock::new(),
+            ephemeral_tasks: OnceLock::new(),
             memory_warm: OnceLock::new(),
             active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
@@ -162,6 +165,7 @@ impl IngressHandler {
                 response(StatusCode::OK, "ok")
             }
             ControlRoute::MemoryWarm => self.handle_memory_warm(request).await,
+            ControlRoute::EphemeralTasks => self.handle_ephemeral_task(request).await,
             ControlRoute::Activity(run_id) => self.handle_run_activity(request, run_id).await,
             ControlRoute::WssTicket(run_id) => self.handle_run_wss_ticket(request, run_id).await,
             ControlRoute::Dispatch(run_id) => {
@@ -441,6 +445,13 @@ impl IngressRuntime {
                 .set(memory_warm::MemoryWarm::new(config))
                 .is_ok(),
             "memory warm configured once"
+        );
+    }
+
+    pub(crate) fn enable_ephemeral_tasks(&self, intake: ephemeral_tasks::EphemeralTaskIntake) {
+        assert!(
+            self.handler.ephemeral_tasks.set(intake).is_ok(),
+            "ephemeral task intake configured once"
         );
     }
 

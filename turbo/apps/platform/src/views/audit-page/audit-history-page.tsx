@@ -1,11 +1,9 @@
-import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import {
   Button,
   buttonVariants,
   cn,
   Skeleton,
   surfaceVariants,
-  useMediaQuery,
 } from "@okouai/ui";
 import {
   useGet,
@@ -31,11 +29,9 @@ import {
 import {
   combineResourceOptions,
   hasActiveAuditFilters,
-  isSplitLayoutType,
   type AuditPageSize,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
-  auditDetailDismissed$,
   auditFilters$,
   auditObservedResources$,
   auditPage$,
@@ -56,13 +52,13 @@ import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
-import { AuditDetailSheet } from "./audit-event-detail.tsx";
+import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
+import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
 import { AuditJourneyView } from "./audit-journey-view.tsx";
 import { AuditPaginationFooter, runAuditCommand } from "./audit-shared.tsx";
-import { AuditSplitView } from "./audit-split-view.tsx";
+import { AuditResourceView } from "./audit-resource-view.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
 
-const DESKTOP_SPLIT_MEDIA_QUERY = "(min-width: 1024px)";
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
 
 function ScopeIndicator({ orgName }: { readonly orgName: string | undefined }) {
@@ -297,17 +293,13 @@ function AuditStateSurface({
 
 function AuditPageBody({
   pageData,
-  splitMode,
-  isDesktop,
+  resourceMode,
   isError,
   isLoading,
   filtered,
   selectedEventId,
-  detailDismissed,
   formatters,
   onSelectEvent,
-  onCloseDetail,
-  onFilterByRun,
   onRetry,
   onClearFilters,
   onPrevious,
@@ -315,17 +307,13 @@ function AuditPageBody({
   onPageSizeChange,
 }: {
   readonly pageData: AuditPageData | null;
-  readonly splitMode: boolean;
-  readonly isDesktop: boolean;
+  readonly resourceMode: boolean;
   readonly isError: boolean;
   readonly isLoading: boolean;
   readonly filtered: boolean;
   readonly selectedEventId: string | null;
-  readonly detailDismissed: boolean;
   readonly formatters: AuditFormatters;
-  readonly onSelectEvent: (eventId: string) => void;
-  readonly onCloseDetail: () => void;
-  readonly onFilterByRun: (runId: string) => void;
+  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
   readonly onRetry: () => void;
   readonly onClearFilters: () => void;
   readonly onPrevious: () => void;
@@ -364,33 +352,17 @@ function AuditPageBody({
     );
   }
 
-  const explicitSelected: AuditEvent | null =
-    selectedEventId === null
-      ? null
-      : (pageData.events.find((item) => {
-          return item.id === selectedEventId;
-        }) ?? null);
-
-  if (splitMode) {
-    const inlineSelectedEvent =
-      isDesktop && !detailDismissed ? (explicitSelected ?? firstEvent) : null;
+  if (resourceMode) {
     return (
-      <AuditSplitView
+      <AuditResourceView
         events={pageData.events}
         formatters={formatters}
-        inlineSelectedEvent={inlineSelectedEvent}
-        activeRowId={
-          isDesktop
-            ? (inlineSelectedEvent?.id ?? null)
-            : (explicitSelected?.id ?? null)
-        }
+        activeRowId={selectedEventId}
         pageIndex={pageData.pageIndex}
         limit={pageData.limit}
         hasNext={pageData.nextCursor !== null}
         loading={isLoading}
         onSelectEvent={onSelectEvent}
-        onCloseDetail={onCloseDetail}
-        onFilterByRun={onFilterByRun}
         onPrevious={onPrevious}
         onNext={() => {
           if (pageData.nextCursor !== null) {
@@ -406,7 +378,7 @@ function AuditPageBody({
     <AuditJourneyView
       events={pageData.events}
       formatters={formatters}
-      selectedEventId={explicitSelected?.id ?? null}
+      selectedEventId={selectedEventId}
       onSelectEvent={onSelectEvent}
     />
   );
@@ -454,7 +426,6 @@ export function AuditHistoryPage() {
   const pageSignal = useGet(pageSignal$);
   const filters = useGet(auditFilters$);
   const selectedEventId = useGet(auditSelectedEventId$);
-  const detailDismissed = useGet(auditDetailDismissed$);
   const observedResources = useGet(auditObservedResources$);
   const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
   const org = useLastResolved(org$);
@@ -463,7 +434,6 @@ export function AuditHistoryPage() {
   const formatters = displayFormatters ?? browserFormatters;
   const currentLoadable = useLoadable(auditPage$);
   const settledLoadable = useLastLoadable(auditPage$);
-  const isDesktop = useMediaQuery(DESKTOP_SPLIT_MEDIA_QUERY);
 
   const selectEvent = useSet(selectAuditEvent$);
   const closeDetail = useSet(closeAuditEventDetail$);
@@ -483,60 +453,89 @@ export function AuditHistoryPage() {
   const isError = settledLoadable.state === "hasError" && !isLoading;
   const pageData =
     settledLoadable.state === "hasData" ? settledLoadable.data : null;
-  const splitMode = isSplitLayoutType(filters.type);
-  const sheetEvent =
-    !splitMode || !isDesktop
-      ? (pageData?.events.find((item) => {
-          return item.id === selectedEventId;
-        }) ?? null)
-      : null;
+  const resourceMode = filters.type !== "all";
+  const selectedEvent = !isError
+    ? (pageData?.events.find((item) => {
+        return item.id === selectedEventId;
+      }) ?? null)
+    : null;
 
   const handleFilterByRun = (runId: string) => {
     runAuditCommand(setRunFilter(runId, pageSignal));
   };
 
   const showPinnedJourneyPagination =
-    !splitMode && !isError && pageData !== null && pageData.events.length > 0;
+    !resourceMode &&
+    !isError &&
+    pageData !== null &&
+    pageData.events.length > 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <AuditPageHeader orgName={org?.name} />
+    <ChatThreadSidebarShell
+      animateEntry
+      open={selectedEvent !== null}
+      widthKey="audit"
+      sidebar={
+        selectedEvent && (
+          <AuditEventDetailPanel
+            event={selectedEvent}
+            formatters={formatters}
+            onClose={closeDetail}
+            onFilterByRun={handleFilterByRun}
+          />
+        )
+      }
+    >
+      <div className="flex min-h-0 flex-1 flex-col">
+        <AuditPageHeader orgName={org?.name} />
 
-      <main className="flex min-h-0 flex-1 flex-col">
-        <AuditToolbar
-          filters={filters}
-          resourceOptions={resourceOptions}
-          loading={isLoading}
-        />
-        <PageScrollArea
-          testId="audit-scroll-viewport"
-          busy={isLoading}
-          className={
-            showPinnedJourneyPagination
-              ? "px-4 pb-5 pt-5 sm:px-6 md:pt-6"
-              : "px-4 pb-safe-or-8 pt-5 sm:px-6 md:pt-6"
-          }
-        >
-          <div className="mx-auto w-full min-w-0 max-w-[1000px]">
-            <AuditPageBody
+        <main className="flex min-h-0 flex-1 flex-col">
+          <AuditToolbar
+            filters={filters}
+            resourceOptions={resourceOptions}
+            loading={isLoading}
+          />
+          <PageScrollArea
+            testId="audit-scroll-viewport"
+            busy={isLoading}
+            className={
+              showPinnedJourneyPagination
+                ? "px-4 pb-5 pt-5 sm:px-6 md:pt-6"
+                : "px-4 pb-safe-or-8 pt-5 sm:px-6 md:pt-6"
+            }
+          >
+            <div className="mx-auto w-full min-w-0 max-w-[1000px]">
+              <AuditPageBody
+                pageData={pageData}
+                resourceMode={resourceMode}
+                isError={isError}
+                isLoading={isLoading}
+                filtered={hasActiveAuditFilters(filters)}
+                selectedEventId={selectedEventId}
+                formatters={formatters}
+                onSelectEvent={selectEvent}
+                onRetry={() => {
+                  runAuditCommand(refresh(pageSignal));
+                }}
+                onClearFilters={() => {
+                  runAuditCommand(clearFilters(pageSignal));
+                }}
+                onPrevious={() => {
+                  runAuditCommand(previousPage(pageSignal));
+                }}
+                onNext={(cursor) => {
+                  runAuditCommand(nextPage(cursor, pageSignal));
+                }}
+                onPageSizeChange={(size) => {
+                  runAuditCommand(setPageSize(size, pageSignal));
+                }}
+              />
+            </div>
+          </PageScrollArea>
+          {showPinnedJourneyPagination && (
+            <PinnedJourneyPagination
               pageData={pageData}
-              splitMode={splitMode}
-              isDesktop={isDesktop}
-              isError={isError}
-              isLoading={isLoading}
-              filtered={hasActiveAuditFilters(filters)}
-              selectedEventId={selectedEventId}
-              detailDismissed={detailDismissed}
-              formatters={formatters}
-              onSelectEvent={selectEvent}
-              onCloseDetail={closeDetail}
-              onFilterByRun={handleFilterByRun}
-              onRetry={() => {
-                runAuditCommand(refresh(pageSignal));
-              }}
-              onClearFilters={() => {
-                runAuditCommand(clearFilters(pageSignal));
-              }}
+              loading={isLoading}
               onPrevious={() => {
                 runAuditCommand(previousPage(pageSignal));
               }}
@@ -547,35 +546,13 @@ export function AuditHistoryPage() {
                 runAuditCommand(setPageSize(size, pageSignal));
               }}
             />
-          </div>
-        </PageScrollArea>
-        {showPinnedJourneyPagination && (
-          <PinnedJourneyPagination
-            pageData={pageData}
-            loading={isLoading}
-            onPrevious={() => {
-              runAuditCommand(previousPage(pageSignal));
-            }}
-            onNext={(cursor) => {
-              runAuditCommand(nextPage(cursor, pageSignal));
-            }}
-            onPageSizeChange={(size) => {
-              runAuditCommand(setPageSize(size, pageSignal));
-            }}
-          />
-        )}
-      </main>
+          )}
+        </main>
 
-      <div className="shrink-0 border-t border-divider/50 px-4 py-2.5 md:hidden">
-        <ScopeIndicator orgName={org?.name} />
+        <div className="shrink-0 border-t border-divider/50 px-4 py-2.5 md:hidden">
+          <ScopeIndicator orgName={org?.name} />
+        </div>
       </div>
-
-      <AuditDetailSheet
-        event={sheetEvent}
-        formatters={formatters}
-        onClose={closeDetail}
-        onFilterByRun={handleFilterByRun}
-      />
-    </div>
+    </ChatThreadSidebarShell>
   );
 }

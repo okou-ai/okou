@@ -1,5 +1,32 @@
 # Changelog
 
+## [11.7.5](https://github.com/okou-ai/okou/compare/cli-v11.7.4...cli-v11.7.5) (2026-12-11)
+
+
+### Refactoring
+
+* **app:** retire hosted download api compatibility ([#55604](https://github.com/okou-ai/okou/issues/55604)) ([f0b7800](https://github.com/okou-ai/okou/commit/f0b78002e4cafc753d9a3068b7597c6731648c16))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.18.1
+    * @okouai/core bumped to 8.938.6
+    * @okouai/pi-agent-runtime bumped to 1.54.24
+
+## [11.7.4](https://github.com/okou-ai/okou/compare/cli-v11.7.3...cli-v11.7.4) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.18.0
+    * @okouai/core bumped to 8.938.5
+    * @okouai/pi-agent-runtime bumped to 1.54.23
+
 ## [11.7.3](https://github.com/okou-ai/okou/compare/cli-v11.7.2...cli-v11.7.3) (2026-12-11)
 
 

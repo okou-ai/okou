@@ -43,7 +43,11 @@ import {
   getDatasetName,
   ingestAxiomDirect,
 } from "../external/axiom";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
+import {
+  recordSandboxOperation,
+  recordSandboxOperations,
+  type SandboxOperationAttrs,
+} from "../external/sandbox-op-log";
 import { runnerAuth$ } from "../auth/runner-auth";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -64,6 +68,7 @@ import { XResourceUsageError } from "../services/x-resource-usage-values";
 const SANDBOX_TELEMETRY_SYSTEM_DATASET = "sandbox-telemetry-system";
 const SANDBOX_TELEMETRY_METRICS_DATASET = "sandbox-telemetry-metrics";
 const SANDBOX_TELEMETRY_NETWORK_DATASET = "sandbox-telemetry-network";
+const MODEL_PROVIDER_FIREWALL_PREFIX = "model-provider:";
 const TELEMETRY_AXIOM_MAX_ATTEMPTS = 3;
 const TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS = 250;
 const TELEMETRY_AXIOM_RETRY_WAIT_BUDGET_MS = 1000;
@@ -819,6 +824,139 @@ function telemetryOomEvents(
   ];
 }
 
+type TelemetryNetworkLog = NonNullable<TelemetryBody["networkLogs"]>[number];
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function clampSafeSum(total: number, delta: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, total + delta);
+}
+
+function modelProviderRequestOperation(
+  entry: TelemetryNetworkLog,
+  runId: string,
+  userId: string,
+  sharedDimensions: Readonly<Record<string, string>>,
+): SandboxOperationAttrs | null {
+  if (
+    entry.type !== "http" ||
+    typeof entry.firewall_name !== "string" ||
+    !entry.firewall_name.startsWith(MODEL_PROVIDER_FIREWALL_PREFIX) ||
+    !isNonNegativeFiniteNumber(entry.latency_ms)
+  ) {
+    return null;
+  }
+
+  return {
+    actionType: "model_provider_request",
+    sandboxType: "runner",
+    durationMs: entry.latency_ms,
+    success:
+      entry.error === undefined &&
+      typeof entry.status === "number" &&
+      entry.status >= 200 &&
+      entry.status < 400,
+    runId,
+    userId,
+    timestamp: entry.timestamp,
+    dimensions: {
+      ...sharedDimensions,
+      firewall_name: entry.firewall_name,
+      ...(entry.status === undefined ? {} : { http_status: entry.status }),
+      ...(isNonNegativeFiniteNumber(entry.request_size)
+        ? { request_size: entry.request_size }
+        : {}),
+      ...(isNonNegativeFiniteNumber(entry.response_size)
+        ? { response_size: entry.response_size }
+        : {}),
+    },
+  };
+}
+
+function hasTelemetryOperationSource(body: TelemetryBody): boolean {
+  return Boolean(body.sandboxOperations?.length || body.networkLogs?.length);
+}
+
+function recordTelemetryNetworkOperations(
+  body: TelemetryBody,
+  runId: string,
+  attribution: SandboxOperationAttribution,
+  userId: string,
+): void {
+  const entries = body.networkLogs;
+  if (!entries || entries.length === 0) {
+    return;
+  }
+
+  const sharedDimensions: Record<string, string> = {
+    ...sandboxOperationSourceDimensions(attribution),
+    ...(body.runnerHostname ? { runner_hostname: body.runnerHostname } : {}),
+    ...(body.runnerVersion ? { runner_version: body.runnerVersion } : {}),
+  };
+
+  const operations: SandboxOperationAttrs[] = [];
+  let netTxBytes = 0;
+  let netRxBytes = 0;
+  let maxConnDurationMs = 0;
+  let connCount = 0;
+  let hasNetworkTraffic = false;
+
+  for (const entry of entries) {
+    if (entry.type === "dns") {
+      continue;
+    }
+
+    if (isNonNegativeFiniteNumber(entry.request_size)) {
+      netTxBytes = clampSafeSum(netTxBytes, entry.request_size);
+      hasNetworkTraffic = true;
+    }
+    if (isNonNegativeFiniteNumber(entry.response_size)) {
+      netRxBytes = clampSafeSum(netRxBytes, entry.response_size);
+      hasNetworkTraffic = true;
+    }
+
+    if (entry.type === "http" || entry.type === "tcp") {
+      connCount += 1;
+      hasNetworkTraffic = true;
+      if (isNonNegativeFiniteNumber(entry.latency_ms)) {
+        maxConnDurationMs = Math.max(maxConnDurationMs, entry.latency_ms);
+      }
+    }
+
+    const requestOp = modelProviderRequestOperation(
+      entry,
+      runId,
+      userId,
+      sharedDimensions,
+    );
+    if (requestOp) {
+      operations.push(requestOp);
+    }
+  }
+
+  if (hasNetworkTraffic) {
+    operations.push({
+      actionType: "sandbox_network_summary",
+      sandboxType: "runner",
+      durationMs: maxConnDurationMs,
+      success: true,
+      runId,
+      userId,
+      dimensions: {
+        ...sharedDimensions,
+        net_tx_bytes: netTxBytes,
+        net_rx_bytes: netRxBytes,
+        max_conn_duration_ms: maxConnDurationMs,
+        conn_count: connCount,
+      },
+    });
+  }
+
+  recordSandboxOperations(operations);
+}
+
 function recordTelemetrySandboxOperations(
   body: TelemetryBody,
   attribution: SandboxOperationAttribution,
@@ -981,7 +1119,7 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   let attribution: SandboxOperationAttribution | undefined;
-  if (body.sandboxOperations?.length) {
+  if (hasTelemetryOperationSource(body)) {
     const [run] = await get(db$)
       .select({ attribution: runOperationAttributionColumns })
       .from(activeAgentRuns)
@@ -1069,6 +1207,7 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   if (attribution !== undefined) {
     recordTelemetrySandboxOperations(body, attribution, auth.userId);
+    recordTelemetryNetworkOperations(body, runId, attribution, auth.userId);
   }
 
   return {

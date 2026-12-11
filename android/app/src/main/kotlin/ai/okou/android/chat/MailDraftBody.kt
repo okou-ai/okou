@@ -4,6 +4,7 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.artifacts.artifactFileType
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.style.BulletSpan
@@ -54,6 +55,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -164,7 +166,7 @@ internal fun nativeMailBody(
             val to = parsed.getSpanEnd(span)
             if (style != null) addStyle(style, from, to)
             if (span is URLSpan) {
-                span.url.toHttpUrlOrNull()?.let { url ->
+                span.url.mailBodyHttpUrl()?.let { url ->
                     addLink(
                         LinkAnnotation.Url(
                             url.toString(),
@@ -211,6 +213,9 @@ internal fun nativeMailBody(
 
 private fun String.mailContentId() = trim().lowercase().removePrefix("cid:").trim('<', '>')
 
+private fun String.mailBodyHttpUrl(): HttpUrl? =
+    toHttpUrlOrNull()?.takeIf { it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() }
+
 @Composable
 internal fun MailDraftBody(
     model: MailDraftModel,
@@ -235,7 +240,7 @@ internal fun MailDraftBody(
         val uriHandler = remember {
             object : UriHandler {
                 override fun openUri(uri: String) {
-                    uri.toHttpUrlOrNull()?.let(launchLink)
+                    uri.mailBodyHttpUrl()?.let(launchLink)
                 }
             }
         }
@@ -318,6 +323,9 @@ private sealed interface MailPartFile {
     data class Ready(val file: File) : MailPartFile
 }
 
+internal fun MailDraftAttachment.resolvedContentType(): String =
+    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+
 @Composable
 internal fun MailPartPreview(
     model: MailDraftModel,
@@ -354,7 +362,7 @@ internal fun MailPartPreview(
     if (file != null) {
         ChatAttachmentFilePreview(
             part.filename,
-            part.contentType,
+            part.resolvedContentType(),
             part.size,
             file,
             cached = true,

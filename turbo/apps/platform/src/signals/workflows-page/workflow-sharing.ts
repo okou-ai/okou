@@ -1,10 +1,8 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { workflowVisibilityContract } from "@okouai/api-contracts/client/workflows";
 import type { WorkflowAccessUpdate } from "@okouai/api-contracts/contracts/workflows";
 import { command, computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   currentWorkflowDetail$,
   reloadWorkflows$,
@@ -13,10 +11,6 @@ import { workflowReloadVersion$ } from "./workflow-reload.ts";
 
 export const currentWorkflowAccess$ = computed(async (get) => {
   get(workflowReloadVersion$);
-  const features = await get(featureSwitches$);
-  if (!features[FeatureSwitchKey.WorkflowSharingRoles]) {
-    return null;
-  }
   const detail = await get(currentWorkflowDetail$);
   if (!detail || detail.official) {
     return null;
