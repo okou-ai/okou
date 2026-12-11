@@ -30,6 +30,7 @@ import ai.okou.android.chat.bankingRequest
 import ai.okou.android.chat.bankingStatusFixture
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.DirectConnectorDetailScreen
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
@@ -691,9 +692,15 @@ internal class OkouLiveTransitionEffectsTest {
                     compose.runOnIdle { model.isForeground && model.uiState.value.slug == "github" }
                 }
             } finally {
-                compose.activityRule.scenario.close()
-                compose.runOnUiThread { model.viewModelScope.cancel() }
-                compose.waitUntil(5_000) { modelJob.isCompleted }
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    compose.runOnUiThread { model.viewModelScope.cancel() }
+                    compose.waitUntil("connector model cancellation to complete", 5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        modelJob.isCompleted
+                    }
+                }
             }
         }
     }
