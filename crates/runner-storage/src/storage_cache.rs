@@ -1227,6 +1227,20 @@ impl PendingGuestArchives {
         guest_contracts::storage_files::inline_archives::encode_vectored_input(manifest, &sources)
     }
 
+    /// Return the encoded ordered payload size when ready archives and a prepared
+    /// decoded batch fit within the existing single-request byte budget.
+    pub fn ordered_payload_len(
+        &self,
+        manifest_len: usize,
+        files: &guest_contracts::storage_files::PreparedInput<'_>,
+    ) -> Option<usize> {
+        guest_contracts::storage_files::inline_archives::encoded_ordered_payload_len(
+            manifest_len,
+            self.inline_sources(),
+            files,
+        )
+    }
+
     /// Attach ready archives and a prepared decoded batch within one request without copying payloads.
     pub fn inline_ordered_input<'a>(
         &'a self,
