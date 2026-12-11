@@ -15,7 +15,39 @@ interface MemberScope {
   readonly userId: string;
 }
 
-function memberTerminalRuns(scope: MemberScope, at: Date) {
+function memberActiveRunScope(scope: MemberScope) {
+  return and(
+    eq(activeAgentRuns.orgId, scope.orgId),
+    eq(activeAgentRuns.userId, scope.userId),
+    inArray(activeAgentRuns.status, ["pending", "running"]),
+  );
+}
+
+/** Lock-only: keep the agent_runs-before-active_agent_runs lock order shared
+ * with dual-writing transitions until agent_runs stops being written. */
+function memberRunLocks(scope: MemberScope) {
+  return sql`SELECT ${agentRuns.id} FROM ${agentRuns}
+    WHERE ${agentRuns.id} IN (
+      SELECT ${activeAgentRuns.runId} FROM ${activeAgentRuns}
+      WHERE ${memberActiveRunScope(scope)}
+    )
+    ORDER BY ${agentRuns.id}
+    FOR UPDATE`;
+}
+
+/** The active row decides which Runs this revocation terminates. */
+function memberTerminalRuns(scope: MemberScope) {
+  return sql`SELECT ${activeAgentRuns.runId} AS id, ${activeAgentRuns.orgId},
+      ${activeAgentRuns.userId}, ${activeAgentRuns.runnerGroup},
+      ${activeAgentRuns.modelProviderId}, ${activeAgentRuns.startedAt}
+    FROM ${activeAgentRuns}
+    WHERE ${memberActiveRunScope(scope)}
+      AND (SELECT ${count()} FROM member_run_locks) >= 0
+    FOR UPDATE`;
+}
+
+/** Dual-write of the terminal Runs decided above. */
+function memberTerminalRunHistory(at: Date) {
   return new PgDialect().buildUpdateQuery({
     table: agentRuns,
     set: {
@@ -26,24 +58,10 @@ function memberTerminalRuns(scope: MemberScope, at: Date) {
         agentRuns.runnerCancellationMode,
       ),
     },
-    where: and(
-      eq(agentRuns.orgId, scope.orgId),
-      eq(agentRuns.userId, scope.userId),
-      inArray(agentRuns.status, ["pending", "running"]),
-    ),
+    from: sql`member_terminal_runs`,
     joins: [],
-    returning: [
-      { path: ["id"], field: agentRuns.id },
-      { path: ["orgId"], field: agentRuns.orgId },
-      { path: ["userId"], field: agentRuns.userId },
-      { path: ["runnerGroup"], field: agentRuns.runnerGroup },
-      { path: ["modelProviderId"], field: agentRuns.modelProviderId },
-      { path: ["startedAt"], field: agentRuns.startedAt },
-      {
-        path: ["cancellationRecoveryCompleted"],
-        field: agentRuns.cancellationRecoveryCompleted,
-      },
-    ],
+    where: eq(agentRuns.id, sql`member_terminal_runs.id`),
+    returning: [{ path: ["id"], field: agentRuns.id }],
   });
 }
 
@@ -58,14 +76,14 @@ function disconnectedMemberAccounts() {
           AND member_terminal_runs.org_id = ${modelProviderAccounts.orgId}
           AND member_terminal_runs.user_id = ${modelProviderAccounts.userId}
       ) AND NOT EXISTS (
-        SELECT 1 FROM ${agentRuns}
-        WHERE ${eq(agentRuns.modelProviderId, modelProviderAccounts.id)}
-          AND ${eq(agentRuns.orgId, modelProviderAccounts.orgId)}
-          AND ${eq(agentRuns.userId, modelProviderAccounts.userId)}
-          AND ${agentRuns.status} IN ('pending', 'running')
+        SELECT 1 FROM ${activeAgentRuns}
+        WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+          AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+          AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+          AND ${activeAgentRuns.status} IN ('pending', 'running')
           AND NOT EXISTS (
             SELECT 1 FROM member_terminal_runs
-            WHERE member_terminal_runs.id = ${agentRuns.id}
+            WHERE member_terminal_runs.id = ${activeAgentRuns.runId}
           )
       )`,
       gte(sql`(SELECT ${count()} FROM member_removed_diagnostics)`, 0),
@@ -161,7 +179,7 @@ export function memberRunRevocationSql(
   const credentials = memberCredentialRevocation(scope, revokedAt);
   const lastThreadMeta = upsertLastThreadRunMetaSql({
     condition: inArray(
-      agentRuns.id,
+      activeAgentRuns.runId,
       sql`(SELECT id FROM member_terminal_runs)`,
     ),
     completedAt,
@@ -190,7 +208,6 @@ export function memberRunRevocationSql(
         "hard",
         activeAgentRuns.runnerCancellationMode,
       ),
-      cancellationRecoveryCompleted: sql`member_terminal_runs.cancellation_recovery_completed`,
     },
     from: sql`member_terminal_runs`,
     joins: [],
@@ -215,7 +232,9 @@ export function memberRunRevocationSql(
       { path: ["orgId"], field: activeAgentRuns.orgId },
     ],
   });
-  return sql`WITH member_terminal_runs AS (${memberTerminalRuns(scope, completedAt)}),
+  return sql`WITH member_run_locks AS (${memberRunLocks(scope)}),
+    member_terminal_runs AS (${memberTerminalRuns(scope)}),
+    member_terminal_run_history AS (${memberTerminalRunHistory(completedAt)}),
     member_last_thread_run_meta AS (${lastThreadMeta}),
     member_removed_diagnostics AS (${diagnostics}),
     member_removed_accounts AS (${disconnectedMemberAccounts()}),

@@ -1,7 +1,7 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-binding";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, count, eq, gte, isNull, or } from "drizzle-orm";
 import { command } from "ccstate";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import type { RunEventBatch } from "../../lib/run-events";
@@ -77,18 +77,18 @@ export const captureRunNativeSession$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
-        id: agentRuns.id,
-        chatThreadId: agentRuns.chatThreadId,
-        frameworkSessionId: agentRuns.frameworkSessionId,
-        triggerSource: agentRuns.triggerSource,
-        launchSnapshot: agentRuns.launchSnapshot,
+        id: activeAgentRuns.runId,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        frameworkSessionId: activeAgentRuns.frameworkSessionId,
+        triggerSource: activeAgentRuns.triggerSource,
+        launchSnapshot: activeAgentRuns.launchSnapshot,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, payload.runId),
-          eq(agentRuns.userId, payload.owner.userId),
-          eq(agentRuns.orgId, payload.owner.orgId),
+          eq(activeAgentRuns.runId, payload.runId),
+          eq(activeAgentRuns.userId, payload.owner.userId),
+          eq(activeAgentRuns.orgId, payload.owner.orgId),
         ),
       )
       .limit(1);
@@ -119,12 +119,10 @@ export const captureRunNativeSession$ = command(
             ),
           ),
         )
-        .returning({
-          id: agentRuns.id,
-          userId: agentRuns.userId,
-          orgId: agentRuns.orgId,
-        }),
+        .returning({ id: agentRuns.id }),
     );
+    // The active row is the identity authority. The agent_runs dual-write keeps
+    // its existing lock order by finishing before the active row is updated.
     const capturedActive = db.$with("native_session_captured_active").as(
       db
         .update(activeAgentRuns)
@@ -132,21 +130,28 @@ export const captureRunNativeSession$ = command(
           framework,
           frameworkSessionId: sessionId,
         })
-        .from(capturedRun)
         .where(
           and(
-            eq(activeAgentRuns.runId, capturedRun.id),
-            eq(activeAgentRuns.userId, capturedRun.userId),
-            eq(activeAgentRuns.orgId, capturedRun.orgId),
+            eq(activeAgentRuns.runId, run.id),
+            eq(activeAgentRuns.userId, payload.owner.userId),
+            eq(activeAgentRuns.orgId, payload.owner.orgId),
+            or(
+              isNull(activeAgentRuns.framework),
+              eq(activeAgentRuns.framework, framework),
+            ),
+            or(
+              isNull(activeAgentRuns.frameworkSessionId),
+              eq(activeAgentRuns.frameworkSessionId, sessionId),
+            ),
+            gte(db.select({ count: count() }).from(capturedRun), 0),
           ),
         )
         .returning({ runId: activeAgentRuns.runId }),
     );
     const [captured] = await db
       .with(capturedRun, capturedActive)
-      .select({ id: capturedRun.id })
-      .from(capturedRun)
-      .leftJoin(capturedActive, eq(capturedActive.runId, capturedRun.id));
+      .select({ id: capturedActive.runId })
+      .from(capturedActive);
     if (!captured) {
       throw new Error("Run native session identity changed");
     }

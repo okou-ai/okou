@@ -1,5 +1,5 @@
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import type { SQL } from "drizzle-orm";
 
 import { AUTONOMY_BUDGET_CEILING } from "../autonomy-budget-limit";
@@ -103,6 +103,5 @@ export function runMetadataWritePlan(args: RunMetadataWriteArgs) {
   return {
     patch: args.patch,
     where: args.where,
-    returning: { id: agentRuns.id, apiStartedAt: agentRuns.apiStartedAt },
   };
 }

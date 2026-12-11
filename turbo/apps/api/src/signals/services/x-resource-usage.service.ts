@@ -33,6 +33,9 @@ export const ingestXResourceUsage$ = command(
       // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: ordered source reservations, global resource claims, and billable winner quantities must commit or roll back together; single-statement alternative: one snapshot cannot read committed conflict receipts or fresh Run completion after native waits, so later READ COMMITTED clock and Run checks must reject the whole batch without leaving claims or placeholders.
       db.transaction(
         async (tx) => {
+          // Plain read, no row lock. The re-read after the clock sample
+          // enforces a terminal event committed during this transaction; one
+          // committed later is serially after this admission.
           const [run] = await tx.select().from(xUsageRunQuery(actor));
           if (!run) {
             throw new XResourceUsageError(404, "Run not found");
@@ -40,7 +43,7 @@ export const ingestXResourceUsage$ = command(
           const [before] = await tx.select().from(xResourceClockQuery());
           checkObservationTimes(before?.at, events, run);
           signal.throwIfAborted();
-          const billable = billableXUsage(events, run);
+          const billable = billableXUsage(events, auth.modelBillable);
           if (billable.length === 0) {
             return;
           }
@@ -98,6 +101,8 @@ export const ingestXResourceUsage$ = command(
           // back together. The Run is re-read after the clock sample so a
           // completion committed during this transaction is enforced here.
           const [claimedAt] = await tx.select().from(xResourceClockQuery());
+          // `usage_event.run_id` has no foreign key: a Run whose window
+          // sources are both gone is rejected here.
           const [current] = await tx.select().from(xUsageRunQuery(actor));
           if (!current) {
             throw new XResourceUsageError(404, "Run not found");

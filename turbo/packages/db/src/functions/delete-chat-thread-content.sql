@@ -33,6 +33,10 @@ BEGIN
   PERFORM run.id FROM public.agent_runs AS run
   WHERE run.chat_thread_id = p_thread_id
   ORDER BY run.id FOR NO KEY UPDATE;
+  -- Active rows precede the Thread, as in native-session binding.
+  PERFORM active.run_id FROM public.active_agent_runs AS active
+  WHERE active.chat_thread_id = p_thread_id
+  ORDER BY active.run_id FOR NO KEY UPDATE;
   PERFORM sequence.chat_thread_id FROM public.chat_event_sequences AS sequence
   WHERE sequence.chat_thread_id = p_thread_id FOR UPDATE;
 
@@ -48,13 +52,15 @@ BEGIN
 
   -- The strong parent fence waited for uncommitted FK attachments. Lock and
   -- observe again using the next snapshot, including those committed writers.
+  -- Launch inserts the active row with its claimed chat event, and every
+  -- status transition still updates agent_runs before active_agent_runs.
   PERFORM run.id FROM public.agent_runs AS run
   WHERE run.chat_thread_id = owned_thread.id
   ORDER BY run.id FOR NO KEY UPDATE;
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-    'runId', run.id, 'orgId', run.org_id
+    'runId', run.run_id, 'orgId', run.org_id
   )), '[]'::jsonb) INTO active_runs
-  FROM public.agent_runs AS run
+  FROM public.active_agent_runs AS run
   WHERE run.chat_thread_id = owned_thread.id AND run.user_id = p_user_id
     AND run.status IN ('pending', 'running')
     AND run.trigger_source IS NOT NULL;
@@ -87,6 +93,9 @@ BEGIN
   WHERE chat_thread_id = owned_thread.id;
 
   UPDATE public.agent_runs SET chat_thread_id = NULL
+  WHERE chat_thread_id = owned_thread.id;
+  -- Mirror the detachment so an in-flight Run never reports a removed Thread.
+  UPDATE public.active_agent_runs SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
   UPDATE public.workflow_user_automation_threads SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;

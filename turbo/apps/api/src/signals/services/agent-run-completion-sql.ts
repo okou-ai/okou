@@ -36,31 +36,30 @@ interface CompletionPublicationInput {
   readonly environment: MarketingRewardSourceEvent["environment"];
 }
 
+/** The active row is the only completion authority. Its Run has no committed
+ * result yet, so every accepted output is a first publication. */
 const completionRunColumns = Object.freeze({
-  id: agentRuns.id,
-  orgId: agentRuns.orgId,
-  userId: agentRuns.userId,
-  chatThreadId: agentRuns.chatThreadId,
-  status: agentRuns.status,
-  failureReason: agentRuns.failureReason,
-  cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
-  triggerSource: agentRuns.triggerSource,
-  launchSnapshot: agentRuns.launchSnapshot,
-  storageMounts: agentRuns.storageMounts,
-  framework: agentRuns.framework,
-  frameworkSessionId: agentRuns.frameworkSessionId,
-  result: agentRuns.result,
-  modelProvider: agentRuns.modelProvider,
-  modelProviderId: agentRuns.modelProviderId,
-  modelProviderCredentialScope: agentRuns.modelProviderCredentialScope,
-  selectedModel: agentRuns.selectedModel,
-  modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-  modelRuntimeModel: agentRuns.modelRuntimeModel,
-  runnerHostname: agentRuns.runnerHostname,
-  runnerId: agentRuns.runnerId,
-  runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-  sandboxStartupPath: agentRuns.sandboxStartupPath,
-  startedAt: agentRuns.startedAt,
+  id: sql`${activeAgentRuns.runId}`.mapWith(activeAgentRuns.runId).as("id"),
+  orgId: activeAgentRuns.orgId,
+  userId: activeAgentRuns.userId,
+  chatThreadId: activeAgentRuns.chatThreadId,
+  status: activeAgentRuns.status,
+  cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
+  triggerSource: activeAgentRuns.triggerSource,
+  launchSnapshot: activeAgentRuns.launchSnapshot,
+  storageMounts: activeAgentRuns.storageMounts,
+  frameworkSessionId: activeAgentRuns.frameworkSessionId,
+  modelProvider: activeAgentRuns.modelProvider,
+  modelProviderId: activeAgentRuns.modelProviderId,
+  modelProviderCredentialScope: activeAgentRuns.modelProviderCredentialScope,
+  selectedModel: activeAgentRuns.selectedModel,
+  modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
+  modelRuntimeModel: activeAgentRuns.modelRuntimeModel,
+  runnerHostname: activeAgentRuns.runnerHostname,
+  runnerId: activeAgentRuns.runnerId,
+  runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
+  sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
+  startedAt: activeAgentRuns.startedAt,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -86,15 +85,6 @@ function validResult(value: SQL) {
           OR (item ? 'missingRootPolicy' AND (jsonb_typeof(item->'missingRootPolicy') IS DISTINCT FROM 'string' OR item->>'missingRootPolicy' NOT IN ('fail','preserveParentVersion')))))`;
 }
 
-function normalizedResult(value: SQL) {
-  return sql`(CASE WHEN ${value} ? 'framework' THEN jsonb_build_object('framework',${value}->'framework') ELSE '{}'::jsonb END)
-    || (CASE WHEN ${value} ? 'frameworkSessionId' THEN jsonb_build_object('frameworkSessionId',${value}->'frameworkSessionId') ELSE '{}'::jsonb END)
-    || (CASE WHEN ${value} ? 'storageOutputs' THEN jsonb_build_object('storageOutputs',
-      (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version')
-        || CASE WHEN item ? 'missingRootPolicy' THEN jsonb_build_object('missingRootPolicy',item->'missingRootPolicy') ELSE '{}'::jsonb END ORDER BY ord),'[]'::jsonb)
-      FROM ${arrayElements(sql`${value}->'storageOutputs'`)} WITH ORDINALITY AS entry(item,ord))) ELSE '{}'::jsonb END)`;
-}
-
 function outputFacts(input: CompletionPublicationInput) {
   const output = input.body.completion;
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
@@ -113,9 +103,7 @@ function outputFacts(input: CompletionPublicationInput) {
       FILTER (WHERE mount->'writeback' = 'true'::jsonb),'[]'::jsonb)
       FROM ${arrayElements(sql`r.storage_mounts`)} WITH ORDINALITY AS mounts(mount,ord)
       LEFT JOIN ${arrayElements(requested)} AS requested ON mount->'writeback' = 'true'::jsonb
-        AND mount->>'name' = requested->>'name') AS output_storage,
-    ${validResult(sql`r.result`)} AS existing_valid,
-    ${normalizedResult(sql`r.result`)} AS existing_result
+        AND mount->>'name' = requested->>'name') AS output_storage
     FROM completion_locked_run AS r`;
 }
 
@@ -139,15 +127,11 @@ function outputDecision(input: CompletionPublicationInput) {
   const matchesPiSession = sql`(${identity.sessionId}::text = COALESCE(r.framework_session_id,
     CASE WHEN r.trigger_source = 'proactive'
       THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END))`;
-  const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
-    AND r.existing_valid AND r.result ? 'storageOutputs'
-    AND r.framework = ${identity.type} AND r.framework_session_id = ${identity.sessionId}
-    AND r.existing_result->'storageOutputs' = r.output_storage`;
-  return sql`SELECT r.*, ${exactRetry} AS exact_retry,
-    (CASE WHEN ${exactRetry} THEN r.existing_result ELSE jsonb_build_object('storageOutputs',r.output_storage)
+  return sql`SELECT r.*,
+    (jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
         THEN jsonb_build_object('framework',${identity.type}::text,'frameworkSessionId',${identity.sessionId}::text)
-        ELSE '{}'::jsonb END END) AS output_result,
+        ELSE '{}'::jsonb END) AS output_result,
     CASE
       WHEN r.chat_thread_id IS DISTINCT FROM ${input.expectedChatThreadId}::uuid THEN 'retry'
       WHEN r.status NOT IN ('queued','pending','running','completed','failed','timeout','cancelled') THEN 'invalid-status'
@@ -161,10 +145,6 @@ function outputDecision(input: CompletionPublicationInput) {
           OR r.launch_snapshot->>'framework' IS DISTINCT FROM ${identity.type}::text
           OR r.launch_snapshot->>'framework' = 'pi' AND ${matchesPiSession} IS NOT TRUE) THEN 'native'
       WHEN COALESCE(r.launch_snapshot->>'framework' = 'pi',false) <> ${identity.type === "pi"} THEN 'type'
-      WHEN r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL AND NOT COALESCE(r.existing_valid,false) THEN 'invalid-data'
-      WHEN r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL AND r.result ? 'storageOutputs' AND r.missing_version THEN 'invalid-version'
-      WHEN ${exactRetry} THEN 'ready'
-      WHEN r.status IN ('completed','failed','cancelled') AND (r.status = 'completed' OR r.result IS NOT NULL) THEN 'committed'
       WHEN r.launch_snapshot->'schemaVersion' = '5'::jsonb AND r.framework_session_id IS NOT NULL
         AND r.framework_session_id <> ${identity.sessionId}::text THEN 'native'
       WHEN r.missing_version THEN 'invalid-version'
@@ -172,17 +152,20 @@ function outputDecision(input: CompletionPublicationInput) {
     FROM completion_output_facts AS r`;
 }
 
-function mutationPlan(
+/** Dual-write the active row's decision to the already locked agent_runs row. */
+function runDualWrite(
   input: CompletionPublicationInput,
   terminalStatus: "completed" | "failed",
 ) {
   const output = input.body.completion;
   const eligible = sql`d.decision = 'ready' AND d.status <> 'timeout'`;
   const active = sql`d.status IN ('pending','running')`;
-  const newOutput = sql`${output !== undefined} AND NOT COALESCE(d.exact_retry,false)`;
+  const newOutput = sql`${output !== undefined} AND d.decision = 'ready'`;
   return new PgDialect().buildUpdateQuery({
     table: agentRuns,
     set: {
+      // A row condition keeps the parameter's length coercion out of plan-time
+      // constant folding, so rejected decisions never evaluate it.
       framework: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentType ?? null, agentRuns.framework)} ELSE ${agentRuns.framework} END`,
       frameworkSessionId: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentSessionId ?? null, agentRuns.frameworkSessionId)} ELSE ${agentRuns.frameworkSessionId} END`,
       result: sql`CASE WHEN ${output !== undefined} THEN d.output_result ELSE ${agentRuns.result} END`,
@@ -206,34 +189,31 @@ function mutationPlan(
       eligible,
       sql`(${output !== undefined} OR ${input.body.lastEventSequence !== undefined} OR ${active}
         OR d.status = 'cancelled' AND (d.cancellation_recovery_completed = false OR ${input.body.sandboxId !== undefined}))`,
-      sql`(SELECT ${count()} FROM completion_native_owner) >= 0`,
     ),
-    returning: returned({
-      id: agentRuns.id,
-      userId: agentRuns.userId,
-      orgId: agentRuns.orgId,
-      chatThreadId: agentRuns.chatThreadId,
-      framework: agentRuns.framework,
-      frameworkSessionId: agentRuns.frameworkSessionId,
-    }),
+    returning: returned({ id: agentRuns.id }),
   });
 }
 
-function nativeThreadPublication() {
+/** Bind the reported native session to the active Run's current Thread. */
+function nativeThreadPublication(input: CompletionPublicationInput) {
+  const output = input.body.completion;
+  // As in the Run dual-write, keep reported values behind a row condition.
+  const ready = sql`d.decision = 'ready'`;
   return new PgDialect().buildUpdateQuery({
     table: chatThreads,
     set: {
-      framework: sql`changed.framework`,
-      frameworkSessionId: sql`changed.framework_session_id`,
-      frameworkSessionRunId: sql`changed.id`,
+      framework: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentType ?? null, chatThreads.framework)} ELSE ${chatThreads.framework} END`,
+      frameworkSessionId: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentSessionId ?? null, chatThreads.frameworkSessionId)} ELSE ${chatThreads.frameworkSessionId} END`,
+      frameworkSessionRunId: sql`d.id`,
     },
-    from: sql`completion_changed_run AS changed`,
+    from: sql`completion_decision AS d`,
     joins: [],
     where: and(
-      eq(chatThreads.id, sql`changed.chat_thread_id`),
-      eq(chatThreads.userId, sql`changed.user_id`),
-      eq(chatThreads.orgId, sql`changed.org_id`),
-      sql`EXISTS (SELECT 1 FROM completion_native_owner AS owner WHERE owner.run_id = changed.id)`,
+      eq(chatThreads.id, sql`d.chat_thread_id`),
+      eq(chatThreads.userId, sql`d.user_id`),
+      eq(chatThreads.orgId, sql`d.org_id`),
+      sql`d.decision = 'ready' AND d.status <> 'timeout' AND ${output !== undefined}`,
+      sql`(SELECT ${count()} FROM completion_changed_run) >= 0`,
     ),
     returning: returned({ id: chatThreads.id }),
   });
@@ -276,25 +256,48 @@ function workflowCompletionSource(
       environment: input.environment,
     },
     sql`${terminalStatus === "completed"} AND EXISTS (
-      SELECT 1 FROM completion_decision AS d JOIN completion_changed_run AS changed ON changed.id = d.id
+      SELECT 1 FROM completion_decision AS d
       WHERE d.status IN ('pending','running') AND d.decision = 'ready')`,
   );
 }
 
-/** The existing Run/active-owner locks precede every parent write; slot DELETE stays last. */
+/** Lock-only: keep the agent_runs-before-active_agent_runs lock order shared
+ * with dual-writing transitions until agent_runs stops being written. */
+function completionRunLockQuery(input: CompletionPublicationInput) {
+  return new QueryBuilder()
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.id, input.body.runId),
+        eq(agentRuns.userId, input.userId),
+      ),
+    )
+    .for("update");
+}
+
+/**
+ * Every decision reads the locked active row; a Run whose slot is already
+ * released is not found. The dual-written agent_runs row is locked first, as
+ * every other transition does, and the slot DELETE stays last.
+ */
 export function completionPublicationPlan(input: CompletionPublicationInput) {
   const qb = new QueryBuilder();
+  const runLock = qb
+    .$with("completion_run_lock")
+    .as(completionRunLockQuery(input));
   const locked = qb.$with("completion_locked_run").as(
     qb
       .select(completionRunColumns)
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, input.body.runId),
-          eq(agentRuns.userId, input.userId),
+          eq(activeAgentRuns.runId, input.body.runId),
+          eq(activeAgentRuns.userId, input.userId),
+          sql`(SELECT ${count()} FROM completion_run_lock) >= 0`,
         ),
       )
-      .for("update", { of: agentRuns })
+      .for("update")
       .limit(1),
   );
   const output = input.body.completion;
@@ -304,20 +307,16 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
   return {
     terminalStatus,
     ctes: [
+      runLock,
       locked,
       qb.$with("completion_output_facts", {}).as(outputFacts(input)),
       qb.$with("completion_decision", {}).as(outputDecision(input)),
-      // This is the same ownership-row lock previously taken by the identity
-      // self-update. Reading it avoids updating and then deleting one tuple.
-      qb.$with("completion_native_owner", {})
-        .as(sql`SELECT owner.run_id FROM ${activeAgentRuns} AS owner JOIN completion_decision AS d ON owner.run_id = d.id
-        AND owner.chat_thread_id = d.chat_thread_id AND owner.user_id = d.user_id AND owner.org_id = d.org_id
-        WHERE d.decision = 'ready' AND d.status <> 'timeout' AND d.chat_thread_id IS NOT NULL
-          AND ${output !== undefined} AND NOT COALESCE(d.exact_retry,false) FOR UPDATE OF owner`),
       qb
         .$with("completion_changed_run", {})
-        .as(mutationPlan(input, terminalStatus)),
-      qb.$with("completion_native_thread", {}).as(nativeThreadPublication()),
+        .as(runDualWrite(input, terminalStatus)),
+      qb
+        .$with("completion_native_thread", {})
+        .as(nativeThreadPublication(input)),
       qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
@@ -327,11 +326,11 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb
         .$with("completion_terminal_runs", {})
         .as(
-          sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d JOIN completion_changed_run AS changed ON changed.id = d.id WHERE d.status IN ('pending','running')`,
+          sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d WHERE d.decision = 'ready' AND d.status IN ('pending','running')`,
         ),
       qb.$with("completion_last_thread_run_meta", {}).as(
         upsertLastThreadRunMetaSql({
-          condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,
+          condition: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_terminal_runs)`,
           completedAt: input.at,
         }),
       ),
@@ -346,7 +345,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         ),
       run: {
         id: locked.id,
-        failureReason: locked.failureReason,
         orgId: locked.orgId,
         status: sql`${locked.status}`.mapWith(
           zodDriverValueDecoder(runStatusSchema),
@@ -376,7 +374,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
             "mount",
             "native",
             "type",
-            "committed",
             "missing-mounts",
             "invalid-version",
             "invalid-data",

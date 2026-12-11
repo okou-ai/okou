@@ -926,7 +926,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
   describe("run runner startup", () => {
     it(
-      "run-runner-startup.bdd-001 dedicated startup API persists sandbox through a pre-cleanup completion",
+      "run-runner-startup.bdd-001 dedicated startup API persists sandbox until the Run completes",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
@@ -958,25 +958,19 @@ describe("run-lifecycle-chat-events.bdd", () => {
           status: "completed",
         });
 
+        // A completed Run no longer accepts startup reports.
         const sameAfterCompletion = await reportStartup(
           run.runId,
           "sandbox",
           sandboxHeaders,
-          [204],
+          [404],
         );
-        expect(sameAfterCompletion.status).toBe(204);
-        const conflictAfterCompletion = await reportStartup(
-          run.runId,
-          "home",
-          sandboxHeaders,
-          [409],
-        );
-        expect(conflictAfterCompletion.status).toBe(409);
+        expect(sameAfterCompletion.status).toBe(404);
       },
     );
 
     it(
-      "run-runner-startup.bdd-002 dedicated startup API persists home through a pre-cleanup completion",
+      "run-runner-startup.bdd-002 dedicated startup API persists home until the Run completes",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
@@ -1008,25 +1002,19 @@ describe("run-lifecycle-chat-events.bdd", () => {
           status: "completed",
         });
 
+        // A completed Run no longer accepts startup reports.
         const sameAfterCompletion = await reportStartup(
           run.runId,
           "home",
           sandboxHeaders,
-          [204],
+          [404],
         );
-        expect(sameAfterCompletion.status).toBe(204);
-        const conflictAfterCompletion = await reportStartup(
-          run.runId,
-          "sandbox",
-          sandboxHeaders,
-          [409],
-        );
-        expect(conflictAfterCompletion.status).toBe(409);
+        expect(sameAfterCompletion.status).toBe(404);
       },
     );
 
     it(
-      "run-runner-startup.bdd-006 same-value retries succeed and conflicting or telemetry reports cannot overwrite startup",
+      "run-runner-startup.bdd-006 same-value retries succeed, conflicting reports fail, and a completed Run is missing",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
@@ -1055,28 +1043,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           [409],
         );
         expect(conflictingCold.status).toBe(409);
-
-        const completed = await completeStartupRun(run);
-        expect(completed.body).toStrictEqual({
-          success: true,
-          status: "completed",
-        });
-
-        const postCompletionBlank = await reportStartup(
-          run.runId,
-          "blank",
-          sandboxHeaders,
-          [204],
-        );
-        expect(postCompletionBlank.status).toBe(204);
-
-        const postCompletionHome = await reportStartup(
-          run.runId,
-          "home",
-          sandboxHeaders,
-          [409],
-        );
-        expect(postCompletionHome.status).toBe(409);
 
         const telemetry = await accept(
           webhookTelemetryApi.send({
@@ -1112,6 +1078,20 @@ describe("run-lifecycle-chat-events.bdd", () => {
           [409],
         );
         expect(afterTelemetryCold.status).toBe(409);
+
+        const completed = await completeStartupRun(run);
+        expect(completed.body).toStrictEqual({
+          success: true,
+          status: "completed",
+        });
+
+        const postCompletionBlank = await reportStartup(
+          run.runId,
+          "blank",
+          sandboxHeaders,
+          [404],
+        );
+        expect(postCompletionBlank.status).toBe(404);
       },
     );
 
