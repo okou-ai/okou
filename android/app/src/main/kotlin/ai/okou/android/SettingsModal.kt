@@ -271,6 +271,7 @@ internal fun SettingsModalSnackbar(
     above: Boolean,
     bodyBottom: Int? = null,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val state = feedback.state
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return

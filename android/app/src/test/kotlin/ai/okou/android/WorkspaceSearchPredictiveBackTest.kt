@@ -4,6 +4,7 @@ import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Transition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.width
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -72,6 +74,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     private var viewport by mutableStateOf(IntSize(400, 320))
     private var closes = 0
     private var otherBacks = 0
+    private var latestTransition: Transition<Boolean>? = null
     private val query
         get() = compose.onNodeWithTag("query")
 
@@ -248,6 +251,63 @@ internal class WorkspaceSearchPredictiveBackTest {
         assertEquals(1, closes)
     }
 
+    @Test
+    fun imeVisibilityChangeDuringSearchEntryCompletesOnScheduleAndRewindsActiveBackDrag() {
+        render()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { searching = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(80)
+            compose.waitForIdle()
+            assertFalse(checkNotNull(latestTransition).currentState)
+
+            dispatchImeVisibility(visible = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(WorkspaceSearchMotionMillis - 80L + 32L)
+            compose.waitForIdle()
+            assertTrue(
+                "IME visibility change restarted the in-flight search entry transition",
+                checkNotNull(latestTransition).currentState,
+            )
+            assertEquals(Color.Blue, bodyPixel())
+
+            dispatchImeVisibility(visible = false)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val expanded = query.getUnclippedBoundsInRoot()
+            drag(0.55f)
+            assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+
+            dispatchImeVisibility(visible = true)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(320)
+            compose.waitForIdle()
+            assertEquals(expanded, query.getUnclippedBoundsInRoot())
+            assertEquals(0, closes)
+            compose.runOnIdle { input.backCancelled() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun dispatchImeVisibility(visible: Boolean) {
+        compose.runOnIdle {
+            val ime = WindowInsets.Type.ime()
+            compose.activity.window.decorView.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setVisible(ime, visible)
+                    .setInsets(ime, if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE)
+                    .build(),
+            )
+        }
+    }
+
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         searchOwnsBack: Boolean = true,
@@ -265,6 +325,7 @@ internal class WorkspaceSearchPredictiveBackTest {
                             closes++
                             searching = false
                         }
+                    latestTransition = transition
                     WorkspaceSearchPane(
                         transition,
                         Modifier.size(viewport.width.dp, viewport.height.dp)

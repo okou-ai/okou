@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerSuggestionPopup
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationDateTimeActions
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.WorkspaceSearchDirectory
@@ -31,11 +32,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +58,8 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -64,6 +69,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -485,6 +492,91 @@ internal class OkouLiveTransitionTest {
         compose.runOnIdle {
             assertEquals(1, toolbarRestored)
             assertEquals(1, previewRestored)
+        }
+    }
+
+    @Test
+    fun inactiveLayerSuppressesDateTimePickerAndSettingsSnackbarWindows() {
+        showingDetail = false
+        val snackbar = SnackbarHostState()
+        lateinit var scope: CoroutineScope
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            scope = rememberCoroutineScope()
+            MaterialTheme {
+                LivePageHost(
+                    showingDetail,
+                    IntSize(360, 640),
+                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    predictiveBack =
+                        if (showingDetail) {
+                            LivePredictiveBackSpec(false) { showingDetail = false }
+                        } else null,
+                    transition = { _, to ->
+                        WorkspacePageTransition(
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                        )
+                    },
+                ) { detail ->
+                    val owner = LocalLifecycleOwner.current
+                    DisposableEffect(owner) {
+                        owners[detail] = owner
+                        onDispose { owners.remove(detail) }
+                    }
+                    if (detail) {
+                        Box(Modifier.fillMaxSize().background(Color.Blue).testTag("detail"))
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            ConversationDateTimeActions(
+                                date = "2026-12-11",
+                                time = "09:30",
+                                enabled = true,
+                                clear = null,
+                                pickDate = {},
+                                pickTime = {},
+                            )
+                            SettingsModalSnackbar(
+                                feedback =
+                                    SettingsSheetFeedback(
+                                        state = snackbar,
+                                        manageTimeout = false,
+                                    ),
+                                width = 320.dp,
+                                above = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val chooseDate = compose.activity.getString(R.string.browser_input_choose_date)
+        compose.onNodeWithText(chooseDate).performClick()
+        compose.runOnIdle { scope.launch { snackbar.showSnackbar("Saved") } }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty())
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { showingDetail = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(80)
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(setOf(false, true), owners.keys) }
+            assertTrue(compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty())
+
+            compose.runOnIdle { showingDetail = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+            assertTrue(compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty())
+            assertTrue(compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty())
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
     }
 

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +41,13 @@ internal fun rememberWorkspaceSearchTransition(
     val animate = animateNavigation && !rememberReducedMotion()
     val backEnabled = ownsBack && LocalDestinationInteractive.current
     val seek = animate && backEnabled && !WindowInsets.isImeVisible
+    val seekEnabled by rememberUpdatedState(seek)
     NavigationBackHandler(navigation, isBackEnabled = backEnabled, onBackCompleted = closeSearch)
 
-    LaunchedEffect(state, searchActive, seek, animate) {
+    LaunchedEffect(state, searchActive, animate) {
         snapshotFlow {
             // Let programmatic entry settle before seeking a Search-to-Home segment.
-            if (seek && searchActive && state.currentState) {
+            if (seekEnabled && searchActive && state.currentState) {
                 navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
             } else null
         }

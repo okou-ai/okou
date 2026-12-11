@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LiveTransitionContent
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -215,8 +216,9 @@ internal fun ConversationShareActions(
     val previewFocus = remember { FocusRequester() }
     var previewFocused by remember { mutableStateOf(false) }
     var restorePreviewFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(state.panel) {
-        if (state.panel == null && restorePreviewFocus) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(state.panel, interactive) {
+        if (interactive && state.panel == null && restorePreviewFocus) {
             restorePreviewFocus = false
             previewFocus.requestFocus()
         }

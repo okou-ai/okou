@@ -3481,7 +3481,10 @@ internal fun OkouApp(
                     val interactive = LocalDestinationInteractive.current
                     val listSearch =
                         workspaceSearchOpen ||
-                            !interactive && artifactSource == null && returnSearchRoute().isOpen
+                            !interactive &&
+                                target != WorkspaceTarget.List &&
+                                artifactSource == null &&
+                                returnSearchRoute().isOpen
                     val transition =
                         if (listSearch || showHomeToolbar || !interactive) {
                             rememberWorkspaceSearchTransition(

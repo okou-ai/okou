@@ -1240,7 +1240,7 @@ private fun WorkflowTime(
     val latestFieldFocus by rememberUpdatedState(fieldFocus)
     var showing by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) showing = false }
-    if (showing && enabled) {
+    if (showing && enabled && LocalDestinationInteractive.current) {
         DisposableEffect(context, dark) {
             val (hour, minute) = value.split(":").map(String::toInt)
             val theme =

@@ -426,21 +426,23 @@ internal fun ArtifactPreviewSequence(
                             val paging =
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
-                                    var focusOnEntry by remember {
-                                        mutableStateOf(!restoreSourceFocus)
-                                    }
+                                    val focusOnEntry = remember { !restoreSourceFocus }
+                                    var viewportFocused by
+                                        remember(viewportFocus) {
+                                            mutableStateOf(false)
+                                        }
                                     val focusForMissingSource =
                                         source == null &&
                                             (preview?.problem.isImageUnavailable ||
                                                 (restoreSourceFocus && preview?.info != null))
-                                    if (interactive && (focusOnEntry || focusForMissingSource)) {
-                                        LaunchedEffect(
-                                            viewportFocus,
-                                            focusForMissingSource,
-                                            focusOnEntry,
-                                        ) {
+                                    if (
+                                        interactive &&
+                                            !viewportFocused &&
+                                            (focusOnEntry || focusForMissingSource)
+                                    ) {
+                                        LaunchedEffect(viewportFocus, focusForMissingSource) {
                                             if (viewportFocus.requestFocus()) {
-                                                focusOnEntry = false
+                                                viewportFocused = true
                                                 if (focusForMissingSource) finishSourceReturn()
                                             }
                                         }

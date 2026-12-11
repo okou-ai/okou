@@ -363,15 +363,15 @@ internal fun ImageViewerPage(
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
             val restoreFocus = unavailable || onFailureFocusRestored != null
-            var entryFocusHandled by remember(focus) { mutableStateOf(false) }
-            val needsEntryFocus = focusOnEntry != null && !entryFocusHandled
-            if (LocalDestinationInteractive.current && (needsEntryFocus || restoreFocus)) {
-                LaunchedEffect(focus, restoreFocus, needsEntryFocus) {
-                    if (
-                        (restoreFocus || (needsEntryFocus && focusOnEntry())) &&
-                            focus.requestFocus()
-                    ) {
-                        entryFocusHandled = true
+            var viewportFocused by remember(focus) { mutableStateOf(false) }
+            if (
+                LocalDestinationInteractive.current &&
+                    !viewportFocused &&
+                    (focusOnEntry != null || restoreFocus)
+            ) {
+                LaunchedEffect(focus, restoreFocus) {
+                    if ((restoreFocus || focusOnEntry?.invoke() == true) && focus.requestFocus()) {
+                        viewportFocused = true
                         onFailureFocusRestored?.invoke()
                     }
                 }
