@@ -331,7 +331,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         ),
       qb.$with("completion_last_thread_run_meta", {}).as(
         upsertLastThreadRunMetaSql({
-          condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,
+          condition: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_terminal_runs)`,
           completedAt: input.at,
         }),
       ),

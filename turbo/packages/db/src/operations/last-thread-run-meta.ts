@@ -1,15 +1,15 @@
 import { isNotNull, sql, type SQL } from "drizzle-orm";
-import { agentRuns } from "../runtime/agent-run";
+import { activeAgentRuns } from "../schema/active-agent-run";
 import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
 
 /**
  * Record the latest terminal Run's Runner placement metadata for each affected
  * Chat Thread inside the owning terminal transition statement.
  *
- * Like `captureBillingRunTerminalSql`, this runs as a sibling data-modifying
- * CTE whose snapshot still sees each Run's preceding row, so the transition
- * supplies its explicit `completedAt` timestamp while preserving any earlier
- * `completed_at` via `COALESCE`.
+ * `condition` selects `active_agent_runs` rows. This runs as a sibling
+ * data-modifying CTE whose snapshot still sees each Run's active row, even when
+ * the same statement releases that slot. The active row has no completion time,
+ * so the transition supplies its explicit `completedAt` timestamp.
  */
 export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;
@@ -34,20 +34,20 @@ export function upsertLastThreadRunMetaSql(args: {
     completed_at,
     updated_at
   )
-  SELECT DISTINCT ON (${agentRuns.chatThreadId})
-    ${agentRuns.chatThreadId},
-    ${agentRuns.id},
-    ${agentRuns.runnerGroup},
-    ${agentRuns.launchSnapshot}->>'runnerProfile',
-    ${agentRuns.runnerId},
-    ${agentRuns.runnerHeartbeatGeneration},
-    ${agentRuns.runnerHostname},
-    COALESCE(${agentRuns.completedAt}, ${completedAtParam}::timestamp),
+  SELECT DISTINCT ON (${activeAgentRuns.chatThreadId})
+    ${activeAgentRuns.chatThreadId},
+    ${activeAgentRuns.runId},
+    ${activeAgentRuns.runnerGroup},
+    ${activeAgentRuns.launchSnapshot}->>'runnerProfile',
+    ${activeAgentRuns.runnerId},
+    ${activeAgentRuns.runnerHeartbeatGeneration},
+    ${activeAgentRuns.runnerHostname},
+    ${completedAtParam}::timestamp,
     ${updatedAtParam}::timestamp
-  FROM ${agentRuns}
+  FROM ${activeAgentRuns}
   WHERE ${args.condition}
-    AND ${isNotNull(agentRuns.chatThreadId)}
-  ORDER BY ${agentRuns.chatThreadId}, ${agentRuns.createdAt} DESC, ${agentRuns.id} DESC
+    AND ${isNotNull(activeAgentRuns.chatThreadId)}
+  ORDER BY ${activeAgentRuns.chatThreadId}, ${activeAgentRuns.createdAt} DESC, ${activeAgentRuns.runId} DESC
   ON CONFLICT (chat_thread_id) DO UPDATE SET
     last_run_id = EXCLUDED.last_run_id,
     runner_group = EXCLUDED.runner_group,

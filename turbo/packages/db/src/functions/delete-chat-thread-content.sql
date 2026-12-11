@@ -48,13 +48,15 @@ BEGIN
 
   -- The strong parent fence waited for uncommitted FK attachments. Lock and
   -- observe again using the next snapshot, including those committed writers.
+  -- Launch inserts the active row with its claimed chat event, and every
+  -- status transition still updates agent_runs before active_agent_runs.
   PERFORM run.id FROM public.agent_runs AS run
   WHERE run.chat_thread_id = owned_thread.id
   ORDER BY run.id FOR NO KEY UPDATE;
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-    'runId', run.id, 'orgId', run.org_id
+    'runId', run.run_id, 'orgId', run.org_id
   )), '[]'::jsonb) INTO active_runs
-  FROM public.agent_runs AS run
+  FROM public.active_agent_runs AS run
   WHERE run.chat_thread_id = owned_thread.id AND run.user_id = p_user_id
     AND run.status IN ('pending', 'running')
     AND run.trigger_source IS NOT NULL;

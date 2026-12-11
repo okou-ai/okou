@@ -1,10 +1,13 @@
 import type { webhookUsageEventContract } from "@okouai/api-contracts/contracts/webhooks";
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { output } from "zod";
 
 export type UsageBody = output<typeof webhookUsageEventContract.send.body>;
@@ -82,51 +85,73 @@ export function checkObservationTimes(
   }
 }
 
-/**
- * Plain read, no explicit row lock. Admission re-reads the Run with the
- * database clock before its final check, so a completion committed during the
- * transaction narrows the admitted window; one that commits later is serially
- * after this admission (every observation is at or before that clock sample).
- * A Run deleted meanwhile fails the usage FK insert, reported as 404.
- */
-export function xUsageRunQuery(owner: Owner) {
-  return new QueryBuilder()
-    .select({
-      id: agentRuns.id,
-      orgId: agentRuns.orgId,
-      userId: agentRuns.userId,
-      createdAt: agentRuns.createdAt,
-      completedAt: agentRuns.completedAt,
-      triggerSource: agentRuns.triggerSource,
-      threadId: agentRuns.chatThreadId,
-      modelProvider: agentRuns.modelProvider,
-    })
-    .from(agentRuns)
-    .where(
-      and(
-        eq(agentRuns.id, owner.runId),
-        eq(agentRuns.orgId, owner.orgId),
-        eq(agentRuns.userId, owner.userId),
-      ),
-    )
-    .as("x_usage_run");
+const terminalEvent = alias(chatEvents, "x_usage_run_terminal");
+
+function terminalEventJoin(runId: string) {
+  return and(
+    eq(terminalEvent.runId, runId),
+    chatEventTerminalPredicate(terminalEvent.eventType),
+  );
 }
 
+/**
+ * The admitted window of a Run that still holds its active row. Its terminal
+ * chat event bounds the window even while a cancelled or timed-out Run keeps
+ * the row until its Runner reports completion.
+ */
+export function xUsageActiveRunQuery(owner: Owner) {
+  return new QueryBuilder()
+    .select({
+      createdAt: activeAgentRuns.createdAt,
+      completedAt: terminalEvent.createdAt,
+      threadId: activeAgentRuns.chatThreadId,
+    })
+    .from(activeAgentRuns)
+    .leftJoin(terminalEvent, terminalEventJoin(owner.runId))
+    .where(
+      and(
+        eq(activeAgentRuns.runId, owner.runId),
+        eq(activeAgentRuns.orgId, owner.orgId),
+        eq(activeAgentRuns.userId, owner.userId),
+      ),
+    )
+    .as("x_usage_active_run");
+}
+
+/**
+ * The admitted window of a Run whose active row is gone. Launch writes the
+ * claimed turn input with `chat_events.id === runId` in the same statement as
+ * the Run, and completion publishes the terminal event no earlier than the
+ * Run's terminal transition. Usage reported shortly after completion is
+ * therefore still admitted. No terminal event yet leaves the window open.
+ */
+export function xUsageClaimedRunQuery(owner: Owner) {
+  return new QueryBuilder()
+    .select({
+      createdAt: chatEvents.createdAt,
+      completedAt: terminalEvent.createdAt,
+      threadId: chatEvents.chatThreadId,
+    })
+    .from(chatEvents)
+    .leftJoin(terminalEvent, terminalEventJoin(owner.runId))
+    .where(
+      and(
+        eq(chatEvents.id, owner.runId),
+        eq(chatEvents.runId, owner.runId),
+        eq(chatEvents.orgId, owner.orgId),
+        eq(chatEvents.userId, owner.userId),
+      ),
+    )
+    .as("x_usage_claimed_run");
+}
+
+/** Model usage follows the Run's signed launch-time BYOK decision. */
 export function billableXUsage(
   events: readonly UsageObservation[],
-  run: {
-    readonly triggerSource: string | null;
-    readonly modelProvider: string | null;
-  },
+  modelBillable: boolean,
 ) {
   return events.filter((event) => {
-    return (
-      event.quantity > 0 &&
-      (event.kind !== "model" ||
-        run.triggerSource === null ||
-        run.modelProvider === null ||
-        isBuiltInModelProviderType(run.modelProvider))
-    );
+    return event.quantity > 0 && (event.kind !== "model" || modelBillable);
   });
 }
 

@@ -276,14 +276,14 @@ function cancellationAccountCleanupCondition() {
       AND cancellation_terminal_runs.org_id = ${modelProviderAccounts.orgId}
       AND cancellation_terminal_runs.user_id = ${modelProviderAccounts.userId}
   ) AND NOT EXISTS (
-    SELECT 1 FROM ${agentRuns}
-    WHERE ${eq(agentRuns.modelProviderId, modelProviderAccounts.id)}
-      AND ${eq(agentRuns.orgId, modelProviderAccounts.orgId)}
-      AND ${eq(agentRuns.userId, modelProviderAccounts.userId)}
-      AND ${agentRuns.status} IN ('pending', 'running')
+    SELECT 1 FROM ${activeAgentRuns}
+    WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+      AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+      AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+      AND ${activeAgentRuns.status} IN ('pending', 'running')
       AND NOT EXISTS (
         SELECT 1 FROM cancellation_terminal_runs
-        WHERE cancellation_terminal_runs.id = ${agentRuns.id}
+        WHERE cancellation_terminal_runs.id = ${activeAgentRuns.runId}
       )
   )`,
   );
@@ -473,7 +473,7 @@ export const commitRunCancellation$ = command(
       .$with("cancellation_last_thread_run_meta", {})
       .as(
         upsertLastThreadRunMetaSql({
-          condition: inArray(agentRuns.id, terminalIds),
+          condition: inArray(activeAgentRuns.runId, terminalIds),
           completedAt,
         }),
       );
@@ -631,7 +631,7 @@ export const failUnacceptedRun$ = command(
     const terminalRunIds = db.select({ id: terminal.runId }).from(terminal);
     const lastThreadMeta = db.$with("unaccepted_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
-        condition: inArray(agentRuns.id, terminalRunIds),
+        condition: inArray(activeAgentRuns.runId, terminalRunIds),
         completedAt,
       }),
     );
@@ -781,7 +781,7 @@ export const commitClerkDeletedOwnerRuns$ = command(
     const lastThreadMeta = db.$with("clerk_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
         condition: inArray(
-          agentRuns.id,
+          activeAgentRuns.runId,
           db.select({ runId: cancelled.runId }).from(cancelled),
         ),
         completedAt,
@@ -835,13 +835,13 @@ function bannedUserAccountCleanupCondition() {
           AND banned_runs.user_id = ${modelProviderAccounts.userId}
       )
       AND NOT EXISTS (
-        SELECT 1 FROM ${agentRuns}
-        WHERE ${eq(agentRuns.modelProviderId, modelProviderAccounts.id)}
-          AND ${eq(agentRuns.orgId, modelProviderAccounts.orgId)}
-          AND ${eq(agentRuns.userId, modelProviderAccounts.userId)}
-          AND ${agentRuns.status} IN ('pending', 'running')
+        SELECT 1 FROM ${activeAgentRuns}
+        WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+          AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+          AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+          AND ${activeAgentRuns.status} IN ('pending', 'running')
           AND NOT EXISTS (
-            SELECT 1 FROM banned_runs WHERE banned_runs.id = ${agentRuns.id}
+            SELECT 1 FROM banned_runs WHERE banned_runs.id = ${activeAgentRuns.runId}
           )
       )`;
 }
@@ -950,7 +950,7 @@ export const cancelClerkBannedUserRuns$ = command(
     const cancelledIds = db.select({ runId: cancelled.runId }).from(cancelled);
     const lastThreadMeta = db.$with("banned_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
-        condition: inArray(agentRuns.id, cancelledIds),
+        condition: inArray(activeAgentRuns.runId, cancelledIds),
         completedAt,
       }),
     );
@@ -1142,14 +1142,14 @@ function timeoutAccountCleanupCondition() {
         AND timeout_terminal_runs.org_id = ${modelProviderAccounts.orgId}
         AND timeout_terminal_runs.user_id = ${modelProviderAccounts.userId}
     ) AND NOT EXISTS (
-      SELECT 1 FROM ${agentRuns}
-      WHERE ${eq(agentRuns.modelProviderId, modelProviderAccounts.id)}
-        AND ${eq(agentRuns.orgId, modelProviderAccounts.orgId)}
-        AND ${eq(agentRuns.userId, modelProviderAccounts.userId)}
-        AND ${agentRuns.status} IN ('pending', 'running')
+      SELECT 1 FROM ${activeAgentRuns}
+      WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+        AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+        AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+        AND ${activeAgentRuns.status} IN ('pending', 'running')
         AND NOT EXISTS (
           SELECT 1 FROM timeout_terminal_runs
-          WHERE timeout_terminal_runs.id = ${agentRuns.id}
+          WHERE timeout_terminal_runs.id = ${activeAgentRuns.runId}
         )
     )`,
   );

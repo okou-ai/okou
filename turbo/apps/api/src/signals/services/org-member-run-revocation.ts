@@ -58,14 +58,14 @@ function disconnectedMemberAccounts() {
           AND member_terminal_runs.org_id = ${modelProviderAccounts.orgId}
           AND member_terminal_runs.user_id = ${modelProviderAccounts.userId}
       ) AND NOT EXISTS (
-        SELECT 1 FROM ${agentRuns}
-        WHERE ${eq(agentRuns.modelProviderId, modelProviderAccounts.id)}
-          AND ${eq(agentRuns.orgId, modelProviderAccounts.orgId)}
-          AND ${eq(agentRuns.userId, modelProviderAccounts.userId)}
-          AND ${agentRuns.status} IN ('pending', 'running')
+        SELECT 1 FROM ${activeAgentRuns}
+        WHERE ${eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id)}
+          AND ${eq(activeAgentRuns.orgId, modelProviderAccounts.orgId)}
+          AND ${eq(activeAgentRuns.userId, modelProviderAccounts.userId)}
+          AND ${activeAgentRuns.status} IN ('pending', 'running')
           AND NOT EXISTS (
             SELECT 1 FROM member_terminal_runs
-            WHERE member_terminal_runs.id = ${agentRuns.id}
+            WHERE member_terminal_runs.id = ${activeAgentRuns.runId}
           )
       )`,
       gte(sql`(SELECT ${count()} FROM member_removed_diagnostics)`, 0),
@@ -161,7 +161,7 @@ export function memberRunRevocationSql(
   const credentials = memberCredentialRevocation(scope, revokedAt);
   const lastThreadMeta = upsertLastThreadRunMetaSql({
     condition: inArray(
-      agentRuns.id,
+      activeAgentRuns.runId,
       sql`(SELECT id FROM member_terminal_runs)`,
     ),
     completedAt,
