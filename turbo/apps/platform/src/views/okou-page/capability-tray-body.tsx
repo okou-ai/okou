@@ -27,24 +27,39 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  * empty tint short of that edge. At rest the covers keep their place, and the
  * same 16px holds the focus ring of a card in the first row. The window keeps
  * its scroll to itself at either end.
+ *
+ * A `fit` window takes its choices' height instead, up to the same window, for
+ * a tray that never switches to another set of choices and so has no height to
+ * keep: Find people's six cards need two rows on a wide tray, and a window
+ * sized for a catalog would leave a third row of empty tint under them. The
+ * root is a column, so the viewport's negative margin still carries it 40px
+ * past the root's foot, and the scrollbar still stops above the composer.
  */
 export function CapabilityTrayBody({
   children,
   className,
+  fit = false,
 }: {
   readonly children: ReactNode;
   readonly className?: string;
+  readonly fit?: boolean;
 }) {
   return (
     <ScrollArea.Root
       className={cn(
-        "relative -mx-4 -mt-4 h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)] sm:-mx-5",
+        "relative -mx-4 -mt-4 sm:-mx-5",
+        fit
+          ? "flex max-h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)] flex-col"
+          : "h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]",
         className,
       )}
     >
       <ScrollArea.Viewport
         focusable={false}
-        className="h-[calc(100%+2.5rem)] overscroll-contain px-4 pt-4 pb-10 sm:px-5"
+        className={cn(
+          "overscroll-contain px-4 pt-4 pb-10 sm:px-5",
+          fit ? "-mb-10 min-h-0" : "h-[calc(100%+2.5rem)]",
+        )}
       >
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>

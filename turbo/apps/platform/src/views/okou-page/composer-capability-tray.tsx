@@ -404,18 +404,24 @@ function KindTabsTray({
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
   const titled = !offered || kinds.tabs === null;
+  // Document and Website open on a line of their own categories.
+  const categorized = selected === "document" || selected === "website";
   const trayClassName = cn(
     CAPABILITY_TRAY,
     // A titled panel holds its 48px name line inside, where a tabbed one
-    // stands under a 40px row of tabs, so its window gives up the 8px.
+    // stands under a 40px row of tabs, so its window gives up the 8px. A
+    // category line sits 4px under the name instead of 16px, and its window
+    // takes back the 12px.
     titled
-      ? "[--capability-tray-body:17.75rem]"
+      ? categorized
+        ? "[--capability-tray-body:18.5rem]"
+        : "[--capability-tray-body:17.75rem]"
       : "[--capability-tray-body:18.25rem]",
     className,
   );
   const choices =
     selected === "search" || selected === "research" ? (
-      <HomeExploreSuggestions signals={signals} kind={selected} />
+      <HomeExploreSuggestions signals={signals} kind={selected} fit />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} />
     ) : selected === "website" ? (
@@ -424,26 +430,29 @@ function KindTabsTray({
       <CapabilityChoices signals={signals} selected={selected} />
     );
   if (titled) {
-    const { Icon, label } = kinds.title;
     return (
       <section aria-label={kinds.label} className={trayClassName}>
         <div
           data-slot="capability-tray"
-          className={cn(CAPABILITY_TRAY_SURFACE, "overflow-hidden pt-2")}
+          className={cn(
+            CAPABILITY_TRAY_SURFACE,
+            "overflow-hidden pt-2",
+            // Categories narrow this kind, so their line keeps close to its
+            // name; covers keep the 16px their window bleeds through.
+            categorized && "gap-1",
+          )}
         >
-          {/* The name sits where the first tab would, its icon on the
-              covers' edge; the close control ends the line on the same
-              edge as the covers' right side. */}
+          {/* The name starts on the covers' left edge; the close control ends
+              the line on the same edge as their right side. */}
           <div className="flex h-10 min-w-0 shrink-0 items-center gap-3">
             <h2
-              key={label}
+              key={kinds.title}
               className={cn(
-                "flex min-w-0 items-center gap-2 text-sm font-medium text-foreground",
+                "min-w-0 truncate text-sm font-medium text-foreground",
                 RAIL_ITEM_ENTER,
               )}
             >
-              <Icon className="size-4 shrink-0" aria-hidden />
-              <span className="truncate">{label}</span>
+              {kinds.title}
             </h2>
             <div className="ml-auto flex shrink-0 items-center">
               {closeButton}
@@ -511,9 +520,9 @@ const WORKFLOW_KIND_ICONS = {
 /**
  * The tray's capability, which names the tray and its kinds' tabs; the kinds
  * a tray opened as a whole offers as those tabs, Create's types or Workflow's
- * kinds; and the title a tray opened on one kind shows instead, with the icon
- * its tab would carry. Explore has no kinds, and its cards already name their
- * own region after the capability.
+ * kinds; and the title a tray opened on one kind shows instead. Explore has
+ * no kinds, and its cards already name their own region after the
+ * capability.
  */
 function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const { t } = useTranslation();
@@ -533,27 +542,13 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
   const pageSignal = useGet(pageSignal$);
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
-  const capabilities = useComposerCapabilities(signals);
   if (selected === "search" || selected === "research") {
-    const capability = capabilities.find(({ id }) => {
-      return id === selected;
-    });
-    return {
-      label: undefined,
-      title: {
-        Icon: capability?.Icon ?? Search,
-        label: copy[selected].title,
-      },
-      tabs: null,
-    };
+    return { label: undefined, title: copy[selected].title, tabs: null };
   }
   if (selected === "workflow") {
     return {
       label: tasks.workflow,
-      title: {
-        Icon: WORKFLOW_KIND_ICONS[workflowKind],
-        label: copy.workflow[workflowKind].title,
-      },
+      title: copy.workflow[workflowKind].title,
       tabs: {
         value: workflowKind,
         items: WORKFLOW_KINDS.map(({ kind }) => {
@@ -571,7 +566,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   }
   return {
     label: copy.create.title,
-    title: { Icon: COMPOSER_CREATE_ICONS[selected], label: tasks[selected] },
+    title: tasks[selected],
     tabs: {
       value: selected,
       items: CREATE_TASKS.map(({ task }) => {
@@ -659,10 +654,13 @@ function HomeExploreSuggestions({
   signals,
   kind,
   headerAction,
+  fit = false,
 }: {
   readonly signals: ComposerSignals;
   readonly kind: HomeExploreKind;
   readonly headerAction?: ReactNode;
+  /** A tray of its own, which never switches kinds, takes the cards' height. */
+  readonly fit?: boolean;
 }) {
   const { t } = useTranslation();
   const copy = t(
@@ -702,7 +700,7 @@ function HomeExploreSuggestions({
           {headerAction}
         </div>
       )}
-      <CapabilityTrayBody key={kind}>
+      <CapabilityTrayBody key={kind} fit={fit}>
         <div className="grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3">
           {suggestions.map(({ id, title, Icon }, index) => {
             return (
