@@ -89,7 +89,8 @@ internal class DefaultModelApiFixture(
 
     private val v2Models
         get(): String {
-            val autoItem = """{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"}"""
+            val autoItem =
+                """{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"}"""
             if (onlyAuto) {
                 return """{"preference":$preference,"models":[$autoItem]}"""
             }

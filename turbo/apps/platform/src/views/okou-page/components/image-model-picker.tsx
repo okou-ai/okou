@@ -182,8 +182,7 @@ export function ImageModelPicker({
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
   const pageSignal = useGet(pageSignal$);
-  const planKey =
-    billing.state === "hasData" ? (billing.data.planKey ?? null) : null;
+  const planKey = billing.state === "hasData" ? billing.data.planKey : null;
   const isRestricted = (model: ImageModel) => {
     return isImageModelRestrictedForPlan(model, planKey);
   };
