@@ -91,8 +91,7 @@ impl TaskDirectory {
     }
 
     pub(super) fn remove(self) -> io::Result<()> {
-        let identity = self.root.identity()?;
-        self.root.remove_children_except(&[], identity, &[])?;
+        let identity = self.root.remove_disposable_children()?;
         let name = OsStr::new(&self.name);
         if self.parent.open_child_dir(name)?.identity()? != identity {
             return Err(io::Error::other("ephemeral task directory changed"));

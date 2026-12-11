@@ -1,6 +1,6 @@
 //! Run a short workload without initializing the ordinary Run runtime.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::pin::pin;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -40,7 +40,7 @@ pub fn run_from_stdio() -> i32 {
             }
             eprintln!("write ephemeral exec result failed");
         }
-        Err(_) => eprintln!("ephemeral exec failed to prepare, execute, capture, or clean up"),
+        Err(_) => eprintln!("ephemeral exec failed to prepare, execute, or capture"),
     }
     1
 }
@@ -75,7 +75,14 @@ fn execute(request: EphemeralExecRequest) -> io::Result<EphemeralExecResponse> {
     let result = directory
         .write_inputs(request.files.iter().zip(inputs))
         .and_then(|()| runtime.block_on(run(&request, &directory)));
-    directory.remove()?;
+    if let Err(error) = directory.remove() {
+        // The Supervisor tears down the disposable sandbox after execution.
+        let _ = writeln!(
+            io::stderr().lock(),
+            "ephemeral exec cleanup failed ({})",
+            error.kind()
+        );
+    }
     result
 }
 
