@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -327,11 +328,31 @@ internal class OkouLiveTransitionEffectsTest {
             }
         }
 
+        val settledBounds = compose.onNodeWithTag("first-chat").getUnclippedBoundsInRoot()
         drag()
         compose.runOnIdle { chat = "replacement-chat" }
         compose.onNodeWithTag("replacement-chat").assertExists()
         compose.runOnIdle { input.backCompleted() }
         compose.onNodeWithTag("replacement-chat").assertExists()
+
+        drag()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { input.backCancelled() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.runOnIdle { chat = "next-chat" }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
+            assertEquals(
+                settledBounds,
+                compose.onNodeWithTag("next-chat").getUnclippedBoundsInRoot(),
+            )
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
 
         drag()
         compose.runOnIdle { input.backCompleted() }

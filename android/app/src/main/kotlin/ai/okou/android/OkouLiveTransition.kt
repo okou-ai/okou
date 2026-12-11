@@ -228,7 +228,8 @@ internal fun <T : Any> LivePageHost(
     val back = predictiveBack?.let {
         WorkspacePredictiveBackSpec(contentKey(it.previous), it.onBack)
     }
-    val gesture = rememberWorkspacePredictiveBack(targetKey, enabled, back, visitKey = backVisitKey)
+    val gesture =
+        rememberWorkspacePredictiveBack(targetKey, enabled, back, routeVisitKey = backVisitKey)
     val frame =
         rememberWorkspacePageFrame(
             target,
