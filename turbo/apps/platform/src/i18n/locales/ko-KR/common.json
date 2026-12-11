@@ -3499,6 +3499,16 @@
         "title": "커스텀 커넥터 편집"
       },
       "emptyMember": "조직에 등록된 커스텀 커넥터가 없습니다.",
+      "icon": {
+        "errors": {
+          "dimensions": "각 변이 32~4096 px인 이미지를 선택하세요.",
+          "size": "더 작은 이미지를 선택하세요(최대 2 MB, 저장된 PNG 최대 128 KB).",
+          "type": "PNG, JPG 또는 WebP 이미지를 선택하세요.",
+          "unreadable": "이미지를 읽을 수 없습니다. 다른 파일을 선택하세요."
+        },
+        "remove": "제거",
+        "upload": "아이콘 업로드"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "추가 옵션",

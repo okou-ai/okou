@@ -3586,6 +3586,16 @@
         "title": "Editar conector personalizado"
       },
       "emptyMember": "Sua organização ainda não registrou conectores personalizados.",
+      "icon": {
+        "errors": {
+          "dimensions": "Cada lado deve medir entre 32 e 4096 px.",
+          "size": "Escolha uma imagem menor (até 2 MB; PNG salvo de até 128 KB).",
+          "type": "Escolha uma imagem PNG, JPG ou WebP.",
+          "unreadable": "Não foi possível ler a imagem. Escolha outro arquivo."
+        },
+        "remove": "Remover",
+        "upload": "Enviar ícone"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Mais opções",

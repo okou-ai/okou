@@ -29,12 +29,25 @@ function initial(name: string): string {
 export function CustomConnectorIcon({
   id,
   displayName,
+  iconDataUrl,
   size = 28,
 }: {
   id: string;
   displayName: string;
+  iconDataUrl?: string | null;
   size?: number;
 }) {
+  if (iconDataUrl) {
+    return (
+      <img
+        src={iconDataUrl}
+        alt={displayName}
+        width={size}
+        height={size}
+        className="shrink-0 rounded-md object-contain"
+      />
+    );
+  }
   const hue = hashToHue(id);
   // Fixed S/L tuned for decent contrast in both themes. Foreground picked
   // to flip with the lightness so the letter is always legible.

@@ -26,6 +26,17 @@ async function buildImageResizeWorker(): Promise<void> {
   const photonEntry = createRequire(piEntry).resolve(
     "@silvia-odwyer/photon-node",
   );
+  const cliPhotonEntry = createRequire(import.meta.url).resolve(
+    "@silvia-odwyer/photon-node",
+  );
+  const photonWasm = (entry: string) => {
+    return readFileSync(resolve(dirname(entry), "photon_rs_bg.wasm"));
+  };
+  if (!photonWasm(photonEntry).equals(photonWasm(cliPhotonEntry))) {
+    throw new Error(
+      "CLI icon processing and Pi image resizing must use identical Photon WASM builds.",
+    );
+  }
 
   await build({
     config: false,

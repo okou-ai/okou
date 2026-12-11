@@ -3586,6 +3586,16 @@
         "title": "Modifica connettore personalizzato"
       },
       "emptyMember": "La tua organizzazione non ha ancora registrato alcun connettore personalizzato.",
+      "icon": {
+        "errors": {
+          "dimensions": "Ogni lato deve misurare tra 32 e 4096 px.",
+          "size": "Scegli un’immagine più piccola (max 2 MB; PNG salvato max 128 KB).",
+          "type": "Scegli un’immagine PNG, JPG o WebP.",
+          "unreadable": "Impossibile leggere l’immagine. Scegli un altro file."
+        },
+        "remove": "Rimuovi",
+        "upload": "Carica icona"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Più opzioni",

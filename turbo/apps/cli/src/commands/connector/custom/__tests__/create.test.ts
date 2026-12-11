@@ -7,7 +7,15 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "../../../../mocks/server";
-import { customConnector } from "../../../__tests__/helpers/custom-connectors";
+import {
+  customConnector,
+  customMcpConnector,
+} from "../../../__tests__/helpers/custom-connectors";
+import {
+  decodeIcon,
+  iconFixture,
+} from "../../../__tests__/helpers/custom-connector-icons";
+import { customConnectorIconDataUrlSchema } from "@okouai/api-contracts/validators/custom-connector-icon";
 import { createCustomConnectorCommand } from "../create";
 import { customConnectorCommand } from "../index";
 
@@ -115,6 +123,7 @@ describe("okou connector custom create", () => {
   beforeEach(() => {
     chalk.level = 0;
     createCustomConnectorCommand.setOptionValue("json", false);
+    createCustomConnectorCommand.setOptionValue("icon", undefined);
     createCustomConnectorCommand.setOptionValue("callbackPrompt", undefined);
     tempDir = mkdtempSync(join(tmpdir(), "custom-connector-create-"));
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
@@ -133,6 +142,180 @@ describe("okou connector custom create", () => {
     writeFileSync(path, JSON.stringify(value));
     return path;
   }
+
+  it.each(["png", "jpg", "webp"] as const)(
+    "uploads a local %s icon, preserving the whole image with transparent padding",
+    async (format) => {
+      const mcp = format === "webp";
+      const definition = mcp ? manualMcpDefinition() : manualDefinition();
+      const iconPath = join(tempDir, `logo.${format}`);
+      writeFileSync(iconPath, iconFixture({ format }));
+      let received: unknown;
+      server.use(
+        http.post(
+          "http://localhost:3000/api/custom-connectors",
+          async ({ request }) => {
+            received = await request.json();
+            return HttpResponse.json(
+              mcp ? customMcpConnector() : customConnector(),
+              { status: 201 },
+            );
+          },
+        ),
+      );
+      await customConnectorCommand.parseAsync([
+        "node",
+        "okou",
+        "create",
+        "--file",
+        writeDefinition(definition),
+        "--icon",
+        iconPath,
+      ]);
+      expect(received).toMatchObject(definition);
+      const { iconDataUrl } = received as { iconDataUrl: string };
+      expect(
+        customConnectorIconDataUrlSchema.safeParse(iconDataUrl).success,
+      ).toBe(true);
+      const decoded = decodeIcon(iconDataUrl);
+      expect([decoded.width, decoded.height]).toEqual([256, 256]);
+      const pixel = (x: number, y: number) => {
+        return Array.from(
+          decoded.pixels.subarray((y * 256 + x) * 4, (y * 256 + x) * 4 + 4),
+        );
+      };
+      expect(pixel(128, 0)).toEqual([0, 0, 0, 0]);
+      expect(pixel(128, 255)).toEqual([0, 0, 0, 0]);
+      expect(pixel(20, 128)[0]).toBeGreaterThan(240);
+      expect(pixel(235, 128)[2]).toBeGreaterThan(240);
+    },
+  );
+
+  it.each([
+    [1, 64, 128, "red"],
+    [2, 64, 128, "blue"],
+    [3, 64, 128, "blue"],
+    [4, 64, 128, "red"],
+    [5, 128, 64, "red"],
+    [6, 128, 64, "red"],
+    [7, 128, 64, "blue"],
+    [8, 128, 64, "blue"],
+  ] as const)(
+    "respects JPEG EXIF orientation %i",
+    async (orientation, x, y, color) => {
+      const iconPath = join(tempDir, "rotated.jpg");
+      writeFileSync(iconPath, iconFixture({ format: "jpg", orientation }));
+      let iconDataUrl = "";
+      server.use(
+        http.post(
+          "http://localhost:3000/api/custom-connectors",
+          async ({ request }) => {
+            const body = (await request.json()) as { iconDataUrl: string };
+            iconDataUrl = body.iconDataUrl;
+            return HttpResponse.json(customConnector(), { status: 201 });
+          },
+        ),
+      );
+      await customConnectorCommand.parseAsync([
+        "node",
+        "okou",
+        "create",
+        "--file",
+        writeDefinition(manualDefinition()),
+        "--icon",
+        iconPath,
+      ]);
+      const decoded = decodeIcon(iconDataUrl);
+      const pixel = decoded.pixels.subarray(
+        (y * 256 + x) * 4,
+        (y * 256 + x) * 4 + 4,
+      );
+      expect(pixel[color === "red" ? 0 : 2]).toBeGreaterThan(240);
+      const transparent = orientation >= 5 ? 128 * 256 * 4 : 128 * 4;
+      expect(decoded.pixels[transparent + 3]).toBe(0);
+    },
+  );
+
+  it.each([
+    [
+      "oversized",
+      () => {
+        return Buffer.alloc(2 * 1024 * 1024 + 1);
+      },
+      "2 MiB",
+    ],
+    [
+      "too small",
+      () => {
+        return iconFixture({ width: 31 });
+      },
+      "32 and 4096",
+    ],
+    [
+      "too large",
+      () => {
+        return iconFixture({ width: 4097 });
+      },
+      "32 and 4096",
+    ],
+    [
+      "SVG",
+      () => {
+        return Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>',
+        );
+      },
+      "PNG, JPG or WebP",
+    ],
+    [
+      "corrupt",
+      () => {
+        return Buffer.from("not an image");
+      },
+      "could not be read",
+    ],
+    [
+      "too complex",
+      () => {
+        return iconFixture({ width: 256, height: 256, noise: true });
+      },
+      "128 KiB",
+    ],
+  ] as const)(
+    "rejects a %s icon before creating a definition",
+    async (_name, fixture, message) => {
+      const iconPath = join(tempDir, "logo.png");
+      writeFileSync(iconPath, fixture());
+      let requests = 0;
+      server.use(
+        http.post("http://localhost:3000/api/custom-connectors", () => {
+          requests++;
+          return HttpResponse.json(customConnector(), { status: 201 });
+        }),
+      );
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+        return undefined as never;
+      });
+      try {
+        await customConnectorCommand.parseAsync([
+          "node",
+          "okou",
+          "create",
+          "--file",
+          writeDefinition(manualDefinition()),
+          "--icon",
+          iconPath,
+        ]);
+        expect(errors.mock.calls.flat().join("\n")).toContain(message);
+        expect(exit).toHaveBeenCalledWith(1);
+        expect(requests).toBe(0);
+      } finally {
+        errors.mockRestore();
+        exit.mockRestore();
+      }
+    },
+  );
 
   it("creates a Cloudflare-bound definition from a nonsecret JSON reference", async () => {
     const networkBinding = {

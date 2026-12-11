@@ -45,6 +45,7 @@ export const orgCustomConnectors = pgTable(
     orgId: text("org_id").notNull(),
     slug: varchar("slug", { length: 64 }).notNull(),
     displayName: varchar("display_name", { length: 128 }).notNull(),
+    iconDataUrl: text("icon_data_url"),
     prefixTemplates: jsonb("prefix_templates")
       .notNull()
       .default(sql`'[]'::jsonb`)
@@ -88,6 +89,10 @@ export const orgCustomConnectors = pgTable(
         table.slug,
       ),
       unique("idx_org_custom_connectors_id_org").on(table.id, table.orgId),
+      check(
+        "chk_org_custom_connectors_icon_size",
+        sql`${table.iconDataUrl} IS NULL OR octet_length(${table.iconDataUrl}) <= 174786`,
+      ),
       check(
         "chk_org_custom_connectors_slug",
         sql`left(${table.slug}, 1) = '_'`,

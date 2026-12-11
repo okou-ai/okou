@@ -3499,6 +3499,16 @@
         "title": "Edit konektor kustom"
       },
       "emptyMember": "Org Anda belum mendaftarkan konektor kustom apa pun.",
+      "icon": {
+        "errors": {
+          "dimensions": "Setiap sisi gambar harus berukuran 32 hingga 4096 px.",
+          "size": "Pilih gambar yang lebih kecil (maks. 2 MB; PNG tersimpan maks. 128 KB).",
+          "type": "Pilih gambar PNG, JPG atau WebP.",
+          "unreadable": "Gambar tidak dapat dibaca. Pilih file lain."
+        },
+        "remove": "Hapus",
+        "upload": "Unggah ikon"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Opsi lainnya",

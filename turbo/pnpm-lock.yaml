@@ -473,6 +473,9 @@ importers:
       '@sentry/node':
         specifier: ^11.18.0
         version: 11.18.0(rollup@4.70.0)
+      '@silvia-odwyer/photon-node':
+        specifier: 0.3.4
+        version: 0.3.4
       '@types/node':
         specifier: ^24.3.0
         version: 24.3.0
@@ -503,6 +506,9 @@ importers:
       eslint:
         specifier: ^9.34.0
         version: 9.39.4(jiti@2.7.0)
+      image-size:
+        specifier: 2.3.0
+        version: 2.3.0
       json:
         specifier: ^11.0.0
         version: 11.0.0
@@ -7074,6 +7080,11 @@ packages:
   ignore@7.0.8:
     resolution: {integrity: sha512-YYNsSlXBjMk92SKnkwvB5LOVSa6OznlFUGcsvrFgNJbJCd0M1XKeFVRc8ZByeCqz32FivYNHJVooLmdqrmvp/Q==}
     engines: {node: '>= 4'}
+
+  image-size@2.3.0:
+    resolution: {integrity: sha512-OirTT5/ya5cES3zMK1MHMIZMI+ibRSbLLoggn6dKJxdGI257GjXjmTz2+a5DzCSXrItGJuJb9H4pWYVMtUQ5JQ==}
+    engines: {node: '>=22'}
+    hasBin: true
 
   import-fresh@3.3.1:
     resolution: {integrity: sha512-TR3KfrTZTYLPB6jUjfx6MF9WcWrHL9su5TObK4ZkYgBdWKPOFoSoQIdEuTuR82pmtxH2spWG9h6etwfr1pLBqQ==}
@@ -14921,6 +14932,8 @@ snapshots:
   ignore@7.0.16: {}
 
   ignore@7.0.8: {}
+
+  image-size@2.3.0: {}
 
   import-fresh@3.3.1:
     dependencies:

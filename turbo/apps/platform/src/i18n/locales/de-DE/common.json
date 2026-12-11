@@ -3524,6 +3524,16 @@
         "title": "Benutzerdefinierte Integration bearbeiten"
       },
       "emptyMember": "Ihre Organisation hat noch keine benutzerdefinierten Integrationen registriert.",
+      "icon": {
+        "errors": {
+          "dimensions": "Jede Bildseite muss zwischen 32 und 4096 px groß sein.",
+          "size": "Wähle ein kleineres Bild (bis 2 MB; gespeichertes PNG bis 128 KB).",
+          "type": "Wähle ein PNG-, JPG- oder WebP-Bild.",
+          "unreadable": "Das Bild konnte nicht gelesen werden. Wähle eine andere Datei."
+        },
+        "remove": "Entfernen",
+        "upload": "Symbol hochladen"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Weitere Optionen",

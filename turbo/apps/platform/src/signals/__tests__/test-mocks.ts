@@ -672,8 +672,8 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       requestCacheMode: (): void => {
         mockRequestCacheMode(getSignal());
       },
-      canvasRendering: (): CanvasRenderingMock => {
-        return mockCanvasRendering(getSignal());
+      canvasRendering: (dataUrl?: string): CanvasRenderingMock => {
+        return mockCanvasRendering(getSignal(), dataUrl);
       },
       imageBitmap: (width: number, height: number) => {
         const descriptor = defineWindowProperty(
@@ -1795,7 +1795,10 @@ function mockBrowserWebSocket(
   };
 }
 
-function mockCanvasRendering(signal: AbortSignal): CanvasRenderingMock {
+function mockCanvasRendering(
+  signal: AbortSignal,
+  dataUrl?: string,
+): CanvasRenderingMock {
   const clipCircles: CanvasClipCircle[] = [];
   const imageDraws: CanvasImageDraw[] = [];
   const renders: CanvasRender[] = [];
@@ -1860,9 +1863,12 @@ function mockCanvasRendering(signal: AbortSignal): CanvasRenderingMock {
         height: this.height,
         width: this.width,
       });
-      return renders.length === 1
-        ? "data:image/png;base64,AAAA"
-        : "data:image/png;base64,AAAB";
+      return (
+        dataUrl ??
+        (renders.length === 1
+          ? "data:image/png;base64,AAAA"
+          : "data:image/png;base64,AAAB")
+      );
     });
   const toBlob = vi
     .spyOn(HTMLCanvasElement.prototype, "toBlob")

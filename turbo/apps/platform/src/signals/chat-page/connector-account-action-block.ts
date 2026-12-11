@@ -65,6 +65,7 @@ type ConnectorAccountActionConnector =
       readonly kind: "custom";
       readonly id: string;
       readonly displayName: string | null;
+      readonly iconDataUrl: string | null;
     };
 
 export type ConnectorAccountActionStatus =
@@ -185,13 +186,14 @@ function customActionConnector(
   customConnectorId: string,
 ): Computed<Promise<ConnectorAccountActionConnector>> {
   return computed(async (get): Promise<ConnectorAccountActionConnector> => {
+    const connector = (await get(customConnectors$)).find((candidate) => {
+      return candidate.id === customConnectorId;
+    });
     return {
       kind: "custom",
       id: customConnectorId,
-      displayName:
-        (await get(customConnectors$)).find((candidate) => {
-          return candidate.id === customConnectorId;
-        })?.displayName ?? null,
+      displayName: connector?.displayName ?? null,
+      iconDataUrl: connector?.iconDataUrl ?? null,
     };
   });
 }

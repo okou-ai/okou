@@ -19,6 +19,7 @@ import {
 } from "zod";
 
 import { connectorCompletedOperationResponseSchema } from "../contracts/connector-schemas";
+import { customConnectorIconDataUrlSchema } from "./custom-connector-icon";
 import { customConnectorNetworkMetadataSchema } from "./custom-connector-network";
 
 export const CUSTOM_CONNECTOR_INJECTION_TEMPLATE_MAX_CHARS = 2_048;
@@ -131,6 +132,7 @@ const customConnectorResponseBaseSchema = object({
   id: uuid(),
   slug: string(),
   displayName: string(),
+  iconDataUrl: customConnectorIconDataUrlSchema.nullable().optional(),
   fields: array(customConnectorFieldSchema),
   headerInjections: array(customConnectorHeaderInjectionSchema),
   queryInjections: array(customConnectorQueryInjectionSchema),

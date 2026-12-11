@@ -1,8 +1,9 @@
 import { readManagementInput } from "../../../lib/management-input";
+import { readCustomConnectorIcon } from "../../../lib/custom-connector-icon";
 import { customConnectorMetadata } from "../management";
 
 import chalk from "chalk";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 
 import { updateCustomConnector } from "../../../lib/api/domains/connectors";
 import { decodeSandboxTokenPayload } from "../../../lib/api/sandbox-token";
@@ -12,6 +13,8 @@ import { updateCustomConnectorDefinitionFileSchema } from "./definition";
 
 interface UpdateOptions {
   readonly file: string;
+  readonly icon?: string;
+  readonly removeIcon?: boolean;
   readonly json?: boolean;
 }
 
@@ -33,6 +36,15 @@ export const updateCustomConnectorCommand = new Command()
     "-f, --file <path|->",
     "JSON connector definition file, or '-' for stdin",
   )
+  .addOption(
+    new Option(
+      "--icon <path>",
+      "Upload a PNG, JPG or WebP connector icon",
+    ).conflicts("removeIcon"),
+  )
+  .addOption(
+    new Option("--remove-icon", "Remove the connector icon").conflicts("icon"),
+  )
   .option("--json", "Print the updated connector as JSON")
   .addHelpText(
     "after",
@@ -49,9 +61,16 @@ when the feature is disabled. Supply networkBinding: null to remove it explicitl
 To change it, use {"type":"cloudflare_access","configId":"<configuration-uuid>"}.
 See create --help for HTTPS, organization scope and reserved-header requirements.
 
+--icon reads and normalizes a local image using the same limits as create.
+--remove-icon removes the saved icon. These options are mutually exclusive
+and override iconDataUrl in the definition JSON. Omit both options and
+iconDataUrl to preserve the saved icon, or use iconDataUrl: null to remove it.
+
 Examples:
   okou connector custom update _acme-mcp --file ./connector.json
   okou connector custom update <connector-id> --file ./connector.json
+  okou connector custom update <connector-id> --file ./connector.json --icon ./logo.png
+  okou connector custom update <connector-id> --file ./connector.json --remove-icon
   okou connector custom update <connector-id> --file ./connector.json --json`,
   )
   .action(
@@ -61,8 +80,16 @@ Examples:
         options.file,
         updateCustomConnectorDefinitionFileSchema,
       );
+      const iconDataUrl = options.removeIcon
+        ? null
+        : options.icon !== undefined
+          ? await readCustomConnectorIcon(options.icon)
+          : definition.iconDataUrl;
       const connectorId = await resolveCustomConnectorId(selector);
-      const connector = await updateCustomConnector(connectorId, definition);
+      const connector = await updateCustomConnector(connectorId, {
+        ...definition,
+        iconDataUrl,
+      });
       if (options.json) {
         console.log(
           JSON.stringify(customConnectorMetadata(connector), null, 2),

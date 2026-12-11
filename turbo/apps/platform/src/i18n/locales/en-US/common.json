@@ -3522,6 +3522,16 @@
         "title": "Edit custom connector"
       },
       "emptyMember": "Your org hasn't registered any custom connectors yet.",
+      "icon": {
+        "errors": {
+          "dimensions": "Choose an image between 32 and 4096 px on each side.",
+          "size": "Choose a smaller image (up to 2 MB; saved PNG up to 128 KB).",
+          "type": "Choose a PNG, JPG or WebP image.",
+          "unreadable": "This image could not be read. Choose another file."
+        },
+        "remove": "Remove",
+        "upload": "Upload icon"
+      },
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "More options",
