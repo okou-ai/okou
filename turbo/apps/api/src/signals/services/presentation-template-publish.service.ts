@@ -11,7 +11,7 @@ import {
   REQUIRED_PRESENTATION_TEMPLATE_PACKAGE_FILES,
   type PublishPresentationTemplateBody,
 } from "@okouai/api-contracts/contracts/presentation-templates";
-import { presentationTemplates } from "@okouai/db/schema/presentation-template";
+import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 
 import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
