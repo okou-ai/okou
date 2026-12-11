@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.24.0](https://github.com/okou-ai/okou/compare/api-v3.23.2...api-v3.24.0) (2026-12-11)
+
+
+### Features
+
+* **core:** roll out strict model provider firewall to all users ([#55708](https://github.com/okou-ai/okou/issues/55708)) ([dd68393](https://github.com/okou-ai/okou/commit/dd6839376bf2e87981de9cf92cb122c9d8e0db7f))
+
+
+### Bug Fixes
+
+* **api:** simplify mail admission and resolve forward sources from agent_runs ([#55699](https://github.com/okou-ai/okou/issues/55699)) ([39bda32](https://github.com/okou-ai/okou/commit/39bda3244d9e45729498daf4e2ebc4fdc96e8fb4))
+
+
+### Refactoring
+
+* **api:** stop using retired desktop command tables (remote shell release 3a) ([#55698](https://github.com/okou-ai/okou/issues/55698)) ([f444ea4](https://github.com/okou-ai/okou/commit/f444ea40d1ad0d535ce3a74c58fa016e02d143b8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.3
+    * @okouai/core bumped to 8.944.0
+    * @okouai/db bumped to 3.10.6
+    * @okouai/pi-agent-runtime bumped to 1.54.31
+
 ## [3.23.2](https://github.com/okou-ai/okou/compare/api-v3.23.1...api-v3.23.2) (2026-12-11)
 
 

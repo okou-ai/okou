@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1264.0](https://github.com/okou-ai/okou/compare/app-v0.1263.0...app-v0.1264.0) (2026-12-11)
+
+
+### Features
+
+* track interest in presentation actions ([#55709](https://github.com/okou-ai/okou/issues/55709)) ([997a9bc](https://github.com/okou-ai/okou/commit/997a9bc5d0d54fd778a2531dc3e91e506fc58330))
+
+
+### Bug Fixes
+
+* **app:** lock html preview root height instead of rejecting percentages ([#55701](https://github.com/okou-ai/okou/issues/55701)) ([8c25364](https://github.com/okou-ai/okou/commit/8c253649d646e22c16dd076e604c884fb8478ebe))
+* **app:** render markdown footnotes behind a staff rollout ([#55700](https://github.com/okou-ai/okou/issues/55700)) ([aaa14c5](https://github.com/okou-ai/okou/commit/aaa14c5f70b887f0d0d3714bb44b008f1326bbfa))
+
+
+### Refactoring
+
+* **app:** remove image model descriptions and feature switch ([#55702](https://github.com/okou-ai/okou/issues/55702)) ([224363c](https://github.com/okou-ai/okou/commit/224363c9b0a795715d5c822e300566522807941c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.3
+    * @okouai/core bumped to 8.944.0
+    * @okouai/ui bumped to 1.28.17
+
 ## [0.1263.0](https://github.com/okou-ai/okou/compare/app-v0.1262.0...app-v0.1263.0) (2026-12-11)
 
 
