@@ -150,6 +150,7 @@ internal fun SettingsSheet(
     fullScreenInShortWindow: Boolean = true,
     keyboardReadingBody: Boolean = false,
     compactActionHeight: ((width: Dp) -> Dp)? = null,
+    actionStatusHeight: Dp = 0.dp,
     showBack: Boolean = false,
     onBack: (() -> Unit)? = null,
     backFocus: FocusRequester? = null,
@@ -318,7 +319,7 @@ internal fun SettingsSheet(
                 val scrollActions =
                     actions != null &&
                         scroll != SettingsSheetScroll.None &&
-                        maxHeight < minimumControlsHeight
+                        maxHeight < minimumControlsHeight + actionStatusHeight
                 val gapBudget =
                     if (compactPinnedHeight != null && !scrollActions) {
                         (maxHeight - compactPinnedHeight).coerceIn(0.dp, preferredGaps)

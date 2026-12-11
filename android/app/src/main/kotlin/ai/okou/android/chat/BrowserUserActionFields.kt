@@ -1,14 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.R
-import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVariant7Operation as FileOperation
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
-import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceToolListItemShapes
+import ai.okou.android.okouFormInputStyle
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,18 +30,14 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -59,12 +54,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -81,14 +76,28 @@ internal fun BrowserInputField(
     change: (BrowserFieldEdit) -> Unit,
     pickFiles: (List<Uri>) -> Unit,
     pickerUnavailable: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val label =
         if (field.isRequired) stringResource(R.string.browser_input_required_label, field.label)
         else field.label
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val issue = if (invalid) stringResource(R.string.browser_input_field_invalid) else null
+    val dropdown = field.fieldKind == FieldKind.SELECT && field.control.multiple != true
+    val inlineIssue = issue.takeIf { text == null && !dropdown }
+    Column(
+        modifier.semantics { inlineIssue?.let { error(it) } },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         when (field.fieldKind) {
             FieldKind.SELECT ->
-                BrowserSelect(field, label, edit as? BrowserFieldEdit.Select, enabled, change)
+                BrowserSelect(
+                    field,
+                    label,
+                    edit as? BrowserFieldEdit.Select,
+                    enabled,
+                    issue,
+                    change,
+                )
             FieldKind.CHECKBOX ->
                 ConversationFieldCheckbox(
                     label,
@@ -112,15 +121,7 @@ internal fun BrowserInputField(
             else ->
                 if (text != null) {
                     val typedValue = text.text.toString()
-                    val observedValue =
-                        field.control.rangeValue ?: field.control.colorValue.orEmpty()
-                    BrowserTextField(
-                        field,
-                        label,
-                        text,
-                        enabled,
-                        invalid = invalid && (edit != null || typedValue != observedValue),
-                    )
+                    BrowserTextField(field, label, text, enabled, issue)
                     when (field.fieldKind) {
                         FieldKind.DATE_TIME ->
                             BrowserDateTimeActions(field, text, enabled, secure) {
@@ -150,6 +151,9 @@ internal fun BrowserInputField(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        if (inlineIssue != null) {
+            OkouFormFieldSupport(inlineIssue, MaterialTheme.colorScheme.error)
+        }
     }
 }
 
@@ -160,7 +164,7 @@ private fun BrowserTextField(
     label: String,
     state: TextFieldState,
     enabled: Boolean,
-    invalid: Boolean,
+    issue: String?,
 ) {
     val length =
         when (field.fieldKind) {
@@ -168,18 +172,19 @@ private fun BrowserTextField(
             FieldKind.COLOR -> 7
             else -> BrowserInputLengthLimit
         }
-    val supporting: (@Composable () -> Unit)? =
-        if (invalid) {
-            { Text(stringResource(R.string.browser_input_field_invalid)) }
-        } else null
+    val supporting: @Composable () -> Unit = {
+        OkouFormFieldSupport(issue, MaterialTheme.colorScheme.error)
+    }
+    val modifier = Modifier.fillMaxWidth().semantics { issue?.let { error(it) } }
     if (field.fieldKind == FieldKind.PASSWORD) {
         var reveal by remember { mutableStateOf(false) }
         LaunchedEffect(enabled) { if (!enabled) reveal = false }
         val shown = enabled && reveal
         OutlinedSecureTextField(
             state = state,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier,
             enabled = enabled,
+            textStyle = okouFormInputStyle(),
             labelPosition = TextFieldLabelPosition.Above(),
             label = { Text(label) },
             inputTransformation = InputTransformation.maxLengthReject(length),
@@ -187,7 +192,7 @@ private fun BrowserTextField(
                 if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             keyboardOptions =
                 KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-            isError = invalid,
+            isError = issue != null,
             supportingText = supporting,
             trailingIcon = {
                 IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
@@ -230,12 +235,12 @@ private fun BrowserTextField(
         OutlinedTextField(
             state = state,
             modifier =
-                Modifier.fillMaxWidth()
-                    .then(
-                        if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode }
-                        else Modifier,
-                    ),
+                modifier.then(
+                    if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode }
+                    else Modifier,
+                ),
             enabled = enabled,
+            textStyle = okouFormInputStyle(),
             labelPosition = TextFieldLabelPosition.Above(),
             label = { Text(label) },
             inputTransformation = InputTransformation.maxLengthReject(length),
@@ -249,8 +254,9 @@ private fun BrowserTextField(
                         field.fieldKind == FieldKind.TEXT &&
                             (input == InputType.TEXT || input == InputType.TEXTAREA),
                 ),
-            isError = invalid,
-            supportingText = supporting ?: format?.let { { Text(it) } },
+            placeholder = format?.let { { Text(it) } },
+            isError = issue != null,
+            supportingText = supporting,
         )
     }
 }
@@ -261,12 +267,13 @@ private fun BrowserSelect(
     label: String,
     edit: BrowserFieldEdit.Select?,
     enabled: Boolean,
+    issue: String?,
     change: (BrowserFieldEdit) -> Unit,
 ) {
     val options = field.control.options.orEmpty()
     val selected = edit?.indexes ?: options.filter { it.selected }.mapTo(linkedSetOf()) { it.index }
-    Text(label, style = MaterialTheme.typography.titleSmall)
     if (field.control.multiple == true) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
         val enabledIndexes = options.filterNot { it.disabled }.mapTo(hashSetOf()) { it.index }
         for (option in options) {
             val checked = option.index in selected
@@ -285,35 +292,29 @@ private fun BrowserSelect(
             }
         }
     } else {
-        var expanded by remember { mutableStateOf(false) }
-        LaunchedEffect(enabled) { if (!enabled) expanded = false }
         val visible = options.firstOrNull {
             it.index in selected && (!it.empty || !field.isRequired)
         }
         val hasSelectableOption = options.any { !it.disabled && (!field.isRequired || !it.empty) }
-        Box {
-            OutlinedButton({ expanded = true }, enabled = enabled && hasSelectableOption) {
-                Text(
-                    visible?.let { browserOptionLabel(it.label) }
-                        ?: stringResource(R.string.browser_input_choose_option),
-                )
+        ConversationFormSelect(
+            label = label,
+            value =
+                visible?.let { browserOptionLabel(it.label) }
+                    ?: stringResource(R.string.browser_input_choose_option),
+            enabled = enabled && hasSelectableOption,
+            issue = issue,
+        ) { close ->
+            options.map { option ->
+                WorkspaceMenuItem(
+                    label = browserOptionLabel(option.label),
+                    selected = option.index in selected,
+                    enabled = !option.disabled && (!field.isRequired || !option.empty),
+                    key = option.index,
+                ) {
+                    close()
+                    change(BrowserFieldEdit.Select(setOf(option.index)))
+                }
             }
-            if (enabled && expanded)
-                WorkspaceMenu(
-                    items =
-                        options.map { option ->
-                            WorkspaceMenuItem(
-                                label = browserOptionLabel(option.label),
-                                selected = option.index in selected,
-                                enabled = !option.disabled && (!field.isRequired || !option.empty),
-                                key = option.index,
-                            ) {
-                                expanded = false
-                                change(BrowserFieldEdit.Select(setOf(option.index)))
-                            }
-                        },
-                    close = { expanded = false },
-                )
         }
         if (!field.isRequired && selected.isNotEmpty()) {
             BrowserClearButton(enabled) { change(BrowserFieldEdit.Select(emptySet())) }
@@ -325,42 +326,6 @@ private fun BrowserSelect(
 @Composable
 private fun browserOptionLabel(label: String): String = label.ifBlank {
     stringResource(R.string.browser_input_no_selection)
-}
-
-@Composable
-private fun conversationSelectionRowColors() =
-    ListItemDefaults.colors(
-        containerColor = Color.Transparent,
-        disabledContainerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-        selectedContentColor = MaterialTheme.colorScheme.onSurface,
-        selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
-@Composable
-internal fun ConversationFieldCheckbox(
-    label: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    val rowShapes = workspaceToolListItemShapes()
-    val focusColor = MaterialTheme.colorScheme.onSurface
-    ListItem(
-        checked = checked,
-        onCheckedChange = onChange,
-        modifier =
-            Modifier.fillMaxWidth()
-                .semantics { role = Role.Checkbox }
-                .updateFocusOutline(rowShapes.focusedShape, focusColor, keyboardOnly = true),
-        enabled = enabled,
-        shapes = rowShapes,
-        colors = conversationSelectionRowColors(),
-        leadingContent = { Checkbox(checked, onCheckedChange = null, enabled = enabled) },
-    ) {
-        Text(label)
-    }
 }
 
 @Composable
@@ -388,34 +353,6 @@ private fun BrowserRadio(
     if (options.isEmpty()) Text(stringResource(R.string.browser_input_no_options))
     if (!field.isRequired && current != -1L && options.none { it.selected && it.disabled }) {
         BrowserClearButton(enabled) { change(BrowserFieldEdit.Radio(-1)) }
-    }
-}
-
-@Composable
-internal fun ConversationFieldRadio(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    select: () -> Unit,
-) {
-    val rowShapes = workspaceToolListItemShapes()
-    ListItem(
-        selected = selected,
-        onClick = select,
-        modifier =
-            Modifier.fillMaxWidth()
-                .semantics { role = Role.RadioButton }
-                .updateFocusOutline(
-                    rowShapes.focusedShape,
-                    MaterialTheme.colorScheme.onSurface,
-                    keyboardOnly = true,
-                ),
-        enabled = enabled,
-        shapes = rowShapes,
-        colors = conversationSelectionRowColors(),
-        leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
-    ) {
-        Text(label)
     }
 }
 
@@ -460,7 +397,10 @@ private fun BrowserColorControls(
 ) {
     val current = field.control.colorValue ?: return
     val value = state.text.toString().lowercase(Locale.ROOT)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         for (swatch in browserSwatches) {
             val description = stringResource(R.string.browser_input_color_choice, swatch)
             IconToggleButton(
@@ -472,7 +412,7 @@ private fun BrowserColorControls(
                 enabled = enabled,
                 modifier = Modifier.semantics { contentDescription = description },
             ) {
-                BrowserSwatch(swatch)
+                BrowserSwatch(swatch, selected = value == swatch)
             }
         }
     }
@@ -490,13 +430,25 @@ private fun BrowserColorControls(
 }
 
 @Composable
-private fun BrowserSwatch(hex: String) {
+private fun BrowserSwatch(hex: String, selected: Boolean = false) {
+    val fill = Color(0xff000000 or hex.drop(1).toLong(16))
     Box(
         Modifier.size(24.dp)
             .background(MaterialTheme.colorScheme.outline, CircleShape)
             .padding(1.dp)
-            .background(Color(0xff000000 or hex.drop(1).toLong(16)), CircleShape),
-    )
+            .background(fill, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            val luminance = fill.luminance() + 0.05f
+            Icon(
+                painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = if (luminance / 0.05f >= 1.05f / luminance) Color.Black else Color.White,
+            )
+        }
+    }
 }
 
 @Composable

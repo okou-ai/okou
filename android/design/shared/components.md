@@ -136,6 +136,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | Confirm delete or disconnect                                                                                  | Enabled destructive `TextButton` uses `Error`. Disabled uses `TextButton` defaults.                                                                                                                                                                               |
 | [Queue count](../features/composer.md#send-and-queue) and [For You count](../features/for-you.md#inbox-entry) | `Primary` container and `OnPrimary` number                                                                                                                                                                                                                        |
 | [For You feedback reasons](../features/for-you.md#feedback)                                                   | Single-line `ListItem` has a transparent normal and disabled container to show the shared panel surface. Text, icons, shape, and state layers follow `ListItem` defaults.                                                                                         |
+| [Inline choices in mixed forms](#mixed-form-sheets)                                                           | Use transparent resting, selected, and disabled `ListItem` containers on the shared panel surface. The leading native selection mark identifies the state.                                                                                                        |
 | [Composer](../features/composer.md#input-layout)                                                              | `SurfaceContainerLow` with `Outline` for a recognizable input boundary                                                                                                                                                                                            |
 | [Draft image remove](../features/composer.md#attachments)                                                     | Circular `SurfaceContainerLow` backing with `OutlineVariant` edge and `OnSurface` glyph over the thumbnail. Clip default state layers to the circle.                                                                                                              |
 | [Return to latest](../features/conversation.md#reading-and-live-history)                                      | `SurfaceContainerLow` with `Outline` to distinguish the floating control from content                                                                                                                                                                             |
@@ -506,6 +507,40 @@ constrained, use the maximum wrapped height at that width. Use the same slot
 for Save, pending and verification labels. Recalculate when the locale,
 font, scale or available width changes. See [editing and form
 feedback](state-and-feedback.md#editing-and-saving).
+
+### Mixed form sheets
+
+Use the [adaptive `SettingsSheet`](#menus-panels-and-confirmation-dialogs) for
+a form that combines choices, text and other input controls. Keep context
+and fields in the scroll body with 16dp between field groups.
+
+Use native one- or two-line `ListItem` rows for inline checkboxes and radio
+options. Use 12dp corners in every interaction state and keep the row
+container transparent so related fields share the sheet surface. Put the
+24dp checkbox or radio in the leading slot and use native checked, selected
+and disabled marks. The whole row is one touch and accessibility target.
+Use a selectable group for mutually exclusive options. Keep the separate
+trailing-mark treatment for dedicated single-choice panels.
+
+Use the shared outlined selection field for dropdowns, with a visible label
+above the frame and a trailing `expand_more` icon. Reveal the current option
+on open and restore focus to the field on keyboard dismissal. Preserve
+unavailable choices with disabled semantics. Use the outlined text field
+rules above for input typography, placeholder format hints and a reserved
+supporting line, including secure entry.
+
+Validate when the user submits, or on blur after an actual edit. Leave the
+submit action available for an editable draft and show failures beside the
+affected fields with accessible error semantics. Keep entered values so the
+user can correct them.
+
+Place the polite 14/20sp form status region 8dp above the form actions. For a
+pinned footer, measure the localized status copy at the current width and
+font scale, reserve up to two lines, and let longer messages scroll. Keep
+reserved content invisible and out of accessibility. Show progress in the
+action's original label when the action has a progress label. If the available
+height cannot fit the footer and leave room for the form, scroll the full
+status and actions together with the fields.
 
 ## Motion
 

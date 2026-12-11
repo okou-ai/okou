@@ -88,30 +88,35 @@ internal fun ElicitationActionSheet(
         contentKey = request.resourceKey,
         dismissible = !locked,
         pinActions = true,
+        actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
-            OkouFormActions(
-                cancelLabel = stringResource(R.string.settings_cancel),
-                confirmLabel =
-                    when {
-                        unconfirmed -> check
-                        locked -> submitting
-                        else -> submit
+            ConversationFormFooter(
+                statusLabels = elicitationFormStatusLabels,
+                status = { if (!locked || unconfirmed) ElicitationStatus(entry) },
+            ) {
+                OkouFormActions(
+                    cancelLabel = stringResource(R.string.settings_cancel),
+                    confirmLabel =
+                        when {
+                            unconfirmed -> check
+                            locked -> submitting
+                            else -> submit
+                        },
+                    confirm = {
+                        if (unconfirmed) model.check(request)
+                        else model.submit(request, source, currentText())
                     },
-                confirm = {
-                    if (unconfirmed) model.check(request)
-                    else model.submit(request, source, currentText())
-                },
-                cancel = dismiss,
-                confirmEnabled = entry.canRespond || unconfirmed && entry.operation == null,
-                cancelEnabled = !locked,
-                confirmLayoutLabels = listOf(submit, submitting, check),
-                keepConfirmFocusWhilePending = entry.operation != null,
-            )
+                    cancel = dismiss,
+                    confirmEnabled = entry.canRespond || unconfirmed && entry.operation == null,
+                    cancelEnabled = !locked,
+                    confirmLayoutLabels = listOf(submit, submitting, check),
+                    keepConfirmFocusWhilePending = entry.operation != null,
+                )
+            }
         },
     ) {
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
-        ElicitationStatus(entry)
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((name, field) in schema.fields) key(name) {
                 ElicitationActionField(
@@ -131,3 +136,11 @@ internal fun ElicitationActionSheet(
         }
     }
 }
+
+private val elicitationFormStatusLabels =
+    listOf(
+        R.string.elicitation_submitted,
+        R.string.elicitation_unconfirmed,
+        R.string.chat_remote_check_failed,
+        R.string.elicitation_write_failed,
+    )

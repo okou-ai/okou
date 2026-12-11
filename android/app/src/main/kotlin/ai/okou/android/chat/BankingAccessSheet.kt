@@ -7,13 +7,8 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
-import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceToolListItemShapes
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,11 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun BankingAccessSheet(
@@ -76,66 +67,61 @@ internal fun BankingAccessSheet(
         dismissible = !state.busy,
         pinActions = true,
         fullScreenInShortWindow = true,
+        actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
-            OkouFormActions(
-                cancelLabel = stringResource(R.string.settings_cancel),
-                confirmLabel =
-                    when {
-                        continuation == BankingContinuation.Sending ->
-                            stringResource(R.string.composer_sending)
-                        state.busy -> stringResource(R.string.settings_saving)
-                        needsCheck -> stringResource(R.string.banking_check)
-                        showEditor -> stringResource(R.string.banking_allow)
-                        continuation == BankingContinuation.Sent -> null
-                        else -> stringResource(R.string.banking_continue)
+            ConversationFormFooter(
+                statusLabels = bankingFormStatusLabels,
+                status = { BankingStatusNote(state, key, includeGrantSummary = false) },
+            ) {
+                OkouFormActions(
+                    cancelLabel = stringResource(R.string.settings_cancel),
+                    confirmLabel =
+                        when {
+                            continuation == BankingContinuation.Sending ->
+                                stringResource(R.string.composer_sending)
+                            state.busy -> stringResource(R.string.settings_saving)
+                            needsCheck -> stringResource(R.string.banking_check)
+                            showEditor -> stringResource(R.string.banking_allow)
+                            continuation == BankingContinuation.Sent -> null
+                            else -> stringResource(R.string.banking_continue)
+                        },
+                    cancel = dismiss,
+                    confirm = {
+                        when {
+                            needsCheck -> model.refresh()
+                            showEditor -> model.saveGrant(key, request, ids, duration)
+                            else -> model.continueRequest(key, request)
+                        }
                     },
-                cancel = dismiss,
-                confirm = {
-                    when {
-                        needsCheck -> model.refresh()
-                        showEditor -> model.saveGrant(key, request, ids, duration)
-                        else -> model.continueRequest(key, request)
-                    }
-                },
-                confirmEnabled =
-                    !state.busy &&
-                        !state.disabled &&
-                        (if (needsCheck) !state.reading
-                        else if (showEditor) ids.isNotEmpty()
-                        else state.matches(request) && continuation != BankingContinuation.Sent),
-                cancelEnabled = !state.busy,
-                confirmLayoutLabels =
-                    listOf(
-                        stringResource(R.string.banking_allow),
-                        stringResource(R.string.settings_saving),
-                        stringResource(R.string.composer_sending),
-                        stringResource(R.string.banking_check),
-                        stringResource(R.string.banking_continue),
-                    ),
-                keepConfirmFocusWhilePending = state.busy,
-            )
+                    confirmEnabled =
+                        !state.busy &&
+                            !state.disabled &&
+                            (if (needsCheck) !state.reading
+                            else if (showEditor) ids.isNotEmpty()
+                            else
+                                state.matches(request) && continuation != BankingContinuation.Sent),
+                    cancelEnabled = !state.busy,
+                    confirmLayoutLabels =
+                        listOf(
+                            stringResource(R.string.banking_allow),
+                            stringResource(R.string.settings_saving),
+                            stringResource(R.string.composer_sending),
+                            stringResource(R.string.banking_check),
+                            stringResource(R.string.banking_continue),
+                        ),
+                    keepConfirmFocusWhilePending = state.busy,
+                )
+            }
         },
     ) {
-        val rowColors =
-            ListItemDefaults.colors(
-                containerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                selectedContainerColor = Color.Transparent,
-                selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        val rowShapes = workspaceToolListItemShapes()
-        val focusColor = MaterialTheme.colorScheme.onSurface
         ConversationActionText(request.reason)
         ConversationActionText(stringResource(R.string.banking_scope))
-        BankingStatusNote(state, key)
+        BankingGrantSummary(state)
         for (institution in state.status?.connection?.repairInstitutions.orEmpty()) key(
             institution.institutionLoginId,
         ) {
             ListItem(
                 modifier = Modifier.fillMaxWidth(),
-                colors = rowColors,
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
                     TextButton(
@@ -175,32 +161,16 @@ internal fun BankingAccessSheet(
                                 },
                         )
                         .joinToString(" · ")
-                ListItem(
-                    checked = checked,
-                    onCheckedChange = { next ->
-                        selected = if (next) ids + account.id else ids - account.id
-                    },
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .semantics { role = Role.Checkbox }
-                            .updateFocusOutline(
-                                rowShapes.focusedShape,
-                                focusColor,
-                                keyboardOnly = true,
-                            ),
-                    enabled = enabled,
-                    shapes = rowShapes,
-                    colors = rowColors,
-                    supportingContent = details.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
-                    trailingContent = {
-                        Checkbox(checked, onCheckedChange = null, enabled = enabled)
-                    },
-                ) {
-                    Text(
+                ConversationFieldCheckbox(
+                    label =
                         account.name?.takeIf { it.isNotBlank() }
                             ?: account.institutionName?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.settings_account),
-                    )
+                    checked = checked,
+                    enabled = enabled,
+                    supportingText = details.takeIf { it.isNotEmpty() },
+                ) { next ->
+                    selected = if (next) ids + account.id else ids - account.id
                 }
             }
             ConnectorPolicyMenuRow(
@@ -259,6 +229,19 @@ internal fun BankingAccessSheet(
             Text(stringResource(R.string.banking_revoke_body))
         }
 }
+
+private val bankingFormStatusLabels =
+    listOf(
+        R.string.banking_unconfirmed,
+        R.string.banking_followup_unconfirmed,
+        R.string.banking_write_failed,
+        R.string.banking_read_failed,
+        R.string.chat_remote_followup_sent,
+        R.string.banking_pending,
+        R.string.banking_connect_failed,
+        R.string.connector_access_expired,
+        R.string.banking_repair_needed,
+    )
 
 private val SaveBankingGrantRequestDuration.label
     get() =

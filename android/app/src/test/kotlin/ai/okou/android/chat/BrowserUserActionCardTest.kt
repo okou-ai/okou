@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlColorMode
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlOptionsItem
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
@@ -17,9 +18,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -31,8 +40,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelStore
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
@@ -94,9 +106,152 @@ class BrowserUserActionCardTest {
             compose.waitUntilAtLeastOneExists(hasText("Site password (required)"), 5_000)
             compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
             val apply = compose.onNodeWithText("Apply input")
-            apply.assertIsDisplayed()
-            apply.assertIsNotEnabled()
+            apply.assertIsDisplayed().assertIsEnabled().performClick()
+            compose
+                .onNodeWithText("Enter a value that matches the website requirements.")
+                .assertIsDisplayed()
             assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+        }
+    }
+
+    @Test
+    fun applyRevealsInvalidFieldsAndSubmitsOnlyAfterCorrection() {
+        BrowserUserActionFixture().use { api ->
+            api.response =
+                browserInputResponse(
+                    fields =
+                        listOf(
+                            browserInputField("name", label = "Display name") {
+                                it.copy(minLength = 3)
+                            },
+                        ) +
+                            List(7) {
+                                browserInputField(
+                                    "extra$it",
+                                    required = false,
+                                    label = "Optional note $it",
+                                )
+                            } +
+                            browserInputField(
+                                "agreement",
+                                FieldKind.CHECKBOX,
+                                InputType.CHECKBOX,
+                                label = "I agree",
+                            ) {
+                                it.copy(checked = false)
+                            },
+                )
+            render(api) { BrowserUserActionCard(browserInputRequest, "card") }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Display name (required)"), 5_000)
+            val name = compose.onAllNodes(hasSetTextAction())[0]
+            val agreement = compose.onNodeWithText("I agree (required)")
+            val message = "Enter a value that matches the website requirements."
+            val fieldError = SemanticsMatcher.expectValue(SemanticsProperties.Error, message)
+            name.performTextInput("A")
+            compose.onNodeWithText(message).assertDoesNotExist()
+            agreement.performScrollTo().assertIsOff()
+
+            compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
+            compose.onNode(hasSetTextAction() and fieldError).assertIsDisplayed()
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+
+            name.performTextInput("da")
+            compose.onNode(hasSetTextAction() and fieldError).assertDoesNotExist()
+            agreement.performScrollTo()
+            compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+            agreement.performClick().assertIsOn()
+            compose.onNodeWithText("Apply input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+            val applied =
+                api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
+            assertTrue(applied.contains(""""value":"Ada""""))
+            assertTrue(applied.contains(""""checked":true"""))
+        }
+    }
+
+    @Test
+    fun outlinedSelectionReturnsKeyboardFocusAndSwatchesExposeTheCurrentColor() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            BrowserUserActionFixture().use { api ->
+                api.response =
+                    browserInputResponse(
+                        fields =
+                            listOf(
+                                browserInputField(
+                                    "plan",
+                                    FieldKind.SELECT,
+                                    InputType.SELECT_ONE,
+                                    label = "Plan",
+                                ) {
+                                    it.copy(
+                                        optionSetFingerprint = "a".repeat(64),
+                                        options =
+                                            listOf(
+                                                BrowserUserActionResponseFieldsItemControlOptionsItem(
+                                                    0,
+                                                    "Current plan",
+                                                    false,
+                                                    true,
+                                                    false,
+                                                ),
+                                                BrowserUserActionResponseFieldsItemControlOptionsItem(
+                                                    1,
+                                                    "Unavailable plan",
+                                                    true,
+                                                    false,
+                                                    false,
+                                                ),
+                                                BrowserUserActionResponseFieldsItemControlOptionsItem(
+                                                    2,
+                                                    "New plan",
+                                                    false,
+                                                    false,
+                                                    false,
+                                                ),
+                                            ),
+                                    )
+                                },
+                                browserInputField(
+                                    "color",
+                                    FieldKind.COLOR,
+                                    InputType.COLOR,
+                                    label = "Accent",
+                                ) {
+                                    it.copy(
+                                        colorValue = "#000000",
+                                        colorMode =
+                                            BrowserUserActionResponseFieldsItemControlColorMode
+                                                .OPAQUE_SRGB,
+                                    )
+                                },
+                            ),
+                    )
+                render(api) { BrowserUserActionCard(browserInputRequest, "card") }
+                compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+                compose.onNodeWithText("Enter input").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Current plan"), 5_000)
+                val trigger = compose.onNodeWithContentDescription("Plan (required)")
+                trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                trigger.performClick()
+                val inMenu = hasAnyAncestor(hasTestTag("workspace_popup"))
+                compose.onNode(hasText("Current plan") and inMenu).assertIsSelected()
+                compose.onNode(hasText("Unavailable plan") and inMenu).assertIsNotEnabled()
+                compose.onNode(hasText("New plan") and inMenu).performClick()
+                trigger.assertIsFocused().assert(hasText("New plan"))
+
+                val black = compose.onNodeWithContentDescription("Set color to #000000")
+                val white = compose.onNodeWithContentDescription("Set color to #ffffff")
+                black.assertIsOn()
+                white.performClick().assertIsOn()
+                black.assertIsOff()
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 
