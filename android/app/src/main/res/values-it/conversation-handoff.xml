@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Aggiorna il piano dell’area di lavoro</string>
     <string name="handoff_plan_compare">Confronta i piani</string>
+    <string name="handoff_plan_check_failed">Impossibile verificare il piano dell’area di lavoro.</string>
     <string name="handoff_plan_current">Piano attuale: %1$s</string>
     <string name="handoff_wallet_callback">Il wallet Link è stato autorizzato. Continua l’attività precedente.</string>
     <string name="handoff_wallet_connect_title">Autorizza il wallet Link</string>

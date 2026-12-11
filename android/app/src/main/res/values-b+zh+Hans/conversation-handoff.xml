@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">升级工作区套餐</string>
     <string name="handoff_plan_compare">比较套餐</string>
+    <string name="handoff_plan_check_failed">无法查看工作区套餐。</string>
     <string name="handoff_plan_current">当前套餐：%1$s</string>
     <string name="handoff_wallet_callback">Link 钱包授权已完成，请继续之前的任务。</string>
     <string name="handoff_wallet_connect_title">授权 Link 钱包</string>

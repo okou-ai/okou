@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Tingkatkan paket ruang kerja</string>
     <string name="handoff_plan_compare">Bandingkan paket</string>
+    <string name="handoff_plan_check_failed">Tidak dapat memeriksa paket ruang kerja.</string>
     <string name="handoff_plan_current">Paket saat ini: %1$s</string>
     <string name="handoff_wallet_callback">Otorisasi dompet Link selesai. Lanjutkan tugas sebelumnya.</string>
     <string name="handoff_wallet_connect_title">Izinkan dompet Link</string>

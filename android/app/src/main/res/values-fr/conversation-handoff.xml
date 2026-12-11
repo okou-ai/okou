@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Mettre à niveau le forfait de l’espace de travail</string>
     <string name="handoff_plan_compare">Comparer les forfaits</string>
+    <string name="handoff_plan_check_failed">Impossible de vérifier le forfait de l’espace de travail.</string>
     <string name="handoff_plan_current">Forfait actuel : %1$s</string>
     <string name="handoff_wallet_callback">Le portefeuille Link a été autorisé. Poursuivez la tâche précédente.</string>
     <string name="handoff_wallet_connect_title">Autoriser le portefeuille Link</string>

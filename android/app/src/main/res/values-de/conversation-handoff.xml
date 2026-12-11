@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Arbeitsbereichstarif upgraden</string>
     <string name="handoff_plan_compare">Tarife vergleichen</string>
+    <string name="handoff_plan_check_failed">Der Arbeitsbereichstarif konnte nicht geprüft werden.</string>
     <string name="handoff_plan_current">Aktueller Tarif: %1$s</string>
     <string name="handoff_wallet_callback">Die Link-Wallet wurde autorisiert. Setze die vorherige Aufgabe fort.</string>
     <string name="handoff_wallet_connect_title">Link-Wallet autorisieren</string>
