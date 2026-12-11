@@ -337,10 +337,10 @@ test(
     const expired = await settleUnpricedTurn("Unpriced usage past the window");
     clearMockNow();
     const recent = await settleUnpricedTurn("Unpriced usage inside the window");
-    expect(await readTurnUsage(expired)).toStrictEqual(
+    await expect(readTurnUsage(expired)).resolves.toStrictEqual(
       unpricedUsage(expired.runId),
     );
-    expect(await readTurnUsage(recent)).toStrictEqual(
+    await expect(readTurnUsage(recent)).resolves.toStrictEqual(
       unpricedUsage(recent.runId),
     );
 
@@ -356,8 +356,8 @@ test(
       billingErrorRowsDeleted: 1,
     });
 
-    expect(await readTurnUsage(expired)).toStrictEqual([]);
-    expect(await readTurnUsage(recent)).toStrictEqual(
+    await expect(readTurnUsage(expired)).resolves.toStrictEqual([]);
+    await expect(readTurnUsage(recent)).resolves.toStrictEqual(
       unpricedUsage(recent.runId),
     );
   },
