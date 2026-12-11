@@ -104,8 +104,12 @@ async function launchPicker() {
   return await findGooglePicker();
 }
 
-test("the default-off Add menu keeps local Attach without a Drive entry", async () => {
-  await setupPage({ context, path: "/" });
+test("the Add menu keeps local Attach without a Drive entry when Picker is off", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.GoogleDrivePicker]: false },
+  });
   const menu = await openAddMenu();
   await expect(
     findFastControl("menuitem", "Attach", menu),
