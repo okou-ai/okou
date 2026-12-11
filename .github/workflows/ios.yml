@@ -78,7 +78,11 @@ jobs:
       scripts-needed: ${{ steps.changes.outputs.scripts-needed }}
       release: ${{ steps.changes.outputs.release }}
       release-only: ${{ steps.release-only.outputs.release_only }}
-      parallel-tests: ${{ github.event_name == 'pull_request' || steps.release-only.outputs.release_only == 'false' }}
+      # Temporarily off while GitHub rolls out xcode-27-arm64 20261207.0423: test-packages and
+      # build-test can land on different macOS builds, and build-test then rejects the transferred
+      # products. build-test compiles its own until every runner has the new image (#55148).
+      # Revert this change to restore the transfer once the rollout finishes.
+      parallel-tests: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
