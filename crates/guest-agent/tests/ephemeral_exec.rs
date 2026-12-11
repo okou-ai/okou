@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, chown, symlink};
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -15,6 +16,8 @@ use guest_contracts::ephemeral_exec::{
 use uuid::Uuid;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+const UNPRIVILEGED_ID: u32 = 65_534;
 
 fn request() -> EphemeralExecRequest {
     EphemeralExecRequest {
@@ -33,7 +36,11 @@ fn task_directory(request: &EphemeralExecRequest) -> PathBuf {
 
 fn exec(request: &EphemeralExecRequest) -> TestResult<Output> {
     let input = serde_json::to_vec(request)?;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_guest-agent"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    if rustix::process::geteuid().is_root() {
+        command.uid(UNPRIVILEGED_ID).gid(UNPRIVILEGED_ID);
+    }
+    let mut child = command
         .arg(EPHEMERAL_EXEC_COMMAND)
         .env("SSL_CERT_FILE", "/fixture/proxy-ca.pem")
         .env_remove("NODE_EXTRA_CA_CERTS")
@@ -68,6 +75,19 @@ fn successful_response(output: Output) -> TestResult<EphemeralExecResponse> {
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn assert_captured_cleanup_fixture(output: Output) -> TestResult {
+    let response = successful_response(output)?;
+    assert_eq!(response.exit_code, Some(0));
+    assert_eq!(response.stdout, "stdout");
+    assert_eq!(response.stderr, "stderr");
+    let [file] = response.files.as_slice() else {
+        return Err("expected one capture entry".into());
+    };
+    assert_eq!(file.path, "result");
+    assert_eq!(file.content_base64.as_deref(), Some("cmVzdWx0"));
+    Ok(())
 }
 
 #[test]
@@ -200,6 +220,72 @@ fn rejects_path_and_environment_overrides_before_execution() -> TestResult {
 }
 
 #[test]
+fn removes_restricted_task_directories_without_following_links() -> TestResult {
+    let outside = tempfile::tempdir()?;
+    let marker = outside.path().join("marker");
+    fs::write(&marker, "keep")?;
+    if rustix::process::geteuid().is_root() {
+        chown(outside.path(), Some(UNPRIVILEGED_ID), Some(UNPRIVILEGED_ID))?;
+    }
+    fs::set_permissions(outside.path(), fs::Permissions::from_mode(0o500))?;
+
+    let mut request = request();
+    script(
+        &mut request,
+        r#"#!/bin/sh
+set -eu
+[ "$(id -u)" -ne 0 ]
+mkdir -p "$HOME/cache/locked" "$TMPDIR/read-only"
+printf data > "$HOME/cache/entry"
+printf data > "$HOME/cache/locked/entry"
+printf data > "$TMPDIR/read-only/entry"
+ln -s "$1" "$HOME/cache/link"
+printf result > result
+chmod 000 "$HOME/cache/locked"
+chmod 0500 "$HOME/cache"
+chmod 0555 "$TMPDIR/read-only"
+chmod 0500 "$HOME"
+printf stdout
+printf stderr >&2
+"#,
+    );
+    request.argv.push(outside.path().display().to_string());
+    request.capture.files = vec!["result".into()];
+
+    let output = exec(&request)?;
+    let outside_contents = fs::read_to_string(&marker);
+    let outside_mode = fs::metadata(outside.path())?.permissions().mode();
+    fs::set_permissions(outside.path(), fs::Permissions::from_mode(0o700))?;
+    assert_captured_cleanup_fixture(output)?;
+    assert!(!task_directory(&request).exists());
+    assert_eq!(outside_contents?, "keep");
+    assert_eq!(outside_mode & 0o777, 0o500);
+    Ok(())
+}
+
+#[test]
+fn preserves_captured_result_when_cleanup_cannot_unlink_task_root() -> TestResult {
+    let mut request = request();
+    script(
+        &mut request,
+        r#"#!/bin/sh
+set -eu
+printf stdout
+printf stderr >&2
+printf result > result
+mv "$HOME" "$HOME.moved"
+"#,
+    );
+    request.capture.files = vec!["result".into()];
+
+    let output = exec(&request)?;
+    // The pinned directory was emptied, but its original name disappeared.
+    fs::remove_dir(task_directory(&request).with_extension("moved"))?;
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("ephemeral exec cleanup failed"));
+    assert_captured_cleanup_fixture(output)
+}
+
+#[test]
 fn refuses_preexisting_directory_links_and_cleans_up_capture_errors() -> TestResult {
     let mut request = request();
     let unrelated = tempfile::tempdir().unwrap();
@@ -210,7 +296,16 @@ fn refuses_preexisting_directory_links_and_cleans_up_capture_errors() -> TestRes
     assert_eq!(unrelated.path().read_dir().unwrap().count(), 0);
     fs::remove_file(&path).unwrap();
 
-    script(&mut request, "#!/bin/sh\nln -s run output\n");
+    script(
+        &mut request,
+        r#"#!/bin/sh
+set -eu
+mkdir locked
+printf data > locked/entry
+chmod 000 locked
+ln -s run output
+"#,
+    );
     request.capture.files = vec!["output".into()];
     let output = exec(&request)?;
     assert_eq!(output.status.code(), Some(1));
