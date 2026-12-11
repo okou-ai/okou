@@ -463,21 +463,6 @@
       "emptyDescription": "成果生成後會顯示在這裡。",
       "emptyTitle": "沒有找到成果",
       "error": "無法載入成果。",
-      "filters": {
-        "avatar": "虛擬形象",
-        "avatarAria": "顯示虛擬形象成果",
-        "file": "檔案",
-        "fileAria": "顯示檔案成果",
-        "image": "圖片",
-        "imageAria": "顯示圖片成果",
-        "label": "成果型別篩選",
-        "presentation": "簡報",
-        "presentationAria": "顯示簡報成果",
-        "sharedConversation": "分享的對話",
-        "sharedConversationAria": "顯示分享的對話成果",
-        "website": "網站",
-        "websiteAria": "顯示網站成果"
-      },
       "kindIcon": "{{kind}}成果",
       "loading": "正在載入成果"
     },

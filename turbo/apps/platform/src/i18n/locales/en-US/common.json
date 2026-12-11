@@ -464,21 +464,6 @@
       "emptyDescription": "Artifacts will appear here when they are available.",
       "emptyTitle": "No artifacts found",
       "error": "Couldn't load artifacts.",
-      "filters": {
-        "avatar": "Avatars",
-        "avatarAria": "Show avatar artifacts",
-        "file": "Files",
-        "fileAria": "Show file artifacts",
-        "image": "Images",
-        "imageAria": "Show image artifacts",
-        "label": "Artifact kind filters",
-        "presentation": "Presentations",
-        "presentationAria": "Show presentation artifacts",
-        "sharedConversation": "Shared chats",
-        "sharedConversationAria": "Show shared chat artifacts",
-        "website": "Websites",
-        "websiteAria": "Show website artifacts"
-      },
       "kindIcon": "{{kind}} artifact",
       "loading": "Loading artifacts"
     },

@@ -463,21 +463,6 @@
       "emptyDescription": "Artefak akan muncul di sini saat tersedia.",
       "emptyTitle": "Tidak ada artefak ditemukan",
       "error": "Tidak dapat memuat artefak.",
-      "filters": {
-        "avatar": "Avatar",
-        "avatarAria": "Tampilkan artefak avatar",
-        "file": "File",
-        "fileAria": "Tampilkan artefak file",
-        "image": "Gambar",
-        "imageAria": "Tampilkan artefak gambar",
-        "label": "Filter jenis artefak",
-        "presentation": "Presentasi",
-        "presentationAria": "Tampilkan artefak presentasi",
-        "sharedConversation": "Percakapan yang dibagikan",
-        "sharedConversationAria": "Tampilkan artefak percakapan yang dibagikan",
-        "website": "Situs web",
-        "websiteAria": "Tampilkan artefak situs web"
-      },
       "kindIcon": "Artefak {{kind}}",
       "loading": "Memuat artefak"
     },
