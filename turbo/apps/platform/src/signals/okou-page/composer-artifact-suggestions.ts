@@ -1,11 +1,9 @@
 import { command, computed, state, type Computed, type State } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
 } from "../chat-page/chat-thread-event-sourcing.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
   retainProjectArtifactCandidates$,
@@ -52,15 +50,9 @@ function createArtifactQueryChange(
       range: ChatThreadSuggestionRange | null,
       signal: AbortSignal,
     ): Promise<void> => {
-      const querySignal = set(resetQuery$, signal);
-      if (!range) {
-        set(selection$, null);
-        return;
-      }
-      const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      querySignal.throwIfAborted();
-      if (!features[FeatureSwitchKey.ProjectArtifactMentions]) {
+      if (!range) {
+        set(resetQuery$);
         set(selection$, null);
         return;
       }
@@ -71,6 +63,7 @@ function createArtifactQueryChange(
           return thread.projectId === projectId;
         })?.id;
       if (!projectId || !anchor) {
+        set(resetQuery$);
         set(selection$, null);
         return;
       }
@@ -87,7 +80,12 @@ function createArtifactQueryChange(
         current?.entry === entry &&
         current.keyword === keyword &&
         current.account === account;
-      const selection = sameQuery ? current : { entry, keyword, account };
+      // Duplicate editor notifications must not cancel the active query's retry.
+      if (sameQuery) {
+        return;
+      }
+      const querySignal = set(resetQuery$, signal);
+      const selection = { entry, keyword, account };
       set(selection$, selection);
       const [outcome] = await Promise.allSettled([
         get(entry.candidates$),
@@ -102,7 +100,7 @@ function createArtifactQueryChange(
         result = outcome.value;
       } else {
         // A new user attempt can retry a rejected directory without reloading successful ones.
-        if (!retained.reused || sameQuery) {
+        if (!retained.reused) {
           throw outcome.reason;
         }
         set(entry.invalidate$);
@@ -150,12 +148,10 @@ function createArtifactSuggestionRows(
 ) {
   return computed(async (get): Promise<ArtifactSuggestionRows> => {
     const selection = get(selection$);
-    const features = await get(featureSwitches$);
     if (
       !selection ||
       selection.entry.projectId !== get(scopeProjectId$) ||
-      selection.account !== get(authenticatedSessionKey$) ||
-      !features[FeatureSwitchKey.ProjectArtifactMentions]
+      selection.account !== get(authenticatedSessionKey$)
     ) {
       return noArtifactRows(false);
     }

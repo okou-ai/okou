@@ -40,7 +40,6 @@ export enum FeatureSwitchKey {
   ArtifactLibrary = "artifactLibrary",
   ArtifactLinkHoverCard = "artifactLinkHoverCard",
   ChatDirectDownloadUnsupportedFiles = "chatDirectDownloadUnsupportedFiles",
-  ProjectArtifactMentions = "projectArtifactMentions",
   LarkOfficialBot = "larkOfficialBot",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",

@@ -7,7 +7,6 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -37,7 +36,6 @@ import {
   executionEnvironment,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
@@ -109,7 +107,6 @@ function candidates(
 }
 
 async function createSourceRuns() {
-  // The pilot member can use mentions in both workspaces without a staff org.
   const actor = bdd.user({ userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" });
   const owner = await publicChatActor(context, {
     actor,
@@ -170,7 +167,7 @@ describe("Project artifact mention candidates", () => {
     mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
   });
 
-  it("defaults on for staff and verifies the Chat owner and workspace", async () => {
+  it("verifies the Chat owner and workspace", async () => {
     const orgId = createUniqueStaffOrgIdFixture();
     const actor = bdd.user({ orgId });
     const anchor = await chat.createThread(actor, { model: null });
@@ -190,12 +187,6 @@ describe("Project artifact mention candidates", () => {
       userId: actor.userId,
     });
     await accept(candidates(otherWorkspace, anchor.id), [404]);
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId },
-      { [FeatureSwitchKey.ProjectArtifactMentions]: false },
-    );
-    await accept(candidates(actor, anchor.id), [403]);
   });
 
   it("pages the current Project, binds cursor scope, and follows source moves and deletion", async () => {
