@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflows";
@@ -18,6 +19,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { workflowsRoutes } from "../workflows";
+import { getStartedRoutes } from "../get-started";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -41,7 +43,11 @@ const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
 
 const appFor = setupApp({
   context,
-  routes: [...workflowsRoutes, ...meModelProvidersUpsertRoutes],
+  routes: [
+    ...workflowsRoutes,
+    ...meModelProvidersUpsertRoutes,
+    ...getStartedRoutes,
+  ],
 });
 const workflowDetailApi = appFor(workflowsDetailContract);
 const personalProvidersApi = appFor(personalModelProvidersMainContract);
@@ -231,6 +237,67 @@ describe("workflow execution public run", () => {
       expect(execution.cliAgentType).toBe("codex");
       expect(execution.environment?.OPENAI_MODEL).toBe("gpt-6-astra");
       expect(execution.environment?.ANTHROPIC_MODEL).toBeUndefined();
+
+      const getStartedApi = appFor(getStartedContract);
+      const before = await accept(
+        getStartedApi.status({ headers: asUser(admin) }),
+        [200],
+      );
+      expect(before.body.quests).toContainEqual(
+        expect.objectContaining({
+          key: "workflow",
+          completedCount: 0,
+          pendingCount: 2,
+          claimedCount: 0,
+        }),
+      );
+      const sandboxHeaders = {
+        authorization: `Bearer ${execution.sandboxToken}`,
+      };
+      await webhooksApi.requestAgentEvents(
+        {
+          runId: firstRunId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 0,
+              message: {
+                content: [{ type: "text", text: "Workflow finished" }],
+              },
+            },
+          ],
+        },
+        sandboxHeaders,
+        [200],
+      );
+      await webhooksApi.requestAgentComplete(
+        {
+          runId: firstRunId,
+          exitCode: 0,
+          lastEventSequence: 0,
+          completion: {
+            cliAgentType: "codex",
+            cliAgentSessionId: `wf-task-${firstRunId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        sandboxHeaders,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      const after = await accept(
+        getStartedApi.status({ headers: asUser(admin) }),
+        [200],
+      );
+      expect(after.body.quests).toContainEqual(
+        expect.objectContaining({
+          key: "workflow",
+          completedCount: 1,
+          pendingCount: 1,
+          claimedCount: 0,
+          earnedCredits: 0,
+        }),
+      );
     },
   );
 

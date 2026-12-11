@@ -9,7 +9,6 @@ import type {
 
 export const MARKETING_REWARD_EVENT_JOB_KIND = "marketing-reward-source-event";
 export const MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION = 4;
-export const MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION = 5;
 
 function sourceEventInsert(
   event: Pick<MarketingRewardSourceEvent, "id" | "orgId" | "userId">,

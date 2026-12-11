@@ -70,7 +70,7 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
   const db = set(writeDb$);
   const at = nowDate();
   const sourceKey = getStartedUtcDay(at);
-  const { request, source } = await set(
+  const { requestId, source } = await set(
     recordDailyCheckin$,
     {
       orgId: auth.orgId,
@@ -109,7 +109,7 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 202 as const,
     body: {
       status: "pending" as const,
-      requestId: request.id,
+      requestId,
       ...(receipt ? { checkin: receipt } : {}),
     },
   };

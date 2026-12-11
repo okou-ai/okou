@@ -78,6 +78,13 @@ case "${1:-}" in
     ;;
   merge-base)
     case "${3:-}" in
+      "facefeedfacefeedfacefeedfacefeedfacefeed")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
       "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}")
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
         ;;
@@ -758,6 +765,9 @@ case "${1:-}" in
       *packages/core/src/official-workflow-artifact.ts*)
         printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
         ;;
+      *rollback-floors/workflow-task-fact-reader-api*)
+        printf '%s\n' "${MOCK_WORKFLOW_TASK_FACT_READER_COMMIT-facefeedfacefeedfacefeedfacefeedfacefeed}"
+        ;;
       *rollback-floors/content-bundle-archive-reader*)
         printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
         ;;
@@ -1379,6 +1389,15 @@ queue_rejection "Rollback target cannot preserve sole Marketing reward ownership
 # Current Apps refresh chat indicators only from chatIndicatorsChanged.
 queue_rejection "Rollback target predates chat indicator change signals" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID=0
+
+# Job-only API readers must be rejected before contacting providers or hosts.
+for workflow_task_reader_case in \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=invalid|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN=0|Workflow task-fact reader rollback floor is not on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID=0|Rollback target predates the Workflow task-fact reader"; do
+  queue_rejection "${workflow_task_reader_case#*|}" '^(curl|ssh) ' '' '' "${workflow_task_reader_case%%|*}"
+done
 
 # Representative git-show API floor loader error matrix (missing/malformed/off-main/old-target).
 # The template reader case below also covers an empty floor file.

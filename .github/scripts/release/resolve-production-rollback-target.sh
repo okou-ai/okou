@@ -222,6 +222,7 @@ readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrati
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
+readonly WORKFLOW_TASK_FACT_READER_PATH=.github/rollback-floors/workflow-task-fact-reader-api
 
 fail() {
   echo "::error::$*" >&2
@@ -1431,6 +1432,20 @@ if ! git merge-base --is-ancestor "$template_guidance_bundle_writer_commit" orig
 fi
 if ! git merge-base --is-ancestor "$template_guidance_bundle_writer_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates anchor-free template diagnostics readers: ${template_guidance_bundle_writer_commit}."
+fi
+
+# Native Workflow writers no longer leave background-job anchors for old APIs.
+# Resolve the preparation on main, independently of the artifact being restored.
+workflow_task_fact_reader_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$WORKFLOW_TASK_FACT_READER_PATH" | sed -n '1p')
+if [[ ! "$workflow_task_fact_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Workflow task-fact reader on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" origin/main; then
+  fail "Workflow task-fact reader rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Workflow task-fact reader: ${workflow_task_fact_reader_commit}."
 fi
 
 # Reference-only claims require the corrected archive reader. Keep the API

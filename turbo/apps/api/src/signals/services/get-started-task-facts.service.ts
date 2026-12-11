@@ -15,6 +15,7 @@ import { MARKETING_REWARD_EVENT_JOB_KIND } from "./marketing-reward-event-public
 
 /** The page limit applies to the original primary-key scan, including unrelated jobs.
  * Previously acknowledged events are for display only and never enter the financial feed.
+ * Finish the retained cursor once, then stop. New product transitions write facts directly.
  */
 const backfillTaskHistory$ = command(async ({ set }, signal: AbortSignal) => {
   const db = set(writeDb$);
@@ -37,7 +38,7 @@ const backfillTaskHistory$ = command(async ({ set }, signal: AbortSignal) => {
       ON CONFLICT (id) DO NOTHING
   ), tail AS (SELECT (SELECT id FROM page ORDER BY id DESC LIMIT 1) AS last_id, (SELECT count(*) FROM page)<500 AS done)
   UPDATE ${getStartedTaskArchive} SET after_id=CASE WHEN done THEN NULL ELSE last_id END,
-    available_at=CASE WHEN done THEN now()+interval '1 day' ELSE now() END
+    available_at=CASE WHEN done THEN 'infinity'::timestamp ELSE now() END
     FROM cursor,tail WHERE singleton`);
   signal.throwIfAborted();
 });
