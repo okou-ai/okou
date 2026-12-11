@@ -2989,6 +2989,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         compose.onNode(hasText("Connected only") and hasAnyAncestor(isPopup())).performClick()
         compose.onNodeWithTag("connector_filter").performClick()
         compose.onNode(hasText("Email") and hasAnyAncestor(isPopup())).performClick()
+        waitFor("No matching connectors")
         compose.onNodeWithText("Clear search").performClick()
         waitFor("No connectors in this category")
         val clearedConnectors =
