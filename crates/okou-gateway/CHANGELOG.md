@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.3.0...okou-gateway-v1.4.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** add ephemeral sandbox execution primitives ([#55544](https://github.com/okou-ai/okou/issues/55544)) ([6250b92](https://github.com/okou-ai/okou/commit/6250b92b6edb9de5eabd3e68e62210c9ba2352fe))
+
 ## [1.3.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.2.0...okou-gateway-v1.3.0) (2026-12-10)
 
 

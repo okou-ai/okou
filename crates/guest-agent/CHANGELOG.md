@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.120.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.15...guest-agent-v0.120.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** add ephemeral sandbox execution primitives ([#55544](https://github.com/okou-ai/okou/issues/55544)) ([6250b92](https://github.com/okou-ai/okou/commit/6250b92b6edb9de5eabd3e68e62210c9ba2352fe))
+
 ## [0.119.15](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.14...guest-agent-v0.119.15) (2026-12-10)
 
 ## [0.119.14](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.13...guest-agent-v0.119.14) (2026-12-10)

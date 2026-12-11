@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.125.0](https://github.com/okou-ai/okou/compare/android-v0.124.0...android-v0.125.0) (2026-12-10)
+
+
+### Features
+
+* **android:** edit connector firewall permissions (closes [#55459](https://github.com/okou-ai/okou/issues/55459)) ([#55467](https://github.com/okou-ai/okou/issues/55467)) ([88adbee](https://github.com/okou-ai/okou/commit/88adbeed5c6a1dec310658a7c2a4bfc8d90ab22c))
+* **android:** extend predictive back to secondary pages and tools (closes [#55449](https://github.com/okou-ai/okou/issues/55449)) ([#55541](https://github.com/okou-ai/okou/issues/55541)) ([457fc88](https://github.com/okou-ai/okou/commit/457fc88fc2f80445baa3d058dee0e168daf953b5))
+* **android:** group find and artifacts by local calendar day ([#55535](https://github.com/okou-ai/okou/issues/55535)) ([c25d824](https://github.com/okou-ai/okou/commit/c25d82400e96e322d914c144e8355b516df2cbea))
+
+
+### Bug Fixes
+
+* **android:** handle conversation card startup and recovery ([#55539](https://github.com/okou-ai/okou/issues/55539)) ([4cd7d45](https://github.com/okou-ai/okou/commit/4cd7d456e2422c37ef1ffe85a98cd4bb3725e30b)) [#55528](https://github.com/okou-ai/okou/issues/55528)
+* **android:** reconcile conversation action card state ([#55536](https://github.com/okou-ai/okou/issues/55536)) ([9e92cd0](https://github.com/okou-ai/okou/commit/9e92cd044e299ae4744fad66692b1eb8c7a0174a))
+* **android:** stabilize native mail review and batch links ([#55537](https://github.com/okou-ai/okou/issues/55537)) ([e224e41](https://github.com/okou-ai/okou/commit/e224e4158c1596b827a03e7ce046b62e6679d4e1))
+
+
+### Refactoring
+
+* **api:** decouple billing ledger from agent_runs ([#55487](https://github.com/okou-ai/okou/issues/55487)) ([8d559c7](https://github.com/okou-ai/okou/commit/8d559c769943306c4fd46ce61b5ee11f3e097e90))
+
 ## [0.124.0](https://github.com/okou-ai/okou/compare/android-v0.123.0...android-v0.124.0) (2026-12-10)
 
 
