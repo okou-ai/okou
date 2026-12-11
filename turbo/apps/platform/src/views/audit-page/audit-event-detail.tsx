@@ -1,13 +1,7 @@
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
-import {
-  CopyButton,
-  IconButton,
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@okouai/ui";
+import { CopyButton, DialogBody, IconButton } from "@okouai/ui";
+import { useSet } from "ccstate-react";
+import { auditEventDetailRef$ } from "../../signals/audit-page/audit-page-signals.ts";
 import { ArrowUpRight, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,10 +10,7 @@ import { formatShortId } from "../../signals/audit-page/audit-page-model.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
 import { useAuditEventPresentation } from "./audit-event-row.tsx";
-import {
-  auditEventHeading,
-  auditPermissionActionText,
-} from "./audit-labels.ts";
+import { auditPermissionActionText } from "./audit-labels.ts";
 import {
   AuditActor,
   AuditOutcome,
@@ -344,75 +335,32 @@ function AuditEventTraceRows({
   );
 }
 
-function DetailCloseButton({
-  inSheet,
-  onClose,
-}: {
-  readonly inSheet: boolean;
-  readonly onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const label = t(($) => {
-    return $.auditHistory.detail.close;
-  });
-  if (inSheet) {
-    return (
-      <SheetClose
-        render={
-          <IconButton
-            type="button"
-            aria-label={label}
-            className="size-7 shrink-0 text-muted-foreground"
-          />
-        }
-      >
-        <X className="size-4" aria-hidden="true" />
-      </SheetClose>
-    );
-  }
-  return (
-    <IconButton
-      type="button"
-      onClick={onClose}
-      aria-label={label}
-      className="size-7 shrink-0 text-muted-foreground"
-    >
-      <X className="size-4" aria-hidden="true" />
-    </IconButton>
-  );
-}
-
 export function AuditEventDetailPanel({
   event,
   formatters,
   onClose,
   onFilterByRun,
-  bordered = true,
-  inSheet = false,
 }: {
   readonly event: AuditEvent;
   readonly formatters: AuditFormatters;
   readonly onClose: () => void;
   readonly onFilterByRun: (runId: string) => void;
-  readonly bordered?: boolean;
-  readonly inSheet?: boolean;
 }) {
   const { t } = useTranslation();
+  const detailRef = useSet(auditEventDetailRef$);
   const presentation = useAuditEventPresentation(event, formatters);
   const heading = presentation.title;
   const resource = useAuditResourceLine(event);
   const operationText = event.details.operation ?? event.action;
 
   return (
-    <section
+    <aside
+      ref={detailRef}
+      tabIndex={-1}
       aria-label={t(($) => {
         return $.auditHistory.detail.ariaLabel;
       })}
-      className={
-        bordered
-          ? "flex h-full min-h-0 flex-col border-l border-divider/50 bg-card p-5"
-          : "flex h-full min-h-0 flex-col bg-card p-5"
-      }
+      className="flex h-full min-h-0 w-full flex-col bg-card p-5 outline-none"
     >
       <div className="mb-4 flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -421,12 +369,21 @@ export function AuditEventDetailPanel({
             {presentation.heading} · {resource.line}
           </p>
         </div>
-        <DetailCloseButton inSheet={inSheet} onClose={onClose} />
+        <IconButton
+          type="button"
+          onClick={onClose}
+          aria-label={t(($) => {
+            return $.auditHistory.detail.close;
+          })}
+          className="shrink-0 text-muted-foreground"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </IconButton>
       </div>
 
       <AuditOutcome outcome={event.outcome} />
 
-      <div className="mt-5 min-h-0 flex-1 overflow-y-auto">
+      <DialogBody className="mt-5 min-h-0 flex-1">
         <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-3.5 text-xs">
           <DetailRow
             label={t(($) => {
@@ -486,66 +443,13 @@ export function AuditEventDetailPanel({
           <AuditEventDetailExtras event={event} formatters={formatters} />
           <AuditEventTraceRows event={event} onFilterByRun={onFilterByRun} />
         </dl>
-      </div>
+      </DialogBody>
 
       <p className="mt-5 shrink-0 border-t border-divider/50 pt-4 text-xs text-muted-foreground">
         {t(($) => {
           return $.auditHistory.detail.scopeNotice;
         })}
       </p>
-    </section>
-  );
-}
-
-export function AuditDetailSheet({
-  event,
-  formatters,
-  onClose,
-  onFilterByRun,
-}: {
-  readonly event: AuditEvent | null;
-  readonly formatters: AuditFormatters;
-  readonly onClose: () => void;
-  readonly onFilterByRun: (runId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Sheet
-      open={event !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-    >
-      <SheetContent
-        side="right"
-        showCloseButton={false}
-        className="w-full gap-0 p-0 sm:max-w-sm"
-      >
-        <SheetTitle className="sr-only">
-          {event
-            ? auditEventHeading(event)
-            : t(($) => {
-                return $.auditHistory.detail.ariaLabel;
-              })}
-        </SheetTitle>
-        <SheetDescription className="sr-only">
-          {t(($) => {
-            return $.auditHistory.detail.scopeNotice;
-          })}
-        </SheetDescription>
-        {event && (
-          <AuditEventDetailPanel
-            event={event}
-            formatters={formatters}
-            onClose={onClose}
-            onFilterByRun={onFilterByRun}
-            bordered={false}
-            inSheet
-          />
-        )}
-      </SheetContent>
-    </Sheet>
+    </aside>
   );
 }

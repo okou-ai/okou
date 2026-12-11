@@ -38,6 +38,7 @@ export const CHAT_THREAD_SIDEBAR_DEFAULT_SHARE = 0.55;
 // gains empty space past its rows, and a mail body reads at a letter's width.
 const CHAT_THREAD_SIDEBAR_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
   artifacts: 480,
+  audit: 480,
   automations: 480,
   "email-draft": 600,
   "email-batch": 600,
