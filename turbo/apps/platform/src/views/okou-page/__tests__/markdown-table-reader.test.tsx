@@ -70,91 +70,13 @@ test("hides table reader controls when the beta feature switch is off", async ()
   expect(findButtonByLabel("Expand table")).toBeUndefined();
 });
 
-test("switches between table and bullet list in CSS without remounting table cells", async () => {
+test("keeps the inline table as a table and offers the list view only in the expanded dialog", async () => {
   await renderTableChat(WIDE_TABLE, true);
-  const table = screen.getByRole("table");
-  const firstRowPrimary = within(table).getByText("Checkout");
-  const firstRowSecondary = within(table).getByText("us-east-1");
-  expect(firstRowPrimary).not.toHaveAttribute("data-column-label");
-  expect(firstRowSecondary).toHaveAttribute("data-column-label", "Region");
-
-  const card = table.closest(".group\\/table");
-  expect(card).toBeInstanceOf(HTMLElement);
-
-  const listRadio = screen.getByRole("radio", { name: "Bullet list" });
-  const tableRadio = screen.getByRole("radio", { name: "Table" });
-  expect(tableRadio).toBeChecked();
-
-  click(listRadio);
-  expect(listRadio).toBeChecked();
-  expect(card).toHaveAttribute("data-table-view", "list");
-  // Same DOM instances remain mounted; only the card attribute flips.
-  expect(screen.getByRole("table")).toBe(table);
-  expect(within(table).getByText("Checkout")).toBe(firstRowPrimary);
-  expect(within(table).getByText("us-east-1")).toBe(firstRowSecondary);
-
-  click(tableRadio);
-  expect(tableRadio).toBeChecked();
-  expect(card).toHaveAttribute("data-table-view", "table");
-  expect(screen.getByRole("table")).toBe(table);
-});
-
-test("omits bullet-list toggle on single-column tables", async () => {
-  await renderTableChat("| Invoice |\n| --- |\n| March |", true);
-  await screen.findByText("1 row · 1 column");
+  const inlineTable = screen.getByRole("table");
   expect(
     screen.queryByRole("radiogroup", { name: "Table view" }),
   ).not.toBeInTheDocument();
-  expect(findButtonByLabel("Expand table")).toBeInTheDocument();
-});
 
-test("preserves card head offset on expand and clamps head into view when collapsing from mid-list", async () => {
-  await renderTableChat(WIDE_TABLE, true);
-  const table = screen.getByRole("table");
-  const card = table.closest(".group\\/table") as HTMLElement;
-  const scroller = document.createElement("div");
-  scroller.style.overflowY = "auto";
-  card.parentElement?.insertBefore(scroller, card);
-  scroller.appendChild(card);
-
-  let scrollTop = 200;
-  let cardDocTop = 320;
-  let cardHeight = 240;
-  Object.defineProperty(scroller, "scrollTop", {
-    configurable: true,
-    get() {
-      return scrollTop;
-    },
-    set(value: number) {
-      scrollTop = value;
-    },
-  });
-  scroller.getBoundingClientRect = () => {
-    return new DOMRect(0, 100, 720, 600);
-  };
-  card.getBoundingClientRect = () => {
-    const isList = card.dataset.tableView === "list";
-    const height = isList ? 1200 : cardHeight;
-    // Simulate a downward layout shift during expansion before restoration.
-    const drift = isList ? 40 : 0;
-    return new DOMRect(0, 100 + (cardDocTop - scrollTop) + drift, 720, height);
-  };
-
-  // Case 1: Card head is visible (prevTop = 120). Expanding downward keeps head stationary.
-  click(screen.getByRole("radio", { name: "Bullet list" }));
-  expect(scrollTop).toBe(240);
-
-  // Case 2: User scrolls deep into the tall bullet list (card head is now -700px above viewport),
-  // then collapses back to a 240px table. Head clamps to 0 (top of scroller) instead of vanishing.
-  scrollTop = 1020;
-  cardDocTop = 320;
-  cardHeight = 240;
-  click(screen.getByRole("radio", { name: "Table" }));
-  expect(scrollTop).toBe(320);
-});
-
-test("opens wide table dialog with dimensions and export, and restores focus on Escape", async () => {
-  await renderTableChat(WIDE_TABLE, true);
   const expandButton = await findFastControl("button", "Expand table");
   expandButton.focus();
   click(expandButton);
@@ -162,10 +84,28 @@ test("opens wide table dialog with dimensions and export, and restores focus on 
   const dialog = await screen.findByRole("dialog", {
     name: "2 rows · 5 columns",
   });
-  expect(within(dialog).getByText("Checkout")).toBeInTheDocument();
-  expect(within(dialog).getByText("Degraded")).toBeInTheDocument();
+  const dialogTable = within(dialog).getByRole("table");
+  expect(dialogTable).not.toBe(inlineTable);
+  const primaryCell = within(dialogTable).getByText("Checkout");
+  const secondaryCell = within(dialogTable).getByText("us-east-1");
+  expect(primaryCell).not.toHaveAttribute("data-column-label");
+  expect(secondaryCell).toHaveAttribute("data-column-label", "Region");
   expect(findButtonByLabel("Export", dialog)).toBeInTheDocument();
-  expect(findButtonByLabel("Close", dialog)).toBeInTheDocument();
+
+  const tableRadio = within(dialog).getByRole("radio", { name: "Table" });
+  const listRadio = within(dialog).getByRole("radio", { name: "Bullet list" });
+  expect(tableRadio).toBeChecked();
+
+  click(listRadio);
+  expect(listRadio).toBeChecked();
+  // The checked segment restyles the same nodes through CSS; nothing remounts.
+  expect(within(dialog).getByRole("table")).toBe(dialogTable);
+  expect(within(dialogTable).getByText("Checkout")).toBe(primaryCell);
+  expect(within(dialogTable).getByText("us-east-1")).toBe(secondaryCell);
+
+  click(tableRadio);
+  expect(tableRadio).toBeChecked();
+  expect(within(dialog).getByRole("table")).toBe(dialogTable);
 
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
@@ -174,4 +114,19 @@ test("opens wide table dialog with dimensions and export, and restores focus on 
   await waitFor(() => {
     expect(expandButton).toHaveFocus();
   });
+  expect(screen.getByRole("table")).toBe(inlineTable);
+});
+
+test("omits the list view toggle for single-column tables", async () => {
+  await renderTableChat("| Invoice |\n| --- |\n| March |", true);
+  await screen.findByText("1 row · 1 column");
+  click(await findFastControl("button", "Expand table"));
+
+  const dialog = await screen.findByRole("dialog", {
+    name: "1 row · 1 column",
+  });
+  expect(within(dialog).getByText("March")).toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole("radiogroup", { name: "Table view" }),
+  ).not.toBeInTheDocument();
 });

@@ -4581,8 +4581,8 @@
   },
   "markdown": {
     "tableExport": {
-      "columns_many": "{{formattedCount}} columnas",
       "columns_one": "{{formattedCount}} columna",
+      "columns_many": "{{formattedCount}} columnas",
       "columns_other": "{{formattedCount}} columnas",
       "drive": "Guardar en Google Drive",
       "excel": "Exportar a Excel",
@@ -4591,8 +4591,8 @@
       "filename": "Tabla",
       "googleUnavailable": "Abre esta tabla en tu chat o revisa tu conexión con Google Drive.",
       "listView": "Lista con viñetas",
-      "rows_many": "{{formattedCount}} filas",
       "rows_one": "{{formattedCount}} fila",
+      "rows_many": "{{formattedCount}} filas",
       "rows_other": "{{formattedCount}} filas",
       "savedDrive": "Guardado en Google Drive",
       "savedSheets": "Guardado en Google Sheets",

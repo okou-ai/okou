@@ -451,13 +451,13 @@ function isTableCell(node: ElementContent): node is Element {
   );
 }
 
-/**
- * Stamps each non-primary body cell with its column header label so CSS-only
- * bullet-list rendering can display `<header>: <value>` without touching React
- * children or duplicating DOM nodes.
- */
-function annotateTableColumnLabels(table: Element): void {
-  const sections: { header: boolean; rows: Element[] }[] = [];
+interface TableSection {
+  readonly header: boolean;
+  readonly rows: Element[];
+}
+
+function collectTableSections(table: Element): TableSection[] {
+  const sections: TableSection[] = [];
   let looseRows: Element[] = [];
   const flushLooseRows = () => {
     if (looseRows.length > 0) {
@@ -484,62 +484,116 @@ function annotateTableColumnLabels(table: Element): void {
     }
   }
   flushLooseRows();
+  return sections;
+}
 
+function isColumnHeaderRow(section: TableSection, cells: Element[]): boolean {
+  return (
+    section.header ||
+    (cells.length > 0 &&
+      cells.every((cell) => {
+        const scope = String(cell.properties.scope ?? "").toLowerCase();
+        return cell.tagName === "th" && scope !== "row" && scope !== "rowgroup";
+      }))
+  );
+}
+
+function cellSpans(
+  cell: Element,
+  remainingRows: number,
+): { colSpan: number; rowSpan: number } {
+  const colSpan = Math.min(
+    1000,
+    Math.max(1, Math.trunc(Number(cell.properties.colSpan)) || 1),
+  );
+  const rawRowSpan = Number(cell.properties.rowSpan ?? 1);
+  const rowSpan =
+    rawRowSpan === 0
+      ? remainingRows
+      : Math.min(65_534, Math.max(1, Math.trunc(rawRowSpan) || 1));
+  return { colSpan, rowSpan };
+}
+
+function recordHeaderLabel(
+  cell: Element,
+  column: number,
+  colSpan: number,
+  headers: string[],
+): void {
+  const label = collectText(cell).replace(/\s+/gu, " ").trim();
+  if (label === "") {
+    return;
+  }
+  for (let offset = 0; offset < colSpan; offset++) {
+    headers[column + offset] = label;
+  }
+}
+
+function stampColumnLabel(
+  cell: Element,
+  column: number,
+  headers: readonly string[],
+): void {
+  const label = column > 0 ? headers[column] : undefined;
+  if (label !== undefined && label !== "") {
+    cell.properties.dataColumnLabel = label;
+  }
+}
+
+/**
+ * Walks one row, skipping columns still covered by earlier rowspans, and
+ * returns the rowspan coverage carried into the next row.
+ */
+function annotateTableRow(
+  cells: Element[],
+  headerRow: boolean,
+  remainingRows: number,
+  rowSpans: readonly number[],
+  headers: string[],
+): number[] {
+  const nextRowSpans = [...rowSpans];
+  let column = 0;
+  for (const cell of cells) {
+    while ((nextRowSpans[column] ?? 0) > 0) {
+      column++;
+    }
+    const { colSpan, rowSpan } = cellSpans(cell, remainingRows);
+    if (headerRow) {
+      recordHeaderLabel(cell, column, colSpan, headers);
+    } else {
+      stampColumnLabel(cell, column, headers);
+    }
+    for (let offset = 0; offset < colSpan; offset++) {
+      nextRowSpans[column + offset] = Math.max(
+        nextRowSpans[column + offset] ?? 0,
+        rowSpan,
+      );
+    }
+    column += colSpan;
+  }
+  return nextRowSpans.map((remaining) => {
+    return Math.max(0, remaining - 1);
+  });
+}
+
+/**
+ * Stamps each non-primary body cell with its column header label so CSS-only
+ * bullet-list rendering can display `<header>: <value>` without touching React
+ * children or duplicating DOM nodes.
+ */
+function annotateTableColumnLabels(table: Element): void {
   const headers: string[] = [];
-  for (const section of sections) {
+  for (const section of collectTableSections(table)) {
     let rowSpans: number[] = [];
     for (const [rowIndex, row] of section.rows.entries()) {
       const cells = row.children.filter(isTableCell);
-      const isHeaderRow =
-        section.header ||
-        (cells.length > 0 &&
-          cells.every((cell) => {
-            const scope = String(cell.properties.scope ?? "").toLowerCase();
-            return (
-              cell.tagName === "th" && scope !== "row" && scope !== "rowgroup"
-            );
-          }));
-
-      let column = 0;
-      for (const cell of cells) {
-        while ((rowSpans[column] ?? 0) > 0) {
-          column++;
-        }
-        const colSpan = Math.min(
-          1000,
-          Math.max(1, Math.trunc(Number(cell.properties.colSpan)) || 1),
-        );
-        const rawRowSpan = Number(cell.properties.rowSpan ?? 1);
-        const rowSpan =
-          rawRowSpan === 0
-            ? section.rows.length - rowIndex
-            : Math.min(65_534, Math.max(1, Math.trunc(rawRowSpan) || 1));
-
-        if (isHeaderRow) {
-          const label = collectText(cell).replace(/\s+/gu, " ").trim();
-          if (label !== "") {
-            for (let offset = 0; offset < colSpan; offset++) {
-              headers[column + offset] = label;
-            }
-          }
-        } else if (column > 0) {
-          const label = headers[column];
-          if (label !== undefined && label !== "") {
-            cell.properties.dataColumnLabel = label;
-          }
-        }
-
-        for (let offset = 0; offset < colSpan; offset++) {
-          rowSpans[column + offset] = Math.max(
-            rowSpans[column + offset] ?? 0,
-            rowSpan,
-          );
-        }
-        column += colSpan;
-      }
-      rowSpans = rowSpans.map((remaining) => {
-        return Math.max(0, remaining - 1);
-      });
+      rowSpans = annotateTableRow(
+        cells,
+        isColumnHeaderRow(section, cells),
+        section.rows.length - rowIndex,
+        rowSpans,
+        headers,
+      );
     }
   }
 }

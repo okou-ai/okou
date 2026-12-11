@@ -1,6 +1,6 @@
 import type { Element } from "hast";
 import { visit } from "unist-util-visit";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parseMarkdownTree } from "../pipeline.ts";
 
 function collectBodyCells(markdown: string): Element[] {
@@ -15,7 +15,7 @@ function collectBodyCells(markdown: string): Element[] {
 }
 
 describe("table column label annotation", () => {
-  test("stamps trimmed plain-text column headers on non-primary body cells", () => {
+  it("stamps trimmed plain-text column headers on non-primary body cells", () => {
     const cells = collectBodyCells(
       "| Item | **Monthly** `Cost` | Owner |\n| --- | --- | --- |\n| API | $42 | Rivera |",
     );
@@ -25,7 +25,7 @@ describe("table column label annotation", () => {
     expect(cells[2].properties.dataColumnLabel).toBe("Owner");
   });
 
-  test("omits dataColumnLabel when a header cell is empty", () => {
+  it("omits dataColumnLabel when a header cell is empty", () => {
     const cells = collectBodyCells(
       "| Name |  | Notes |\n| --- | --- | --- |\n| Alpha | hidden | ready |",
     );
@@ -35,7 +35,7 @@ describe("table column label annotation", () => {
     expect(cells[2].properties.dataColumnLabel).toBe("Notes");
   });
 
-  test("strips authored data-column-label attributes and respects colspan headers", () => {
+  it("strips authored data-column-label attributes and respects colspan headers", () => {
     const cells = collectBodyCells(
       '<table><thead><tr><th>Name</th><th colspan="2">Metrics</th></tr></thead><tbody><tr><td data-column-label="Spoofed">Service</td><td data-column-label="Fake">99.9%</td><td>12ms</td></tr></tbody></table>',
     );

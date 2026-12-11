@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -16,6 +16,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -39,12 +40,21 @@ import {
   closeMarkdownTableConnection$,
   type TableGoogleConnection,
 } from "../../signals/markdown-table-export.ts";
+import {
+  expandedMarkdownTable$,
+  setMarkdownTableExpanded$,
+} from "../../signals/markdown-table-reader.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MarkdownHorizontalScroll } from "./markdown-horizontal-scroll.tsx";
 
 type TableProps = ComponentPropsWithoutRef<"table"> & { node?: Element };
 type TableViewMode = "table" | "list";
 type ExportMode = "excel" | "original" | "google";
+
+interface TableDimensions {
+  readonly rows: number;
+  readonly columns: number;
+}
 
 const MARKDOWN_TABLE_CLASS = cn(
   "table w-full max-w-full border-separate border-spacing-0 overflow-hidden rounded-lg",
@@ -55,98 +65,38 @@ const MARKDOWN_TABLE_CLASS = cn(
   "[&>tbody>tr:nth-child(even)]:bg-gray-100/50",
 );
 
-/**
- * Pure-CSS transformation of the existing semantic `<table>` into a two-level
- * bullet list when the surrounding card carries `data-table-view="list"`.
- * Column 1 renders as a bold level-1 bullet and subsequent columns render as
- * nested level-2 bullets prefixed with their HAST-annotated `data-column-label`.
- * Keeping the same DOM nodes avoids React remounts and preserves inline rich
- * content and streaming updates with zero render side effects.
- */
-const MARKDOWN_TABLE_LIST_VIEW_CLASS = cn(
-  "group-data-[table-view=list]/table:block group-data-[table-view=list]/table:w-full group-data-[table-view=list]/table:min-w-0 group-data-[table-view=list]/table:overflow-visible group-data-[table-view=list]/table:rounded-none",
-  "group-data-[table-view=list]/table:[&>thead]:hidden",
-  "group-data-[table-view=list]/table:[&>:is(tbody,tfoot)]:block group-data-[table-view=list]/table:[&>:is(tbody,tfoot)]:px-3 group-data-[table-view=list]/table:[&>:is(tbody,tfoot)]:py-2",
-  "group-data-[table-view=list]/table:[&>*>tr]:block group-data-[table-view=list]/table:[&>*>tr]:bg-transparent group-data-[table-view=list]/table:[&>tbody>tr:nth-child(even)]:bg-transparent group-data-[table-view=list]/table:[&>*>tr]:py-1.5",
-  "group-data-[table-view=list]/table:[&>*>tr>:is(th,td)]:bg-transparent group-data-[table-view=list]/table:[&>*>tr>:is(th,td)]:p-0 group-data-[table-view=list]/table:[&>*>tr>:is(th,td)]:leading-relaxed group-data-[table-view=list]/table:[&>*>tr>:is(th,td)]:whitespace-normal group-data-[table-view=list]/table:[&>*>tr>:is(th,td)]:break-words",
-  "group-data-[table-view=list]/table:[&>*>tr>:is(th,td):first-child]:ml-4 group-data-[table-view=list]/table:[&>*>tr>:is(th,td):first-child]:list-item group-data-[table-view=list]/table:[&>*>tr>:is(th,td):first-child]:list-disc group-data-[table-view=list]/table:[&>*>tr>:is(th,td):first-child]:font-semibold group-data-[table-view=list]/table:[&>*>tr>:is(th,td):first-child]:marker:text-muted-foreground",
-  "group-data-[table-view=list]/table:[&>*>tr>:is(th,td):not(:first-child)]:mt-0.5 group-data-[table-view=list]/table:[&>*>tr>:is(th,td):not(:first-child)]:ml-9 group-data-[table-view=list]/table:[&>*>tr>:is(th,td):not(:first-child)]:list-item group-data-[table-view=list]/table:[&>*>tr>:is(th,td):not(:first-child)]:list-[circle] group-data-[table-view=list]/table:[&>*>tr>:is(th,td):not(:first-child)]:font-normal group-data-[table-view=list]/table:[&>*>tr>:is(th,td):not(:first-child)]:marker:text-muted-foreground",
-  "group-data-[table-view=list]/table:[&>*>tr>:is(th,td)[data-column-label]]:before:font-medium group-data-[table-view=list]/table:[&>*>tr>:is(th,td)[data-column-label]]:before:text-muted-foreground group-data-[table-view=list]/table:[&>*>tr>:is(th,td)[data-column-label]]:before:[content:attr(data-column-label)_':_']",
-);
-
+// `overflow-visible` replaces the inline table's `overflow-hidden`: a clipping
+// table becomes the sticky scrollport, so the header and first column would
+// scroll away with the dialog viewport instead of staying pinned. The frozen
+// column's fill and width cap only apply in table view; in bullet-list view
+// they would outrank the list's transparent cells.
 const EXPANDED_TABLE_CLASS = cn(
   MARKDOWN_TABLE_CLASS,
-  "m-0 min-w-max border-0 rounded-none text-sm leading-relaxed",
+  "m-0 min-w-max overflow-visible border-0 rounded-none text-sm leading-relaxed",
   "[&>thead>tr>th]:sticky [&>thead>tr>th]:top-0 [&>thead>tr>th]:z-20 [&>thead>tr>th]:border-b [&>thead>tr>th]:border-border [&>thead>tr>th]:bg-gray-100",
-  "[&>*>tr>:is(th,td):first-child]:sticky [&>*>tr>:is(th,td):first-child]:left-0 [&>*>tr>:is(th,td):first-child]:max-w-64",
+  "[&>*>tr>:is(th,td):first-child]:sticky [&>*>tr>:is(th,td):first-child]:left-0 not-group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:max-w-64",
   "[&>thead>tr>th:first-child]:z-30 [&>thead>tr>th:first-child]:bg-gray-100",
-  "[&>tbody>tr>:is(th,td):first-child]:z-10 [&>tbody>tr:nth-child(odd)>:is(th,td):first-child]:bg-card [&>tbody>tr:nth-child(even)>:is(th,td):first-child]:bg-gray-50",
+  "[&>tbody>tr>:is(th,td):first-child]:z-10 not-group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>tbody>tr:nth-child(odd)>:is(th,td):first-child]:bg-card not-group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>tbody>tr:nth-child(even)>:is(th,td):first-child]:bg-gray-50",
   "group-data-[overflow-x-start]/modal-table:[&>*>tr>:is(th,td):first-child]:border-r group-data-[overflow-x-start]/modal-table:[&>*>tr>:is(th,td):first-child]:border-border",
 );
 
-const MIN_VISIBLE_AFTER_COLLAPSE_PX = 120;
-
-function findVerticalScrollParent(element: HTMLElement): HTMLElement | null {
-  let current = element.parentElement;
-  while (current) {
-    const { overflowY } = getComputedStyle(current);
-    if (
-      overflowY === "auto" ||
-      overflowY === "scroll" ||
-      overflowY === "overlay"
-    ) {
-      return current;
-    }
-    current = current.parentElement;
-  }
-  const scrollingElement = document.scrollingElement;
-  return scrollingElement instanceof HTMLElement ? scrollingElement : null;
-}
-
-function getViewportTop(viewport: HTMLElement): number {
-  return viewport === document.scrollingElement
-    ? 0
-    : viewport.getBoundingClientRect().top;
-}
-
 /**
- * Switches `data-table-view` directly on the card so the table never re-renders,
- * while keeping the card's top edge stationary in its scroll container. If the
- * user collapses a tall bullet list after scrolling past its top, clamp to the
- * top of the scroll container instead of letting the collapsed table vanish
- * above the viewport.
+ * Pure-CSS bullet-list layout for the expanded dialog's table, active while the
+ * dialog's "Bullet list" segment is checked. The same `<table>` nodes stay
+ * mounted, so switching views never re-renders the Markdown content: column 1
+ * becomes a bold level-1 bullet and every other cell a level-2 bullet prefixed
+ * with its HAST-annotated `data-column-label`.
  */
-function applyTableViewPreservingHead(
-  card: HTMLElement | null,
-  nextView: TableViewMode,
-): void {
-  if (!card) {
-    return;
-  }
-  const viewport = findVerticalScrollParent(card);
-  if (!viewport) {
-    card.dataset.tableView = nextView;
-    return;
-  }
-  const prevTop = card.getBoundingClientRect().top - getViewportTop(viewport);
-  const anchoringAlreadyDisabled = viewport.classList.contains(
-    "[overflow-anchor:none]",
-  );
-  viewport.classList.add("[overflow-anchor:none]");
-  card.dataset.tableView = nextView;
-  const nextBounds = card.getBoundingClientRect();
-  const nextTop = nextBounds.top - getViewportTop(viewport);
-  const minVisible = Math.min(nextBounds.height, MIN_VISIBLE_AFTER_COLLAPSE_PX);
-  const targetTop =
-    prevTop >= 0 || nextBounds.height + prevTop >= minVisible ? prevTop : 0;
-  const delta = nextTop - targetTop;
-  if (delta !== 0) {
-    viewport.scrollTop += delta;
-  }
-  if (!anchoringAlreadyDisabled) {
-    viewport.classList.remove("[overflow-anchor:none]");
-  }
-}
+const DIALOG_LIST_VIEW_CLASS = cn(
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:block group-has-[[data-table-view-option=list][data-checked]]/table-dialog:w-full group-has-[[data-table-view-option=list][data-checked]]/table-dialog:min-w-0",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>thead]:hidden",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>:is(tbody,tfoot)]:block group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>:is(tbody,tfoot)]:px-5 group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>:is(tbody,tfoot)]:py-3",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr]:block group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>tbody>tr:nth-child(even)]:bg-transparent group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr]:py-1.5",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)]:static group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)]:bg-transparent group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)]:p-0 group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)]:whitespace-normal group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)]:break-words",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:ml-4 group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:list-item group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:list-disc group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:font-semibold group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):first-child]:marker:text-muted-foreground",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):not(:first-child)]:mt-0.5 group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):not(:first-child)]:ml-9 group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):not(:first-child)]:list-item group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):not(:first-child)]:list-[circle] group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):not(:first-child)]:font-normal group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td):not(:first-child)]:marker:text-muted-foreground",
+  "group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)[data-column-label]]:before:font-medium group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)[data-column-label]]:before:text-muted-foreground group-has-[[data-table-view-option=list][data-checked]]/table-dialog:[&>*>tr>:is(th,td)[data-column-label]]:before:[content:attr(data-column-label)_':_']",
+);
 
 export function MarkdownTable({
   node,
@@ -256,15 +206,29 @@ function TableExportMenu({
   );
 }
 
+function TableDimensionsLabel({ rows, columns }: TableDimensions) {
+  const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  return `${t(
+    ($) => {
+      return $.markdown.tableExport.rows;
+    },
+    { count: rows, formattedCount: numberFormat.format(rows) },
+  )} · ${t(
+    ($) => {
+      return $.markdown.tableExport.columns;
+    },
+    { count: columns, formattedCount: numberFormat.format(columns) },
+  )}`;
+}
+
 function ExportableTable({
   node,
   children,
   className,
   ...props
 }: ComponentPropsWithoutRef<"table"> & { node: Element }) {
-  const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const numberFormat = useGet(numberFormat$);
   const tableReaderEnabled =
     useLastResolved(featureSwitches$)?.[
       FeatureSwitchKey.MarkdownTableReader
@@ -272,29 +236,9 @@ function ExportableTable({
   const threadId = node.data?.tableExportThreadId;
   const connection = useGet(markdownTableConnection$);
   const [operation, exportTable] = useLoadableSet(exportMarkdownTable$);
-  const [expanded, setExpanded] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const expandButtonRef = useRef<HTMLButtonElement>(null);
   const pending = operation.state === "loading";
-  const exportDisabled = pending || connection?.params.table === node;
-  const { rows: rowCount, columns: columnCount } =
-    getMarkdownTableDimensions(node);
-  const canListView = columnCount > 1 && rowCount > 0;
-  const dimensionsLabel = `${t(
-    ($) => {
-      return $.markdown.tableExport.rows;
-    },
-    { count: rowCount, formattedCount: numberFormat.format(rowCount) },
-  )} · ${t(
-    ($) => {
-      return $.markdown.tableExport.columns;
-    },
-    {
-      count: columnCount,
-      formattedCount: numberFormat.format(columnCount),
-    },
-  )}`;
-
+  const connecting = connection?.params.table === node;
+  const dimensions = getMarkdownTableDimensions(node);
   const run = (mode: ExportMode) => {
     const surface = "inline_table";
     captureArtifactAction(
@@ -312,166 +256,208 @@ function ExportableTable({
       "export markdown table",
     );
   };
-
-  return (
-    <>
-      <Card
-        ref={cardRef}
-        className={cn(
-          "my-3 min-w-0 rounded-3xl p-2",
-          tableReaderEnabled &&
-            "group/table overflow-clip [overflow-anchor:none]",
-        )}
+  const exportMenu = (
+    <TableExportMenu
+      pending={pending}
+      disabled={pending || connecting}
+      threadId={threadId}
+      onExport={run}
+    />
+  );
+  const card = (
+    <Card
+      className={cn(
+        "my-3 min-w-0 rounded-3xl p-2",
+        tableReaderEnabled && "group/table",
+      )}
+    >
+      <MarkdownHorizontalScroll
+        className="rounded-2xl"
+        fadeEdges={tableReaderEnabled}
       >
-        <MarkdownHorizontalScroll
-          className="rounded-2xl"
-          fadeEdges={tableReaderEnabled}
-        >
-          <table
-            {...props}
-            className={cn(
-              MARKDOWN_TABLE_CLASS,
-              "m-0 min-w-max border-0",
-              tableReaderEnabled && MARKDOWN_TABLE_LIST_VIEW_CLASS,
-              className,
-            )}
-          >
-            {children}
-          </table>
-        </MarkdownHorizontalScroll>
-        <div
-          data-markdown-ui
+        <table
+          {...props}
           className={cn(
-            "mt-1 flex items-center justify-between gap-3 px-0.5",
-            tableReaderEnabled &&
-              "sticky bottom-0 z-10 -mx-2 -mb-2 rounded-b-3xl bg-card px-2.5 py-2",
+            MARKDOWN_TABLE_CLASS,
+            "m-0 min-w-max border-0",
+            className,
           )}
         >
-          <p className="m-0 pl-3 text-xs text-muted-foreground">
-            {dimensionsLabel}
-          </p>
+          {children}
+        </table>
+      </MarkdownHorizontalScroll>
+      <div
+        data-markdown-ui
+        className="mt-1 flex items-center justify-between gap-3 px-0.5"
+      >
+        <p className="m-0 pl-3 text-xs text-muted-foreground">
+          <TableDimensionsLabel {...dimensions} />
+        </p>
+        <div className="flex shrink-0 items-center gap-1">
+          {tableReaderEnabled ? <ExpandTableTrigger /> : null}
+          {exportMenu}
+        </div>
+      </div>
+    </Card>
+  );
+  if (!tableReaderEnabled) {
+    return card;
+  }
+  return (
+    <ExpandableTableDialog
+      node={node}
+      suspended={connecting}
+      dimensions={dimensions}
+      exportMenu={exportMenu}
+      table={
+        <table
+          {...props}
+          className={cn(
+            EXPANDED_TABLE_CLASS,
+            DIALOG_LIST_VIEW_CLASS,
+            className,
+          )}
+        >
+          {children}
+        </table>
+      }
+    >
+      {card}
+    </ExpandableTableDialog>
+  );
+}
+
+// Inline tables keep their natural height; the trigger only appears once the
+// table overflows the transcript column.
+function ExpandTableTrigger() {
+  const { t } = useTranslation();
+  return (
+    <DialogTrigger
+      render={
+        <IconButton
+          aria-label={t(($) => {
+            return $.markdown.tableExport.expand;
+          })}
+          className="hidden shrink-0 text-muted-foreground hover:text-foreground group-has-[[data-has-overflow-x]]/table:flex [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
+        />
+      }
+    >
+      <Maximize2 className="size-4" aria-hidden="true" />
+    </DialogTrigger>
+  );
+}
+
+// Uncontrolled: the checked segment drives the dialog's CSS through `:has()`,
+// so switching views does not re-render the table.
+function TableViewSegments() {
+  const { t } = useTranslation();
+  return (
+    <SegmentControl<TableViewMode>
+      size="xs"
+      defaultValue="table"
+      aria-label={t(($) => {
+        return $.markdown.tableExport.viewMode;
+      })}
+      className="[@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:h-11"
+    >
+      <SegmentControlItem
+        value="table"
+        data-table-view-option="table"
+        className="aspect-square px-0"
+        aria-label={t(($) => {
+          return $.markdown.tableExport.tableView;
+        })}
+      >
+        <Table2 aria-hidden="true" />
+      </SegmentControlItem>
+      <SegmentControlItem
+        value="list"
+        data-table-view-option="list"
+        className="aspect-square px-0"
+        aria-label={t(($) => {
+          return $.markdown.tableExport.listView;
+        })}
+      >
+        <List aria-hidden="true" />
+      </SegmentControlItem>
+    </SegmentControl>
+  );
+}
+
+function ExpandableTableDialog({
+  node,
+  suspended,
+  dimensions,
+  exportMenu,
+  table,
+  children,
+}: {
+  readonly node: Element;
+  // The Google connection dialog for this table replaces the expanded view
+  // instead of stacking a second modal on top of it.
+  readonly suspended: boolean;
+  readonly dimensions: TableDimensions;
+  readonly exportMenu: ReactNode;
+  readonly table: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const expanded = useGet(expandedMarkdownTable$) === node;
+  const setExpanded = useSet(setMarkdownTableExpanded$);
+  const listViewAvailable = dimensions.columns > 1 && dimensions.rows > 0;
+  return (
+    <Dialog
+      open={expanded && !suspended}
+      onOpenChange={(open) => {
+        setExpanded(node, open);
+      }}
+    >
+      {children}
+      <DialogContent
+        maxWidth={1440}
+        scrollable={false}
+        showCloseButton={false}
+        aria-describedby={undefined}
+        contentClassName="group/table-dialog flex flex-col gap-0 p-0"
+      >
+        <div
+          data-markdown-ui
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3"
+        >
+          <DialogTitle className="m-0 text-sm font-medium text-muted-foreground">
+            <TableDimensionsLabel {...dimensions} />
+          </DialogTitle>
           <div className="flex shrink-0 items-center gap-1">
-            {tableReaderEnabled && canListView ? (
-              <SegmentControl<TableViewMode>
-                size="xs"
-                defaultValue="table"
-                aria-label={t(($) => {
-                  return $.markdown.tableExport.viewMode;
-                })}
-                className="hidden group-has-[[data-has-overflow-x]]/table:inline-flex group-data-[table-view=list]/table:inline-flex"
-                onValueChange={(nextView) => {
-                  applyTableViewPreservingHead(cardRef.current, nextView);
-                }}
-              >
-                <SegmentControlItem
-                  value="table"
-                  className="aspect-square px-0"
+            {listViewAvailable ? <TableViewSegments /> : null}
+            {exportMenu}
+            <DialogClose
+              render={
+                <IconButton
                   aria-label={t(($) => {
-                    return $.markdown.tableExport.tableView;
+                    return $.actions.close;
                   })}
-                >
-                  <Table2 aria-hidden="true" />
-                </SegmentControlItem>
-                <SegmentControlItem
-                  value="list"
-                  className="aspect-square px-0"
-                  aria-label={t(($) => {
-                    return $.markdown.tableExport.listView;
-                  })}
-                >
-                  <List aria-hidden="true" />
-                </SegmentControlItem>
-              </SegmentControl>
-            ) : null}
-            {tableReaderEnabled ? (
-              <IconButton
-                ref={expandButtonRef}
-                aria-label={t(($) => {
-                  return $.markdown.tableExport.expand;
-                })}
-                className="hidden shrink-0 text-muted-foreground hover:text-foreground group-has-[[data-has-overflow-x]]/table:flex group-data-[table-view=list]/table:flex [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
-                onClick={() => {
-                  setExpanded(true);
-                }}
-              >
-                <Maximize2 className="size-4" aria-hidden="true" />
-              </IconButton>
-            ) : null}
-            <TableExportMenu
-              pending={pending}
-              disabled={exportDisabled}
-              threadId={threadId}
-              onExport={run}
-            />
+                  className="shrink-0 text-muted-foreground hover:text-foreground [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
+                />
+              }
+            >
+              <X className="size-4" aria-hidden="true" />
+            </DialogClose>
           </div>
         </div>
-      </Card>
-      {tableReaderEnabled && expanded && connection?.params.table !== node ? (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) {
-              setExpanded(false);
-            }
-          }}
-        >
-          <DialogContent
-            maxWidth={1440}
-            scrollable={false}
-            showCloseButton={false}
-            aria-describedby={undefined}
-            finalFocus={expandButtonRef}
-            contentClassName="flex flex-col gap-0 p-0"
+        <ScrollArea.Root className="group/modal-table relative flex min-h-0 flex-1 flex-col overflow-clip">
+          <ScrollArea.Viewport
+            focusable="native"
+            className="min-h-0 flex-1 overscroll-contain"
           >
-            <div
-              data-markdown-ui
-              className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3"
-            >
-              <DialogTitle className="m-0 text-sm font-medium text-muted-foreground">
-                {dimensionsLabel}
-              </DialogTitle>
-              <div className="flex shrink-0 items-center gap-1">
-                <TableExportMenu
-                  pending={pending}
-                  disabled={exportDisabled}
-                  threadId={threadId}
-                  onExport={run}
-                />
-                <DialogClose
-                  render={
-                    <IconButton
-                      aria-label={t(($) => {
-                        return $.actions.close;
-                      })}
-                      className="shrink-0 text-muted-foreground hover:text-foreground [@media(hover:none),(pointer:coarse),(any-pointer:coarse)]:size-11"
-                    />
-                  }
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </DialogClose>
-              </div>
-            </div>
-            <ScrollArea.Root className="group/modal-table relative flex min-h-0 flex-1 flex-col overflow-clip">
-              <ScrollArea.Viewport
-                focusable="native"
-                className="min-h-0 flex-1 overscroll-contain"
-              >
-                <ScrollArea.Content className="min-w-max">
-                  <table
-                    {...props}
-                    className={cn(EXPANDED_TABLE_CLASS, className)}
-                  >
-                    {children}
-                  </table>
-                </ScrollArea.Content>
-              </ScrollArea.Viewport>
-              <ScrollBar orientation="vertical" />
-              <ScrollBar orientation="horizontal" />
-            </ScrollArea.Root>
-          </DialogContent>
-        </Dialog>
-      ) : null}
-    </>
+            <ScrollArea.Content className="min-w-max group-has-[[data-table-view-option=list][data-checked]]/table-dialog:min-w-0">
+              {table}
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollBar orientation="vertical" />
+          <ScrollBar orientation="horizontal" />
+        </ScrollArea.Root>
+      </DialogContent>
+    </Dialog>
   );
 }
 
