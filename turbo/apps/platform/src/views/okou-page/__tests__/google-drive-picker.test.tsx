@@ -3,7 +3,6 @@ import {
   type MemberConnectorOverviewEntry,
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
@@ -38,9 +37,6 @@ const config = Object.freeze({
   clientId: "demo-client",
   appId: "123456789",
   developerKey: "demo-browser-key",
-});
-const featureSwitches = Object.freeze({
-  [FeatureSwitchKey.GoogleDrivePicker]: true,
 });
 const selectedDriveUrl =
   "https://www.googleapis.com/drive/v3/files/selected-file";
@@ -104,42 +100,22 @@ async function launchPicker() {
   return await findGooglePicker();
 }
 
-test("the Add menu keeps local Attach without a Drive entry when Picker is off", async () => {
+test("pasted Drive and Docs URLs use standard link styling", async () => {
+  const sdk = installGoogleSdk(context);
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.GoogleDrivePicker]: false },
   });
-  const menu = await openAddMenu();
-  await expect(
-    findFastControl("menuitem", "Attach", menu),
-  ).resolves.toBeInTheDocument();
-  expect(
-    queryFastControl("menuitem", "Upload from Google Drive", menu),
-  ).toBeNull();
+  const editor = await findComposerEditor();
+  const docsUrl = "https://docs.google.com/document/d/example/edit?usp=sharing";
+  const driveUrl = "https://drive.google.com/file/d/example/view";
+  const user = userEvent.setup();
+  await user.click(editor);
+  await user.paste(`${docsUrl}\n${driveUrl}`);
+  await expect(screen.findByText(docsUrl)).resolves.toHaveClass("text-link");
+  await expect(screen.findByText(driveUrl)).resolves.toHaveClass("text-link");
+  expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
-
-test.each([true, false])(
-  "pasted Drive and Docs URLs use standard link styling with Picker enabled=%s",
-  async (pickerEnabled) => {
-    const sdk = installGoogleSdk(context);
-    await setupPage({
-      context,
-      path: "/",
-      featureSwitches: { [FeatureSwitchKey.GoogleDrivePicker]: pickerEnabled },
-    });
-    const editor = await findComposerEditor();
-    const docsUrl =
-      "https://docs.google.com/document/d/example/edit?usp=sharing";
-    const driveUrl = "https://drive.google.com/file/d/example/view";
-    const user = userEvent.setup();
-    await user.click(editor);
-    await user.paste(`${docsUrl}\n${driveUrl}`);
-    await expect(screen.findByText(docsUrl)).resolves.toHaveClass("text-link");
-    await expect(screen.findByText(driveUrl)).resolves.toHaveClass("text-link");
-    expect(sdk.initTokenClient).not.toHaveBeenCalled();
-  },
-);
 
 test("a missing Picker configuration reports a failure on click without opening authorization", async () => {
   const sdk = installGoogleSdk(context);
@@ -151,7 +127,7 @@ test("a missing Picker configuration reports a failure on click without opening 
       },
     });
   });
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   await clickUploadFromDrive();
   await chooseGoogleAccount();
   await expect(
@@ -163,7 +139,7 @@ test("a missing Picker configuration reports a failure on click without opening 
 test("a blocked Google SDK reports a toast when Drive is selected", async () => {
   const sdk = installGoogleSdk(context, { loaded: false });
   configurePicker();
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const menu = await openAddMenu();
   const script = await sdk.script();
   const item = await findFastControl(
@@ -194,7 +170,7 @@ test("after preparation, keyboard selection opens Drive and cancel returns focus
       return respond(200, await configuration.promise);
     },
   );
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const add = await findFastControl("button", "Add");
   const user = userEvent.setup();
   await user.click(add);
@@ -332,7 +308,7 @@ test("saved Drive accounts open with server authorization and preserve keyboard 
       });
     },
   );
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   await clickUploadFromDrive();
   click(await findDriveAccount(personalDrive.externalEmail));
   await cancelGooglePicker();
@@ -414,7 +390,7 @@ async function openSplitDriveRow(user: ReturnType<typeof userEvent.setup>) {
 
 test("keyboard focus moves the highlight onto a remembered Drive row's action", async () => {
   const sdk = rememberOnlySavedDriveAccount();
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const user = userEvent.setup();
   const { add, menu, upload } = await openSplitDriveRow(user);
   const attach = await findFastControl("menuitem", "Attach", menu);
@@ -442,7 +418,7 @@ test("keyboard focus moves the highlight onto a remembered Drive row's action", 
 
 test("hovering a remembered Drive action names the account it will use", async () => {
   const sdk = rememberOnlySavedDriveAccount();
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const user = userEvent.setup();
   const { add, upload } = await openSplitDriveRow(user);
   await user.hover(within(upload).getByText("Upload from Google Drive"));
@@ -483,7 +459,7 @@ test("a Drive account list opened while accounts load stays open as the row spli
       ]);
     },
   );
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   await clickUploadFromDrive();
   await findDriveMenu();
   await act(() => {
@@ -516,7 +492,7 @@ test("linking a temporarily authorized Drive account shows one selected row and 
       });
     },
   );
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   await launchPicker();
   await cancelGooglePicker();
 
@@ -544,7 +520,7 @@ test("a temporary Drive account stays available on the tab across composers and 
   mockDriveAccounts(() => {
     return [personalDrive, workDrive];
   });
-  await setupPage({ context, path: "/workflows", featureSwitches });
+  await setupPage({ context, path: "/workflows" });
   await screen.findByRole("heading", { name: "Workflows" });
   click(await findFastControl("link", /^New chat/));
   await findComposerEditor();
@@ -587,7 +563,7 @@ test("an incompatible saved account reports failure without opening Google autho
       authMethod: "oauth",
     });
   });
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const menu = await openAddMenu();
   click(await findFastControl("menuitem", "Switch account", menu));
   click(await findDriveAccount(personalDrive.externalEmail));
@@ -634,7 +610,7 @@ test("Picker authorizes independently and sends the uploaded file using the norm
       return new HttpResponse(null, { status: 200 });
     },
   );
-  await setupPage({ context, path: RUN_PATH, featureSwitches });
+  await setupPage({ context, path: RUN_PATH });
   const picker = await launchPicker();
   expect(sdk.initTokenClient).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -667,7 +643,7 @@ test("Picker authorizes independently and sends the uploaded file using the norm
 test("canceling the Drive Picker leaves no attachments", async () => {
   installGoogleSdk(context);
   configurePicker();
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const picker = await launchPicker();
   click(await findFastControl("button", "Cancel", picker));
   expect(picker).not.toBeInTheDocument();
@@ -677,7 +653,7 @@ test("canceling the Drive Picker leaves no attachments", async () => {
 test("leaving the composer closes Google Picker and ignores a late selection", async () => {
   const sdk = installGoogleSdk(context);
   configurePicker();
-  await setupPage({ context, path: "/workflows", featureSwitches });
+  await setupPage({ context, path: "/workflows" });
   await expect(
     screen.findByRole("heading", { name: "Workflows" }),
   ).resolves.toBeInTheDocument();
@@ -706,7 +682,7 @@ test("canceling while Drive bytes are pending leaves the composer usable", async
     await received.promise;
     return new HttpResponse(selectedBytes);
   });
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const picker = await launchPicker();
   click(await findFastControl("button", "Select Planning brief", picker));
   await requested.promise;
@@ -729,7 +705,7 @@ test("an inaccessible Drive selection reports a Drive download failure", async (
   context.mocks.http.get(selectedDriveUrl, () => {
     return new HttpResponse(null, { status: 403 });
   });
-  await setupPage({ context, path: "/", featureSwitches });
+  await setupPage({ context, path: "/" });
   const picker = await launchPicker();
   click(await findFastControl("button", "Select Planning brief", picker));
   await expect(

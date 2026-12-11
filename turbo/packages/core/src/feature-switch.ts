@@ -360,12 +360,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show the Feishu direct-message integration and Works page entry point.",
     enabled: false,
   },
-  [FeatureSwitchKey.GoogleDrivePicker]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Try the official Google Drive file picker without importing files.",
-    enabled: true,
-  },
   [FeatureSwitchKey.UsageSubscriptionTokens]: {
     maintainer: "ethan@okou.ai",
     description:
