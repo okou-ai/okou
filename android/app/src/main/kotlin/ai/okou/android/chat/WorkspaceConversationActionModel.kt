@@ -103,16 +103,18 @@ internal constructor(
             recovered.handoffs,
         )
 
-    private val browserInFlight = mutableSetOf<String>()
+    private val browserInFlight = mutableMapOf<String, ConversationWorkspaceRequest.Browser>()
     private val mutable = MutableStateFlow(recovered.cards)
     private val visibleBrowsers = VisibleConversationCards<ConversationWorkspaceRequest.Browser>()
     private val refreshBrowserAgain = mutableSetOf<ConversationWorkspaceRequest.Browser>()
     private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
     private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
     private val refreshingCompletedResets = mutableSetOf<ConversationWorkspaceRequest.Reset>()
+    private val recent = RecentConversationEntries<ConversationWorkspaceRequest>()
     internal val state = mutable.asStateFlow()
 
     init {
+        for (request in recovered.cards.keys) pruneInactive(request)
         viewModelScope.launch {
             invalidations.collect { change ->
                 if (change.resync || change.wallet) handoffs.refreshWallet()
@@ -157,9 +159,15 @@ internal constructor(
     internal fun activate(request: ConversationWorkspaceRequest) {
         when (request) {
             is ConversationWorkspaceRequest.Browser ->
-                if (visibleBrowsers.enter(request)) refreshBrowser(request)
+                if (visibleBrowsers.enter(request)) {
+                    recent.remove(request)
+                    refreshBrowser(request)
+                }
             is ConversationWorkspaceRequest.Reset ->
-                if (visibleResets.enter(request)) refreshReset(request)
+                if (visibleResets.enter(request)) {
+                    recent.remove(request)
+                    refreshReset(request)
+                }
         }
     }
 
@@ -168,6 +176,7 @@ internal constructor(
             is ConversationWorkspaceRequest.Browser -> visibleBrowsers.leave(request)
             is ConversationWorkspaceRequest.Reset -> visibleResets.leave(request)
         }
+        pruneInactive(request)
     }
 
     private fun refreshReset(request: ConversationWorkspaceRequest.Reset) {
@@ -232,10 +241,12 @@ internal constructor(
     private fun drainResetRefresh(request: ConversationWorkspaceRequest.Reset) {
         if (refreshResetAgain.remove(request) && request in visibleResets.keys)
             refreshReset(request)
+        pruneInactive(request)
     }
 
     private fun refreshCompletedReset(request: ConversationWorkspaceRequest.Reset, entry: Entry) {
         refreshingCompletedResets.add(request)
+        recent.remove(request)
         viewModelScope.launch {
             try {
                 val account =
@@ -257,6 +268,7 @@ internal constructor(
         val entry = mutable.value[request] ?: return
         if (entry.phase == Phase.Ready && !entry.browserCompleted) {
             put(request, entry.copy(phase = Phase.Canceled))
+            pruneInactive(request)
         }
     }
 
@@ -280,13 +292,14 @@ internal constructor(
         if (refreshBrowserAgain.remove(request) && request in visibleBrowsers.keys) {
             refreshBrowser(request)
         }
+        pruneInactive(request)
     }
 
     internal fun allow(request: ConversationWorkspaceRequest.Browser) {
         val entry = mutable.value[request] ?: return
         val id = entry.browserId ?: return
         if (entry.phase !in setOf(Phase.Ready, Phase.RetryApply)) return
-        if (!browserInFlight.add(request.token)) return
+        if (browserInFlight.putIfAbsent(request.token, request) != null) return
         put(request, entry.copy(phase = Phase.Applying))
         viewModelScope.launch {
             try {
@@ -347,7 +360,7 @@ internal constructor(
     private fun resumeFollowup(request: ConversationWorkspaceRequest.Browser, entry: Entry) {
         val id = entry.browserId ?: return
         val prompt = request.prompt ?: return
-        if (!browserInFlight.add(request.token)) return
+        if (browserInFlight.putIfAbsent(request.token, request) != null) return
         put(request, entry.copy(phase = Phase.Sending))
         viewModelScope.launch {
             try {
@@ -506,8 +519,47 @@ internal constructor(
     private fun ApiFailure.targetUnavailable() =
         this is ApiFailure.Http && status in setOf(403, 404, 410)
 
-    private fun put(request: ConversationWorkspaceRequest, entry: Entry) = mutable.update {
-        it + (request to entry)
+    private fun put(request: ConversationWorkspaceRequest, entry: Entry) {
+        recent.remove(request)
+        mutable.update { it + (request to entry) }
+    }
+
+    private fun pruneInactive(request: ConversationWorkspaceRequest) {
+        val entries = mutable.value
+        val entry = entries[request] ?: return
+        val active =
+            when (request) {
+                is ConversationWorkspaceRequest.Browser ->
+                    request in visibleBrowsers.keys ||
+                        request in refreshBrowserAgain ||
+                        browserInFlight[request.token] == request
+                is ConversationWorkspaceRequest.Reset ->
+                    request in visibleResets.keys ||
+                        request in refreshResetAgain ||
+                        request in refreshingCompletedResets
+            }
+        if (active) return
+        val retain =
+            when (entry.phase) {
+                Phase.Reading,
+                Phase.CheckingReset,
+                Phase.Applying,
+                Phase.CheckingBrowserApproval,
+                Phase.BrowserApprovalUnconfirmed,
+                Phase.RetryApply,
+                Phase.Sending,
+                Phase.FollowupUnconfirmed -> return
+                Phase.Authorized,
+                Phase.Sent,
+                Phase.ResetDone,
+                Phase.Canceled,
+                Phase.Unavailable -> true
+                // Reentry needs the confirmed account for refresh and the browser ID for readback.
+                Phase.Ready,
+                Phase.ReadFailed -> entry.account != null || entry.browserId != null
+            }
+        val evicted = recent.keyToEvict(request, retain) ?: return
+        mutable.value = entries - evicted
     }
 }
 

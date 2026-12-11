@@ -223,6 +223,7 @@ internal constructor(
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     private val onPermissionsSaved: () -> Unit = {},
+    private val onAccountChanged: ((slug: String, connectionId: String?) -> Unit)? = null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectorUiState())
@@ -304,6 +305,9 @@ internal constructor(
     private var open = false
     private var loadBrowse = true
     private var foreground = true
+    internal val isForeground: Boolean
+        get() = foreground
+
     private var filter: ConnectorBrowseFilter? = null
     private var authorizationDeadline: TimeMark? = null
     private var pendingExternalCode: String? = null
@@ -1928,6 +1932,37 @@ internal constructor(
         verificationNotBefore = null
         invalidatePicker(target, result)
         mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
+        if (result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected) {
+            onAccountChanged?.invoke(target.slug, target.connectionId)
+        }
+    }
+
+    internal fun invalidateExternalChange(slug: String, connectionId: String?) {
+        if (!authorized()) return
+        chatOptions.invalidate(slug, connectionId)
+        recentServices.remove(slug)
+        invalidateReceiptAccountRead(slug)
+        connectedJob?.cancel()
+        connectedJob = null
+        inspectionJob?.cancel()
+        inspectionJob = null
+        val selected = mutableState.value.slug == slug
+        if (selected) {
+            accountsJob?.cancel()
+            accountsJob = null
+        }
+        mutableState.update { state ->
+            val connected = state.connected.data?.minus(slug)?.takeIf { it.isNotEmpty() }
+            state.copy(
+                connected = ConnectorRead(data = connected),
+                accounts = if (selected) ConnectorRead() else state.accounts,
+                cachedAccounts = if (selected) null else state.cachedAccounts,
+            )
+        }
+        if (canLoad()) {
+            refreshDirectory(browse = false)
+            if (selected) refreshDetail()
+        }
     }
 
     private fun invalidatePicker(target: ConnectorAccountTarget, result: ConnectorResult) {

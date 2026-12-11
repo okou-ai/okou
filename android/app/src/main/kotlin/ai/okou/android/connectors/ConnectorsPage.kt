@@ -91,8 +91,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlin.time.Instant
@@ -130,6 +130,36 @@ internal fun connectorReturnRowPosition(
 }
 
 @Composable
+internal fun ConnectorVisibilityLifecycle(model: ConnectorModel?, open: Boolean) {
+    if (!open || model == null) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.pause()
+        var leftResumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!model.isForeground) model.resume()
+                Lifecycle.Event.ON_PAUSE -> leftResumed = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (leftResumed) model.resume()
+                    leftResumed = false
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    leftResumed = false
+                    model.pause()
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            model.pause()
+        }
+    }
+}
+
+@Composable
 internal fun DirectConnectorDetailScreen(
     model: ConnectorModel?,
     slug: String,
@@ -149,17 +179,13 @@ internal fun DirectConnectorDetailScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     if (ownsVisibility) {
+        ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
             model?.setFilter(null)
             model?.setOpen(true, loadBrowse = false)
             onDispose { model?.setOpen(false) }
         }
-        LifecycleStartEffect(model) {
-            model?.resume()
-            onStopOrDispose { model?.pause() }
-        }
         LaunchedEffect(model, slug) { model?.select(slug) }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
     }
 
     fun closeDetail() {

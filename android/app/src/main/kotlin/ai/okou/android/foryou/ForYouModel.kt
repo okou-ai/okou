@@ -219,7 +219,7 @@ internal constructor(
                             }
                         }
                         acknowledgeSettledDirections(composer, page.receipts.orEmpty())
-                        mutable.update { it.withCards(cards).copy(refreshFailure = null) }
+                        mutable.value = pruneForDeck(cards).copy(refreshFailure = null)
                         null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -229,15 +229,16 @@ internal constructor(
                 }
             if (error != null && canReadDeck()) {
                 report(error)
-                mutable.update {
-                    if (it.cards == null) it.copy(readFailed = true, initialReadStartedAt = null)
+                val state = mutable.value
+                mutable.value =
+                    if (state.cards == null)
+                        state.copy(readFailed = true, initialReadStartedAt = null)
                     else if (error is ApiFailure.Http && error.status == 403)
-                        it.withCards(emptyList()).copy(unreadCount = 0, refreshFailure = null)
+                        pruneForDeck(emptyList()).copy(unreadCount = 0, refreshFailure = null)
                     else
-                        it.copy(
+                        state.copy(
                             refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
                         )
-                }
             }
         } finally {
             if (startedAt != null) {
@@ -247,6 +248,29 @@ internal constructor(
                 }
             }
         }
+    }
+
+    private fun pruneForDeck(cards: List<ForYouCard>): ForYouState {
+        val state = mutable.value.withCards(cards)
+        val ids = cards.mapTo(hashSetOf()) { it.id }
+        read.retainAll { it in ids || it in reading }
+        feedbackIds.keys.retainAll { it.first in ids }
+        if (
+            checkedSources.isEmpty() &&
+                state.unavailableSources.isEmpty() &&
+                state.sourceTitles.isEmpty()
+        )
+            return state
+        val sources = buildSet {
+            for (card in cards) if (card is ForYouCard.Suggestion) addAll(card.sources)
+            state.direction?.chat?.id?.let(::add)
+            addAll(sourceReads.keys)
+        }
+        checkedSources.retainAll(sources)
+        return state.copy(
+            unavailableSources = state.unavailableSources.intersect(sources),
+            sourceTitles = state.sourceTitles.filterKeys { it in sources },
+        )
     }
 
     internal fun browse(cardId: String, offset: Int) {
@@ -285,7 +309,7 @@ internal constructor(
                         try {
                             service.markRead(id)
                             requireCurrent()
-                            read += id
+                            if (mutable.value.cards.orEmpty().any { it.id == id }) read += id
                             refreshSummary()
                             null
                         } catch (cancelled: CancellationException) {
@@ -628,14 +652,11 @@ internal constructor(
         composerReady
             .await()
             .finishSuggestion(ComposerTarget(suggestionId = card.id), retainReceipt)
-        feedbackIds.keys.removeAll { it.first == card.id }
-        mutable.update { state ->
-            state
-                .withCards(state.cards.orEmpty().filterNot { it.id == card.id })
+        mutable.value =
+            pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
                 .copy(
                     notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
                 )
-        }
         refreshSummary()
         deckDirty = true
     }

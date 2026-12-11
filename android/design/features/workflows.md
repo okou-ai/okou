@@ -56,8 +56,10 @@ partial opacity, leaving the tabs, detail header and Use in chat bar at
 full opacity. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
-Send. Returning restores the original tab. The editor uses its own
-fixed primary and secondary actions.
+Send. An in-progress handoff survives rotation while the workspace is active.
+Leaving the workflow or its search cancels an unfinished handoff. Returning from
+the draft restores the original tab. The editor uses its own fixed primary and
+secondary actions.
 
 Opening or leaving a direct workflow, following its `Use in chat` action
 and returning to it, and entering or leaving the editor use

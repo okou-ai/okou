@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.workflows.WorkflowDraftOutcome
 import android.app.TimePickerDialog
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
@@ -2274,7 +2275,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    fun pendingDraftHandoffDisablesActionsAndReturnsToItsOriginatingTab() {
+    fun pendingDraftHandoffSurvivesRecreationAndReturnsToItsOriginatingTab() {
         app.gate.countDown()
         waitFor("Personal chat")
         openWorkflowsHub()
@@ -2290,6 +2291,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             requested.countDown()
             releaseDraft.await()
         }
+        val scenario = compose.activityRule.scenario
         try {
             compose.onNodeWithTag("workflow_use").assertIsEnabled().performClick()
             compose.waitUntil(10_000) { compose.runOnIdle { requested.count == 0L } }
@@ -2299,8 +2301,28 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             compose
                 .onNode(hasText("Edit") and hasAnyAncestor(hasTestTag("workflow_rule_weekday")))
                 .assertIsNotEnabled()
+
+            scenario.recreate()
+            waitForTag("workflow_use")
+            compose.onNodeWithTag("workflow_use").assertIsNotEnabled()
+            val workflows = compose.runOnIdle {
+                checkNotNull(
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready
+                        ?.workflows,
+                )
+            }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            releaseDraft.countDown()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                workflows.draftHandoff.value?.outcome == WorkflowDraftOutcome.Ready
+            }
         } finally {
             releaseDraft.countDown()
+            scenario.moveToState(Lifecycle.State.RESUMED)
         }
         waitForTag("message_input")
         compose

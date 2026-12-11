@@ -120,7 +120,7 @@ class ConversationHistoryModel(
     private var visit: ConversationReadSession? = null
     private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
     // The history owner's authorization scopes each chat's last result to this workspace.
-    private val followups = mutableMapOf<String, ConversationFollowupResult>()
+    private val followups = LinkedHashMap<String, ConversationFollowupResult>(16, 0.75f, true)
 
     private data class ConfirmedTimeline(
         val history: CachedHistory,
@@ -173,6 +173,14 @@ class ConversationHistoryModel(
         )
             return null
         return followups[threadId]?.takeIf { it.key == key }
+    }
+
+    private fun rememberFollowup(threadId: String, result: ConversationFollowupResult) {
+        followups[threadId] = result
+        if (followups.size > 16) {
+            val activeThread = mutable.value.thread?.id
+            followups.keys.firstOrNull { it != activeThread }?.let(followups::remove)
+        }
     }
 
     private val dirty = mutableMapOf<String, CachedHistory>()
@@ -301,7 +309,8 @@ class ConversationHistoryModel(
                 markRead,
                 { projectRead(threadId, it) },
                 readQueues,
-                followups,
+                cachedFollowup = { key -> cachedFollowup(threadId, generation, key) },
+                rememberFollowup = { result -> rememberFollowup(threadId, result) },
                 currentCachedConfirmation = {
                     val state = mutable.value
                     state.cachedConfirmation?.takeIf { cached ->

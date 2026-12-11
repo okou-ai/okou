@@ -83,7 +83,8 @@ internal constructor(
     private val markRead: suspend (String, HistoryConfirmation) -> Boolean,
     private val projectRead: (HistoryConfirmation) -> (() -> Unit)? = { null },
     private val readQueues: MutableMap<String, AutomaticReadQueue> = mutableMapOf(),
-    private val followups: MutableMap<String, ConversationFollowupResult> = mutableMapOf(),
+    private val cachedFollowup: (String) -> ConversationFollowupResult? = { null },
+    private val rememberFollowup: (ConversationFollowupResult) -> Unit = {},
     private val currentCachedConfirmation: () -> HistoryConfirmation? = { null },
 ) : AutoCloseable {
     private val scope =
@@ -181,7 +182,7 @@ internal constructor(
         if (!current() || key == null || key == followupKey) return
         followupKey = key
         followupRequest?.cancel()
-        val cached = followups[threadId]?.takeIf { it.key == key }
+        val cached = cachedFollowup(key)
         followupResult.value = cached
         if (cached != null) return
         followupRequest = scope.launch {
@@ -200,7 +201,7 @@ internal constructor(
                 }
             requireCurrent()
             val result = ConversationFollowupResult(key, suggestion)
-            if (suggestion != null) followups[threadId] = result
+            if (suggestion != null) rememberFollowup(result)
             followupResult.value = result
         }
     }

@@ -42,6 +42,45 @@ class RemoteDeviceActionModelTest {
         )
 
     @Test
+    fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            val holdGrant = CompletableDeferred<Unit>()
+            fixture.beforeGrant = { holdGrant.await() }
+            val inFlight = request.copy(callbackPrompt = null)
+            model.activate(inFlight)
+            runCurrent()
+            model.allow(inFlight)
+            runCurrent()
+            model.deactivate(inFlight)
+            assertEquals(Phase.ApprovalUnconfirmed, model.recoveryEntries().single().phase)
+
+            val cards = (1..65).map { inFlight.copy(actionId = "card-$it") }
+            for (card in cards.take(64)) {
+                model.activate(card)
+                model.cancel(card)
+                model.deactivate(card)
+                runCurrent()
+            }
+            model.activate(cards.first())
+            model.deactivate(cards.first())
+            val newest = cards.last()
+            model.activate(newest)
+            model.cancel(newest)
+            model.deactivate(newest)
+            runCurrent()
+            assertEquals(Phase.Cancelled, model.state.value.requestPhase(cards.first()))
+            assertEquals(Phase.Initial, model.state.value.requestPhase(cards[1]))
+            assertEquals(Phase.Approving, model.state.value.requestPhase(inFlight))
+
+            holdGrant.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Initial, model.state.value.requestPhase(inFlight))
+            assertEquals(64, model.state.value.entries.size)
+        }
+    }
+
+    @Test
     fun oneGrantAndContinuationSurviveDuplicateTapsAndReopening() = runTest {
         withFixture { fixture ->
             val holdGrant = CompletableDeferred<Unit>()
@@ -357,7 +396,11 @@ class RemoteDeviceActionModelTest {
             fixture.model.deactivate(valid)
 
             fixture.readDirectory = { fixture.directory("Updated desktop") }
+            val previousReads = fixture.directoryReads
             fixture.model.activate(request)
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(previousReads, fixture.directoryReads)
             fixture.model.activate(valid)
             runCurrent()
             assertEquals(Phase.Unavailable, fixture.phase(request))
