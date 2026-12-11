@@ -1234,12 +1234,16 @@ original URLs and parameters using the
 [external link rule](../shared/layout-and-navigation.md#external-links).
 Label the action `Continue authorization`.
 
-Show the account and workspace scope before allowing member-wide access.
-Read the current account policy and offer continuation when it already
-allows the account. Keep malformed and out-of-scope claims inert.
-Refresh visible member-wide cards after an account access change or on return
-to the foreground. A recorded follow-up in this chat settles the card even
-when another client sent it.
+Show the connector name and available brand mark, the account display name and
+a distinct email or username when available, and `Reauthorization required`
+for an account that needs reconnection. Show the workspace scope before allowing
+member-wide access. Remove the scope explanation once access is confirmed or
+the follow-up is recorded. Read the current account policy and offer continuation
+when it already allows the account. Keep malformed and out-of-scope claims inert.
+Refresh visible member-wide cards after an account access change, a change to
+their builtin connector, realtime catch-up, or foreground return. Read back
+an unconfirmed approval on those same refreshes. A recorded follow-up in this
+chat settles the card even when another client sent it.
 
 Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
@@ -1255,12 +1259,17 @@ minimum of 72dp and allow both row and menu labels to wrap at 320dp and
 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry. Show the local expiration date and time for each active timed
+during retry. Keep the chosen duration for a partial or uncertain save,
+including across workspace reauthorization. The duration remains editable
+if the initial preflight fails or the first write is confirmed to have made
+no change. Show the local expiration date and time for each active timed
 grant. When it expires in an open review, update the decision and available
-actions. Keep the review open during a policy refresh, with confirmation
-disabled until the current decisions arrive. If all decisions already match
-and there is no follow-up to send, show the satisfied status and let the user
-close the review.
+actions. Refresh a visible review when a targeted connector changes.
+Keep the review open during a policy refresh, with
+confirmation disabled until the current decisions arrive. If a target is
+missing, close the review and show `Action unavailable` on the card. If all
+decisions already match and there is no follow-up to send, show the satisfied
+status and let the user close the review.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
@@ -1420,15 +1429,15 @@ reachable at 320dp and 200% font scale and in compact height.
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser
 authorization and Codex usage resets. Check the browser request against the
-source chat before enabling Allow Cloud Browser. Show failed reads in
-the card and refresh on reopening or foreground return. Cancel keeps the
-request inert in the current workspace session. After authorization, use the
-request ID to send or reconcile the optional follow-up under shared automatic
-backoff while active. Recheck pending delivery on reopen or foreground return.
+source chat before enabling Allow Cloud Browser. Show failed reads in the card.
+Refresh visible requests on reopening, foreground return, or realtime catch-up,
+including after failed approval or unconfirmed follow-up delivery. Cancel is
+available on a ready request awaiting approval and keeps it inert in the
+current workspace session. After authorization, use the request ID to send or
+reconcile the optional follow-up under shared automatic backoff while active.
 Read back an uncertain authorization by the same request ID before offering
-another write. Offer `Check status` for an unconfirmed approval and check it
-again when realtime reconnects and needs to catch up. When the request can
-still be submitted, use Allow Cloud Browser.
+another write. Offer `Check status` for an unconfirmed approval. When the
+request can still be submitted, use Allow Cloud Browser.
 If an already-completed request has no recorded follow-up and no pending
 Android submission, use its original Continue action.
 
@@ -1454,7 +1463,8 @@ Use [conversation action cards](#conversation-action-cards) for workspace plan
 and Link Wallet handoffs. Show the workspace plan card for trusted billing
 plan links. Presentation-paywall links retain their own destination. Read
 the current plan, show its display name, and refresh while visible on a
-billing change or realtime catch-up. Open plan comparison
+billing change or realtime catch-up. Show `Couldn’t check the workspace plan.`
+when the status read fails. Open plan comparison
 using the [external link rule](../shared/layout-and-navigation.md#external-links)
 when upgrades are available.
 
@@ -1470,6 +1480,8 @@ for transient status read failures. If a status read ends in an error and the
 card has never received a status, show `Couldn’t check authorization.` and
 keep the original Link consent or spend link available. Also keep the original
 spend link available when the chat reports that spend status is unavailable.
+During a refresh of that status, show `Checking request…` and disable the
+provider link until the read settles.
 Label these fallback actions and hosted handoffs `Open Link`. Pending approval
 and `Approved. Waiting to continue.` are distinct statuses. Completion comes
 from the verified status. After verified consent, offer Continue for an explicit
@@ -1870,7 +1882,10 @@ are reached through Find.
   the appropriate accessibility label at normal and reduced motion. Verify
   both cards in light and dark appearance and at 320dp with 200% font scaling.
   Check that hosted and fallback `Open Link` actions retain the original URL
-  in a Custom Tab.
+  in a Custom Tab. Reopen a purchase whose status was unavailable and hold the
+  refresh. Verify `Checking request…` is visible and `Open Link` is disabled
+  until the read settles. Verify a failed plan read shows the workspace plan
+  notice beside the last confirmed plan when available.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
@@ -1894,8 +1909,16 @@ are reached through Find.
   or the permission policy while cards are visible. Verify that the card
   uses the current account and the open permission review updates in place.
   Let a timed permission expire and check that the sheet updates its decision.
+- Verify member approval shows the connector and account identity as well as
+  a reconnect notice when needed. Lose the approval response, then refresh the
+  target and check that confirmed access offers Continue and hides the scope
+  explanation. Fail the permission preflight and check that the duration can
+  be edited after recovery. Remove a targeted connector and check the review
+  closes without applying any further grants.
 - Lose the Cloud Browser approval response and its first readback. Verify
-  Check status and realtime catch-up recover the original request. During
+  Check status and realtime catch-up recover the original request. Check that
+  catch-up also refreshes ready and failed reads and reconciles pending follow-up
+  delivery. An approval completed elsewhere offers Continue without Cancel. During
   Codex reset checks, submission and readback, verify the account summary
   stays visible. Check the unsupported-account notice and verify that billing
   changes update the current plan name and available plan action.

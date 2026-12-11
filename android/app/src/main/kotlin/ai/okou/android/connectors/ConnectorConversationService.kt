@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant
 import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant1Kind
 import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant2
 import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant2Kind
+import ai.okou.android.api.generated.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant1Kind
 import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant2
@@ -22,7 +23,12 @@ import ai.okou.android.api.generated.connectorAccountPolicies
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.PermissionDuration
 
-internal data class MemberApprovalReview(val label: String, val enabled: Boolean)
+internal data class MemberApprovalReview(
+    val label: String,
+    val identity: String?,
+    val reconnectRequired: Boolean,
+    val enabled: Boolean,
+)
 
 internal class ConnectorPermissionReview(
     private val catalog: ConnectorPermissionCatalog,
@@ -92,9 +98,25 @@ internal class ConnectorConversationService(
         val policy =
             policies.singleOrNull { it.connectionId == id }
                 ?: throw ApiFailure.IncompatibleResponse()
-        val label = account.displayName ?: account.externalEmail ?: account.externalUsername
-        return MemberApprovalReview(label ?: id, policy.enabled)
+        val identities =
+            listOfNotNull(account.externalEmail, account.externalUsername)
+                .filter(String::isNotBlank)
+        val label =
+            account.displayName?.takeIf(String::isNotBlank) ?: identities.firstOrNull() ?: id
+        return MemberApprovalReview(
+            label,
+            identities.firstOrNull { it != label },
+            reconnectRequired =
+                account.connectionStatus == ConnectorAccountConnectionStatus.RECONNECT_REQUIRED,
+            enabled = policy.enabled,
+        )
     }
+
+    suspend fun customConnectorName(id: String): String? =
+        api.read { connectedConnectors(it) }
+            .customConnectors
+            .singleOrNull { it.id == id }
+            ?.displayName
 
     suspend fun approve(action: MemberApproval) {
         val target =
@@ -118,8 +140,14 @@ internal class ConnectorConversationService(
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> = firewall.grants(slug)
 
-    suspend fun permissionReview(slug: String): ConnectorPermissionReview =
-        ConnectorPermissionReview(firewall.catalog(slug), grants(slug))
+    suspend fun permissionReview(slug: String): ConnectorPermissionReview? =
+        try {
+            ConnectorPermissionReview(firewall.catalog(slug), grants(slug))
+        } catch (error: ApiFailure.Http) {
+            // An empty grant list can still use catalog defaults. A missing target cannot.
+            if (error.status != 404) throw error
+            null
+        }
 
     suspend fun patch(
         slug: String,

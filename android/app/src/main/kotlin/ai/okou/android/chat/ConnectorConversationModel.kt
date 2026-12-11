@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -154,6 +156,11 @@ internal constructor(
                 Phase.FollowupUnconfirmed,
                 Phase.Applied,
                 Phase.Sent -> put(id, entry)
+                Phase.Reading,
+                Phase.Ready,
+                Phase.CheckingPolicy,
+                Phase.ReadFailed ->
+                    if (entry.selectedDuration != null) put(id, entry.copy(phase = Phase.Initial))
                 else -> Unit
             }
         }
@@ -167,8 +174,12 @@ internal constructor(
                     val matches =
                         when (val action = entry.request.action) {
                             is Authorize -> action.slug in change.connectorSlugs
-                            is MemberApproval -> change.connectorAccountAccess
-                            is Permissions -> change.connectorPermissions
+                            is MemberApproval ->
+                                change.connectorAccountAccess ||
+                                    !action.custom && action.connector in change.connectorSlugs
+                            is Permissions ->
+                                change.connectorPermissions ||
+                                    action.items.any { it.slug in change.connectorSlugs }
                             is ConnectorConversationAction.Browser -> false
                         }
                     if (change.resync || matches) prepare(id, entry.request)
@@ -266,7 +277,8 @@ internal constructor(
             Phase.Initial,
             Phase.ReadFailed,
             Phase.Ready -> Unit
-            Phase.ApplyFailed,
+            Phase.ApplyFailed ->
+                if (request.action !is MemberApproval && request.action !is Permissions) return
             Phase.Unavailable -> if (request.action !is Permissions) return
             else -> return
         }
@@ -302,7 +314,7 @@ internal constructor(
                                 }
                                 is MemberApproval,
                                 is Permissions ->
-                                    readPolicyReview(entry)?.let { review ->
+                                    readPolicyReview(entry, loadBranding = true)?.let { review ->
                                         review.copy(
                                             phase =
                                                 if (
@@ -376,7 +388,8 @@ internal constructor(
                     .map { (slug, requests) ->
                         async {
                             reads.withPermit {
-                                val review = actions.permissionReview(slug)
+                                val review =
+                                    actions.permissionReview(slug) ?: return@withPermit null
                                 if (requests.any { !review.supports(it.name) })
                                     return@withPermit null
                                 requests.map { item ->
@@ -481,14 +494,35 @@ internal constructor(
         }
     }
 
-    private suspend fun readPolicyReview(entry: Entry): Entry? =
+    private suspend fun readPolicyReview(entry: Entry, loadBranding: Boolean = false): Entry? =
         when (val action = entry.request.action) {
-            is MemberApproval -> entry.copy(member = actions.memberApproval(action))
+            is MemberApproval ->
+                if (loadBranding && entry.label == null) {
+                    coroutineScope {
+                        val branded = async { memberConnectorBranding(entry, action) }
+                        val member = actions.memberApproval(action)
+                        branded.await().copy(member = member)
+                    }
+                } else entry.copy(member = actions.memberApproval(action))
             is Permissions ->
                 loadPermissions(action.items)?.let {
                     entry.copy(permissions = it.withActiveGrants(clock.now()))
                 }
             else -> null
+        }
+
+    private suspend fun memberConnectorBranding(entry: Entry, action: MemberApproval): Entry =
+        try {
+            if (action.custom) {
+                entry.copy(label = actions.customConnectorName(action.connector))
+            } else {
+                val connector = service.detail(action.connector).entry
+                entry.copy(label = connector.name, icon = connector.icon)
+            }
+        } catch (error: ApiFailure) {
+            if (error.isWorkspaceSessionFailure()) throw error
+            // The account and its member policy are authoritative even without catalog metadata.
+            entry
         }
 
     internal fun confirmPolicy(
@@ -504,12 +538,7 @@ internal constructor(
         val changesConfirmed = reviewed.needsPolicyChange
         if (!changesConfirmed && entry.request.prompt == null) return
         val reviewedPermissions = reviewed.permissionsNeedingChange
-        val selected = entry.selectedDuration ?: duration.takeIf { changesConfirmed }
-        val pending =
-            entry.copy(
-                phase = if (changesConfirmed) Phase.Applying else Phase.CheckingPolicy,
-                selectedDuration = selected,
-            )
+        val pending = entry.copy(phase = Phase.CheckingPolicy)
         put(id, pending)
         viewModelScope.launch {
             try {
@@ -533,14 +562,22 @@ internal constructor(
                         is Permissions -> !reviewedPermissions.containsAll(pendingPermissions)
                     }
                 if (needsNewConfirmation) {
-                    put(id, review.copy(phase = Phase.Ready, selectedDuration = null))
+                    put(id, review.copy(phase = Phase.Ready))
                     return@launch
                 }
                 put(id, review)
                 if (review.needsPolicyChange) {
                     when (action) {
                         is MemberApproval -> {
+                            val applying = review.copy(phase = Phase.Applying)
+                            put(id, applying)
                             actions.approve(action)
+                            put(
+                                id,
+                                applying.copy(
+                                    member = checkNotNull(review.member).copy(enabled = true),
+                                ),
+                            )
                             if (!action.custom)
                                 onConnectorChanged(action.connector, action.connectionId)
                         }
@@ -549,7 +586,7 @@ internal constructor(
                                 id,
                                 pendingPermissions,
                                 action.allow,
-                                selected ?: action.duration,
+                                review.selectedDuration ?: duration ?: action.duration,
                             )
                     }
                 }
@@ -562,18 +599,14 @@ internal constructor(
                         phase =
                             when {
                                 error.targetUnavailable() -> Phase.Unavailable
-                                changesConfirmed -> Phase.ApplyFailed
+                                current.phase == Phase.Applying -> Phase.ApplyFailed
                                 else -> Phase.ReadFailed
                             },
                     ),
                 )
                 report(error)
             } finally {
-                if (mutable.value.entries[id]?.phase == Phase.ApplyFailed) {
-                    refreshAgain.remove(id)
-                } else {
-                    drainRefresh(id, entry.request)
-                }
+                drainRefresh(id, entry.request)
             }
         }
     }
@@ -584,9 +617,25 @@ internal constructor(
         allow: Boolean,
         duration: PermissionDuration,
     ) {
-        for ((slug, items) in pending.groupBy { it.slug }) {
+        val review = mutable.value.entries.getValue(id)
+        val applying =
+            review.copy(phase = Phase.Applying, selectedDuration = duration.takeIf { allow })
+        put(id, applying)
+        for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
+            val (slug, items) = group
             val permissions = items.map { it.name }
-            val rules = actions.patch(slug, permissions, allow, duration)
+            val rules =
+                try {
+                    actions.patch(slug, permissions, allow, duration)
+                } catch (error: ApiFailure) {
+                    if (
+                        index == 0 &&
+                            (error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite())
+                    ) {
+                        put(id, applying.copy(selectedDuration = review.selectedDuration))
+                    }
+                    throw error
+                }
             onPermissionsChanged(id)
             val now = clock.now()
             if (
@@ -703,8 +752,11 @@ internal constructor(
         // have received the receipt while the card was still busy.
         val now = if (entry.request.action is Permissions) clock.now() else null
         val current =
-            if (now != null) entry.copy(permissions = entry.permissions.withActiveGrants(now))
-            else entry
+            when {
+                now == null -> entry
+                entry.phase == Phase.Unavailable -> entry.copy(permissions = emptyList())
+                else -> entry.copy(permissions = entry.permissions.withActiveGrants(now))
+            }
         val settled =
             when (entry.phase) {
                 Phase.Sent,

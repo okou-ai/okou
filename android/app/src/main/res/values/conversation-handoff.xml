@@ -2,6 +2,7 @@
 <resources>
     <string name="handoff_plan_title">Upgrade workspace plan</string>
     <string name="handoff_plan_compare">Compare plans</string>
+    <string name="handoff_plan_check_failed">Couldn’t check the workspace plan.</string>
     <string name="handoff_plan_current">Current plan: %1$s</string>
     <string name="handoff_plan_free">Free</string>
     <string name="handoff_plan_pro">Pro</string>
