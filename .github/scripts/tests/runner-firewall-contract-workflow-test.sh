@@ -114,7 +114,6 @@ scenarios = [
     ('guest-api-contracts', ['crates/api-contracts/src/lib.rs'], 'coverage', True, True, False, False),
     ('runner-types', ['crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('gateway-only', ['crates/okou-gateway/src/pipe_host.rs'], 'coverage', False, False, False, False),
-    ('gateway-dependency', ['crates/ably-subscriber/src/lib.rs'], 'coverage', False, True, False, False),
     ('rfb-client', ['crates/rfb-client/src/qemu_gssapi.rs'], 'coverage', True, True, False, True),
     ('kerberos-worker', ['crates/kerberos-worker/src/lib.rs'], 'coverage', True, True, True, True),
     ('vnc-admission', ['crates/runner-remote/src/vnc/authority.rs'], 'coverage', True, True, True, False),
@@ -343,7 +342,6 @@ CHECK
              'nbd-cow', 'guest-control-tests', 'xtask', 'rfb-client', 'kerberos-worker',
              'kerberos-credentials', 'guest-agent', 'guest-contracts', 'okou-gateway']
     dependencies = {
-        'okou-gateway': ['ably-subscriber'],
         'runner': ['runner-types', 'rfb-client', 'runner-remote'],
         'runner-remote': ['runner-types', 'rfb-client'],
         'runner-types': ['api-contracts', 'guest-contracts'],
@@ -464,14 +462,6 @@ cat "$CARGO_METADATA_FIXTURE"
         pending_gate_checks.append((gateway, {name: 'skipped'}, False, f'gateway-only: {name} skipped'))
     assert not selected('mitm-addon-packaged-control', gateway)
     assert selected('api-contracts-rust-bindings', contexts['desktop-generated'])
-
-    gateway_macos = 'check-gateway-macos'
-    for label in ['gateway-only', 'gateway-dependency', 'workspace-lock', 'ci']:
-        values = contexts[label]
-        assert selected(gateway_macos, values), label
-        pending_gate_checks.append((values, {gateway_macos: 'skipped'}, False, f'{label}: macOS skipped'))
-    for label in ['other-crate', 'desktop-generated', 'turbo-source', 'pi-fixture', 'web-only']:
-        assert not selected(gateway_macos, contexts[label]), label
 
     # Optional jobs may skip, but their failures must still fail the gate.
     unrelated = contexts['unrelated']
@@ -599,8 +589,8 @@ cat "$CARGO_METADATA_FIXTURE"
             for result in ['failure', 'cancelled', '']:
                 pending_gate_checks.append((values, native_skipped | {name: result}, False, f'{event}: native {result!r}'))
 
-    # Every platform-specific dependency closure must fail closed after generic outputs.
-    for call in [8, 9, 10, 11]:
+    # Every native dependency closure must fail closed after generic outputs.
+    for call in [8, 9, 10]:
         output = directory / f'metadata-error-{call}.output'
         output.write_text('')
         failed = subprocess.run(
@@ -608,10 +598,10 @@ cat "$CARGO_METADATA_FIXTURE"
             cwd=repo, env=env | {'GITHUB_OUTPUT': str(output), 'CARGO_METADATA_FAILURE_AT': str(call),
                                 'CARGO_METADATA_CALLS': str(directory / f'metadata-calls-{call}')},
             text=True, capture_output=True)
-        assert failed.returncode == 2, 'platform metadata failure must fail detect'
+        assert failed.returncode == 2, 'native metadata failure must fail detect'
         partial = dict(line.split('=', 1) for line in output.read_text().splitlines())
         assert all(name not in partial for name in [
-            'gateway-macos-needed', 'native-kerberos-needed', 'native-gssapi-peer-needed', 'guest-home-cleanup-needed'])
+            'native-kerberos-needed', 'native-gssapi-peer-needed', 'guest-home-cleanup-needed'])
 
     released = unrelated | {'needs.detect-release.outputs.skip': 'true'}
     release_results = {name: 'skipped' for name in gate['needs'] if name != 'detect-release'}
