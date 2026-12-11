@@ -9,7 +9,6 @@ import {
   userFeatureSwitchRowCondition,
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
@@ -83,23 +82,23 @@ const loadSlackChatDeliveryContext$ = command(
     };
     const [run] = await db
       .select({
-        orgId: agentRuns.orgId,
-        userId: agentRuns.userId,
-        chatThreadId: agentRuns.chatThreadId,
+        orgId: chatEvents.orgId,
+        userId: chatEvents.userId,
+        chatThreadId: chatEvents.chatThreadId,
       })
-      .from(agentRuns)
+      .from(chatEvents)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.orgId, agentRuns.orgId),
-          eq(chatThreads.userId, agentRuns.userId),
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, chatEvents.orgId),
+          eq(chatThreads.userId, chatEvents.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.delivery.runId),
-          eq(agentRuns.triggerSource, "slack"),
+          eq(chatEvents.id, args.delivery.runId),
+          eq(chatEvents.contextType, "slack"),
         ),
       )
       .limit(1);

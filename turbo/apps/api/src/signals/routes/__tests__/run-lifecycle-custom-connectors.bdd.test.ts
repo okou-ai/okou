@@ -3744,7 +3744,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
               params: { runId: completedRun.runId },
               body: { targets: [SLACK_TARGET] },
             }),
-            [404],
+            [409],
           ),
           accept(
             runnerSyncApi.sync({
@@ -3752,7 +3752,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
               params: { runId: randomUUID() },
               body: { targets: [SLACK_TARGET] },
             }),
-            [404],
+            [409],
           ),
           accept(
             runnerSyncApi.sync({
@@ -3768,8 +3768,12 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         code: CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
         message: "Run is terminal",
       });
-      expect(colleagueCompleted.body.error.code).toBe("NOT_FOUND");
-      expect(memberMissing.body.error.code).toBe("NOT_FOUND");
+      expect(colleagueCompleted.body.error.code).toBe(
+        CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
+      );
+      expect(memberMissing.body.error.code).toBe(
+        CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
+      );
       expect(memberFailed.body.error.code).toBe(
         CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
       );

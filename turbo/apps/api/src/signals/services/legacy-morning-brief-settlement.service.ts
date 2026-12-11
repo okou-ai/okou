@@ -1,5 +1,8 @@
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import {
   morningBriefScheduleClaims,
   type MorningBriefScheduleClaimSettlement,
@@ -85,15 +88,24 @@ const prepareMorningBriefScheduleSettlement$ = command(
       return null;
     }
     let isCreditError = args.isCreditError ?? false;
-    if (args.subject.kind === "run" && args.settlement !== "completed") {
+    if (
+      args.isCreditError === undefined &&
+      args.subject.kind === "run" &&
+      args.settlement !== "completed"
+    ) {
       // The exact journal binding authorizes this read; no unrelated Run is inspected.
-      const [run] = await db
-        .select({ failureReason: agentRuns.failureReason })
-        .from(agentRuns)
-        .where(eq(agentRuns.id, args.subject.runId))
+      const [terminal] = await db
+        .select({ failureReason: chatEvents.failureReason })
+        .from(chatEvents)
+        .where(
+          and(
+            eq(chatEvents.runId, args.subject.runId),
+            chatEventTerminalPredicate(chatEvents.eventType),
+          ),
+        )
         .limit(1);
       signal?.throwIfAborted();
-      isCreditError = run?.failureReason === "insufficient_credits";
+      isCreditError = terminal?.failureReason === "insufficient_credits";
     }
     return { ...args, isCreditError };
   },

@@ -17,7 +17,6 @@ export interface ChatThreadExecutionSnapshot {
 
 export interface ChatThreadContinuation {
   readonly expected: ChatThreadNativeBinding;
-  readonly predecessorImageModel: PickedChatThread["predecessorImageModel"];
   /** Revalidated at the actual Run insertion time before launch can commit. */
   readonly admission: {
     readonly runId: string;
@@ -58,7 +57,6 @@ export function resolveChatThreadContinuation(
   };
   return {
     admission: args.admission,
-    predecessorImageModel: reusable ? thread.predecessorImageModel : null,
     expected: {
       framework: thread.framework,
       frameworkSessionId: thread.frameworkSessionId,

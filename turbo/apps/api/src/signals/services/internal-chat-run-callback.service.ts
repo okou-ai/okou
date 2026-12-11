@@ -97,6 +97,7 @@ import {
   type ChatRunInfo,
   type ChatThreadForRunRow,
   type TerminalChatRunInputContextType,
+  type TerminalRunCallbackSnapshot,
   loadTerminalChatCallbackContext$,
 } from "./chat-run-state-read.service";
 import {
@@ -648,12 +649,15 @@ const handleCompletedChatCallback$ = command(
     signal.throwIfAborted();
 
     waitUntil(
-      tapError(set(recordLastEventToComplete$, args.runId), (error) => {
-        log.warn("Failed to record last_event_to_complete", {
-          runId: args.runId,
-          error,
-        });
-      }),
+      tapError(
+        set(recordLastEventToComplete$, args.runId, args.run.completedAt),
+        (error) => {
+          log.warn("Failed to record last_event_to_complete", {
+            runId: args.runId,
+            error,
+          });
+        },
+      ),
     );
 
     const inserted = await set(
@@ -1705,17 +1709,22 @@ const processTerminalChatRun$ = command(
     args: {
       readonly runId: string;
       readonly status: "completed" | "failed";
+      readonly runSnapshot?: TerminalRunCallbackSnapshot;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const { runId, status: callbackStatus } = args;
+    const { runId, status: callbackStatus, runSnapshot } = args;
 
     let deliveryChannel: QueuedAdmissionFailureChannel | undefined;
     const prepared = await settle(
       (async () => {
         const context = await set(
           loadTerminalChatCallbackContext$,
-          { runId, callbackStatus },
+          {
+            runId,
+            callbackStatus,
+            ...(runSnapshot ? { runSnapshot } : {}),
+          },
           signal,
         );
         if (context.kind !== "ready") {
@@ -1930,7 +1939,11 @@ export const deliverUnexpectedQueuedPromptRejection$ = command(
 export const handleChatTerminalRun$ = command(
   async (
     { set },
-    input: { readonly runId: string; readonly status: "completed" | "failed" },
+    input: {
+      readonly runId: string;
+      readonly status: "completed" | "failed";
+      readonly runSnapshot?: TerminalRunCallbackSnapshot;
+    },
     signal: AbortSignal,
   ): Promise<void> => {
     set(writeDb$);

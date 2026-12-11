@@ -1,6 +1,5 @@
 import { CANCELLATION_RECOVERY_STALE_AFTER_MS } from "@okouai/api-contracts/contracts/runners";
 import type { AgentRunLaunchSnapshot } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { command } from "ccstate";
@@ -25,6 +24,7 @@ import {
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
+import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { commitStaleRunTimeout$ } from "./agent-run-terminal-transition.service";
@@ -100,22 +100,23 @@ function threadlessRunCandidateReadPlan() {
   const forwardCutoff = new Date(THREADLESS_RUN_FORWARD_CUTOFF_ISO);
   return {
     selection: {
-      runId: agentRuns.id,
-      orgId: agentRuns.orgId,
-      userId: agentRuns.userId,
-      status: agentRuns.status,
-      completedAt: agentRuns.completedAt,
-      cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
+      runId: activeAgentRuns.runId,
+      orgId: activeAgentRuns.orgId,
+      userId: activeAgentRuns.userId,
+      status: activeAgentRuns.status,
+      completedAt: activeAgentRuns.lastHeartbeatAt,
+      cancellationRecoveryCompleted:
+        activeAgentRuns.cancellationRecoveryCompleted,
     },
     conditions: [
-      isNotNull(agentRuns.triggerSource),
-      isNull(agentRuns.chatThreadId),
-      ne(agentRuns.triggerSource, "test"),
-      inArray(agentRuns.status, [
+      isNotNull(activeAgentRuns.triggerSource),
+      isNull(activeAgentRuns.chatThreadId),
+      ne(activeAgentRuns.triggerSource, "test"),
+      inArray(activeAgentRuns.status, [
         ...THREADLESS_ACTIVE_RUN_STATUSES,
         ...THREADLESS_TERMINAL_RUN_STATUSES,
       ]),
-      gte(agentRuns.createdAt, forwardCutoff),
+      gte(activeAgentRuns.createdAt, forwardCutoff),
     ],
   };
 }
@@ -153,6 +154,13 @@ interface StaleRun {
   readonly sandboxId: string | null;
   readonly runnerGroup: string | null;
   readonly chatThreadId: string | null;
+  readonly triggerSource: string | null;
+  readonly prompt: string;
+  readonly modelProvider: string | null;
+  readonly modelRuntimeProvider: string | null;
+  readonly selectedModel: string | null;
+  readonly lastEventSequence: number | null;
+  readonly autonomyBudget: number | null;
   readonly lastHeartbeatAt: Date;
 }
 
@@ -166,6 +174,7 @@ interface MaintenanceTerminalSideEffectsInput {
   readonly orgId: string;
   readonly userId: string;
   readonly chatThreadId: string | null;
+  readonly runSnapshot?: TerminalRunCallbackSnapshot;
   readonly deliveryNotification?: {
     readonly userId: string;
     readonly chatThreadId: string;
@@ -201,6 +210,7 @@ const dispatchMaintenanceTerminalSideEffects$ = command(
         userId: input.userId,
         chatThreadId: input.chatThreadId,
         status: "failed",
+        ...(input.runSnapshot ? { runSnapshot: input.runSnapshot } : {}),
         ...(input.deliveryNotification
           ? { deliveryNotification: input.deliveryNotification }
           : {}),
@@ -264,6 +274,21 @@ const cleanupSingleRun$ = command(
           orgId: committed.orgId,
           userId: committed.userId,
           chatThreadId: committed.chatThreadId,
+          runSnapshot: {
+            chatThreadId: committed.chatThreadId,
+            triggerSource: run.triggerSource,
+            orgId: committed.orgId,
+            userId: committed.userId,
+            prompt: run.prompt,
+            status: "timeout",
+            failureReason: "unknown",
+            modelProvider: run.modelProvider,
+            modelRuntimeProvider: run.modelRuntimeProvider,
+            selectedModel: run.selectedModel,
+            lastEventSequence: run.lastEventSequence,
+            autonomyBudget: run.autonomyBudget,
+            completedAt: nowDate(),
+          },
           ...(committed.chatThreadId !== null
             ? {
                 deliveryNotification: {
@@ -389,12 +414,18 @@ const cleanupThreadlessRuns$ = command(
       readonly ThreadlessRunCandidate[]
     > => {
       const plan = threadlessRunCandidateReadPlan();
-      return await db
+      const rows = await db
         .select(plan.selection)
-        .from(agentRuns)
+        .from(activeAgentRuns)
         .where(and(...plan.conditions))
-        .orderBy(asc(agentRuns.createdAt), asc(agentRuns.id))
+        .orderBy(asc(activeAgentRuns.createdAt), asc(activeAgentRuns.runId))
         .limit(THREADLESS_RUN_SWEEP_LIMIT);
+      return rows.map((row) => {
+        return {
+          ...row,
+          status: row.status ?? "pending",
+        };
+      });
     })();
     signal.throwIfAborted();
 
@@ -528,23 +559,36 @@ export const cleanupSandboxes$ = command(
       pendingBefore: cutoffs.pending.toISOString(),
     });
 
-    const staleRuns = await db
+    const staleRows = await db
       .select({
-        id: agentRuns.id,
-        orgId: agentRuns.orgId,
-        userId: agentRuns.userId,
-        status: agentRuns.status,
-        launchSnapshot: agentRuns.launchSnapshot,
-        sandboxId: agentRuns.sandboxId,
-        runnerGroup: agentRuns.runnerGroup,
-        chatThreadId: agentRuns.chatThreadId,
+        id: activeAgentRuns.runId,
+        orgId: activeAgentRuns.orgId,
+        userId: activeAgentRuns.userId,
+        status: activeAgentRuns.status,
+        launchSnapshot: activeAgentRuns.launchSnapshot,
+        sandboxId: activeAgentRuns.sandboxId,
+        runnerGroup: activeAgentRuns.runnerGroup,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        triggerSource: activeAgentRuns.triggerSource,
+        prompt: activeAgentRuns.prompt,
+        modelProvider: activeAgentRuns.modelProvider,
+        modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
+        selectedModel: activeAgentRuns.selectedModel,
+        lastEventSequence: activeAgentRuns.lastEventSequence,
+        autonomyBudget: activeAgentRuns.autonomyBudget,
         lastHeartbeatAt: activeAgentRuns.lastHeartbeatAt,
       })
       .from(activeAgentRuns)
-      .innerJoin(agentRuns, eq(agentRuns.id, activeAgentRuns.runId))
-
-      .where(inArray(agentRuns.status, ["pending", "running"]));
+      .where(inArray(activeAgentRuns.status, ["pending", "running"]));
     signal.throwIfAborted();
+
+    const staleRuns: StaleRun[] = staleRows.map((row) => {
+      return {
+        ...row,
+        status: row.status ?? "pending",
+        prompt: row.prompt ?? "",
+      };
+    });
 
     const expiredRuns = staleRuns.filter((run) => {
       return isExpiredRun(run, cutoffs);
@@ -561,13 +605,16 @@ export const cleanupSandboxes$ = command(
         .select({ runId: agentRunConnectorDiagnosticRegistrations.runId })
         .from(agentRunConnectorDiagnosticRegistrations)
         .leftJoin(
-          agentRuns,
-          eq(agentRuns.id, agentRunConnectorDiagnosticRegistrations.runId),
+          activeAgentRuns,
+          eq(
+            activeAgentRuns.runId,
+            agentRunConnectorDiagnosticRegistrations.runId,
+          ),
         )
         .where(
           or(
-            isNull(agentRuns.id),
-            inArray(agentRuns.status, TERMINAL_RUN_STATUSES),
+            isNull(activeAgentRuns.runId),
+            inArray(activeAgentRuns.status, TERMINAL_RUN_STATUSES),
           ),
         )
         .orderBy(

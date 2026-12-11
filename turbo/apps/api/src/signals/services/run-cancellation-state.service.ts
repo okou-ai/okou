@@ -1,5 +1,5 @@
 import type { RunnerCancellationResponse } from "@okouai/api-contracts/contracts/runners";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { computed } from "ccstate";
 import { eq } from "drizzle-orm";
 
@@ -19,15 +19,15 @@ export function createRunCancellationState(
     // Do not filter by owner or claim: a mismatch is not physical absence.
     const [run] = await get(db$)
       .select({
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        runnerGroup: agentRuns.runnerGroup,
-        runnerId: agentRuns.runnerId,
-        heartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-        mode: agentRuns.runnerCancellationMode,
+        userId: activeAgentRuns.userId,
+        orgId: activeAgentRuns.orgId,
+        runnerGroup: activeAgentRuns.runnerGroup,
+        runnerId: activeAgentRuns.runnerId,
+        heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
+        mode: activeAgentRuns.runnerCancellationMode,
       })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, auth.runId));
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.runId, auth.runId));
 
     const identity = { protocolVersion: 1 as const, runId: auth.runId };
     if (!run) {
@@ -45,6 +45,10 @@ export function createRunCancellationState(
     ) {
       return { ...identity, state: "unavailable" };
     }
-    return { ...identity, state: "present", mode: run.mode };
+    return {
+      ...identity,
+      state: "present",
+      mode: run.mode,
+    };
   });
 }

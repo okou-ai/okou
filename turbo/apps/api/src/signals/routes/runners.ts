@@ -18,7 +18,7 @@ import {
   runStatusSchema,
   type RunStatus,
 } from "@okouai/api-contracts/contracts/runs";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import type {
   RunnerHeldSandboxState as PersistedRunnerHeldSandboxState,
@@ -229,7 +229,7 @@ interface RunNetworkPolicyScope {
   readonly runId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly status: RunStatus;
+  readonly status: RunStatus | null;
 }
 
 const getRunNetworkPolicyScope$ = command(
@@ -241,19 +241,19 @@ const getRunNetworkPolicyScope$ = command(
     const db = get(db$);
     const [row] = await db
       .select({
-        runId: agentRuns.id,
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        status: agentRuns.status,
+        runId: activeAgentRuns.runId,
+        userId: activeAgentRuns.userId,
+        orgId: activeAgentRuns.orgId,
+        status: activeAgentRuns.status,
       })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, runId))
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.runId, runId))
       .limit(1);
     signal.throwIfAborted();
     return row
       ? {
           ...row,
-          status: runStatusSchema.parse(row.status),
+          status: row.status ? runStatusSchema.parse(row.status) : null,
         }
       : undefined;
   },
@@ -304,12 +304,20 @@ const connectorRuntimeSyncInner$ = command(
     set(writeDb$);
     const run = await set(getRunNetworkPolicyScope$, runId, signal);
     if (!run) {
-      return notFound("Run not found");
+      return {
+        status: 409 as const,
+        body: {
+          error: {
+            code: CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
+            message: "Run is terminal",
+          },
+        },
+      };
     }
 
     const authError = runnerRunAuthorizationError(auth, run);
     if (run.status !== "running") {
-      if (authError || !isTerminalRunStatus(run.status)) {
+      if (authError || run.status === null || !isTerminalRunStatus(run.status)) {
         return notFound("Run not found");
       }
       return {

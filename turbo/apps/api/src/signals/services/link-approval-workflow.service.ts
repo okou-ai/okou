@@ -17,7 +17,6 @@ import {
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   linkWalletConnections,
   linkWalletSpends,
@@ -58,15 +57,15 @@ const approvalToObserve$ = command(
 
     // Provenance is server-written at purchase creation, not supplied by Worker.
     const [source] = await database
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
-      .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
       .where(
         and(
-          eq(agentRuns.id, row.approvalRunId),
-          eq(agentRuns.triggerSource, "web"),
-          eq(agentRuns.orgId, row.orgId),
-          eq(agentRuns.userId, row.userId),
+          eq(chatEvents.chatThreadId, row.approvalThreadId),
+          eq(chatEvents.runId, row.approvalRunId),
+          eq(chatEvents.orgId, row.orgId),
+          eq(chatEvents.userId, row.userId),
           eq(chatThreads.id, row.approvalThreadId),
           eq(chatThreads.userId, row.userId),
           eq(chatThreads.orgId, row.orgId),

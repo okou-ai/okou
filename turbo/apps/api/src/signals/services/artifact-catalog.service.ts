@@ -49,7 +49,7 @@ import {
 } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import { projects } from "@okouai/db/schema/project";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   hostedDeployments,
@@ -288,13 +288,13 @@ const resolveAuthorAndThread$ = command(
     let chatThreadId = args.chatThreadId ?? null;
     if (!chatThreadId && args.runId) {
       const [run] = await db
-        .select({ chatThreadId: agentRuns.chatThreadId })
-        .from(agentRuns)
+        .select({ chatThreadId: activeAgentRuns.chatThreadId })
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, args.runId),
-            eq(agentRuns.orgId, args.orgId),
-            isNotNull(agentRuns.triggerSource),
+            eq(activeAgentRuns.runId, args.runId),
+            eq(activeAgentRuns.orgId, args.orgId),
+            isNotNull(activeAgentRuns.triggerSource),
           ),
         )
         .limit(1);

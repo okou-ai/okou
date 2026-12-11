@@ -238,7 +238,13 @@ describe("thread activity summary", () => {
 
       await requestSummary(teammate, run.threadId, run.runId, [404]);
       await requestSummary(ownerInOtherOrg, run.threadId, run.runId, [404]);
-      await requestSummary(run.actor, run.threadId, randomUUID(), [404]);
+      const unknownRun = await requestSummary(
+        run.actor,
+        run.threadId,
+        randomUUID(),
+        [200],
+      );
+      expect(unknownRun.body).toMatchObject({ status: "ineligible" });
       expect(requests).toHaveLength(0);
 
       const ownerSummary = await requestSummary(

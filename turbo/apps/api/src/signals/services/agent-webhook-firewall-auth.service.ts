@@ -80,12 +80,11 @@ import {
   type BasicAuthTemplateMatch,
 } from "@okouai/connectors/firewall-types";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import {
   AUTO_RUN_KEY_VENDORS,
   AUTO_RUN_PROVIDER,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
 import {
   connectorCatalog,
@@ -612,24 +611,20 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
-        status: agentRuns.status,
-        triggerSource: agentRuns.triggerSource,
-        modelUsageProvider: agentRuns.modelUsageProvider,
+        status: activeAgentRuns.status,
+        triggerSource: activeAgentRuns.triggerSource,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, params.auth.runId),
-          eq(agentRuns.orgId, params.auth.orgId),
-          eq(agentRuns.userId, params.auth.userId),
+          eq(activeAgentRuns.runId, params.auth.runId),
+          eq(activeAgentRuns.orgId, params.auth.orgId),
+          eq(activeAgentRuns.userId, params.auth.userId),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!run) {
-      return badRequestMessage("Run not found");
-    }
-    if (!firewallAuthRunIsActive(run.status)) {
+    if (!run || !firewallAuthRunIsActive(run.status)) {
       return forbiddenTerminalRun();
     }
     const isDataRouterRequest = isDataRouterSecretRequest(
@@ -671,7 +666,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
       }
     }
     if (
-      run.modelUsageProvider === PROACTIVE_USAGE_PRICING_PROVIDER &&
+      run.triggerSource === "proactive" &&
       isManagedBuiltInModelFirewallRequest(params.body)
     ) {
       return {
@@ -3566,14 +3561,20 @@ function missingResolvedSecretsResponse(args: {
   );
 }
 
-type FirewallAuthRun = Pick<typeof agentRuns.$inferSelect, "orgId" | "status">;
+type FirewallAuthRun = Pick<
+  typeof activeAgentRuns.$inferSelect,
+  "orgId" | "status"
+>;
 
 function firewallAuthRunIsActive(
-  status: typeof agentRuns.$inferSelect.status,
+  status: typeof activeAgentRuns.$inferSelect.status,
 ): boolean {
-  return ACTIVE_FIREWALL_AUTH_RUN_STATUSES.some((activeStatus) => {
-    return status === activeStatus;
-  });
+  return (
+    status !== null &&
+    ACTIVE_FIREWALL_AUTH_RUN_STATUSES.some((activeStatus) => {
+      return status === activeStatus;
+    })
+  );
 }
 
 /** Final admission owns its single statement. Credential/provider work has
@@ -3599,14 +3600,14 @@ export const admitPreparedFirewallAuthResponse$ = command(
       // single statement needs no larger application transaction boundary.
       const [run] = await db
         .select({
-          status: agentRuns.status,
+          status: activeAgentRuns.status,
         })
-        .from(agentRuns)
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, args.auth.runId),
-            eq(agentRuns.userId, args.auth.userId),
-            eq(agentRuns.orgId, args.auth.orgId),
+            eq(activeAgentRuns.runId, args.auth.runId),
+            eq(activeAgentRuns.userId, args.auth.userId),
+            eq(activeAgentRuns.orgId, args.auth.orgId),
           ),
         )
         .for("update")
@@ -3675,18 +3676,18 @@ const prepareNonCustomFirewallSecrets$ = command(
       // Mapped account/connector names keep their own credential authority.
       const [key] = await db
         .select({ apiKey: builtInModelKeys.apiKey })
-        .from(agentRuns)
+        .from(activeAgentRuns)
         .innerJoin(
           builtInModelKeys,
-          eq(builtInModelKeys.id, agentRuns.builtInModelKeyId),
+          eq(builtInModelKeys.id, activeAgentRuns.builtInModelKeyId),
         )
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.userId, auth.userId),
-            eq(agentRuns.modelProvider, "built-in"),
-            eq(agentRuns.modelRuntimeProvider, AUTO_RUN_PROVIDER),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
+            eq(activeAgentRuns.modelProvider, "built-in"),
+            eq(activeAgentRuns.modelRuntimeProvider, AUTO_RUN_PROVIDER),
             inArray(builtInModelKeys.vendor, [...AUTO_RUN_KEY_VENDORS]),
           ),
         )
@@ -5242,7 +5243,7 @@ function matchedConnectorSourceConflicts(args: {
 }
 
 function rejectInvalidFirewallAuthRequest(
-  triggerSource: typeof agentRuns.$inferSelect.triggerSource,
+  triggerSource: typeof activeAgentRuns.$inferSelect.triggerSource,
   body: FirewallAuthBody,
   referenced: ReferencedAuthKeys,
 ): ResolveFirewallAuthErrorResult | null {
@@ -5278,28 +5279,24 @@ const prepareFirewallAuthRequest$ = command(
     const run = await (async () => {
       const [run] = await db
         .select({
-          orgId: agentRuns.orgId,
-          status: agentRuns.status,
-          triggerSource: agentRuns.triggerSource,
-          modelProvider: agentRuns.modelProvider,
-          modelProviderId: agentRuns.modelProviderId,
+          orgId: activeAgentRuns.orgId,
+          status: activeAgentRuns.status,
+          triggerSource: activeAgentRuns.triggerSource,
+          modelProvider: activeAgentRuns.modelProvider,
+          modelProviderId: activeAgentRuns.modelProviderId,
         })
-        .from(agentRuns)
+        .from(activeAgentRuns)
         .where(
           and(
-            eq(agentRuns.id, auth.runId),
-            eq(agentRuns.orgId, auth.orgId),
-            eq(agentRuns.userId, auth.userId),
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
           ),
         )
         .limit(1);
       return run;
     })();
-    if (!run) {
-      L.warn(`[${auth.runId}] Run not found for firewall auth`);
-      return { ok: false, response: badRequestMessage("Run not found") };
-    }
-    if (!firewallAuthRunIsActive(run.status)) {
+    if (!run || !firewallAuthRunIsActive(run.status)) {
       return { ok: false, response: forbiddenTerminalRun() };
     }
     const orgId = run.orgId;
@@ -5436,20 +5433,23 @@ const resolveFirewallAuthWithTimings$ = command(
       // complete bundle is reloaded after refresh. Preserve terminal-run guidance.
       const run = await (async (): Promise<FirewallAuthRun | undefined> => {
         const [run] = await db
-          .select({ orgId: agentRuns.orgId, status: agentRuns.status })
-          .from(agentRuns)
+          .select({
+            orgId: activeAgentRuns.orgId,
+            status: activeAgentRuns.status,
+          })
+          .from(activeAgentRuns)
           .where(
             and(
-              eq(agentRuns.id, auth.runId),
-              eq(agentRuns.orgId, auth.orgId),
-              eq(agentRuns.userId, auth.userId),
+              eq(activeAgentRuns.runId, auth.runId),
+              eq(activeAgentRuns.orgId, auth.orgId),
+              eq(activeAgentRuns.userId, auth.userId),
             ),
           )
           .limit(1);
         return run;
       })();
       signal.throwIfAborted();
-      return run && !firewallAuthRunIsActive(run.status)
+      return !run || !firewallAuthRunIsActive(run.status)
         ? forbiddenTerminalRun()
         : resolution.response;
     }

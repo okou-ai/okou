@@ -124,6 +124,7 @@ const completeAgentRunRoute$ = command(
           bodyResult.terminalChatCallback.dispatch$,
           result.sideEffects.status,
           signal,
+          result.sideEffects.runSnapshot,
         ),
       );
       signal.throwIfAborted();

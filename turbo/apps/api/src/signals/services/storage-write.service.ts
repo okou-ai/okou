@@ -24,7 +24,11 @@ import {
   isMemberMemoryIdentity,
 } from "./member-memory-records";
 import { MEMORY_ARTIFACT_NAME } from "@okouai/core/storage-names";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -68,7 +72,7 @@ interface CommitStorageInput extends CommitStorageUploadInput {
 }
 
 interface MountedWritebackStorage {
-  readonly runStatus: typeof agentRuns.$inferSelect.status;
+  readonly runStatus: string | null;
   readonly storage: StorageRow;
   readonly capturedVersionId: string | undefined;
 }
@@ -118,20 +122,20 @@ const readMountedWritebackStorage$ = command(
     args: { readonly auth: SandboxAuth; readonly storageId: string },
     signal: AbortSignal,
   ): Promise<MountedWritebackStorage | StorageErrorResponse> => {
-    // Observe Run authority and the mounted Memory in one statement.
+    // Observe active Run authority and the mounted Memory in one statement.
     const [mounted] = await get(db$)
       .select({
-        runStatus: agentRuns.status,
-        storageMounts: agentRuns.storageMounts,
+        runStatus: activeAgentRuns.status,
+        storageMounts: activeAgentRuns.storageMounts,
         memory: memberMemories,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .leftJoin(
         memberMemories,
         and(
           eq(memberMemories.id, args.storageId),
           sql`EXISTS (SELECT 1 FROM (
-          SELECT entry.value FROM jsonb_array_elements(${agentRuns.storageMounts}) WITH ORDINALITY AS entry(value,position)
+          SELECT entry.value FROM jsonb_array_elements(${activeAgentRuns.storageMounts}) WITH ORDINALITY AS entry(value,position)
           WHERE entry.value->>'storageId'=${args.storageId} AND entry.value->'writeback'='true'::jsonb ORDER BY entry.position LIMIT 1
         ) AS mount WHERE mount.value->>'orgId'=${memberMemories.orgId}
           AND mount.value->>'userId'=${memberMemories.userId} AND mount.value->>'name'=${MEMORY_ARTIFACT_NAME})`,
@@ -139,15 +143,15 @@ const readMountedWritebackStorage$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.auth.runId),
-          eq(agentRuns.userId, args.auth.userId),
-          eq(agentRuns.orgId, args.auth.orgId),
+          eq(activeAgentRuns.runId, args.auth.runId),
+          eq(activeAgentRuns.userId, args.auth.userId),
+          eq(activeAgentRuns.orgId, args.auth.orgId),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
     if (!mounted) {
-      return notFound("Agent run not found");
+      return notFound("Active agent run not found");
     }
     const mount = mounted.storageMounts?.find((entry) => {
       return entry.storageId === args.storageId && entry.writeback === true;
@@ -163,6 +167,45 @@ const readMountedWritebackStorage$ = command(
       storage: memberMemoryStorageRecord(mounted.memory),
       capturedVersionId: mount.version,
     };
+  },
+);
+
+const readTerminalReplayWritebackStorage$ = command(
+  async (
+    { get },
+    args: { readonly auth: SandboxAuth; readonly storageId: string },
+    signal: AbortSignal,
+  ): Promise<StorageRow | null> => {
+    const db = get(db$);
+    const [terminal] = await db
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.runId, args.auth.runId),
+          eq(chatEvents.userId, args.auth.userId),
+          eq(chatEvents.orgId, args.auth.orgId),
+          chatEventTerminalPredicate(chatEvents.eventType),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!terminal) {
+      return null;
+    }
+    const [memory] = await db
+      .select()
+      .from(memberMemories)
+      .where(
+        and(
+          eq(memberMemories.id, args.storageId),
+          eq(memberMemories.orgId, args.auth.orgId),
+          eq(memberMemories.userId, args.auth.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return memory ? memberMemoryStorageRecord(memory) : null;
   },
 );
 
@@ -699,20 +742,33 @@ export const commitMemberMemoryWriteback$ = command(
       signal,
     );
     signal.throwIfAborted();
+    let storage: StorageRow;
+    let terminalRetry: boolean;
     if ("status" in mounted) {
-      return mounted;
+      const terminalStorage = await set(
+        readTerminalReplayWritebackStorage$,
+        { auth: args.auth, storageId: args.storageId },
+        signal,
+      );
+      if (!terminalStorage) {
+        return mounted;
+      }
+      storage = terminalStorage;
+      terminalRetry = true;
+    } else {
+      storage = mounted.storage;
+      terminalRetry = !sandboxStorageRunIsActive(mounted.runStatus);
     }
-    const terminalRetry = !sandboxStorageRunIsActive(mounted.runStatus);
     if (terminalRetry) {
       const version = await set(
         findStorageVersion$,
-        { storage: mounted.storage, versionId: args.versionId },
+        { storage, versionId: args.versionId },
         signal,
       );
       if (
         !args.parentVersionId ||
         !terminalStorageCommitPersistedStateMatches({
-          storage: mounted.storage,
+          storage,
           version,
           input,
         })
@@ -722,7 +778,7 @@ export const commitMemberMemoryWriteback$ = command(
       const lineage = await set(
         readSandboxLineage$,
         {
-          storage: mounted.storage,
+          storage,
           versionId: args.versionId,
           parentVersionId: args.parentVersionId,
           runId: args.auth.runId,
@@ -736,7 +792,7 @@ export const commitMemberMemoryWriteback$ = command(
     const response = await set(
       commitStorageUploadForStorage$,
       input,
-      mounted.storage,
+      storage,
       signal,
     );
     return terminalRetry && response.status !== 200

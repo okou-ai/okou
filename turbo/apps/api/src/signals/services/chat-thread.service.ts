@@ -700,12 +700,10 @@ const deleteChatThreadContent$ = command(
  * executing: the canonical run metadata uses `ON DELETE SET NULL`, so a running
  * run simply loses its thread reference and keeps consuming credits.
  *
- * Lock the thread row while deleting it and collecting active runs. Inserts into
- * `agent_runs.chatThreadId` take a FK lock on the same parent row, so this closes
- * the race where a new run attaches after the active-run scan but before the
- * thread delete. All run-side thread ownership now lives in `agent_runs`.
- * Cancellation still happens after the delete transaction because it has runner
- * notifications and queue-drain side effects.
+ * Lock the thread row while deleting it and collecting active runs so a new
+ * active run cannot attach after the active-run scan and before the thread
+ * delete. Cancellation still happens after the delete transaction because it
+ * has runner notifications and queue-drain side effects.
  *
  * Run cancellation has side effects that cannot participate in the thread's
  * delete transaction (`cancelRun$` opens its own transaction and the runner

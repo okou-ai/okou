@@ -4,8 +4,12 @@ import {
   memoryVersionLineage,
 } from "@okouai/db/schema/member-memory";
 import type { FileEntryWithHash } from "@okouai/api-contracts/contracts/storage-content-hash";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { and, eq, getTableColumns, is, isNull, SQL, sql } from "drizzle-orm";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
+import { and, eq, getTableColumns, is, isNull, or, SQL, sql } from "drizzle-orm";
 import {
   PgDialect,
   QueryBuilder,
@@ -49,7 +53,7 @@ const mountRow = object({
   writeback: boolean().optional(),
 });
 const runRow = object({
-  status: string(),
+  status: string().nullable(),
   storageMounts: array(mountRow).nullable(),
 });
 const storageRow = object({
@@ -77,6 +81,7 @@ const versionRow = object({
 });
 export const storageCommitPublicationRow = object({
   run: runRow.nullable(),
+  terminalReplay: boolean(),
   storage: storageRow.nullable(),
   version: versionRow.nullable(),
   admitted: boolean(),
@@ -196,14 +201,22 @@ function insertSelectedStorageSql<T extends PgTable>(
 }
 
 function memoryStorageAdmission(input: CommitStorageForStorageInput) {
+  const auth = input.sandboxAuth;
   return new QueryBuilder()
     .select(memoryStorageSelection())
     .from(memberMemories)
     .where(
       and(
         eq(memberMemories.id, input.storageId),
-        sql`EXISTS (SELECT 1 FROM commit_mount AS m WHERE m.value->>'orgId'=${memberMemories.orgId}
-        AND m.value->>'userId'=${memberMemories.userId} AND m.value->>'name'=${MEMORY_ARTIFACT_NAME})`,
+        or(
+          sql`EXISTS (SELECT 1 FROM commit_mount AS m WHERE m.value->>'orgId'=${memberMemories.orgId}
+            AND m.value->>'userId'=${memberMemories.userId} AND m.value->>'name'=${MEMORY_ARTIFACT_NAME})`,
+          and(
+            eq(memberMemories.orgId, auth.orgId),
+            eq(memberMemories.userId, auth.userId),
+            sql`NOT EXISTS (SELECT 1 FROM commit_run) AND EXISTS (SELECT 1 FROM terminal_run)`,
+          ),
+        ),
       ),
     )
     .limit(1)
@@ -217,21 +230,34 @@ function storageCommitAdmission(
   const auth = input.sandboxAuth;
   const run = new QueryBuilder()
     .select({
-      status: agentRuns.status,
-      storageMounts: sql`${agentRuns.storageMounts}`
-        .mapWith(nullableDriverValueDecoder(agentRuns.storageMounts))
+      status: activeAgentRuns.status,
+      storageMounts: sql`${activeAgentRuns.storageMounts}`
+        .mapWith(nullableDriverValueDecoder(activeAgentRuns.storageMounts))
         .as("storageMounts"),
     })
-    .from(agentRuns)
+    .from(activeAgentRuns)
     .where(
       and(
-        eq(agentRuns.id, auth.runId),
-        eq(agentRuns.orgId, auth.orgId),
-        eq(agentRuns.userId, auth.userId),
+        eq(activeAgentRuns.runId, auth.runId),
+        eq(activeAgentRuns.orgId, auth.orgId),
+        eq(activeAgentRuns.userId, auth.userId),
       ),
     )
     .limit(1)
     .for("update")
+    .getSQL();
+  const terminalRun = new QueryBuilder()
+    .select({ id: chatEvents.id })
+    .from(chatEvents)
+    .where(
+      and(
+        eq(chatEvents.runId, auth.runId),
+        eq(chatEvents.orgId, auth.orgId),
+        eq(chatEvents.userId, auth.userId),
+        chatEventTerminalPredicate(chatEvents.eventType),
+      ),
+    )
+    .limit(1)
     .getSQL();
   // Validate the same complete mount array as the previous Zod boundary before
   // any write. The first matching writeback mount retains Array.find semantics.
@@ -280,7 +306,7 @@ function storageCommitAdmission(
         .limit(1)
         .getSQL()
     : sql`SELECT NULL::uuid AS id WHERE false`;
-  const terminal = sql`r.status NOT IN ('pending','running')`;
+  const terminal = sql`r.status IS NULL OR r.status NOT IN ('pending','running')`;
   const exact = sql`
     v."s3Key"=${verification.s3Key}
       AND v."s3Key"=s."s3Prefix" || '/' || ${input.versionId}
@@ -291,7 +317,7 @@ function storageCommitAdmission(
       AND v."createdBy"='agent'
   `;
   return sql`
-    commit_run AS MATERIALIZED (${run}), commit_mount AS MATERIALIZED (${mount}), initial_storage AS MATERIALIZED (${storage}), existing_version AS MATERIALIZED (${version}), terminal_lineage AS (${lineage}), admitted_storage AS MATERIALIZED (SELECT s.*, ${terminal} AS terminal
+    commit_run AS MATERIALIZED (${run}), terminal_run AS MATERIALIZED (${terminalRun}), commit_mount AS MATERIALIZED (${mount}), initial_storage AS MATERIALIZED (${storage}), existing_version AS MATERIALIZED (${version}), terminal_lineage AS (${lineage}), admitted_storage AS MATERIALIZED (SELECT s.*, ${terminal} AS terminal
       FROM initial_storage AS s
       CROSS JOIN commit_run AS r
       LEFT JOIN existing_version AS v ON true
@@ -300,7 +326,17 @@ function storageCommitAdmission(
       OR (${parent !== undefined}
       AND ${exact}
       AND EXISTS(SELECT 1
-      FROM terminal_lineage))))
+      FROM terminal_lineage)))
+      UNION ALL
+      SELECT s.*, true AS terminal
+      FROM initial_storage AS s
+      LEFT JOIN existing_version AS v ON true
+      WHERE NOT EXISTS (SELECT 1 FROM commit_run)
+      AND EXISTS (SELECT 1 FROM terminal_run)
+      AND ${parent !== undefined}
+      AND ${exact}
+      AND EXISTS(SELECT 1
+      FROM terminal_lineage))
   `;
 }
 function headTransition(input: CommitStorageForStorageInput) {
@@ -314,7 +350,7 @@ export function storageCommitOmittedVersion(
   row: output<typeof storageCommitPublicationRow> | undefined,
 ): boolean {
   return Boolean(
-    row?.run &&
+    (row?.run || row?.terminalReplay) &&
     row.storage &&
     row.admitted &&
     !row.memoryConflict &&
@@ -336,13 +372,13 @@ export function storageCommitPublicationResult(
   if (!row) {
     throw new Error("Missing Storage publication result");
   }
-  if (!row.run) {
+  if (!row.run && !row.terminalReplay) {
     return notFound("Agent run not found");
   }
   if (!row.storage) {
     return notFound("Writeback storage not found");
   }
-  if (!sandboxStorageRunIsActive(row.run.status) && !row.admitted) {
+  if ((!row.run || !sandboxStorageRunIsActive(row.run.status)) && !row.admitted) {
     return notFound("Active agent run not found");
   }
   if (!row.admitted) {
@@ -371,12 +407,13 @@ export function storageCommitPublicationResult(
     deduplicated: !row.inserted,
   });
 }
-export function sandboxStorageRunIsActive(
-  status: typeof agentRuns.$inferSelect.status,
-): boolean {
-  return ACTIVE_SANDBOX_STORAGE_RUN_STATUSES.some((activeStatus) => {
-    return status === activeStatus;
-  });
+export function sandboxStorageRunIsActive(status: string | null): boolean {
+  return (
+    status !== null &&
+    ACTIVE_SANDBOX_STORAGE_RUN_STATUSES.some((activeStatus) => {
+      return status === activeStatus;
+    })
+  );
 }
 
 export function totalSize(files: readonly FileEntryWithHash[]): number {
@@ -536,6 +573,7 @@ export function storageCommitPublicationStatement(
     ), published_head AS (${head}),
     recorded_lineage AS (${memoryLineageStatement(input)})
     SELECT (SELECT row_to_json(r) FROM commit_run AS r) AS run,
+      (NOT EXISTS (SELECT 1 FROM commit_run) AND EXISTS (SELECT 1 FROM terminal_run)) AS "terminalReplay",
       (SELECT row_to_json(s) FROM initial_storage AS s) AS storage,
       (SELECT row_to_json(v) FROM published_version AS v) AS version,
       EXISTS (SELECT 1 FROM locked_storage) OR EXISTS (SELECT 1 FROM admitted_storage WHERE terminal) AS admitted,

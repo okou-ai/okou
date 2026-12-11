@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { command } from "ccstate";
 
@@ -25,10 +25,15 @@ export const loadRunAutonomyBudget$ = command(
   ): Promise<number | null> => {
     const [run] = await get(db$)
       .select({
-        autonomyBudget: agentRuns.autonomyBudget,
+        autonomyBudget: activeAgentRuns.autonomyBudget,
       })
-      .from(agentRuns)
-      .where(and(eq(agentRuns.id, runId), isNotNull(agentRuns.triggerSource)))
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.runId, runId),
+          isNotNull(activeAgentRuns.triggerSource),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
     return run?.autonomyBudget ?? null;

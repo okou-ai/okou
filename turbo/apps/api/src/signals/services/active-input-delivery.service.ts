@@ -9,8 +9,11 @@ import {
   readPresentationPreferenceContext,
   type PresentationPreferenceContext,
 } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
@@ -112,32 +115,68 @@ const loadActiveInputDeliveryScope$ = command(
     },
     signal: AbortSignal,
   ): Promise<ActiveInputDeliveryScope | null> => {
-    const [row] = await get(db$)
+    const db = get(db$);
+    const [row] = await db
       .select({
-        runId: agentRuns.id,
-        chatThreadId: agentRuns.chatThreadId,
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        status: agentRuns.status,
+        runId: activeAgentRuns.runId,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        userId: activeAgentRuns.userId,
+        orgId: activeAgentRuns.orgId,
+        status: activeAgentRuns.status,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-          isNotNull(agentRuns.triggerSource),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          isNotNull(activeAgentRuns.triggerSource),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!row?.chatThreadId) {
+    if (row) {
+      if (!row.chatThreadId) {
+        return null;
+      }
+      return {
+        ...row,
+        chatThreadId: row.chatThreadId,
+        status: runStatusSchema.parse(row.status ?? "pending"),
+      };
+    }
+    const [terminal] = await db
+      .select({
+        chatThreadId: chatEvents.chatThreadId,
+        userId: chatEvents.userId,
+        orgId: chatEvents.orgId,
+        eventType: chatEvents.eventType,
+      })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.runId, args.runId),
+          eq(chatEvents.userId, args.userId),
+          eq(chatEvents.orgId, args.orgId),
+          chatEventTerminalPredicate(chatEvents.eventType),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!terminal) {
       return null;
     }
     return {
-      ...row,
-      chatThreadId: row.chatThreadId,
-      status: runStatusSchema.parse(row.status),
+      runId: args.runId,
+      chatThreadId: terminal.chatThreadId,
+      userId: terminal.userId,
+      orgId: terminal.orgId,
+      status:
+        terminal.eventType === "run.completed"
+          ? "completed"
+          : terminal.eventType === "run.cancelled"
+            ? "cancelled"
+            : "failed",
     };
   },
 );

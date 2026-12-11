@@ -1,7 +1,6 @@
 import { db$ } from "../external/db";
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { sendPendingAgentPhoneContactCard$ } from "./agentphone-contact-card.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { agentphoneChatThreadRoutes } from "@okouai/db/schema/agentphone-chat-thread-route";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -180,23 +179,23 @@ const loadAgentPhoneChatDeliveryContext$ = command(
     );
     const [run] = await get(db$)
       .select({
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        chatThreadId: agentRuns.chatThreadId,
+        userId: chatEvents.userId,
+        orgId: chatEvents.orgId,
+        chatThreadId: chatEvents.chatThreadId,
       })
-      .from(agentRuns)
+      .from(chatEvents)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.orgId, agentRuns.orgId),
-          eq(chatThreads.userId, agentRuns.userId),
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, chatEvents.orgId),
+          eq(chatThreads.userId, chatEvents.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.callback.runId),
-          eq(agentRuns.triggerSource, "agentphone"),
+          eq(chatEvents.id, args.callback.runId),
+          eq(chatEvents.contextType, "agentphone"),
         ),
       )
       .limit(1);
@@ -445,6 +444,7 @@ const deliverClaimedAgentPhoneChatCallback$ = command(
               runId: args.callback.runId,
               userId: run.userId,
               orgId: run.orgId,
+              chatThreadId: run.chatThreadId,
             },
             signal,
           )
