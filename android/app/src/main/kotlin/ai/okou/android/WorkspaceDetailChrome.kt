@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -191,6 +192,7 @@ internal fun WorkspaceTwoPaneLayout(
     modifier: Modifier = Modifier,
     contextualHub: Boolean = false,
     hubDetail: Boolean = false,
+    hubImagePreview: Boolean = false,
     composerKey: String? = null,
     captureDetailBackPreview: Boolean = false,
     showingFullCode: Boolean = false,
@@ -206,6 +208,7 @@ internal fun WorkspaceTwoPaneLayout(
             expandedCode -> WorkspacePane.ExpandedCode
             showList && contextualHub -> WorkspacePane.ContextualHub
             showList -> WorkspacePane.Start
+            hubDetail && hubImagePreview -> WorkspacePane.ImagePreview
             hubDetail -> WorkspacePane.HubDetail
             else -> WorkspacePane.Detail
         }
@@ -252,7 +255,7 @@ internal fun WorkspaceTwoPaneLayout(
         WorkspacePageExit(frame, snapshots.outgoing)
         Box(
             Modifier.fillMaxSize()
-                .workspaceLivePageLayer(frame, gesture)
+                .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
                 .then(
                     if (listWidth == null || expandedCode) snapshots.recordModifier else Modifier,
                 ),
@@ -290,6 +293,7 @@ internal enum class WorkspacePane(val start: Boolean) {
     Detail(false),
     HubDetail(false),
     ExpandedCode(false),
+    ImagePreview(false),
 }
 
 private data class WorkspacePage(val pane: WorkspacePane, val composerKey: String?)
@@ -311,5 +315,8 @@ private fun workspacePhoneTransition(
             from.pane.start -> WorkspacePageDirection.Push
             else -> WorkspacePageDirection.Pop
         }
-    return WorkspacePageTransition(direction)
+    return artifactPreviewTransition(
+        direction,
+        from.pane == WorkspacePane.ImagePreview || to.pane == WorkspacePane.ImagePreview,
+    )
 }
