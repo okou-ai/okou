@@ -3,6 +3,7 @@ package ai.okou.android.updates
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
@@ -296,8 +297,9 @@ internal fun AppUpdateSettings(
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(detailsOpen) {
-        if (!detailsOpen && restoreFocus) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(detailsOpen, interactive) {
+        if (interactive && !detailsOpen && restoreFocus) {
             restoreFocus = false
             focus.requestFocus()
         }
@@ -670,9 +672,13 @@ private fun UpdateAction(
         }
     val showingProgress = progress != null
     // Capture focus before the button and the progress target replace each other.
-    val retainFocus = remember(showingProgress) { focus.isFocused }
-    LaunchedEffect(showingProgress) {
-        if (retainFocus) focus.requestFocus()
+    var retainFocus by remember(showingProgress) { mutableStateOf(focus.isFocused) }
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(showingProgress, interactive) {
+        if (interactive && retainFocus) {
+            retainFocus = false
+            focus.requestFocus()
+        }
     }
     val controlModifier =
         modifier
@@ -791,8 +797,9 @@ private class UpdateControlFocus {
 private fun rememberUpdateControlFocus(away: Boolean): UpdateControlFocus {
     val focus = remember { UpdateControlFocus() }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(away, windowFocused) {
-        if (!away && windowFocused) focus.restoreTrigger()
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(away, windowFocused, interactive) {
+        if (interactive && !away && windowFocused) focus.restoreTrigger()
     }
     return focus
 }

@@ -853,8 +853,9 @@ private fun InstructionsSetting(
     val instructionsFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
-    LaunchedEffect(instructionsOpen, enabled) {
-        if (!instructionsOpen && restoreFocus && enabled) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(instructionsOpen, enabled, interactive) {
+        if (interactive && !instructionsOpen && restoreFocus && enabled) {
             restoreFocus = false
             instructionsFocus.requestFocus()
         }
@@ -970,8 +971,9 @@ private fun WorkspaceAvatar(
             WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
         }
     }
-    LaunchedEffect(restoreFocus, enabled) {
-        if (restoreFocus && enabled) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(restoreFocus, enabled, interactive) {
+        if (interactive && restoreFocus && enabled) {
             destinationFocus.requestFocus()
             onRestored()
         }

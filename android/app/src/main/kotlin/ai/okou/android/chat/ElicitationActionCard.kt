@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.Button
@@ -64,8 +65,9 @@ internal fun ElicitationActionCard(
     val terminal =
         entry.receipt == ElicitationReceipt.Answered ||
             entry.receipt == ElicitationReceipt.Unavailable
-    LaunchedEffect(editor != null, canRestore, terminal) {
-        if (editor == null && returnFocus) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(editor != null, canRestore, terminal, interactive) {
+        if (interactive && editor == null && returnFocus) {
             if (canRestore) {
                 if (inputMode.inputMode == InputMode.Keyboard) {
                     try {

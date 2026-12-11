@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import androidx.activity.compose.LocalActivity
@@ -55,8 +56,9 @@ internal fun BrowserUserActionCard(
     val inputMode = LocalInputModeManager.current
     var returnFocus by
         remember(model, request, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    LaunchedEffect(editor != null, current?.operation) {
-        if (editor == null && current?.operation == null && returnFocus) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(editor != null, current?.operation, interactive) {
+        if (interactive && editor == null && current?.operation == null && returnFocus) {
             if (
                 inputMode.inputMode == InputMode.Keyboard &&
                     current != null &&

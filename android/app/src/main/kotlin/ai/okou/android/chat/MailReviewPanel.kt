@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
@@ -81,7 +82,8 @@ internal fun ObserveMailBatchSwitch(model: MailDraftModel) {
 internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss: () -> Unit) {
     ObserveMailBatchSwitch(model)
     val capability by model.batchSwitch.collectAsStateWithLifecycle()
-    LaunchedEffect(model, id) { model.retryBatchSwitch() }
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(model, id, interactive) { if (interactive) model.retryBatchSwitch() }
     SettingsSheet(
         title = stringResource(R.string.mail_review_batch),
         onDismiss = dismiss,
@@ -99,6 +101,7 @@ private fun observeMailDrafts(
     ids: List<String>,
     reviewing: Boolean = false,
 ): Map<String, Entry> {
+    val interactive = LocalDestinationInteractive.current
     val active = remember(model) { linkedSetOf<String>() }
     DisposableEffect(model) {
         onDispose {
@@ -108,16 +111,18 @@ private fun observeMailDrafts(
             }
         }
     }
-    DisposableEffect(model, ids, reviewing) {
-        val target = ids.toSet()
-        val removed = active.filter { it !in target }
-        if (removed.isNotEmpty()) {
-            active.removeAll(removed.toSet())
-            model.deactivate(removed)
-        }
-        val added = ids.filter { active.add(it) }
-        if (added.isNotEmpty()) {
-            model.activate(added, reviewing)
+    DisposableEffect(model, ids, reviewing, interactive) {
+        if (interactive) {
+            val target = ids.toSet()
+            val removed = active.filter { it !in target }
+            if (removed.isNotEmpty()) {
+                active.removeAll(removed.toSet())
+                model.deactivate(removed)
+            }
+            val added = ids.filter { active.add(it) }
+            if (added.isNotEmpty()) {
+                model.activate(added, reviewing)
+            }
         }
         onDispose {}
     }
@@ -146,9 +151,14 @@ private fun observeMailBatch(
     id: String,
     reviewing: Boolean = false,
 ): BatchEntry? {
-    DisposableEffect(model, id, reviewing) {
-        model.activateBatch(id, reviewing)
-        onDispose { model.deactivateBatch(id) }
+    val interactive = LocalDestinationInteractive.current
+    var activated by remember(model, id) { mutableStateOf(interactive) }
+    if (interactive && !activated) activated = true
+    if (activated) {
+        DisposableEffect(model, id, reviewing) {
+            model.activateBatch(id, reviewing)
+            onDispose { model.deactivateBatch(id) }
+        }
     }
     var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
     LifecycleResumeEffect(model, id, reviewing) {
@@ -210,8 +220,9 @@ internal fun MailReviewCard(
             else entry?.unavailable != true && entry?.draft?.status != MailDraftStatus.DELETED
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    LaunchedEffect(links?.restoreKey, enabled) {
-        if (links?.restoreKey == focusKey) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(links?.restoreKey, enabled, interactive) {
+        if (interactive && links?.restoreKey == focusKey) {
             if (keyboard) focus.requestFocus()
             links.restored()
         }
@@ -349,9 +360,11 @@ internal fun MailReviewPanel(
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
     var openedBatch by remember(review) { mutableStateOf(batch != null) }
-    LaunchedEffect(review, batch != null, batchEntry?.unavailable) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(review, batch != null, batchEntry?.unavailable, interactive) {
         if (batch != null) openedBatch = true
-        else if (batchEntry?.unavailable == true && !openedBatch) (onUnavailable ?: dismiss)()
+        else if (interactive && batchEntry?.unavailable == true && !openedBatch)
+            (onUnavailable ?: dismiss)()
     }
     val backFocus = remember { FocusRequester() }
     var selected by remember(review) { mutableStateOf((review as? MailReviewLink.Single)?.id) }

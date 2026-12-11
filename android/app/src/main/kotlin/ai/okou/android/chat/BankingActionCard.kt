@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
 import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
@@ -54,9 +55,10 @@ internal fun BankingActionCard(
     var returnFocusTarget by
         remember(model, key, overlayEpoch) { mutableStateOf<FocusRequester?>(null) }
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(reviewing) {
+    val interactive = LocalDestinationInteractive.current
+    LaunchedEffect(reviewing, interactive) {
         val target = returnFocusTarget
-        if (!reviewing && target != null) {
+        if (interactive && !reviewing && target != null) {
             returnFocusTarget = null
             if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
             val fallback = if (target === reviewFocus) manageFocus else reviewFocus

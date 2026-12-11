@@ -349,7 +349,7 @@ internal fun ChatComposerField(
     val maximumTextHeight =
         if (shortWindow) minimumTextHeight
         else maxOf(minimumTextHeight, (window.height * 0.3f).dp.coerceIn(48.dp, 160.dp))
-    val restoreFocusOnResize = remember(shortWindow) { inputFocused }
+    var restoreFocusOnResize by remember(shortWindow) { mutableStateOf(inputFocused) }
     val currentShortWindow by rememberUpdatedState(shortWindow)
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
@@ -670,17 +670,17 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var openedFocus by remember(target.key, focusOnOpen) { mutableStateOf(false) }
     LaunchedEffect(target.key, focusOnOpen, hasDraft, interactive) {
-        if (
-            interactive &&
-                focusOnOpen &&
-                hasDraft &&
-                editAvailable &&
-                uploadedAttachmentReturn == null
-        ) {
-            withFrameNanos {}
-            editorFocus.requestFocus()
-            keyboard?.show()
+        if (interactive && focusOnOpen && !openedFocus && hasDraft) {
+            if (editAvailable && uploadedAttachmentReturn == null) {
+                withFrameNanos {}
+                openedFocus = true
+                editorFocus.requestFocus()
+                keyboard?.show()
+            } else {
+                openedFocus = true
+            }
         }
     }
     if (interactive) {
@@ -775,7 +775,7 @@ internal fun ChatComposerField(
                                     unavailable,
                                 )
                         },
-                        restoreImage = returnImage,
+                        restoreImage = returnImage.takeIf { interactive },
                         onImageFocusRestored = { returnImage = null },
                         editAvailable = editingEnabled,
                         horizontalContentPadding = horizontalPadding,
@@ -994,7 +994,10 @@ internal fun ChatComposerField(
                             },
                         )
                         if (interactive && restoreFocusOnResize) {
-                            LaunchedEffect(editorFocus) { editorFocus.requestFocus() }
+                            LaunchedEffect(editorFocus) {
+                                restoreFocusOnResize = false
+                                editorFocus.requestFocus()
+                            }
                         }
                     }
                     FilledIconButton(
@@ -1178,6 +1181,7 @@ private fun ComposerSuggestionSheet(
     dismiss: () -> Unit,
     content: @Composable (ComposerSuggestionPickerState) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val feedback = snackbar?.let {
         val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
         DisposableEffect(it) {

@@ -485,11 +485,18 @@ private fun FullCodePage(
     val selection = remember { mutableStateOf(TextRange.Zero) }
     var selectionBeforeToggle by remember { mutableStateOf<TextRange?>(null) }
     val interactive = LocalDestinationInteractive.current
+    var focusedOnEntry by remember(backFocus) { mutableStateOf(false) }
     LaunchedEffect(backFocus, interactive) {
-        if (interactive && input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+        if (interactive && !focusedOnEntry) {
+            focusedOnEntry = true
+            if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+        }
     }
     LaunchedEffect(wide, interactive) {
-        if (interactive && !wide && expansionFocused) backFocus.requestFocus()
+        if (interactive && !wide && expansionFocused) {
+            expansionFocused = false
+            backFocus.requestFocus()
+        }
     }
     LaunchedEffect(expanded) {
         // Moving the reader can clear the text field's selection when its focus node detaches.

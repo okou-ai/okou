@@ -2877,14 +2877,14 @@ internal fun OkouApp(
         if (conversationMissing) queueOpenState?.value = false
     }
     LaunchedEffect(composerOverlayDismiss) {
-        if (composerOverlayDismiss > 0) queueOpenState?.value = false
+        if (composerOverlayDismiss > 0) {
+            queueOpenState?.value = false
+            restoreQueueTrigger?.value = false
+        }
     }
     LaunchedEffect(queueOpen, queueCount) {
-        if (!queueOpen && restoreQueueTrigger?.value == true) {
+        if (!queueOpen && queueCount == 0 && restoreQueueTrigger?.value == true) {
             restoreQueueTrigger.value = false
-            if (queueCount > 0 && returnInputMode.inputMode == InputMode.Keyboard) {
-                queueTrigger.requestFocus()
-            }
         }
     }
     fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false): Boolean {
@@ -2957,6 +2957,15 @@ internal fun OkouApp(
     }
     val detailActions: @Composable () -> Unit = {
         if (queueCount > 0) {
+            val queueInteractive = LocalDestinationInteractive.current
+            LaunchedEffect(controlThreadId, queueOpen, queueInteractive) {
+                if (queueInteractive && !queueOpen && restoreQueueTrigger?.value == true) {
+                    restoreQueueTrigger.value = false
+                    if (returnInputMode.inputMode == InputMode.Keyboard) {
+                        queueTrigger.requestFocus()
+                    }
+                }
+            }
             ConversationQueueButton(
                 queueCount,
                 onClick = {
@@ -3094,7 +3103,7 @@ internal fun OkouApp(
                 namePresentation.finishCreationFocus()
             }
         }
-        LaunchedEffect(interactive) {
+        LaunchedEffect(restoreSettingsFocus, interactive) {
             if (interactive && restoreSettingsFocus) {
                 restoreSettingsFocus = false
                 settingsFocus.requestFocus()
@@ -3142,9 +3151,12 @@ internal fun OkouApp(
             )
         }
         val interactive = LocalDestinationInteractive.current
+        var focusedShareClose by remember(shareVisit) { mutableStateOf(false) }
         LaunchedEffect(shareVisit, interactive) {
-            if (interactive && shareVisit != null && restoreShareFocus)
+            if (interactive && shareVisit != null && restoreShareFocus && !focusedShareClose) {
+                focusedShareClose = true
                 shareCloseFocus.requestFocus()
+            }
         }
     }
     @Composable

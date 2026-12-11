@@ -1,15 +1,27 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreview
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.chat.ChatComposerField
+import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerSuggestionPopup
+import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationActionBlock
 import ai.okou.android.chat.ConversationDateTimeActions
+import ai.okou.android.chat.LocalMailDrafts
+import ai.okou.android.chat.MailDraft
+import ai.okou.android.chat.MailDraftModel
+import ai.okou.android.chat.MailDraftService
+import ai.okou.android.chat.MailReviewCard
+import ai.okou.android.chat.MailReviewLink
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.WorkspaceSearchDirectory
@@ -17,8 +29,11 @@ import ai.okou.android.chat.WorkspaceSearchDirectoryEntries
 import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.mailDraft
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
+import ai.okou.android.updates.AppUpdateSettings
+import ai.okou.android.updates.UpdateUiState
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -31,8 +46,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -49,26 +66,38 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -79,6 +108,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -90,6 +120,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class OkouLiveTransitionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
     private val input = DirectNavigationEventInput()
     private val owners = mutableMapOf<Boolean, LifecycleOwner>()
     private val homeFocus = FocusRequester()
@@ -577,6 +608,319 @@ internal class OkouLiveTransitionTest {
             assertTrue(compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty())
         } finally {
             compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun composerFocusOnOpenRunsOnceAcrossInteractiveCycles() {
+        showingDetail = false
+        var keyboardShows = 0
+        val keyboard =
+            object : SoftwareKeyboardController {
+                override fun show() {
+                    keyboardShows++
+                }
+
+                override fun hide() {}
+            }
+        val otherFocus = FocusRequester()
+        ComposerApiFixture().use { fixture ->
+            val journal = ComposerJournalStore(compose.activity, temporary.root)
+            val viewModels = ViewModelStore()
+            try {
+                val composer =
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ChatComposerModel(
+                                        fixture.service,
+                                        journal,
+                                        fixture.identity,
+                                        { true },
+                                        {},
+                                        {},
+                                    )
+                                }
+                            },
+                        )[ChatComposerModel::class]
+                compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+                compose.setContent {
+                    MaterialTheme {
+                        CompositionLocalProvider(
+                            LocalSoftwareKeyboardController provides keyboard,
+                        ) {
+                            LivePageHost(
+                                showingDetail,
+                                IntSize(360, 640),
+                                Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                                predictiveBack =
+                                    if (showingDetail) {
+                                        LivePredictiveBackSpec(false) { showingDetail = false }
+                                    } else null,
+                                transition = { _, to ->
+                                    WorkspacePageTransition(
+                                        if (to) WorkspacePageDirection.Push
+                                        else WorkspacePageDirection.Pop,
+                                    )
+                                },
+                            ) { detail ->
+                                if (detail) {
+                                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                                } else {
+                                    Column(Modifier.fillMaxSize()) {
+                                        Box(
+                                            Modifier.size(48.dp)
+                                                .testTag("other_control")
+                                                .focusRequester(otherFocus)
+                                                .focusable(),
+                                        )
+                                        ChatComposerField(
+                                            model = composer,
+                                            target = ComposerTarget(),
+                                            focusOnOpen = true,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                compose.waitUntil(5_000) { keyboardShows == 1 }
+                val messageLabel = compose.activity.getString(R.string.composer_message)
+                compose.onNodeWithContentDescription(messageLabel).assertIsFocused()
+
+                compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
+                compose.onNodeWithTag("other_control").assertIsFocused()
+                compose.onNodeWithContentDescription(messageLabel).assertIsNotFocused()
+
+                compose.mainClock.autoAdvance = false
+                try {
+                    compose.runOnIdle { showingDetail = true }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                    compose.mainClock.advanceTimeBy(80)
+                    compose.waitForIdle()
+
+                    compose.runOnIdle { showingDetail = false }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                    compose.mainClock.advanceTimeBy(300)
+                    compose.waitForIdle()
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+
+                compose.runOnIdle { assertEquals(1, keyboardShows) }
+                compose.onNodeWithContentDescription(messageLabel).assertIsNotFocused()
+            } finally {
+                viewModels.clear()
+            }
+        }
+    }
+
+    @Test
+    fun inactiveLayerDefersSettingsTriggerAndUpdateSettingsFocusRestore() {
+        showingDetail = false
+        var dismissTrigger: (() -> Unit)? = null
+        var updateDetailsOpen by mutableStateOf(false)
+        val triggerFocus = FocusRequester()
+        val keyboardMode =
+            object : InputModeManager {
+                override val inputMode: InputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode): Boolean = true
+            }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
+                    LivePageHost(
+                        showingDetail,
+                        IntSize(360, 640),
+                        Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                        predictiveBack =
+                            if (showingDetail) {
+                                LivePredictiveBackSpec(false) { showingDetail = false }
+                            } else null,
+                        transition = { _, to ->
+                            WorkspacePageTransition(
+                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                            )
+                        },
+                    ) { detail ->
+                        if (detail) {
+                            Box(Modifier.fillMaxSize().background(Color.Blue))
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                SettingsTrigger(
+                                    content = { dismiss -> dismissTrigger = dismiss },
+                                ) { modifier, open ->
+                                    Button(
+                                        onClick = open,
+                                        modifier =
+                                            modifier
+                                                .focusRequester(triggerFocus)
+                                                .testTag("settings_trigger"),
+                                    ) {
+                                        Text("Trigger")
+                                    }
+                                }
+                                AppUpdateSettings(
+                                    state = UpdateUiState(installedVersion = "1.0.0", sdk = 35),
+                                    open = { updateDetailsOpen = true },
+                                    detailsOpen = updateDetailsOpen,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.runOnIdle { assertTrue(triggerFocus.requestFocus()) }
+        compose.onNodeWithTag("settings_trigger").assertIsFocused().performClick()
+        compose.runOnIdle { assertNotNull(dismissTrigger) }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { showingDetail = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(80)
+            compose.waitForIdle()
+
+            compose.runOnIdle { checkNotNull(dismissTrigger).invoke() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+
+            compose.runOnIdle { showingDetail = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("settings_trigger").assertIsFocused()
+
+        val updatesTitle = compose.activity.getString(R.string.updates_title)
+        compose
+            .onNodeWithText(updatesTitle)
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
+            .performClick()
+        compose.runOnIdle { assertTrue(updateDetailsOpen) }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { showingDetail = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(80)
+            compose.waitForIdle()
+
+            compose.runOnIdle { updateDetailsOpen = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+
+            compose.runOnIdle { showingDetail = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText(updatesTitle).assertIsFocused()
+    }
+
+    @Test
+    fun inactiveUnderlayDefersMailDraftActivationAndKeepsExitingCardMounted() {
+        val draftId = "11111111-1111-4111-8111-111111111111"
+        val reads = mutableListOf<String>()
+        val service =
+            object : MailDraftService {
+                override suspend fun get(id: String): MailDraft {
+                    reads += id
+                    return mailDraft(subject = "Quarterly update")
+                }
+
+                override suspend fun getBatch(id: String): MailDraftBatch =
+                    error("Unexpected batch read")
+
+                override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun delete(id: String) = error("Unexpected delete")
+
+                override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+                    error("Unexpected part")
+
+                override suspend fun downloadPart(
+                    id: String,
+                    partId: String,
+                    file: File,
+                    maxBytes: Long,
+                ) = error("Unexpected download")
+            }
+        val viewModels = ViewModelStore()
+        try {
+            val mailModel =
+                MailDraftModel(service, { false }, { throw AssertionError(it) }).also {
+                    viewModels.put("mail", it)
+                }
+            val block =
+                ConversationActionBlock.Mail(
+                    originalUrl = "https://okou.ai/mail/drafts/$draftId",
+                    review = MailReviewLink.Single(draftId),
+                )
+            renderUnderlay {
+                CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                    MailReviewCard(
+                        block = block,
+                        focusKey = "mail-$draftId",
+                        links = null,
+                        unavailable = {},
+                    )
+                }
+            }
+
+            drag()
+            compose.runOnIdle { assertTrue("Underlay must not fetch mail draft", reads.isEmpty()) }
+            compose.runOnIdle { input.backCancelled() }
+            compose.runOnIdle { assertTrue(reads.isEmpty()) }
+
+            drag()
+            compose.runOnIdle { assertTrue(reads.isEmpty()) }
+            compose.runOnIdle { input.backCompleted() }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Quarterly update")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnIdle { assertEquals(listOf(draftId), reads) }
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnIdle { showingDetail = true }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(80)
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    assertNotNull(
+                        "Exiting card should keep cached draft until disposed",
+                        mailModel.state.value[draftId]?.draft,
+                    )
+                }
+
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+                compose.runOnIdle { assertNull(mailModel.state.value[draftId]) }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        } finally {
+            viewModels.clear()
         }
     }
 

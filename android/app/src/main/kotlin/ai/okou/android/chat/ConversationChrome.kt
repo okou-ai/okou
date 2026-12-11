@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -165,8 +166,9 @@ internal fun ConversationToolbarActions(
                     onRowAction(thread.id, ChatRowAction.Delete)
                 },
             )
-        LaunchedEffect(menu, delete) {
-            if (!menu && !delete && restoreFocus) {
+        val interactive = LocalDestinationInteractive.current
+        LaunchedEffect(menu, delete, interactive) {
+            if (interactive && !menu && !delete && restoreFocus) {
                 restoreFocus = false
                 focus.requestFocus()
             }

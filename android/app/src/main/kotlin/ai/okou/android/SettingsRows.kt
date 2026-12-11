@@ -414,6 +414,7 @@ internal fun SettingsTrigger(
         }
     }
     if (showContent) content { open = false }
+    val interactive = LocalDestinationInteractive.current
     LaunchedEffect(
         open,
         enabled,
@@ -422,7 +423,9 @@ internal fun SettingsTrigger(
         fallbackFocus,
         awaitFallbackFocus,
         inputMode,
+        interactive,
     ) {
+        if (!interactive) return@LaunchedEffect
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false
