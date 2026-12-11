@@ -166,11 +166,14 @@ function runDualWrite(
   const output = input.body.completion;
   const eligible = sql`d.decision = 'ready' AND d.status <> 'timeout'`;
   const active = sql`d.status IN ('pending','running')`;
+  const newOutput = sql`${output !== undefined} AND d.decision = 'ready'`;
   return new PgDialect().buildUpdateQuery({
     table: agentRuns,
     set: {
-      framework: sql`CASE WHEN ${output !== undefined} THEN ${sql.param(output?.cliAgentType ?? null, agentRuns.framework)} ELSE ${agentRuns.framework} END`,
-      frameworkSessionId: sql`CASE WHEN ${output !== undefined} THEN ${sql.param(output?.cliAgentSessionId ?? null, agentRuns.frameworkSessionId)} ELSE ${agentRuns.frameworkSessionId} END`,
+      // A row condition keeps the parameter's length coercion out of plan-time
+      // constant folding, so rejected decisions never evaluate it.
+      framework: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentType ?? null, agentRuns.framework)} ELSE ${agentRuns.framework} END`,
+      frameworkSessionId: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentSessionId ?? null, agentRuns.frameworkSessionId)} ELSE ${agentRuns.frameworkSessionId} END`,
       result: sql`CASE WHEN ${output !== undefined} THEN d.output_result ELSE ${agentRuns.result} END`,
       lastEventSequence:
         input.body.lastEventSequence === undefined
@@ -200,11 +203,13 @@ function runDualWrite(
 /** Bind the reported native session to the active Run's current Thread. */
 function nativeThreadPublication(input: CompletionPublicationInput) {
   const output = input.body.completion;
+  // As in the Run dual-write, keep reported values behind a row condition.
+  const ready = sql`d.decision = 'ready'`;
   return new PgDialect().buildUpdateQuery({
     table: chatThreads,
     set: {
-      framework: sql`${sql.param(output?.cliAgentType ?? null, chatThreads.framework)}`,
-      frameworkSessionId: sql`${sql.param(output?.cliAgentSessionId ?? null, chatThreads.frameworkSessionId)}`,
+      framework: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentType ?? null, chatThreads.framework)} ELSE ${chatThreads.framework} END`,
+      frameworkSessionId: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentSessionId ?? null, chatThreads.frameworkSessionId)} ELSE ${chatThreads.frameworkSessionId} END`,
       frameworkSessionRunId: sql`d.id`,
     },
     from: sql`completion_decision AS d`,
