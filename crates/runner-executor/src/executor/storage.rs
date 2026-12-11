@@ -649,6 +649,24 @@ struct InlineDeliveryPolicy {
     allow_multi_batch_inline: bool,
 }
 
+fn should_split_ordered_pair(
+    policy: &InlineDeliveryPolicy,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+    ordinary_manifest_len: usize,
+    pending_archives: &PendingGuestArchives,
+    decoded_batch: &storage_files::PreparedInput<'_>,
+) -> bool {
+    // Large decoded tails can arrive while the Guest applies the intact
+    // archive phase. Cleanup still needs the combined path preflight.
+    !policy.has_cleanup
+        && cancel.is_none()
+        && decoded_batch.payload_len() >= ORDERED_PAIR_PIPELINE_MIN_DECODED_BYTES
+        && (decoded_batch.payload_len() >= ORDERED_PAIR_PIPELINE_MIN_BYTES
+            || pending_archives
+                .ordered_payload_len(ordinary_manifest_len, decoded_batch)
+                .is_none_or(|len| len >= ORDERED_PAIR_PIPELINE_MIN_BYTES))
+}
+
 struct StorageApplyTarget<'a> {
     sandbox: &'a dyn Sandbox,
     context: &'a ExecutionContext,
@@ -700,17 +718,17 @@ async fn apply_partitioned_with_archives<'a>(
         if policy.allow_direct_inline
             && sources_ready
             && let [decoded_batch] = decoded.as_slice()
+            && !should_split_ordered_pair(
+                &policy,
+                cancel,
+                ordinary_json.len(),
+                &pending_archives,
+                decoded_batch,
+            )
         {
-            // Large decoded tails can arrive while the Guest applies the intact
-            // archive phase. Cleanup still needs the combined path preflight.
-            let can_split_ordered_pair = !policy.has_cleanup
-                && cancel.is_none()
-                && decoded_batch.payload_len() >= ORDERED_PAIR_PIPELINE_MIN_DECODED_BYTES;
             let encode_started = Instant::now();
             if let Some(vectored) =
                 pending_archives.inline_ordered_input(&ordinary_json, decoded_batch)
-                && (!can_split_ordered_pair
-                    || vectored.payload_len() < ORDERED_PAIR_PIPELINE_MIN_BYTES)
             {
                 let encoding_duration = encode_started.elapsed();
                 let batch_started = Instant::now();

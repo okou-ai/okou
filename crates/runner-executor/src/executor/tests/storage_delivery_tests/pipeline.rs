@@ -421,12 +421,13 @@ async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_dec
 #[tokio::test]
 async fn large_ordered_pair_pipelines_the_decoded_tail_after_ready_archives() {
     const MIB: usize = 1024 * 1024;
-    for (archive_bytes, decoded_files, cleanup, exit_code, pipeline) in [
-        (3 * MIB, 16, false, 0, true),
-        (3 * MIB, 16, false, 1, true),
-        (MIB, 16, false, 0, false),
-        (4 * MIB, 1, false, 0, false),
-        (3 * MIB, 16, true, 0, false),
+    for (archive_bytes, decoded_mounts, decoded_files, cleanup, exit_code, pipeline) in [
+        (3 * MIB, 1, 16, false, 0, true),
+        (3 * MIB, 1, 16, false, 1, true),
+        (512 * 1024, 2, 16, false, 0, true),
+        (MIB, 1, 16, false, 0, false),
+        (4 * MIB, 1, 1, false, 0, false),
+        (3 * MIB, 1, 16, true, 0, false),
     ] {
         let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
         let mut tar = tar::Builder::new(encoder);
@@ -441,9 +442,18 @@ async fn large_ordered_pair_pipelines_the_decoded_tail_after_ready_archives() {
                 .unwrap();
         }
         let archive = tar.into_inner().unwrap().finish().unwrap();
-        let mut fixture = DeliveryFixture::with_archive(2, 1, 604, archive).await;
-        fixture.manifest.storages[0].mount_path = "/home/user/decoded-pair".into();
-        let archive_entry = &mut fixture.manifest.storages[1];
+        let mut fixture =
+            DeliveryFixture::with_archive(decoded_mounts + 1, decoded_mounts, 604, archive).await;
+        for (index, entry) in fixture
+            .manifest
+            .storages
+            .iter_mut()
+            .take(decoded_mounts)
+            .enumerate()
+        {
+            entry.mount_path = format!("/home/user/decoded-pair-{index}");
+        }
+        let archive_entry = &mut fixture.manifest.storages[decoded_mounts];
         archive_entry.mount_path = "/home/user/archive-pair".into();
         let archive_dir = fixture.config.home.storage_cache_dir(
             &archive_entry.vas_storage_name,
@@ -475,13 +485,12 @@ async fn large_ordered_pair_pipelines_the_decoded_tail_after_ready_archives() {
         .unwrap();
         drop(deferred);
         let files = plan.take_decoded();
-        assert_eq!(files.len(), 1);
+        assert_eq!(files.len(), decoded_mounts);
         assert_eq!(pending.source_count(), 1);
         let mut manifest = plan.into_guest_manifest();
         // Force partitioning while both individual manifests still fit.
-        for (entry, bytes) in manifest.storages.iter_mut().zip([60_000, 6_000]) {
-            entry.vas_version_id = Some("v".repeat(bytes));
-        }
+        manifest.storages[0].vas_version_id = Some("v".repeat(60_000));
+        manifest.storages[decoded_mounts].vas_version_id = Some("v".repeat(6_000));
         let result = download_storages_sequential(
             &sandbox,
             &context,
@@ -502,8 +511,11 @@ async fn large_ordered_pair_pipelines_the_decoded_tail_after_ready_archives() {
                 assert_eq!(calls.len(), 2);
                 let (_, second) = storage_files::split_input(&calls[1].manifest_json).unwrap();
                 let decoded = storage_files::decode(second).unwrap();
-                assert_eq!(decoded[0].mount_path, "/home/user/decoded-pair");
-                assert_eq!(decoded[0].files.len(), decoded_files);
+                assert_eq!(decoded.len(), decoded_mounts);
+                for (index, group) in decoded.iter().enumerate() {
+                    assert_eq!(group.mount_path, format!("/home/user/decoded-pair-{index}"));
+                    assert_eq!(group.files.len(), decoded_files);
+                }
             } else {
                 assert_eq!(calls.len(), 1);
             }
