@@ -916,6 +916,8 @@ native card follow the [external link rule](../shared/layout-and-navigation.md#e
 During a new chat's first-send confirmation, render links as plain text
 when the conversation cannot open their destinations yet. Links with a
 working native Mail review or independent preview action remain available.
+If an inline image has an unavailable outer link, its authorized image opens
+in the inline media gallery.
 
 Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
 cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
@@ -1050,7 +1052,9 @@ accessed. While the batch capability is unknown, show the shared card
 skeleton for a standalone link and wait for the capability read before
 routing an activated inline batch link. If the read fails, show a load
 failure and check again on renewed review or foreground demand. A batch
-already confirmed unavailable opens its ordinary link on later activations.
+card with a failed capability read retries when tapped. A batch already
+confirmed unavailable opens its ordinary link on later activations without
+another batch read while the confirmed result is retained.
 Find searches the text visible in the transcript, including ordinary links,
 and omits the hidden URLs of promoted mail cards.
 
@@ -1102,20 +1106,24 @@ Show the provider, From, recipients, subject, body and available attachments.
 Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
 for draft metadata.
 Render selectable text natively with visible links, list markers, quotes and
-heading sizes. Omit non-body markup and keep remote images inert. Load CID
+heading sizes. Render links containing embedded credentials as plain text.
+Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
 Distinguish loading from failure.
 Open attachments with the native preview and an explicit viewer handoff
-when applicable. Offer `Open in Gmail` or `Open in Outlook` when there is
+when applicable. Use the same media type in the attachment row and preview.
+Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
 Use `Sent email` and email-specific details copy for a sent message.
 When Gmail replaces the draft's message, reload inline images and open
 attachment previews even if the displayed file names and sizes still match.
 Closing an attachment preview stops its download. Closing review stops its
 pending inline image loads.
-Reconnect the affected account when the server reports that access is
-missing. Refresh mounted mail resources and the observed batch capability
+Reconnect the affected account when the server reports that access is missing.
+Keep the reconnect panel open during receipt verification. If navigation moves
+away, retain verification of that draft's account. Refresh the draft after
+verified success. Refresh mounted mail resources and the observed batch capability
 on resume, including a return from pause, and refresh affected resources on
 matching realtime changes.
 
@@ -1408,7 +1416,8 @@ Keep the account summary visible while checking, applying, or recovering a
 reset and when showing its outcome. Explain that usage resets are unavailable
 for a linked non-Codex account.
 Refresh visible reset cards after model account changes and on return to the
-foreground.
+foreground. Refresh the account immediately after a confirmed reset and keep
+the confirmed outcome visible while the usage information updates.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset until a current account read succeeds.
 Use the shared reset confirmation with the account label and verify the
@@ -1473,10 +1482,13 @@ again. Keep the original follow-up text when retrying the same input.
   with reduced motion enabled. A refresh with usable data retains the data.
 - Open cached history with workspace authorization pending. Verify that
   valid action, Mail, and Browser Session cards show the delayed placeholders.
-  Finish authorization and verify that the real card state takes over. Open a
-  system share or a notification with connector authorization open and verify
-  that the sheet dismisses. While a new chat's first send is unconfirmed,
-  verify that links without an available destination handler are plain text.
+  Verify the pending Browser Session has no open icon. Finish authorization
+  and verify that the real card state takes over. Route an incoming share or
+  notification during connector verification. Verify the sheet disappears
+  and the same receipt can still settle. Tap a notification for the current
+  chat and verify its review and form panels close. While a new chat's first
+  send is unconfirmed, verify that links without an available destination
+  handler are plain text and linked images still open in the gallery.
 - Open a queued draft from a conversation card and from a batch. Verify
   `Queued`, the queued explanation in the detail, `Check status`, and
   unavailable write actions. Verify `Sent` after a manual check or a
@@ -1494,18 +1506,26 @@ again. Keep the original follow-up text when retrying the same input.
   an unconfirmed send and the corresponding email copy.
 - Acknowledge an Outlook deletion and return a draft that requires
   reconnection on the next read. Verify the review offers `Reconnect`.
+  Hold mail reconnect verification, stop the app, and verify automatic
+  retries resume in the foreground with the same receipt.
 - Replace a Gmail draft attachment with the same name and size. Verify that
   an open preview reloads. Repeat the replacement just before tapping Send
   and verify the panel shows the changed draft for review before sending.
+  Open a PNG attachment served as `application/octet-stream` and verify
+  that the review shows an inline image.
 - Open a styled email with a document head, a link, a list, a quote, a CID
   image and a remote image. Verify that only body content is shown, text can
   be copied, only the CID part loads, and provider handoff uses the correct
   account or message. Repeat with a failed replacement part read.
+  Include a link containing credentials and verify its label stays readable
+  without a browser action.
 - Hold the batch capability read, then resolve it as enabled and disabled
   in separate visits. Verify the pending skeleton, inline routing, and Find
   results. Return from a pause without stopping and verify mounted mail
   refreshes. Tap an unavailable inline batch twice and verify that the
-  second tap opens the ordinary link directly.
+  second tap opens the ordinary link directly. Return to a confirmed missing
+  standalone batch and verify it stays a link without another batch read.
+  Fail the capability read for a different card and tap it to retry.
 - Open a batch with more than 20 drafts. Verify page order, unavailable
   member positions, current-page reads and retained position and focus
   when returning from a draft. Hold Send and Delete in preflight and verify

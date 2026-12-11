@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
@@ -16,6 +18,7 @@ import ai.okou.android.connectors.ConnectorService
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -176,6 +179,14 @@ class ConnectorConversationModelTest {
                         true,
                         settled.entries.getValue(siblingId).permissions.single().allowed,
                     )
+                    fixture.failPermissionReads = true
+                    realtime.emit(ChatChanges(connectorPermissions = true))
+                    model.state.first { it.entries[firstId]?.phase == Phase.Reading }
+                    val failed = model.state.first { it.entries[firstId]?.phase != Phase.Reading }
+                    assertEquals(Phase.ApplyFailed, failed.entries.getValue(firstId).phase)
+                    assertEquals(true, failed.entries.getValue(firstId).permissions.first().allowed)
+
+                    fixture.failPermissionReads = false
                     fixture.setFirewallGrant("gmail", gmailPermission.name, "allow")
                     realtime.emit(ChatChanges(connectorPermissions = true))
                     val recovered =
@@ -203,17 +214,19 @@ class ConnectorConversationModelTest {
                 }
             MockWebServer().use { server ->
                 server.start()
-                server.enqueue(
-                    json(
-                        """{"permissions":{"connectorSlug":"github","label":"GitHub","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"repo:read"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"ask"}}}""",
-                    ),
-                )
                 val expiresAt = now + 1.seconds
-                server.enqueue(
-                    json(
-                        """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"$expiresAt"}]}""",
-                    ),
-                )
+                repeat(2) {
+                    server.enqueue(
+                        json(
+                            """{"permissions":{"connectorSlug":"github","label":"GitHub","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"repo:read"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"ask"}}}""",
+                        ),
+                    )
+                    server.enqueue(
+                        json(
+                            """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"$expiresAt"}]}""",
+                        ),
+                    )
+                }
                 ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
                     withModel(ConnectorService(api), TestChatComposerService(), clock) { model ->
                         val request =
@@ -248,7 +261,101 @@ class ConnectorConversationModelTest {
                         assertEquals(null, expired.permissions.single().grant)
                         assertTrue(expired.needsPolicyChange)
                         assertEquals(2, server.requestCount)
+
+                        model.activate("expired-on-read", request)
+                        val reloaded =
+                            model.state
+                                .first {
+                                    it.entries["expired-on-read"]?.phase == Phase.Ready
+                                }
+                                .entries
+                                .getValue("expired-on-read")
+                        assertEquals(false, reloaded.permissions.single().allowed)
+                        assertEquals(null, reloaded.permissions.single().grant)
+                        assertTrue(reloaded.needsPolicyChange)
                     }
+                }
+            }
+        }
+
+    @Test
+    fun lostContinuationPrerequisitesReturnEachRecoverableCardToReady() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val explicit = CONNECTOR_CALENDAR_SECONDARY
+                val policy = CONNECTOR_CALENDAR_PRIMARY
+                fixture.service.setAccountPolicy(
+                    CONNECTOR_CALENDAR,
+                    policy,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
+                fixture.expiredExactAccountId = explicit
+                val requests =
+                    listOf(
+                            ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, explicit),
+                            ConnectorConversationAction.Authorize("gmail", null),
+                            ConnectorConversationAction.MemberApproval(
+                                CONNECTOR_CALENDAR,
+                                false,
+                                policy,
+                                "member",
+                            ),
+                            ConnectorConversationAction.Permissions(
+                                listOf(Permission(CONNECTOR_CALENDAR, "读取日历与日程")),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                        .map { action ->
+                            ConnectorConversationRequest(
+                                "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                                "Continue",
+                                action,
+                            )
+                        }
+                val ids = requests.indices.map { "00000000-0000-4000-8000-%012d".format(it) }
+                val recovered =
+                    ids.zip(
+                            requests.map { request ->
+                                ConnectorConversationModel.Entry(
+                                    request,
+                                    phase = Phase.FollowupUnconfirmed,
+                                    connectedAccountId =
+                                        when (request.action) {
+                                            is ConnectorConversationAction.Authorize ->
+                                                request.action.connectionId
+                                                    ?: CONNECTOR_GMAIL_ACCOUNT
+                                            else -> null
+                                        },
+                                )
+                            },
+                        )
+                        .toMap()
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun observeInput(threadId: String, eventId: String) =
+                            InputObservation(threadId, eventId, null)
+
+                        override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                            error("Lost prerequisites must not send the follow-up")
+                    }
+                withModel(fixture.service, composer, Clock.System, recovered) { model ->
+                    ids.zip(requests).forEach { (id, request) -> model.activate(id, request) }
+                    val settled =
+                        model.state.first { snapshot ->
+                            ids.none { snapshot.entries[it]?.phase == Phase.Continuing }
+                        }
+                    assertEquals(
+                        List(ids.size) { Phase.Ready },
+                        ids.map { settled.entries[it]?.phase },
+                    )
+                    assertEquals(false, settled.entries[ids[0]]?.account?.connected)
+                    assertEquals(null, settled.entries[ids[1]]?.account)
+                    assertEquals(false, settled.entries[ids[1]]?.defaultAccountMismatch)
+                    assertEquals(true, settled.entries[ids[2]]?.needsPolicyChange)
+                    assertEquals(true, settled.entries[ids[3]]?.needsPolicyChange)
                 }
             }
         }
@@ -448,10 +555,45 @@ class ConnectorConversationModelTest {
     private fun json(body: String) =
         MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
+    @Test
+    fun connectorPreflightFinishingAfterNavigationDoesNotOpenTheOldSheet() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val request =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                withModel(fixture.service, TestChatComposerService(), Clock.System) { model ->
+                    model.activate("gmail-card", request)
+                    val ready = model.state.first { it.entries["gmail-card"]?.phase == Phase.Ready }
+                    val read = CountDownLatch(1)
+                    fixture.accountsReplyGate = read
+                    try {
+                        model.openAuthorization(
+                            "gmail-card",
+                            ready.entries.getValue("gmail-card").account,
+                        )
+                        runCurrent()
+                        assertEquals(Phase.Reading, model.state.value.entries["gmail-card"]?.phase)
+                        model.hideAuthorizationForNavigation()
+                    } finally {
+                        read.countDown()
+                    }
+                    model.state.first { it.entries["gmail-card"]?.phase == Phase.Ready }
+                    assertEquals(null, model.state.value.authorizing)
+                    model.openAuthorization("gmail-card", null)
+                    model.state.first { it.authorizing?.presented == true }
+                }
+            }
+        }
+
     private suspend fun kotlinx.coroutines.test.TestScope.withModel(
         service: ConnectorService,
         composer: ChatComposerService,
         clock: Clock,
+        recoveredEntries: Map<String, ConnectorConversationModel.Entry> = emptyMap(),
         verify: suspend (ConnectorConversationModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -460,7 +602,15 @@ class ConnectorConversationModelTest {
             val auth = ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             store.put("auth", auth)
             val model =
-                ConnectorConversationModel(service, composer, auth, {}, { throw it }, clock = clock)
+                ConnectorConversationModel(
+                    service,
+                    composer,
+                    auth,
+                    {},
+                    { throw it },
+                    recoveredEntries = recoveredEntries,
+                    clock = clock,
+                )
             store.put("conversation", model)
             verify(model)
         } finally {

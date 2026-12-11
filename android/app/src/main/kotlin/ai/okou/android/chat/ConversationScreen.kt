@@ -52,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -113,6 +114,7 @@ private const val TimelineInitial = "conversation_initial"
 private const val TimelineActivity = "conversation_activity"
 private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
+internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
@@ -165,6 +167,7 @@ internal fun ConversationRoute(
     shareReplyId: String? = null,
     usageAuthorized: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
+    overlayDismissEpoch: Int = 0,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -177,10 +180,11 @@ internal fun ConversationRoute(
             if (showMailCards) MailLinkPresentation(mailBatchSwitch?.enabled) else null
         }
     var mailReview by
-        remember(threadId, mailModel) {
+        remember(threadId, mailModel, overlayDismissEpoch) {
             mutableStateOf<ConversationMailVisit?>(null)
         }
-    var mailLinkRestore by remember(threadId, mailModel) { mutableStateOf<String?>(null) }
+    var mailLinkRestore by
+        remember(threadId, mailModel, overlayDismissEpoch) { mutableStateOf<String?>(null) }
     fun nativeMail(link: ConversationLink): MailReviewLink? {
         val url = (link as? ConversationLink.Web)?.url ?: return null
         // Resolve the action against the model even if this composition has not caught up yet.
@@ -591,7 +595,8 @@ internal fun ConversationRoute(
                 ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
                 ?.results
                 .orEmpty()
-        var usageSelection by remember(threadId) { mutableStateOf<String?>(null) }
+        var usageSelection by
+            remember(threadId, overlayDismissEpoch) { mutableStateOf<String?>(null) }
         val selectedUsage =
             usageSelection
                 ?.takeIf { visible && it in terminatedRuns && shareVisit == null }
@@ -1226,6 +1231,7 @@ internal fun ConversationRoute(
                                     CompositionLocalProvider(
                                         LocalConversationBrowserUnavailable provides
                                             browserUnavailable,
+                                        LocalConversationOverlayEpoch provides overlayDismissEpoch,
                                         LocalMarkdownTimeFormat provides markdownTimeFormat,
                                     ) {
                                         val shareAction = shareReplyAction(entry)

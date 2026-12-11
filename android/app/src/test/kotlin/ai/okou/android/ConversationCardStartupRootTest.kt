@@ -5,6 +5,7 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.chat.ConnectorConversationModel
 import ai.okou.android.chat.browserSessionWire
 import ai.okou.android.chat.mailDraft
 import ai.okou.android.push.NotificationDestination
@@ -13,14 +14,19 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -128,12 +134,19 @@ internal class ConversationCardStartupRootTest {
         openCachedChat()
         val waiting = hasTestTag("conversation-action-model-skeleton")
         val browser = compose.onNodeWithTag("browser-session-card")
+        val browserTrailing =
+            compose.onNode(
+                hasTestTag("resource-card-trailing-icon") and
+                    hasAnyAncestor(hasTestTag("browser-session-card")),
+                useUnmergedTree = true,
+            )
         val browserFailure = app.getString(R.string.conversation_browser_session_read_failed)
         compose.waitUntilExactlyOneExists(waiting, 5_000)
         compose.onNode(waiting).assertExists()
         compose.onNodeWithTag("browser-session-skeleton", useUnmergedTree = true).assertExists()
         compose.waitUntilNodeCount(hasTestTag("mail-review-skeleton"), 2, 5_000)
         browser.assertHasNoClickAction()
+        browserTrailing.assertDoesNotExist()
         compose.onNodeWithTag("conversation_unavailable_action_card").assertDoesNotExist()
         compose.onNodeWithText(browserFailure).assertDoesNotExist()
         compose.onNodeWithText(StartupMailUrl).assertDoesNotExist()
@@ -144,6 +157,7 @@ internal class ConversationCardStartupRootTest {
         compose.waitUntilExactlyOneExists(hasText("Restored draft"), 5_000)
         compose.waitUntilExactlyOneExists(hasText("Restored browser"), 5_000)
         browser.assertHasClickAction()
+        browserTrailing.assertExists()
         compose.onNode(waiting).assertDoesNotExist()
         compose.onNodeWithTag("conversation_unavailable_action_card").assertDoesNotExist()
         compose.onNodeWithText(browserFailure).assertDoesNotExist()
@@ -153,19 +167,50 @@ internal class ConversationCardStartupRootTest {
     }
 
     @Test
-    fun incomingShareDismissesTheActiveConnectorAuthorizationSheet() {
+    fun incomingShareHidesTheActiveConnectorReceiptAndLetsItFinish() {
         openCachedChat()
         authorize()
         openConnectorAuthorization()
 
-        compose.runOnIdle {
-            app.incomingShares.submit(IncomingShare(text = "Shared to a new chat"))
-        }
+        val accountRead = CountDownLatch(1)
+        app.connectorApi.manualAccountReplyGate = accountRead
+        try {
+            val inputField =
+                hasTestTag("connector-input") and
+                    hasContentDescription("Workspace") and
+                    hasSetTextAction()
+            compose.waitUntilExactlyOneExists(inputField, 5_000)
+            compose.onNode(inputField).performTextReplacement("Example workspace")
+            val submit =
+                hasText(app.getString(R.string.connector_connect)) and
+                    hasClickAction() and
+                    hasAnyAncestor(hasTestTag("connector-sheet"))
+            compose.onNode(submit).performClick()
+            compose.waitUntil(5_000) { app.connectorApi.manualAccountReadStarted.count == 0L }
 
-        val input = compose.onNodeWithTag("message_input")
-        compose.waitUntilExactlyOneExists(hasText("Shared to a new chat"), 5_000)
-        input.assertTextContains("Shared to a new chat")
-        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+            compose.runOnIdle {
+                app.incomingShares.submit(IncomingShare(text = "Shared to a new chat"))
+            }
+
+            val input = compose.onNodeWithTag("message_input")
+            compose.waitUntilExactlyOneExists(hasText("Shared to a new chat"), 5_000)
+            input.assertTextContains("Shared to a new chat")
+            compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+            val connector = checkNotNull(compose.runOnIdle { connectorConversation() })
+            assertEquals(false, connector.state.value.authorizing?.presented)
+            accountRead.countDown()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    val snapshot = connector.state.value
+                    snapshot.authorizing == null &&
+                        snapshot.entries.values.single().phase ==
+                            ConnectorConversationModel.Phase.Applied
+                }
+            }
+            assertEquals(1, app.connectorApi.manualRequests.get())
+        } finally {
+            accountRead.countDown()
+        }
     }
 
     @Test
@@ -190,6 +235,40 @@ internal class ConversationCardStartupRootTest {
         compose.waitUntilExactlyOneExists(hasText("Notification destination"), 5_000)
         compose.onNodeWithText("Notification destination").assertIsDisplayed()
         compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun notificationForTheOpenChatDismissesMailReviewAndLeavesItsCardUsable() {
+        openCachedChat()
+        authorize()
+        val draft = hasTestTag("mail-review-card") and hasText("Restored draft")
+        compose.waitUntilExactlyOneExists(draft, 5_000)
+        compose.onNode(draft).performClick()
+        compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+
+        compose.runOnIdle {
+            app.notificationTaps.submit(
+                NotificationDestination(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = CHAT_PERSONAL,
+                    runId = HISTORY_RUN,
+                    notificationId = "same-chat-notification",
+                ),
+            )
+            app.listResponse.complete(Unit)
+        }
+
+        compose.waitUntilDoesNotExist(hasTestTag("mail-review-panel"), 5_000)
+        compose.waitUntil(5_000) { app.notificationTaps.pending.value == null }
+        compose.onNode(draft).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+    }
+
+    private fun connectorConversation(): ConnectorConversationModel? {
+        val state = ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
+        return state.ready?.connectorConversation
+            ?: (state.opening as? OpeningWorkspace.Authorized)?.connectorConversation
     }
 
     private fun openCachedChat() {

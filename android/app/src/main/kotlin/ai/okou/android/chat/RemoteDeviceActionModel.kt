@@ -235,13 +235,16 @@ internal constructor(
     ) {
         val now = clock.now()
         mutable.update { snapshot ->
-            val resolved =
-                visible.keys
-                    .filter {
-                        snapshot.requestPhase(it) == Phase.ApprovalUnconfirmed &&
-                            devices[it.deviceId]?.hasActiveAccess(now) == true
+            val resolved = buildMap {
+                for ((key, entry) in snapshot.entries) {
+                    if (
+                        entry.phase == Phase.ApprovalUnconfirmed &&
+                            devices[entry.request.deviceId]?.hasActiveAccess(now) == true
+                    ) {
+                        put(key, entry.copy(phase = Phase.Ready))
                     }
-                    .associate { it.key to Entry(it, Phase.Ready) }
+                }
+            }
             snapshot.copy(
                 devices = devices,
                 directoryStatus = status,
