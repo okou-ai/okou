@@ -12,6 +12,7 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -188,8 +189,8 @@ async function encryptAccountSecrets(
 }
 
 export interface StoredSubscriptionUsageCache {
-  readonly snapshot: unknown;
-  readonly cachedAt: Date;
+  readonly snapshot: ModelProviderSubscriptionUsageCache;
+  readonly cachedAt: Date | null;
 }
 
 export interface PersonalModelProviderAccountsWithUsageCache {
@@ -235,10 +236,7 @@ export function personalModelProviderAccountsWithUsageCache(
         StoredSubscriptionUsageCache
       >();
       const modelProvidersList = rows.map((row) => {
-        if (
-          row.account.subscriptionUsageCache !== null &&
-          row.account.subscriptionUsageCachedAt !== null
-        ) {
+        if (row.account.subscriptionUsageCache !== null) {
           usageCacheByAccountId.set(row.account.id, {
             snapshot: row.account.subscriptionUsageCache,
             cachedAt: row.account.subscriptionUsageCachedAt,
@@ -283,9 +281,11 @@ function subscriptionMetadataValues(
       normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
     subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
     subscriptionUsageCache,
-    subscriptionUsageCachedAt: metadata?.subscriptionUsageCache
-      ? nowDate()
-      : null,
+    subscriptionUsageCachedAt:
+      metadata?.subscriptionUsageCache &&
+      metadata.subscriptionUsageCache.antigravityQuotaRetryAfterMs === undefined
+        ? nowDate()
+        : null,
   };
 }
 
