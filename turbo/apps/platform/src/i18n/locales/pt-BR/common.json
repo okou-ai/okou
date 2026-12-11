@@ -4581,22 +4581,26 @@
   },
   "markdown": {
     "tableExport": {
-      "columns_one": "{{formattedCount}} coluna",
       "columns_many": "{{formattedCount}} colunas",
+      "columns_one": "{{formattedCount}} coluna",
       "columns_other": "{{formattedCount}} colunas",
       "drive": "Salvar no Google Drive",
       "excel": "Exportar para Excel",
+      "expand": "Expandir tabela",
       "export": "Exportar",
       "filename": "Tabela",
       "googleUnavailable": "Abra esta tabela no seu chat ou verifique sua conexão com o Google Drive.",
-      "rows_one": "{{formattedCount}} linha",
+      "listView": "Lista com marcadores",
       "rows_many": "{{formattedCount}} linhas",
+      "rows_one": "{{formattedCount}} linha",
       "rows_other": "{{formattedCount}} linhas",
       "savedDrive": "Salvo no Google Drive",
       "savedSheets": "Salvo no Google Sheets",
       "saving": "Salvando…",
       "sheets": "Salvar no Google Sheets",
-      "uploadFailed": "Não foi possível enviar a tabela. Tente novamente."
+      "tableView": "Tabela",
+      "uploadFailed": "Não foi possível enviar a tabela. Tente novamente.",
+      "viewMode": "Visualização da tabela"
     }
   },
   "myOkou": {

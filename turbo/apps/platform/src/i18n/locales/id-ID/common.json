@@ -4493,15 +4493,19 @@
       "columns_other": "{{formattedCount}} kolom",
       "drive": "Simpan ke Google Drive",
       "excel": "Ekspor ke Excel",
+      "expand": "Perluas tabel",
       "export": "Ekspor",
       "filename": "Tabel",
       "googleUnavailable": "Buka tabel ini di chat Anda atau periksa koneksi Google Drive Anda.",
+      "listView": "Daftar berpoin",
       "rows_other": "{{formattedCount}} baris",
       "savedDrive": "Disimpan ke Google Drive",
       "savedSheets": "Disimpan ke Google Sheets",
       "saving": "Menyimpan…",
       "sheets": "Simpan ke Google Sheets",
-      "uploadFailed": "Tabel tidak dapat diunggah. Coba lagi."
+      "tableView": "Tabel",
+      "uploadFailed": "Tabel tidak dapat diunggah. Coba lagi.",
+      "viewMode": "Tampilan tabel"
     }
   },
   "myOkou": {

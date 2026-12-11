@@ -4493,15 +4493,19 @@
       "columns_other": "{{formattedCount}} 列",
       "drive": "儲存到 Google Drive",
       "excel": "匯出 Excel",
+      "expand": "展開表格",
       "export": "匯出",
       "filename": "表格",
       "googleUnavailable": "請在你的聊天中儲存表格，或檢查 Google Drive 連線。",
+      "listView": "項目符號清單",
       "rows_other": "{{formattedCount}} 行",
       "savedDrive": "已儲存到 Google Drive",
       "savedSheets": "已儲存到 Google Sheets",
       "saving": "正在儲存…",
       "sheets": "儲存到 Google Sheets",
-      "uploadFailed": "表格上傳失敗，請重試。"
+      "tableView": "表格",
+      "uploadFailed": "表格上傳失敗，請重試。",
+      "viewMode": "表格檢視"
     }
   },
   "myOkou": {

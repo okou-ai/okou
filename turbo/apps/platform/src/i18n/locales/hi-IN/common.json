@@ -4519,16 +4519,20 @@
       "columns_other": "{{formattedCount}} कॉलम",
       "drive": "Google Drive में सेव करें",
       "excel": "Excel में एक्सपोर्ट करें",
+      "expand": "तालिका बड़ा करें",
       "export": "एक्सपोर्ट करें",
       "filename": "तालिका",
       "googleUnavailable": "इस तालिका को अपने चैट में खोलें या अपना Google Drive कनेक्शन जाँचें।",
+      "listView": "बुलेट सूची",
       "rows_one": "{{formattedCount}} पंक्ति",
       "rows_other": "{{formattedCount}} पंक्तियाँ",
       "savedDrive": "Google Drive में सेव किया गया",
       "savedSheets": "Google Sheets में सेव किया गया",
       "saving": "सेव हो रहा है…",
       "sheets": "Google Sheets में सेव करें",
-      "uploadFailed": "तालिका अपलोड नहीं हो सकी। फिर से कोशिश करें।"
+      "tableView": "तालिका",
+      "uploadFailed": "तालिका अपलोड नहीं हो सकी। फिर से कोशिश करें।",
+      "viewMode": "तालिका दृश्य"
     }
   },
   "myOkou": {

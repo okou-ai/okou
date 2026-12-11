@@ -4493,15 +4493,19 @@
       "columns_other": "{{formattedCount}} 列",
       "drive": "Google Drive に保存",
       "excel": "Excel にエクスポート",
+      "expand": "表を拡大",
       "export": "エクスポート",
       "filename": "表",
       "googleUnavailable": "自分のチャットでこの表を開くか、Google Drive の接続を確認してください。",
+      "listView": "箇条書きリスト",
       "rows_other": "{{formattedCount}} 行",
       "savedDrive": "Google Drive に保存しました",
       "savedSheets": "Google Sheets に保存しました",
       "saving": "保存中…",
       "sheets": "Google Sheets に保存",
-      "uploadFailed": "表をアップロードできませんでした。もう一度お試しください。"
+      "tableView": "表",
+      "uploadFailed": "表をアップロードできませんでした。もう一度お試しください。",
+      "viewMode": "表の表示"
     }
   },
   "myOkou": {
