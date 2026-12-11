@@ -1,17 +1,17 @@
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { webhookMemoryArchiveContract } from "@okouai/api-contracts/contracts/webhooks";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   memberMemories,
   memoryVersionLineage,
   memoryVersions,
 } from "@okouai/db/schema/member-memory";
 import { command } from "ccstate";
-import { and, eq, gt, ne } from "drizzle-orm";
+import { and, eq, gt, ne, notExists } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { env } from "../../lib/env";
 import { verifyFirewallToken } from "../auth/tokens";
 import { authorization$, setResHeader$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
@@ -19,7 +19,6 @@ import {
   memberMemoryOwnerCondition,
   memberMemoryRevisionCondition,
 } from "../services/member-memory-head.service";
-import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
 
 const readPublishedMemoryArchive$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -40,8 +39,6 @@ const readPublishedMemoryArchive$ = command(
         versionId: memoryVersions.id,
         archiveSize: memoryVersions.archiveSize,
         objectPrefix: memoryVersions.objectPrefix,
-        runnerGroup: agentRuns.runnerGroup,
-        runnerHostname: agentRuns.runnerHostname,
       })
       .from(memberMemories)
       .innerJoin(memoryVersions, memberMemoryRevisionCondition)
@@ -53,13 +50,15 @@ const readPublishedMemoryArchive$ = command(
           eq(memoryVersionLineage.versionId, memoryVersions.id),
         ),
       )
-      .innerJoin(agentRuns, eq(agentRuns.id, memoryVersionLineage.runId))
       .where(
         and(
           memberMemoryOwnerCondition(auth),
-          eq(agentRuns.orgId, auth.orgId),
-          eq(agentRuns.userId, auth.userId),
-          eq(agentRuns.status, "completed"),
+          notExists(
+            new QueryBuilder()
+              .select({ runId: activeAgentRuns.runId })
+              .from(activeAgentRuns)
+              .where(eq(activeAgentRuns.runId, auth.runId)),
+          ),
           gt(memoryVersions.archiveSize, 0),
           ne(memoryVersionLineage.parentVersionId, memoryVersions.id),
         ),
@@ -79,19 +78,8 @@ const readPublishedMemoryArchive$ = command(
       ),
     );
     signal.throwIfAborted();
-    const { runnerGroup, runnerHostname, versionId, archiveSize } = archive;
+    const { versionId, archiveSize } = archive;
     const publishedArchive = { versionId, archiveSize, archiveUrl };
-    if (runnerGroup && runnerHostname) {
-      waitUntil(
-        set(
-          warmCommittedMemoryPeers$,
-          runnerGroup,
-          runnerHostname,
-          publishedArchive,
-          signal,
-        ),
-      );
-    }
     return {
       status: 200 as const,
       body: { archive: publishedArchive },

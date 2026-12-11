@@ -56,6 +56,7 @@ export function createOkouTokenInputSignals(
       orgId: bootstrap.orgId,
       featureOverrides: features.overrides,
       options: {
+        chatThreadId: event.chatThreadId,
         personalExecution: true,
         ...(event.contextType === "proactive"
           ? { dataSearchEnabled: false }

@@ -96,7 +96,15 @@ export const dispatchCancelSideEffects$ = command(
     }
 
     const dispatchCallbacksTask = tapError(
-      set(dispatchRunCallbacks$, { runId: result.runId }, signal),
+      set(
+        dispatchRunCallbacks$,
+        {
+          runId: result.runId,
+          status: "failed",
+          runSnapshot: result.runSnapshot,
+        },
+        signal,
+      ),
       (error) => {
         L.error("Failed to dispatch cancel callbacks", {
           runId: result.runId,

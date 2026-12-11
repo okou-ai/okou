@@ -231,32 +231,20 @@ describe("SSH chat authorization", () => {
       expect(firstRequest.body).toMatchObject({
         status: "pending",
         enabled: false,
-        approvalBlockedReason: "run_active",
+        approvalBlockedReason: null,
         username: "deploy",
       });
       expect(repeatedRequest.body.id).toBe(firstRequest.body.id);
 
       const authId = firstRequest.body.id;
-      signIn(setup.actor);
-      const [memberDuringRun, agentDuringRun] = await Promise.all([
-        accept(
-          sshAuthApi.approve({
-            headers: sessionHeaders,
-            params: { id: authId },
-            body: {},
-          }),
-          [409],
-        ),
-        accept(
-          sshAuthApi.approve({
-            headers: setup.agentHeaders,
-            params: { id: authId },
-            body: {},
-          }),
-          [401, 403],
-        ),
-      ]);
-      expect(memberDuringRun.status).toBe(409);
+      const agentDuringRun = await accept(
+        sshAuthApi.approve({
+          headers: setup.agentHeaders,
+          params: { id: authId },
+          body: {},
+        }),
+        [401, 403],
+      );
       expect([401, 403]).toContain(agentDuringRun.status);
 
       await setup.completeRun();

@@ -180,9 +180,13 @@ describe("Runner run lookup ownership", () => {
         `Bearer ${foreignCli.token}`,
         runId,
         syncBody,
-        [404],
+        [409],
       );
-      expect(foreignAfterCompletion.status).toBe(404);
+      expect(foreignAfterCompletion.status).toBe(409);
+      if (foreignAfterCompletion.status !== 409) {
+        throw new Error("Expected 409 after completion");
+      }
+      expect(foreignAfterCompletion.body.error.code).toBe("RUN_TERMINAL");
     },
   );
 });

@@ -4,7 +4,6 @@ import { teamsDeliveryAccess$ } from "./teams-delivery-access.service";
 import { db$ } from "../external/db";
 import { teamsModelRecoveryCard } from "./teams-model-recovery-card";
 import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
@@ -69,23 +68,23 @@ const loadTeamsChatDeliveryContext$ = command(
     const payload = teamsChatCallbackPayloadSchema.parse(args.callback.payload);
     const [run] = await db
       .select({
-        orgId: agentRuns.orgId,
-        userId: agentRuns.userId,
-        chatThreadId: agentRuns.chatThreadId,
+        orgId: chatEvents.orgId,
+        userId: chatEvents.userId,
+        chatThreadId: chatEvents.chatThreadId,
       })
-      .from(agentRuns)
+      .from(chatEvents)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
-          eq(chatThreads.orgId, agentRuns.orgId),
-          eq(chatThreads.userId, agentRuns.userId),
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, chatEvents.orgId),
+          eq(chatThreads.userId, chatEvents.userId),
         ),
       )
       .where(
         and(
-          eq(agentRuns.id, args.callback.runId),
-          eq(agentRuns.triggerSource, "teams"),
+          eq(chatEvents.id, args.callback.runId),
+          eq(chatEvents.contextType, "teams"),
         ),
       )
       .limit(1);

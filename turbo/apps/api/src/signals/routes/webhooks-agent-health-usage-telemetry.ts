@@ -16,7 +16,10 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 
@@ -974,6 +977,53 @@ function recordTelemetrySandboxOperations(
   }
 }
 
+const allUserRunnerRunsOwned$ = command(
+  async (
+    { get },
+    args: { readonly userId: string; readonly runIds: readonly string[] },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const db = get(db$);
+    const active = await db
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          inArray(activeAgentRuns.runId, args.runIds),
+          eq(activeAgentRuns.userId, args.userId),
+        ),
+      );
+    signal.throwIfAborted();
+    const owned = new Set(
+      active.map((row) => {
+        return row.id;
+      }),
+    );
+    const remaining = args.runIds.filter((id) => {
+      return !owned.has(id);
+    });
+    if (remaining.length > 0) {
+      const terminal = await db
+        .select({ id: chatEvents.runId })
+        .from(chatEvents)
+        .where(
+          and(
+            inArray(chatEvents.runId, remaining),
+            eq(chatEvents.userId, args.userId),
+            chatEventTerminalPredicate(chatEvents.eventType),
+          ),
+        );
+      signal.throwIfAborted();
+      for (const row of terminal) {
+        if (row.id) {
+          owned.add(row.id);
+        }
+      }
+    }
+    return owned.size === args.runIds.length;
+  },
+);
+
 const runnerTelemetry$ = command(
   async ({ get, set }, body: TelemetryBody, signal: AbortSignal) => {
     if (
@@ -1001,20 +1051,15 @@ const runnerTelemetry$ = command(
           }),
         ),
       ];
-      if (runIds.length > 0) {
-        const runs = await get(db$)
-          .select({ id: agentRuns.id })
-          .from(agentRuns)
-          .where(
-            and(
-              inArray(agentRuns.id, runIds),
-              eq(agentRuns.userId, runnerAuth.userId),
-            ),
-          );
-        signal.throwIfAborted();
-        if (runs.length !== runIds.length) {
-          return unauthorizedRunMismatch;
-        }
+      if (
+        runIds.length > 0 &&
+        !(await set(
+          allUserRunnerRunsOwned$,
+          { userId: runnerAuth.userId, runIds },
+          signal,
+        ))
+      ) {
+        return unauthorizedRunMismatch;
       }
     }
     recordTelemetrySandboxOperations(
@@ -1038,11 +1083,11 @@ function networkTelemetryEvents(
 
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
 const runOperationAttributionColumns = Object.freeze({
-  framework: agentRuns.framework,
-  launchFramework: sql`${agentRuns.launchSnapshot}->>'framework'`.mapWith(
+  framework: activeAgentRuns.framework,
+  launchFramework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`.mapWith(
     nullableDriverValueDecoder(pgTextDecoder),
   ),
-  modelProvider: agentRuns.modelProvider,
+  modelProvider: activeAgentRuns.modelProvider,
 });
 
 const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -1073,21 +1118,24 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unauthorizedRunMismatch;
   }
 
-  const db = get(db$);
-  const [run] = await db
-    .select({
-      id: agentRuns.id,
-      ...(hasTelemetryOperationSource(body)
-        ? { attribution: runOperationAttributionColumns }
-        : {}),
-    })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, auth.userId)))
-    .limit(1);
-  signal.throwIfAborted();
-
-  if (!run) {
-    return notFound("Agent run not found");
+  let attribution: SandboxOperationAttribution | undefined;
+  if (hasTelemetryOperationSource(body)) {
+    const [run] = await get(db$)
+      .select({ attribution: runOperationAttributionColumns })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.runId, runId),
+          eq(activeAgentRuns.userId, auth.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    attribution = run?.attribution ?? {
+      framework: null,
+      launchFramework: null,
+      modelProvider: null,
+    };
   }
 
   const telemetryBatches: TelemetryBatch[] = [];
@@ -1157,9 +1205,9 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
     });
   }
 
-  if (run.attribution) {
-    recordTelemetrySandboxOperations(body, run.attribution, auth.userId);
-    recordTelemetryNetworkOperations(body, runId, run.attribution, auth.userId);
+  if (attribution !== undefined) {
+    recordTelemetrySandboxOperations(body, attribution, auth.userId);
+    recordTelemetryNetworkOperations(body, runId, attribution, auth.userId);
   }
 
   return {

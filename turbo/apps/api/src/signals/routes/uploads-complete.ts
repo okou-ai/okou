@@ -29,6 +29,7 @@ const completePublicFile$ = command(
       readonly orgId: string | null | undefined;
       readonly userId: string;
       readonly runId: string | undefined;
+      readonly chatThreadId: string | null | undefined;
       readonly filename: string;
       readonly contentType: string;
       readonly layout: LinkLayout;
@@ -43,6 +44,7 @@ const completePublicFile$ = command(
       orgId,
       userId,
       runId,
+      chatThreadId,
       filename,
       contentType,
       layout,
@@ -87,6 +89,7 @@ const completePublicFile$ = command(
           contentType,
           sourceUrl: url,
           runId,
+          chatThreadId,
         },
         signal,
       );
@@ -149,11 +152,13 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const size = s3Object.size;
   const url = s3Object.url;
   const runId = "runId" in auth ? auth.runId : undefined;
+  const chatThreadId =
+    "chatThreadId" in auth ? (auth.chatThreadId ?? undefined) : undefined;
 
   if (s3Object.isPrivate) {
     await set(
       completePrivateArtifact$,
-      { id, url, contentType, size, runId },
+      { id, url, contentType, size, runId, chatThreadId },
       signal,
     );
   } else {
@@ -164,6 +169,7 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         id,
         contentType,
         runId,
+        chatThreadId,
         orgId: auth.orgId,
         userId: auth.userId,
       },

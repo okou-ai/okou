@@ -1,21 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import {
-  and,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNull,
-  lte,
-  not,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, not, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object, uuid } from "zod";
 import type { DesktopShellAuthorization } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
@@ -73,13 +61,6 @@ export const readDesktopShellAuthorization$ = command(
         row: desktopShellAuthorizations,
         computerName: computerUseHosts.displayName,
         hostAllowed: shellHostSelected(),
-        sourceRunStatus: agentRuns.status,
-        chatBusy: exists(
-          new QueryBuilder()
-            .select({ runId: activeAgentRuns.runId })
-            .from(activeAgentRuns)
-            .where(eq(activeAgentRuns.chatThreadId, chatThreads.id)),
-        ).mapWith(pgBooleanDecoder),
       })
       .from(desktopShellAuthorizations)
       .innerJoin(
@@ -99,15 +80,6 @@ export const readDesktopShellAuthorization$ = command(
           isNull(computerUseHosts.revokedAt),
         ),
       )
-      .leftJoin(
-        agentRuns,
-        and(
-          eq(agentRuns.id, desktopShellAuthorizations.requestedByRunId),
-          eq(agentRuns.orgId, owner.orgId),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.chatThreadId, chatThreads.id),
-        ),
-      )
       .where(
         and(
           eq(desktopShellAuthorizations.id, id),
@@ -120,22 +92,10 @@ export const readDesktopShellAuthorization$ = command(
     if (!context) {
       return null;
     }
-    const { row, hostAllowed, sourceRunStatus, chatBusy } = context;
+    const { row, hostAllowed } = context;
     const status = effectiveStatus(row, nowDate());
     const approvalBlockedReason: DesktopShellAuthorization["approvalBlockedReason"] =
-      status !== "pending"
-        ? null
-        : sourceRunStatus === null
-          ? "run_unavailable"
-          : !["completed", "failed", "cancelled", "timeout"].includes(
-                sourceRunStatus,
-              )
-            ? "run_active"
-            : !hostAllowed
-              ? "computer_changed"
-              : chatBusy
-                ? "chat_busy"
-                : null;
+      status !== "pending" ? null : !hostAllowed ? "computer_changed" : null;
     const authorization: DesktopShellAuthorization = {
       id: row.id,
       chatThreadId: row.chatThreadId,
@@ -166,11 +126,11 @@ export const createDesktopShellAuthorization$ = command(
   ) => {
     const [run] = await get(db$)
       .select({ chatThreadId: chatThreads.id })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .innerJoin(
         chatThreads,
         and(
-          eq(chatThreads.id, agentRuns.chatThreadId),
+          eq(chatThreads.id, activeAgentRuns.chatThreadId),
           eq(chatThreads.orgId, args.orgId),
           eq(chatThreads.userId, args.userId),
         ),
@@ -186,10 +146,10 @@ export const createDesktopShellAuthorization$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.triggerSource, "web"),
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.triggerSource, "web"),
           shellHostSelected(),
         ),
       )
@@ -259,25 +219,6 @@ function pendingApprovalCondition(
     not(remoteDeviceMode(owner)),
     exists(
       new QueryBuilder()
-        .select({ id: agentRuns.id })
-        .from(agentRuns)
-        .where(
-          and(
-            eq(agentRuns.id, desktopShellAuthorizations.requestedByRunId),
-            eq(agentRuns.orgId, owner.orgId),
-            eq(agentRuns.userId, owner.userId),
-            eq(agentRuns.chatThreadId, authorization.chatThreadId),
-            inArray(agentRuns.status, [
-              "completed",
-              "failed",
-              "cancelled",
-              "timeout",
-            ]),
-          ),
-        ),
-    ),
-    exists(
-      new QueryBuilder()
         .select({ id: chatThreads.id })
         .from(chatThreads)
         .innerJoin(
@@ -295,14 +236,6 @@ function pendingApprovalCondition(
             isNull(computerUseHosts.revokedAt),
           ),
         ),
-    ),
-    not(
-      exists(
-        new QueryBuilder()
-          .select({ runId: activeAgentRuns.runId })
-          .from(activeAgentRuns)
-          .where(eq(activeAgentRuns.chatThreadId, authorization.chatThreadId)),
-      ),
     ),
   );
 }

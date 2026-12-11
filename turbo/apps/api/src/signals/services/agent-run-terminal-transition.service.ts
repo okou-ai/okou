@@ -43,6 +43,7 @@ import {
   recordRunCompletionSnapshots,
   type RunCompletionSnapshot,
 } from "./run-context-snapshot.service";
+import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
 
 export interface CancelRunResult {
   readonly apiStartTime: number;
@@ -57,6 +58,7 @@ export interface CancelRunResult {
   readonly runnerCancellationMode: RunnerCancellationMode | null;
   readonly runnerCancellationChanged: boolean;
   readonly alreadyCancelled: boolean;
+  readonly runSnapshot: TerminalRunCallbackSnapshot;
 }
 
 export interface CancelRunArgs {
@@ -80,6 +82,13 @@ type LockedCancellationRun = Pick<
   | "runnerGroup"
   | "chatThreadId"
   | "cancellationRecoveryCompleted"
+  | "triggerSource"
+  | "prompt"
+  | "modelProvider"
+  | "modelRuntimeProvider"
+  | "selectedModel"
+  | "lastEventSequence"
+  | "autonomyBudget"
 >;
 
 /** Build only result values; this helper has no capabilities. */
@@ -103,6 +112,21 @@ function cancellationResult(
     runnerCancellationMode,
     runnerCancellationChanged,
     alreadyCancelled,
+    runSnapshot: {
+      chatThreadId: run.chatThreadId,
+      triggerSource: run.triggerSource,
+      orgId: run.orgId,
+      userId: run.userId,
+      prompt: run.prompt,
+      status: "cancelled",
+      failureReason: null,
+      modelProvider: run.modelProvider,
+      modelRuntimeProvider: run.modelRuntimeProvider,
+      selectedModel: run.selectedModel,
+      lastEventSequence: run.lastEventSequence,
+      autonomyBudget: run.autonomyBudget,
+      completedAt: new Date(apiStartTime),
+    },
   };
 }
 
@@ -116,6 +140,13 @@ const lockedCancellationRunFields = {
   runnerCancellationMode: agentRuns.runnerCancellationMode,
   chatThreadId: agentRuns.chatThreadId,
   cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
+  triggerSource: agentRuns.triggerSource,
+  prompt: agentRuns.prompt,
+  modelProvider: agentRuns.modelProvider,
+  modelRuntimeProvider: agentRuns.modelRuntimeProvider,
+  selectedModel: agentRuns.selectedModel,
+  lastEventSequence: agentRuns.lastEventSequence,
+  autonomyBudget: agentRuns.autonomyBudget,
 } as const;
 
 const ACTIVE_STATUSES = ["pending", "running"] as const;

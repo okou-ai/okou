@@ -65,6 +65,7 @@ const AGENT_EXCLUDED_CAPABILITIES = [
 ] as const satisfies readonly Capability[];
 
 interface OkouTokenOptions {
+  readonly chatThreadId?: string;
   readonly personalExecution?: boolean;
   readonly dataSearchEnabled?: boolean;
   readonly phoneUseDeviceId?: string;
@@ -123,6 +124,7 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("okou"),
   runId: string().min(1),
   orgId: string().min(1),
+  chatThreadId: uuid().optional(),
   capabilities: agentCapabilitiesSchema,
   phoneUseDeviceId: uuid().optional(),
   phoneUseGrantId: uuid().optional(),
@@ -368,6 +370,9 @@ export function verifyOkouToken(token: string): AgentAuth | null {
     userId: parsed.data.userId,
     runId: parsed.data.runId,
     orgId: parsed.data.orgId,
+    ...(parsed.data.chatThreadId
+      ? { chatThreadId: parsed.data.chatThreadId }
+      : {}),
     capabilities: parsed.data.capabilities,
     ...(parsed.data.phoneUseDeviceId && parsed.data.phoneUseGrantId
       ? {
@@ -480,6 +485,7 @@ function buildOkouTokenClaims(
     userId,
     runId,
     orgId,
+    ...(options?.chatThreadId ? { chatThreadId: options.chatThreadId } : {}),
     capabilities,
     ...phoneUseTokenClaims(capabilities, options),
     ...(capabilities.includes("browser:write")

@@ -200,6 +200,7 @@ function resolveSandboxAuth(
       userId: sandboxAuth.userId,
       orgId: sandboxAuth.orgId,
       runId: sandboxAuth.runId,
+      ...(sandboxAuth.threadId ? { chatThreadId: sandboxAuth.threadId } : {}),
     };
   }
 
@@ -235,6 +236,9 @@ const agentAuth$ = command(
       userId: agentAuth.userId,
       orgId: agentAuth.orgId,
       runId: agentAuth.runId,
+      ...(agentAuth.chatThreadId
+        ? { chatThreadId: agentAuth.chatThreadId }
+        : {}),
       capabilities: [...agentAuth.capabilities],
       ...(agentAuth.phoneUseDeviceId
         ? {

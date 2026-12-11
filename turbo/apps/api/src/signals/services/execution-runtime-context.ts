@@ -49,7 +49,6 @@ export type ExecutionContextRun = Pick<
   readonly modelProvider: ModelFirstPin["modelProviderType"];
   readonly selectedModel: string;
   readonly selectedImageModel: ImageModel | null;
-  readonly codexImageModelChanged: boolean;
   readonly chatThreadId: string;
   readonly framework: "claude-code" | "codex" | "pi" | "antigravity";
   readonly vars: Record<string, string>;
@@ -93,9 +92,6 @@ function executionPlatform({ run, facts }: ExecutionInput) {
         : {}),
       ...(run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
-        : {}),
-      ...(run.codexImageModelChanged
-        ? { OKOU_CODEX_IMAGE_MODEL_CHANGED: "1" }
         : {}),
       ...(run.selectedImageModel === null
         ? {}

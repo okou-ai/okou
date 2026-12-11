@@ -39,6 +39,7 @@ interface SandboxAuthContext {
   readonly orgId: string;
   readonly orgRole?: undefined;
   readonly runId: string;
+  readonly chatThreadId?: string;
 }
 
 export type AgentAuthContext =
@@ -48,6 +49,7 @@ export type AgentAuthContext =
       readonly orgId: string;
       readonly orgRole?: ApiOrgRole;
       readonly runId: string;
+      readonly chatThreadId?: string;
       readonly capabilities: readonly Capability[];
       readonly phoneUseDeviceId?: string;
       readonly phoneUseGrantId?: string;
@@ -59,6 +61,7 @@ export type AgentAuthContext =
       readonly tokenType: "agent";
       readonly userId: string;
       readonly runId: string;
+      readonly chatThreadId?: string;
       readonly orgId?: undefined;
       readonly orgRole?: undefined;
       readonly capabilities?: undefined;
@@ -107,6 +110,7 @@ export interface AgentAuth {
   readonly userId: string;
   readonly runId: string;
   readonly orgId: string;
+  readonly chatThreadId?: string;
   readonly capabilities: readonly Capability[];
   readonly phoneUseDeviceId?: string;
   readonly phoneUseGrantId?: string;

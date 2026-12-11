@@ -1,7 +1,10 @@
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { revokeStaleProactiveInputs$ } from "./proactive-queued-input.service";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { randomUUID } from "node:crypto";
 import {
   proactiveTasks,
@@ -291,6 +294,7 @@ const settleProactiveOccurrences$ = command(
     const db = set(writeDb$);
     const occurrences = proactiveOccurrences;
     const replacement = alias(chatEvents, "replacement");
+    const terminalEvent = alias(chatEvents, "terminal_event");
     const terminal = await db
       .select({
         id: occurrences.id,
@@ -299,13 +303,22 @@ const settleProactiveOccurrences$ = command(
         task: occurrences.task,
         runId: occurrences.runId,
         timezone: proactiveSchedules.timezone,
-        runStatus: agentRuns.status,
-        completedAt: agentRuns.completedAt,
+        activeRunStatus: activeAgentRuns.status,
+        activeLastHeartbeatAt: activeAgentRuns.lastHeartbeatAt,
+        terminalEventType: terminalEvent.eventType,
+        terminalCreatedAt: terminalEvent.createdAt,
         replacementType: replacement.eventType,
         replacedAt: replacement.createdAt,
       })
       .from(occurrences)
-      .leftJoin(agentRuns, eq(agentRuns.id, occurrences.runId))
+      .leftJoin(activeAgentRuns, eq(activeAgentRuns.runId, occurrences.runId))
+      .leftJoin(
+        terminalEvent,
+        and(
+          eq(terminalEvent.runId, occurrences.runId),
+          chatEventTerminalPredicate(terminalEvent.eventType),
+        ),
+      )
       .leftJoin(replacement, eq(replacement.revokesEventId, occurrences.id))
       .leftJoin(
         proactiveSchedules,
@@ -322,13 +335,14 @@ const settleProactiveOccurrences$ = command(
             and(
               isNotNull(occurrences.runId),
               or(
-                isNull(agentRuns.id),
-                inArray(agentRuns.status, [
+                isNull(activeAgentRuns.runId),
+                inArray(activeAgentRuns.status, [
                   "completed",
                   "failed",
                   "cancelled",
                   "timeout",
                 ]),
+                isNotNull(terminalEvent.id),
               ),
             ),
             and(
@@ -354,9 +368,23 @@ const settleProactiveOccurrences$ = command(
     }
     const results = terminal.map((row) => {
       const rejected = row.replacementType === "input.rejected";
-      const status = row.runId ? row.runStatus : rejected ? "failed" : null;
+      const terminalRunStatus =
+        row.terminalEventType === "run.completed"
+          ? "completed"
+          : row.terminalEventType === "run.failed"
+            ? "failed"
+            : row.terminalEventType === "run.cancelled"
+              ? "cancelled"
+              : row.activeRunStatus &&
+                  ["completed", "failed", "cancelled", "timeout"].includes(
+                    row.activeRunStatus,
+                  )
+                ? row.activeRunStatus
+                : null;
+      const status = row.runId ? terminalRunStatus : rejected ? "failed" : null;
       const finished = row.runId
-        ? row.completedAt
+        ? (row.terminalCreatedAt ??
+          (terminalRunStatus ? row.activeLastHeartbeatAt : null))
         : rejected
           ? row.replacedAt
           : null;

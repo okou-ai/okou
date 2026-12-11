@@ -1,5 +1,7 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
 import { and, eq, isNotNull, max } from "drizzle-orm";
 
@@ -10,14 +12,23 @@ import { chatEventTypeIn } from "./chat-event-type.service";
 
 /** The completion callback owns this admitted background metric's lifetime. */
 export const recordLastEventToComplete$ = command(
-  async ({ get }, runId: string): Promise<void> => {
+  async ({ get }, runId: string, completedAt?: Date | null): Promise<void> => {
     const db = get(db$);
-    const [run] = await db
-      .select({ completedAt: agentRuns.completedAt })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, runId))
-      .limit(1);
-    if (!run?.completedAt) {
+    let resolvedCompletedAt = completedAt ?? null;
+    if (!resolvedCompletedAt) {
+      const [terminal] = await db
+        .select({ createdAt: chatEvents.createdAt })
+        .from(chatEvents)
+        .where(
+          and(
+            eq(chatEvents.runId, runId),
+            chatEventTerminalPredicate(chatEvents.eventType),
+          ),
+        )
+        .limit(1);
+      resolvedCompletedAt = terminal?.createdAt ?? null;
+    }
+    if (!resolvedCompletedAt) {
       return;
     }
 
@@ -44,7 +55,7 @@ export const recordLastEventToComplete$ = command(
       actionType: "last_event_to_complete",
       durationMs: Math.max(
         0,
-        run.completedAt.getTime() - event.lastEventAt.getTime(),
+        resolvedCompletedAt.getTime() - event.lastEventAt.getTime(),
       ),
       success: true,
       runId,

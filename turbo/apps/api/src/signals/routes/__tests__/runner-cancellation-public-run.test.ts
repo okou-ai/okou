@@ -125,6 +125,10 @@ function present(
   return { protocolVersion: 1, runId: execution.runId, state: "present", mode };
 }
 
+function gone(execution: RunnerExecutionInput) {
+  return { protocolVersion: 1, runId: execution.runId, state: "gone" };
+}
+
 async function acknowledge(execution: RunnerExecutionInput) {
   await callbacks.requestAgentComplete(
     { runId: execution.runId, exitCode: 1, error: "Run cancelled" },
@@ -333,7 +337,7 @@ test(
     await assertActiveRuns(actor, 0);
     await runs.requestCancelRun(actor, execution.runId, [200]);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
-      present(execution, "hard"),
+      gone(execution),
     );
   },
 );
@@ -373,7 +377,7 @@ test(
       status: "cancelled",
     });
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
-      present(execution, "cooperative"),
+      gone(execution),
     );
   },
 );
@@ -406,7 +410,7 @@ test(
     );
     await acknowledge(execution);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
-      present(execution, "cooperative"),
+      gone(execution),
     );
     const executionThreadId =
       executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
@@ -435,9 +439,7 @@ test(
     ).resolves.toMatchObject({
       status: "failed",
     });
-    await expect(readMode(owned, other)).resolves.toStrictEqual(
-      present(other, null),
-    );
+    await expect(readMode(owned, other)).resolves.toStrictEqual(gone(other));
   },
 );
 
@@ -479,19 +481,11 @@ test(
     const deliver = await clerkDelivery();
     await deliver("user.deleted", { id: actor.userId });
     expectBrowserInvalidations(owned, first, other);
-    await expect(readMode(owned, first)).resolves.toStrictEqual(
-      present(first, "hard"),
-    );
-    await expect(readMode(owned, other)).resolves.toStrictEqual(
-      present(other, "hard"),
-    );
+    await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
+    await expect(readMode(owned, other)).resolves.toStrictEqual(gone(other));
     await deliver("user.deleted", { id: actor.userId });
-    await expect(readMode(owned, first)).resolves.toStrictEqual(
-      present(first, "hard"),
-    );
-    await expect(readMode(owned, other)).resolves.toStrictEqual(
-      present(other, "hard"),
-    );
+    await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
+    await expect(readMode(owned, other)).resolves.toStrictEqual(gone(other));
   },
 );
 
@@ -530,19 +524,11 @@ test(
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: actor.orgId });
     expectBrowserInvalidations(owned, first, second);
-    await expect(readMode(owned, first)).resolves.toStrictEqual(
-      present(first, "hard"),
-    );
-    await expect(readMode(owned, second)).resolves.toStrictEqual(
-      present(second, "hard"),
-    );
+    await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
+    await expect(readMode(owned, second)).resolves.toStrictEqual(gone(second));
     await deliver("organization.deleted", { id: actor.orgId });
-    await expect(readMode(owned, first)).resolves.toStrictEqual(
-      present(first, "hard"),
-    );
-    await expect(readMode(owned, second)).resolves.toStrictEqual(
-      present(second, "hard"),
-    );
+    await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
+    await expect(readMode(owned, second)).resolves.toStrictEqual(gone(second));
   },
 );
 
@@ -605,7 +591,7 @@ test(
       present(peerRun, null),
     );
     await expect(readMode(owned, adminRun)).resolves.toStrictEqual(
-      present(adminRun, "hard"),
+      gone(adminRun),
     );
   },
 );

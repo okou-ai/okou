@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -23,22 +23,39 @@ export const loadWhatsappCompletedTask$ = command(
       readonly runId: string;
       readonly userId: string;
       readonly orgId: string;
+      readonly chatThreadId?: string;
     },
     signal: AbortSignal,
   ): Promise<WhatsappCompletedTask | undefined> => {
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id, title: chatThreads.title })
-      .from(agentRuns)
-      .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
-      .where(
-        and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-          eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .limit(1);
+    const db = get(db$);
+    const [thread] = args.chatThreadId
+      ? await db
+          .select({ id: chatThreads.id, title: chatThreads.title })
+          .from(chatThreads)
+          .where(
+            and(
+              eq(chatThreads.id, args.chatThreadId),
+              eq(chatThreads.userId, args.userId),
+              eq(chatThreads.orgId, args.orgId),
+            ),
+          )
+          .limit(1)
+      : await db
+          .select({ id: chatThreads.id, title: chatThreads.title })
+          .from(activeAgentRuns)
+          .innerJoin(
+            chatThreads,
+            eq(chatThreads.id, activeAgentRuns.chatThreadId),
+          )
+          .where(
+            and(
+              eq(activeAgentRuns.runId, args.runId),
+              eq(activeAgentRuns.userId, args.userId),
+              eq(activeAgentRuns.orgId, args.orgId),
+              eq(chatThreads.userId, args.userId),
+            ),
+          )
+          .limit(1);
     signal.throwIfAborted();
     if (!thread) {
       return undefined;
