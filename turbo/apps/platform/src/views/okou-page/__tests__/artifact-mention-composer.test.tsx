@@ -10,7 +10,6 @@ import {
   projectsContract,
   type Project,
 } from "@okouai/api-contracts/contracts/projects";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -81,7 +80,6 @@ async function openProjectChat({
         id: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
       },
     },
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   return findComposerEditor();
 }
