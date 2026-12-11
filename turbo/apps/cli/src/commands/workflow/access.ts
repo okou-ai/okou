@@ -30,8 +30,7 @@ Notes:
   - Only the owner can change access; no workspace admin role is needed
   - Viewers can use and copy the workflow; editors can update its content and files
   - Shared editors cannot delete the workflow or change its access
-  - Making it private stops other members' automations that use the workflow
-  - Access management is available when Workflow sharing roles is enabled`,
+  - Making it private stops other members' automations that use the workflow`,
   )
   .action(
     withErrorHandler(

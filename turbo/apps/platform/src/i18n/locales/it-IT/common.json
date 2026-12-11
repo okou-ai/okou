@@ -7538,19 +7538,15 @@
         "slug": "Lumaca",
         "slugHelp": "Solo lettere minuscole, numeri e -. Utilizza {{command}} nella chat per utilizzare questo flusso di lavoro.",
         "slugPlaceholder": "slug del flusso di lavoro",
-        "slugTitle": "Utilizza solo lettere minuscole, numeri e trattini",
-        "visibility": "Visibilità",
-        "visibilityHelp": "Scegli come condividere questo flusso di lavoro all'interno della tua area di lavoro."
+        "slugTitle": "Utilizza solo lettere minuscole, numeri e trattini"
       },
       "notFound": "Flusso di lavoro non trovato.",
       "refineWith": "Perfeziona con {{assistantName}}",
       "sectionNavigation": "Sezione dei dettagli del flusso di lavoro",
       "visibility": {
-        "automationWarning": "Le automazioni si fermeranno",
         "confirmDescription": "Questa è un'operazione pericolosa. Quando il flusso di lavoro diventa privato, le automazioni create da altri membri smettono di essere eseguite.",
         "confirmTitle": "Rendere privato questo flusso di lavoro?",
         "makePrivate": "Rendi privato",
-        "publishAria": "Rendi pubblico il flusso di lavoro",
         "workflowHidden": "{{title}} verrà nascosto agli altri membri e le loro automazioni verranno interrotte."
       }
     },
@@ -7628,7 +7624,6 @@
       "openPrivateCopy": "Apri copia privata",
       "overridden": "Sostituito per te",
       "overrideHelp": "/{{name}} usa la tua copia privata. Stai visualizzando la definizione condivisa.",
-      "publicationPermissionRequired": "Non hai il permesso di pubblicare flussi in questo spazio di lavoro.",
       "sharedWith": "Condiviso con {{workspace}}",
       "usedFor": "Usato per /{{name}}"
     }

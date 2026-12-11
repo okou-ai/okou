@@ -1,6 +1,7 @@
 import {
   workflowsCollectionContract,
   workflowsDetailContract,
+  workflowVisibilityContract,
   workflowAutomationsContract,
   type WorkflowDetailResponse,
 } from "@okouai/api-contracts/contracts/workflows";
@@ -50,6 +51,25 @@ export function serveWorkflows(
       ? respond(200, item)
       : respond(404, { error: { code: "NOT_FOUND", message: "Unavailable" } });
   });
+  context.mocks.api(
+    workflowVisibilityContract.getAccess,
+    ({ params, respond }) => {
+      const item = read().find((w) => {
+        return w.id === params.workflowId;
+      });
+      return item
+        ? respond(200, {
+            visibility:
+              item.visibility === "public" ? "organization" : "private",
+            organizationRole: "viewer",
+            canManage: item.canManage,
+            canEdit: item.canManage,
+          })
+        : respond(404, {
+            error: { code: "NOT_FOUND", message: "Unavailable" },
+          });
+    },
+  );
   context.mocks.api(workflowAutomationsContract.list, ({ params, respond }) => {
     return respond(
       200,

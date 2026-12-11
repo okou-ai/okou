@@ -7538,19 +7538,15 @@
         "slug": "Slug",
         "slugHelp": "Lettres minuscules, chiffres et - uniquement. Utilisez {{command}} dans le chat pour utiliser ce workflow.",
         "slugPlaceholder": "workflow-slug",
-        "slugTitle": "Utilisez uniquement des lettres minuscules, des chiffres et des tirets",
-        "visibility": "Visibilité",
-        "visibilityHelp": "Choisissez comment ce workflow est partagé au sein de votre espace de travail."
+        "slugTitle": "Utilisez uniquement des lettres minuscules, des chiffres et des tirets"
       },
       "notFound": "Workflow introuvable.",
       "refineWith": "Affiner avec {{assistantName}}",
       "sectionNavigation": "Rubrique des détails du workflow",
       "visibility": {
-        "automationWarning": "Les automatisations s'arrêteront",
         "confirmDescription": "C'est une opération dangereuse. Tant que ce workflow est privé, les automatisations que d'autres membres ont construites dessus cessent de fonctionner.",
         "confirmTitle": "Rendre ce workflow privé ?",
         "makePrivate": "Rendre privé",
-        "publishAria": "Rendre le workflow public",
         "workflowHidden": "{{title}} sera caché aux autres membres et leurs automatisations seront arrêtées."
       }
     },
@@ -7628,7 +7624,6 @@
       "openPrivateCopy": "Ouvrir la copie privée",
       "overridden": "Remplacé pour vous",
       "overrideHelp": "/{{name}} utilise votre copie privée. Vous consultez la définition partagée.",
-      "publicationPermissionRequired": "Vous n’avez pas l’autorisation de publier des workflows dans cet espace de travail.",
       "sharedWith": "Partagé avec {{workspace}}",
       "usedFor": "Utilisé pour /{{name}}"
     }
