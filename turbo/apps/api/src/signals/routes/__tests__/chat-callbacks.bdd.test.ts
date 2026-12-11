@@ -5,6 +5,7 @@ import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat
 import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
+  type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { describe, expect, it } from "vitest";
 
@@ -49,12 +50,21 @@ const webhooks = createWebhookCallbackApi(context);
 
 type ChatOwner = Awaited<ReturnType<typeof publicChatActor>>;
 
-async function launch(owner: ChatOwner, prompt: string) {
+async function launch(
+  owner: ChatOwner,
+  prompt: string,
+  userMessage?: UserMessageDocument,
+) {
   const clientEventId = randomUUID();
   const sent = await accept(
     fixture.chat.requestSendEvent(
       owner.actor,
-      { model: owner.model, prompt, clientEventId },
+      {
+        model: owner.model,
+        prompt,
+        clientEventId,
+        ...(userMessage ? { userMessage } : {}),
+      },
       [201],
     ),
     [201],
@@ -65,6 +75,7 @@ async function launch(owner: ChatOwner, prompt: string) {
     runId: execution.runId,
     threadId: sent.body.threadId,
     clientEventId,
+    executionPrompt: execution.prompt,
     sandboxToken: execution.sandboxToken,
     headers: { authorization: `Bearer ${execution.sandboxToken}` },
   };
@@ -1023,6 +1034,62 @@ describe("CHAT-02: completed chat callback notifications", () => {
       expect(result.completed).toHaveLength(1);
     },
   );
+
+  it(
+    "chat-callbacks.bdd-081 titles and summarizes the push with the member's own request, not the injected Run context",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const generated = captureGeneratedText({ other: "Rollout risks listed" });
+      const owner = await publicChatActor(context);
+      fixture.chatCallbacks.enableVapid();
+      await fixture.chatCallbacks.registerPushSubscription(owner.actor);
+      const linked = await fixture.chat.createThread(owner.actor, {
+        title: "Q3 plan",
+      });
+      const request = "Summarize the rollout risks for ";
+      const run = await launch(owner, request, {
+        version: 1,
+        parts: [
+          { type: "text", text: request },
+          {
+            type: "chat_thread",
+            threadId: linked.id,
+            titleSnapshot: "Q3 plan",
+          },
+        ],
+      });
+      // The Runner prompt leads with context the member did not type.
+      expect(run.executionPrompt).toMatch(/^# Referenced conversations/);
+      await webhooks.requestAgentEvents(
+        { runId: run.runId, events: [assistantText(0, "Three risks found")] },
+        run.headers,
+        [200],
+      );
+      await fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 0,
+      });
+      await flushWaitUntilForTest();
+
+      const ownRequest = `${request}[Q3 plan](/chats/${linked.id})`;
+      expect(
+        context.mocks.webpush.sendNotification.mock.calls.map((call) => {
+          return JSON.parse(String(call[1])) as unknown;
+        }),
+      ).toStrictEqual([
+        {
+          title: ownRequest.slice(0, 60),
+          body: "Rollout risks listed",
+          url: expect.stringContaining(`/chats/${run.threadId}`),
+        },
+      ]);
+      const summaryRequests = generated.other.filter((input) => {
+        return input.includes("Three risks found");
+      });
+      expect(summaryRequests).toHaveLength(1);
+      expect(summaryRequests[0]).toContain(`User request:\n${ownRequest}`);
+      expect(summaryRequests[0]).not.toContain("# Referenced conversations");
+    },
+  );
 });
 
 describe("CHAT-02: auto-send after failures", () => {
@@ -1782,7 +1849,7 @@ async function completedOutputs(
 
 describe("CHAT-02: assistant output extraction fallbacks", () => {
   it(
-    "chat-callbacks.bdd-044 (1/4) falls back to the result within the acknowledged sequence after a heartbeat",
+    "chat-callbacks.bdd-044 (1/4) publishes no reply when the Run streamed only a framework result",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
@@ -1833,7 +1900,7 @@ describe("CHAT-02: assistant output extraction fallbacks", () => {
             {
               type: "result",
               sequenceNumber: 2,
-              result: "final fallback answer",
+              result: "final framework result",
             },
           ],
         },
@@ -1855,12 +1922,15 @@ describe("CHAT-02: assistant output extraction fallbacks", () => {
         [200],
       );
       await flushWaitUntilForTest();
+      // Only output messages are replies; a framework result never becomes one.
       const outputs = await runOutputs(owner, run.threadId, run.runId);
-      expect(
-        outputs.map((output) => {
-          return output.content;
-        }),
-      ).toStrictEqual(["final fallback answer"]);
+      expect(outputs).toStrictEqual([]);
+      const detail = await runs.readThreadRunOutcome(
+        owner.actor,
+        run.threadId,
+        run.runId,
+      );
+      expect(detail).toMatchObject({ status: "completed" });
     },
   );
 
@@ -2094,7 +2164,7 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
   );
 
   it(
-    "chat-callbacks.bdd-041 (1/2) completes a Run that posted only a user event without output",
+    "chat-callbacks.bdd-041 completes a Run that posted only a user event without output",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
@@ -2134,29 +2204,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
           return event.eventType === "output.message";
         }),
       ).toStrictEqual([]);
-    },
-  );
-
-  it(
-    "chat-callbacks.bdd-041 (2/2) keeps the newest result-only output across repeated deliveries",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const owner = await publicChatActor(context);
-      const newest = {
-        type: "result",
-        sequenceNumber: 2,
-        result: "DB result fallback answer",
-      };
-      const { outputs } = await completedOutputs(
-        owner,
-        [
-          newest,
-          newest,
-          { type: "result", sequenceNumber: 1, result: "Older result" },
-        ],
-        2,
-      );
-      expect(outputs).toStrictEqual(["DB result fallback answer"]);
     },
   );
 });

@@ -35,8 +35,7 @@ interface CompletionPublicationInput {
 }
 
 /** The active row is the only completion authority. Its Run has no committed
- * result yet, so every accepted output is a first publication. The latest
- * framework result is read here because the same statement deletes the row. */
+ * result yet, so every accepted output is a first publication. */
 const completionRunColumns = Object.freeze({
   id: sql`${activeAgentRuns.runId}`.mapWith(activeAgentRuns.runId).as("id"),
   orgId: activeAgentRuns.orgId,
@@ -59,8 +58,6 @@ const completionRunColumns = Object.freeze({
   runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
   sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
   startedAt: activeAgentRuns.startedAt,
-  latestResultSequence: activeAgentRuns.latestResultSequence,
-  latestResultText: activeAgentRuns.latestResultText,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -300,8 +297,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         sandboxStartupPath: locked.sandboxStartupPath,
         startedAt: locked.startedAt,
       },
-      latestResultSequence: locked.latestResultSequence,
-      latestResultText: locked.latestResultText,
       decision: sql`(SELECT decision FROM completion_decision)`.mapWith(
         zodDriverValueDecoder(
           zEnum([

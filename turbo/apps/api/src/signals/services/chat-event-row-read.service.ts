@@ -20,40 +20,22 @@ import { db$ } from "../external/db";
 import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 
-export interface CompletedRunOutput {
-  readonly latestAssistant: {
-    readonly sequenceNumber: number;
-    readonly content: string;
-  } | null;
-  readonly resultFallback: {
-    readonly sequenceNumber: number;
-    readonly content: string;
-  } | null;
-}
-
-/**
- * The result candidate comes from the terminal snapshot, read from the active
- * row by the statement that released it. The callback observes cancellation
- * after this read.
- */
+/** Text of the newest non-blank output message the Runner reported delivering
+ * (sequence <= `lastEventSequence`). A Run with none has no reply. */
 export const loadCompletedRunOutput$ = command(
   async (
     { get },
     args: {
       readonly runId: string;
       readonly lastEventSequence: number | null;
-      readonly latestResult: CompletedRunOutput["resultFallback"];
     },
-  ): Promise<CompletedRunOutput> => {
+  ): Promise<string | null> => {
     if (args.lastEventSequence === null) {
-      return { latestAssistant: null, resultFallback: null };
+      return null;
     }
 
     const [event] = await get(db$)
-      .select({
-        content: canonicalChatEventContent(),
-        sequenceNumber: chatEvents.runEventSequenceNumber,
-      })
+      .select({ content: canonicalChatEventContent() })
       .from(chatEvents)
       .where(
         and(
@@ -67,17 +49,7 @@ export const loadCompletedRunOutput$ = command(
       )
       .orderBy(desc(chatEvents.runEventSequenceNumber))
       .limit(1);
-
-    const latestAssistant =
-      !event || event.content === null || event.sequenceNumber === null
-        ? null
-        : { content: event.content, sequenceNumber: event.sequenceNumber };
-    const resultFallback =
-      args.latestResult !== null &&
-      args.latestResult.sequenceNumber <= args.lastEventSequence
-        ? args.latestResult
-        : null;
-    return { latestAssistant, resultFallback };
+    return event?.content ?? null;
   },
 );
 

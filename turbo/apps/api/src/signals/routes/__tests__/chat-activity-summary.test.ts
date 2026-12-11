@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadsContract,
+  type UserMessageInputDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -76,9 +79,15 @@ describe("thread activity summary", () => {
     return requests;
   }
 
-  async function startTrackedRun(prompt = "Prepare the launch checklist") {
+  async function startTrackedRun(
+    prompt = "Prepare the launch checklist",
+    userMessage?: (actor: ApiTestUser) => Promise<UserMessageInputDocument>,
+  ) {
     const { actor } = await fixture.entitledNativeChatActor();
-    const launched = await fixture.sendChatRun(actor, { prompt });
+    const launched = await fixture.sendChatRun(actor, {
+      prompt,
+      ...(userMessage ? { userMessage: await userMessage(actor) } : {}),
+    });
     const { execution, sandboxHeaders } = await fixture.runExecution(
       launched.runId,
     );
@@ -1045,6 +1054,54 @@ describe("thread activity summary", () => {
       expect(
         Buffer.byteLength(JSON.stringify(payload.activity), "utf8"),
       ).toBeLessThanOrEqual(16 * 1024);
+    },
+  );
+
+  it(
+    "chat-activity-summary-029 asks the model about the member's own request, not the injected Run context",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const request = "Compare the launch numbers with ";
+      let linkedId = "";
+      const run = await startTrackedRun(request, async (actor) => {
+        const linked = await fixture.chat.createThread(actor, {
+          title: "Q3 plan",
+        });
+        linkedId = linked.id;
+        return {
+          version: 1,
+          parts: [
+            { type: "text", text: request },
+            {
+              type: "chat_thread",
+              threadId: linked.id,
+              titleSnapshot: "Q3 plan",
+            },
+          ],
+        };
+      });
+      // The Runner prompt leads with context the member did not type.
+      expect(run.execution.prompt).toMatch(/^# Referenced conversations/);
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Comparing launch numbers");
+      });
+      returnRunnerActivity(run.runId, {
+        name: "search",
+        callId: "call-own-request",
+        excerpt: "launch metrics",
+      });
+
+      const summary = await requestSummary(run.actor, run.threadId, run.runId);
+      expect(summary.body).toMatchObject({ status: "available" });
+      expect(requests).toHaveLength(1);
+      const payload = JSON.parse(
+        requests[0]?.messages.find(({ role }) => {
+          return role === "user";
+        })?.content ?? "",
+      ) as { messages: { role: string; content: string }[] };
+      expect(payload.messages).toStrictEqual([
+        { role: "user", content: `${request}[Q3 plan](/chats/${linkedId})` },
+      ]);
     },
   );
 

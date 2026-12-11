@@ -9,10 +9,7 @@ import { sendWechatChatReply$ } from "./wechat-delivery.service";
 import { writeDb$ } from "../external/db";
 import { recordLastEventToComplete$ } from "./internal-chat-run-output-timing.service";
 import { clearCanonicalSlackThreadStatusIfIdle$ } from "./canonical-slack-thread-status.service";
-import {
-  insertAssistantEvents$,
-  touchChatThreadLastMessageAtIndependently$,
-} from "./chat-event-shared.service";
+import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
 import {
   dispatchConfiguredChatRunFinishedEvent$,
   dispatchProjectRecall$,
@@ -73,10 +70,7 @@ import { settle, settleIncludingAbort, tapError } from "../utils";
 import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
 import { createAgentPhoneQueuedDelivery } from "./agentphone-queued-launch-context.service";
 import { integrationCompletionFallbackEventIdForRun } from "./assistant-event-id";
-import {
-  type CompletedRunOutput,
-  loadCompletedRunOutput$,
-} from "./chat-event-row-read.service";
+import { loadCompletedRunOutput$ } from "./chat-event-row-read.service";
 import {
   assistantErrorEventInsertSql,
   runLifecycleMarkerInsertSql,
@@ -173,25 +167,6 @@ function isExternalDeliveryContextType(
   switch (contextType) {
     case "slack":
     case "feishu":
-    case "teams":
-    case "discord":
-    case "wechat":
-    case "telegram":
-    case "email":
-    case "agentphone": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-}
-
-function prefersResultFallbackForContextType(
-  contextType: TerminalChatRunInputContextType,
-): boolean {
-  switch (contextType) {
-    case "slack":
     case "teams":
     case "discord":
     case "wechat":
@@ -560,63 +535,6 @@ const insertRunLifecycleMarker$ = command(
   },
 );
 
-const materializeCompletedChatResult$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly output: CompletedRunOutput;
-      readonly preferResultFallback: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    const { latestAssistant, resultFallback } = args.output;
-    const shouldInsertResultFallback =
-      resultFallback !== null &&
-      (latestAssistant === null ||
-        (args.preferResultFallback &&
-          resultFallback.sequenceNumber > latestAssistant.sequenceNumber &&
-          resultFallback.content !== latestAssistant.content));
-    if (shouldInsertResultFallback) {
-      const inserted = await set(
-        insertAssistantEvents$,
-        {
-          runId: args.runId,
-          threadId: args.chatThread.chatThreadId,
-          userId: args.chatThread.userId,
-          orgId: args.chatThread.orgId,
-          items: [
-            {
-              eventType: "output.message",
-              runEventSequenceNumber: resultFallback.sequenceNumber,
-              content: resultFallback.content,
-              runEventId: `callback:${resultFallback.sequenceNumber}`,
-            },
-          ],
-        },
-        signal,
-      );
-      if (inserted > 0) {
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: args.chatThread.userId,
-              orgId: args.chatThread.orgId,
-              threadId: args.chatThread.chatThreadId,
-            },
-            signal,
-          ),
-        );
-      }
-      signal.throwIfAborted();
-      return resultFallback.content;
-    }
-    return latestAssistant?.content ?? null;
-  },
-);
-
 const handleCompletedChatCallback$ = command(
   async (
     { set },
@@ -628,25 +546,11 @@ const handleCompletedChatCallback$ = command(
     },
     signal: AbortSignal,
   ): Promise<CompletedChatCallbackResult> => {
-    const output = await set(loadCompletedRunOutput$, {
+    // The reply is the newest output message the Runner reported delivering.
+    const lastResultText = await set(loadCompletedRunOutput$, {
       runId: args.runId,
       lastEventSequence: args.run.lastEventSequence,
-      latestResult: args.run.latestResult,
     });
-    signal.throwIfAborted();
-
-    const lastResultText = await set(
-      materializeCompletedChatResult$,
-      {
-        runId: args.runId,
-        chatThread: args.chatThread,
-        output,
-        preferResultFallback: prefersResultFallbackForContextType(
-          args.inputContextType,
-        ),
-      },
-      signal,
-    );
     signal.throwIfAborted();
 
     waitUntil(
