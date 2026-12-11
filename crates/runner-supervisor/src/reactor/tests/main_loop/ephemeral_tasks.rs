@@ -480,12 +480,18 @@ async fn proxy_crash_cancels_register_but_holds_the_address_after_an_absent_rece
     overrides.set_destroy_lifecycle_gate(destroy.clone());
     let harness = Harness::start(overrides.clone()).await;
     let task_id = Uuid::new_v4();
+    // Measure from before the request so the ordinary five-second register
+    // timeout cannot satisfy the cancellation assertion.
+    let cancel_deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     let response = harness.request(task_id);
     let mut register = ControlCall::receive(&harness.control, "ephemeral.register").await;
     assert_eq!(register.request["params"]["taskId"], task_id.to_string());
     harness.crash.send(()).await.unwrap();
 
-    kill.wait_entered(1, WAIT).await.unwrap();
+    tokio::time::timeout_at(cancel_deadline, kill.wait_entered(1, WAIT))
+        .await
+        .expect("cancellation must interrupt the register wait")
+        .unwrap();
     let receipt_close = tokio::time::timeout(WAIT, register.stream.read_u8())
         .await
         .unwrap()
