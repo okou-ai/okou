@@ -109,23 +109,18 @@ private fun Node.normalizeHtmlChildren(depth: Int) {
                 val previousLink = child.previous as? BareConversationLink
                 if (lineBreakTag.matches(literal)) {
                     previousLink?.terminate()
-                    // A Markdown soft wrap beside an explicit break should not indent the next
-                    // line.
+                    // Fold the source line ending into the explicit HTML break.
                     (child.previous as? SoftLineBreak)?.unlink()
-                    if (next is SoftLineBreak) {
-                        val following = next.next
-                        next.unlink()
-                        next = following
-                    } else if (
-                        next is Text && next.literal.isEmpty() && next.next is HardLineBreak
-                    ) {
-                        // CommonMark leaves an empty text node before a break made by trailing
-                        // spaces. The HTML tag already supplies this break.
-                        val spaceBreak = next.next
-                        val following = spaceBreak.next
-                        spaceBreak.unlink()
-                        next.unlink()
-                        next = following
+                    val lineEnding =
+                        when (val following = next) {
+                            is SoftLineBreak -> following
+                            is Text -> following.breakAfterPadding()
+                            else -> null
+                        }
+                    if (lineEnding != null) {
+                        (next as? Text)?.unlink()
+                        next = lineEnding.next
+                        lineEnding.unlink()
                     }
                     val breakNode = HardLineBreak()
                     breakNode.sourceSpans = child.sourceSpans
@@ -160,6 +155,15 @@ private fun Node.normalizeHtmlChildren(depth: Int) {
             child.normalizeHtmlChildren(childDepth)
         }
         child = child.next
+    }
+}
+
+private fun Text.breakAfterPadding(): Node? = next.takeIf { lineEnding ->
+    when (lineEnding) {
+        is SoftLineBreak -> literal.all { it == ' ' || it == '\t' }
+        // A two-space Markdown break leaves empty text. A backslash break does not.
+        is HardLineBreak -> literal.isEmpty()
+        else -> false
     }
 }
 

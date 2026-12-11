@@ -29,15 +29,20 @@ class ConversationMarkdownRichInlineTest {
 
     @Test
     fun leadingBreaksKeepFollowingMarkdownInCopyAndFind() {
-        val source = "<br>  \n<BR />\r\nHello **world**"
-        assertEquals("\n\nHello world", conversationMarkdownForCopy(source, "Image"))
+        for (padding in listOf("", " ", "  ", "\t", " \t")) {
+            val source = "<br>${padding}\n<BR />\r\nHello **world**"
+            assertEquals("\n\nHello world", conversationMarkdownForCopy(source, "Image"))
+            assertEquals(
+                "\n\nHello world",
+                conversationMarkdownFindPassages(source, false, emptyMap()).single().text,
+            )
+        }
         assertEquals(
             "\n\nHello world",
             conversationMarkdownForCopy("<br>\\\nHello **world**", "Image"),
         )
         for ((markdown, expected) in
             listOf(
-                source to "\n\nHello world",
                 "# Heading\n<br>\nHello **world**" to "\nHello world",
                 "Intro\n\n<br>\nHello **world**" to "\nHello world",
                 "- <br>\n  Hello **world**" to "\nHello world",
