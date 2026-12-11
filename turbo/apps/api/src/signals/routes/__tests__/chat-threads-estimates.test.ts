@@ -1,0 +1,164 @@
+import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { http } from "msw";
+import { describe, expect, it } from "vitest";
+
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { mockOptionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
+import { chatThreadEstimatesRoutes } from "../chat-threads-estimates";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  mockGoogleText,
+  VERTEX_TEXT_URL,
+  vertexTextRequest,
+  vertexTextResponse,
+} from "./helpers/google-text";
+
+describe("chat thread run estimates", () => {
+  const context = testContext();
+  const fixture = createChatEventsFixture(context);
+  const estimates = setupApp({
+    context,
+    routes: chatThreadEstimatesRoutes,
+  })(chatThreadEstimatesContract);
+
+  /** Vertex boundary: answer estimate classifications, title everything else. */
+  function mockClassifier(classification: unknown) {
+    mockGoogleText();
+    const prompts: string[] = [];
+    server.use(
+      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        const parsed = vertexTextRequest(await request.json(), request.url);
+        const system = parsed.messages
+          .filter((message) => {
+            return message.role === "system";
+          })
+          .map((message) => {
+            return message.content;
+          })
+          .join("\n");
+        if (!system.includes("Classify the deliverable")) {
+          return vertexTextResponse("Estimate Test Thread");
+        }
+        prompts.push(
+          parsed.messages
+            .filter((message) => {
+              return message.role === "user";
+            })
+            .map((message) => {
+              return message.content;
+            })
+            .join("\n"),
+        );
+        return vertexTextResponse(JSON.stringify(classification));
+      }),
+    );
+    return prompts;
+  }
+
+  async function autoActor(): Promise<ApiTestUser> {
+    const actor = fixture.bdd.user();
+    fixture.chatCallbacks.acceptChatObjectStorage();
+    fixture.api.acceptStorageDownloads();
+    fixture.api.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    fixture.chatCallbacks.disableVapid();
+    fixture.mockPiObjectStore();
+    await fixture.api.configureRunnerGroup();
+    await fixture.api.grantProEntitlement(actor);
+    return actor;
+  }
+
+  function readEstimates(
+    actor: ApiTestUser,
+    threadId: string,
+    runIds: string[],
+  ) {
+    return estimates.read({
+      headers: fixture.sessionHeaders(actor),
+      params: { id: threadId },
+      body: { runIds },
+    });
+  }
+
+  it(
+    "chat-threads-estimates-001 estimates an Auto deck from the midpoint of the requested range for its owner only",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const prompts = mockClassifier({
+        kind: "presentation",
+        pagesMin: 10,
+        pagesMax: 13,
+        images: 1,
+      });
+      const actor = await autoActor();
+      if (!actor.orgId) {
+        throw new Error("Expected the actor's workspace");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RunEstimate]: true },
+      );
+
+      const run = await fixture.sendChatRun(actor, {
+        prompt: "Make a 10-13 slide deck about rooftop solar",
+        model: null,
+      });
+
+      expect(prompts).toStrictEqual([
+        "Make a 10-13 slide deck about rooftop solar",
+      ]);
+      const owned = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(owned.body).toStrictEqual({
+        runs: [
+          {
+            runId: run.runId,
+            kind: "presentation",
+            pages: 12,
+            images: 1,
+            estimatedSeconds: 480,
+            estimatedCredits: 204,
+          },
+        ],
+      });
+
+      const outsider = await autoActor();
+      await accept(readEstimates(outsider, run.threadId, [run.runId]), [404]);
+    },
+  );
+
+  it(
+    "chat-threads-estimates-002 records nothing while the switch is off",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const prompts = mockClassifier({
+        kind: "document",
+        pagesMin: null,
+        pagesMax: null,
+        images: 0,
+      });
+      const actor = await autoActor();
+
+      const run = await fixture.sendChatRun(actor, {
+        prompt: "Write a one-page memo",
+        model: null,
+      });
+
+      expect(prompts).toStrictEqual([]);
+      const read = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(read.body).toStrictEqual({ runs: [] });
+    },
+  );
+});

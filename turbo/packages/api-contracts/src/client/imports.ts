@@ -296,6 +296,7 @@ export const clientContractImportManifest = [
       "chatThreadComputerUseHostContract",
       "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
+      "chatThreadEstimatesContract",
       "chatThreadEventsContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",

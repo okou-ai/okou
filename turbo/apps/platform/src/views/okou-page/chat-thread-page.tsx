@@ -17,7 +17,10 @@ import {
 } from "./shared-thread-share-menu.tsx";
 import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import type { SharedThreadVisibilitySignals } from "../../signals/shared-thread-visibility.ts";
-import { emptyChatRunUsage$ } from "../../signals/chat-page/chat-run-usage.ts";
+import {
+  emptyChatRunEstimate$,
+  emptyChatRunUsage$,
+} from "../../signals/chat-page/chat-run-usage.ts";
 import { ExternalSourceMessageAnnotation } from "./external-source-message-annotation.tsx";
 import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.tsx";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
@@ -147,6 +150,7 @@ import {
 import type {
   ChatEventUsagePayload,
   ChatRecommendedFollowup,
+  ChatThreadRunEstimate,
   GenerationTemplateRequest,
   FeedbackNotePart,
   UserMessageDocument,
@@ -2617,6 +2621,7 @@ function ActiveRunModelNotice({
 
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
+  runId: string | undefined,
   expanded: boolean,
   onToggle: (key: string) => void,
 ): RunWorkSectionControl | undefined {
@@ -2626,6 +2631,7 @@ function createRunWorkSectionControl(
   const { key, ...control } = section;
   return {
     ...control,
+    runId,
     expanded,
     onToggle: () => {
       if (!expanded) {
@@ -2692,6 +2698,7 @@ function ChatThreadRow({
         dateDividers={dateDividers}
         runWorkSection={createRunWorkSectionControl(
           runWorkSection,
+          firstRunIdForEvents(group.events),
           runWorkExpanded,
           toggleRunWorkExpanded,
         )}
@@ -2884,13 +2891,108 @@ function modelChangeLabel(
         });
 }
 
+/** Past this multiple of the estimate, the row reassures instead of predicting. */
+const RUN_ESTIMATE_OVERRUN_RATIO = 2;
+
+function RunWorkSectionEstimateRow({
+  control,
+  thread,
+}: {
+  control: RunWorkSectionControl;
+  thread: ChatPanelSignals;
+}) {
+  const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
+    return run.runId === control.runId;
+  });
+  const estimate = useLastResolved(
+    runUsage?.estimate$ ?? emptyChatRunEstimate$,
+  );
+  const freePlan =
+    useLastResolved(billingStatusAsync$)?.tier === "limited-free-1";
+  return (
+    <RunWorkSectionRow
+      {...control}
+      estimate={estimate}
+      showEstimatedCredits={freePlan}
+    />
+  );
+}
+
+function runWorkElapsedLabel(
+  t: TFunction<"common">,
+  numberFormat: Intl.NumberFormat,
+  {
+    elapsedTime,
+    endTime,
+    estimate,
+    showEstimatedCredits,
+  }: {
+    readonly elapsedTime: number;
+    readonly endTime: number | undefined;
+    readonly estimate: ChatThreadRunEstimate | undefined;
+    readonly showEstimatedCredits: boolean;
+  },
+): string {
+  const duration = formatCompactDuration(
+    Math.max(1, Math.round(elapsedTime / 1000)),
+  );
+  if (endTime !== undefined) {
+    return t(
+      ($) => {
+        return $.chat.run.workedFor;
+      },
+      { duration },
+    );
+  }
+  const working = t(
+    ($) => {
+      return $.chat.run.workingFor;
+    },
+    { duration },
+  );
+  if (estimate === undefined) {
+    return working;
+  }
+  if (
+    elapsedTime / 1000 >
+    estimate.estimatedSeconds * RUN_ESTIMATE_OVERRUN_RATIO
+  ) {
+    return `${working} · ${t(($) => {
+      return $.chat.run.estimate.takingLonger;
+    })}`;
+  }
+  const expected = t(
+    ($) => {
+      return $.chat.run.estimate.duration;
+    },
+    {
+      duration: formatCompactDuration(
+        Math.ceil(estimate.estimatedSeconds / 60) * 60,
+      ),
+    },
+  );
+  return showEstimatedCredits
+    ? `${working} / ${expected} · ${t(
+        ($) => {
+          return $.chat.run.estimate.credits;
+        },
+        { credits: numberFormat.format(estimate.estimatedCredits) },
+      )}`
+    : `${working} / ${expected}`;
+}
+
 function RunWorkSectionRow({
   startTime,
   endTime,
   stepCount,
   expanded,
   onToggle,
-}: RunWorkSectionControl) {
+  estimate,
+  showEstimatedCredits = false,
+}: RunWorkSectionControl & {
+  readonly estimate?: ChatThreadRunEstimate;
+  readonly showEstimatedCredits?: boolean;
+}) {
   const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -2911,22 +3013,12 @@ function RunWorkSectionRow({
           endTime={endTime}
         >
           {(elapsedTime) => {
-            const duration = formatCompactDuration(
-              Math.max(1, Math.round(elapsedTime / 1000)),
-            );
-            return endTime === undefined
-              ? t(
-                  ($) => {
-                    return $.chat.run.workingFor;
-                  },
-                  { duration },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.run.workedFor;
-                  },
-                  { duration },
-                );
+            return runWorkElapsedLabel(t, numberFormat, {
+              elapsedTime,
+              endTime,
+              estimate,
+              showEstimatedCredits,
+            });
           }}
         </ElapsedTime>
         {collapsible ? (
@@ -6648,6 +6740,7 @@ function PagedUserMessage({
 }
 
 type RunWorkSectionControl = Omit<RunWorkSection, "key"> & {
+  readonly runId: string | undefined;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 };
@@ -6704,7 +6797,7 @@ function PagedRunWorkAssistantContent({
             data-chat-run-work-history
             className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
           >
-            <RunWorkSectionRow {...section} />
+            <RunWorkSectionEstimateRow control={section} thread={thread} />
             {showHistory ? (
               <div
                 data-chat-run-work-history-list
