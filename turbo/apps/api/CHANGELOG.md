@@ -11,6 +11,20 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.24.5](https://github.com/okou-ai/okou/compare/api-v3.24.4...api-v3.24.5) (2026-12-11)
+
+
+### Refactoring
+
+* **api,db:** retire the completion result fallback and seven active run columns ([#55743](https://github.com/okou-ai/okou/issues/55743)) ([378ccd5](https://github.com/okou-ai/okou/commit/378ccd5344dc8ece6fff872bf86dd46b137698f0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.10.11
+
 ## [3.24.4](https://github.com/okou-ai/okou/compare/api-v3.24.3...api-v3.24.4) (2026-12-11)
 
 
