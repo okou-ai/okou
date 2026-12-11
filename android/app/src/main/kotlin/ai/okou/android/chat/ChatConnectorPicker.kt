@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -156,23 +157,25 @@ internal fun ChatConnectorOptionsButton(
     val accountsScroll = key(presentation.connectorSlug) { rememberScrollState() }
     val readAnnouncements = remember(options, target.key) { PaneReadAnnouncements() }
     val connectorSnackbar = remember(options, target.key) { SnackbarHostState() }
+    val interactive = LocalDestinationInteractive.current
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
-    val open = page != ComposerOptionsPage.Closed
+    val open = interactive && page != ComposerOptionsPage.Closed
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val routeConnectorFeedback by rememberUpdatedState(onConnectorFeedbackInSheet)
     DisposableEffect(defaultModel, open) {
         if (open) defaultModel?.showComposerOptions(true)
         onDispose { if (open) defaultModel?.showComposerOptions(false) }
     }
-    LaunchedEffect(editAvailable) {
-        if (!editAvailable) {
+    LaunchedEffect(editAvailable, interactive) {
+        if (interactive && !editAvailable) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
         }
     }
-    LaunchedEffect(dismissOptionsToken, dismissChatOptions) {
-        if (dismissOptionsToken > 0 || dismissChatOptions) {
+    LaunchedEffect(dismissOptionsToken, dismissChatOptions, interactive) {
+        // A preview must leave the origin's dismissal pending for the active editor.
+        if (interactive && (dismissOptionsToken > 0 || dismissChatOptions)) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
@@ -180,9 +183,10 @@ internal fun ChatConnectorOptionsButton(
             if (dismissChatOptions) onChatOptionsDismissed()
         }
     }
-    LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {
+    LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable, interactive) {
         if (
-            editAvailable &&
+            interactive &&
+                editAvailable &&
                 page == ComposerOptionsPage.Closed &&
                 (restoreTrigger || presentation.restoreEditor) &&
                 !attachmentPickerActive
@@ -227,8 +231,8 @@ internal fun ChatConnectorOptionsButton(
     val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
     val showConnectors = workspacePreparing || options != null
 
-    LaunchedEffect(openModelFromRecovery, editAvailable, conversationModel != null) {
-        if (openModelFromRecovery && editAvailable && conversationModel != null) {
+    LaunchedEffect(openModelFromRecovery, editAvailable, conversationModel != null, interactive) {
+        if (interactive && openModelFromRecovery && editAvailable && conversationModel != null) {
             presentation =
                 ComposerOptionsPresentation(ComposerOptionsPage.Model, fromRecovery = true)
             focus.clearFocus()
@@ -260,7 +264,7 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    if (page == ComposerOptionsPage.Closed || dismissOptionsToken > 0 || dismissChatOptions) return
+    if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
 
     val optionsScroll = rememberScrollState()
     val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }
