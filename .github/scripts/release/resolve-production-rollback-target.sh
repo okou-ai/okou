@@ -1744,8 +1744,9 @@ fi
 
 # Migration 1747 drops agent_runs and chat_output_materializations. APIs
 # before #55729 still INSERT and UPDATE agent_runs on launch and terminal
-# transitions, and APIs before the active-run latest-result change still read
-# and write chat_output_materializations, so they fail once the tables are gone.
+# transitions, and APIs before #55734 (the active-run latest-result change) still
+# read and write chat_output_materializations, so they fail once the tables are
+# gone. The floor is #55734's merge commit, which follows #55729 on main.
 if ! run_history_tables_dropped_floor=$(git show "origin/main:${RUN_HISTORY_TABLES_DROPPED_API_PATH}"); then
   fail "Cannot read the run-history-tables-dropped rollback floor from main."
 fi
