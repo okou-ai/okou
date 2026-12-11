@@ -1086,6 +1086,13 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNode(card and hasText("Bounced")).assertIsDisplayed()
             compose.onNode(card and hasText("Sent")).assertDoesNotExist()
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            compose
+                .onNode(
+                    hasText("Bounced") and hasAnyAncestor(hasTestTag("mail-review-card")),
+                    useUnmergedTree = true,
+                )
+                .assertTextColor(colors.error)
         } finally {
             compose.runOnIdle { fixture.close() }
         }

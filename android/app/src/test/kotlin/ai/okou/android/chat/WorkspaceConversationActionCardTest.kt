@@ -44,7 +44,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -214,6 +213,8 @@ class WorkspaceConversationActionCardTest {
                 render(fixture, "[Enable browser]($link)", composer, invalidations = changes)
                 tap("Allow Cloud Browser")
                 waitFor("Cloud Browser access is unconfirmed.")
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                assertStatusColor("Cloud Browser access is unconfirmed.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
 
                 tap("Check status")
@@ -253,12 +254,15 @@ class WorkspaceConversationActionCardTest {
             }
             render(fixture, "/browser/authorize/$browserToken")
             waitFor("Couldn’t check this Cloud Browser request.")
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertStatusColor("Couldn’t check this Cloud Browser request.", colors.onSurfaceVariant)
             compose.onNodeWithText("Try again").assertDoesNotExist()
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             tap("Allow Cloud Browser")
             waitFor("Cloud Browser access is unconfirmed.")
+            assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
             assertEquals(1, writes.get())
         }
@@ -334,6 +338,8 @@ class WorkspaceConversationActionCardTest {
             }
             render(fixture, "[Authorize Link Wallet]($url)")
             waitFor("Couldn’t check authorization.")
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertStatusColor("Couldn’t check authorization.", colors.onSurfaceVariant)
             assertEquals(3, reads.get())
             compose.onNodeWithText("Continue").assertDoesNotExist()
             tap("Open Link")
@@ -341,6 +347,22 @@ class WorkspaceConversationActionCardTest {
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(url, intent.dataString)
             assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        }
+    }
+
+    @Test
+    fun walletConsentShowsConfirmedProviderFailureInErrorColor() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/connect/status") {
+                    jsonResponse("""{"status":"failed"}""")
+                } else null
+            }
+            render(fixture, "[Authorize Link Wallet]($url)", dark = true)
+            waitFor("Authorization not completed")
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+            assertStatusColor("Authorization not completed", colors.error)
         }
     }
 
@@ -395,7 +417,7 @@ class WorkspaceConversationActionCardTest {
             }
             val unconfirmed = "Access allowed. Couldn’t confirm the follow-up."
             waitFor(unconfirmed)
-            assertStatusColor(unconfirmed, colors.error)
+            assertStatusColor(unconfirmed, colors.onSurfaceVariant)
             compose.onNodeWithText("Continue").assertIsEnabled()
             val beforeResume = reads.get()
             val scenario = compose.activityRule.scenario
@@ -469,6 +491,8 @@ class WorkspaceConversationActionCardTest {
             tap("Reset usage")
             tap("Reset usage", fromDialog = true)
             waitFor("The original reset is still unconfirmed.")
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertStatusColor("The original reset is still unconfirmed.", colors.onSurfaceVariant)
             compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
             try {
                 tap("Check original reset")
@@ -595,13 +619,7 @@ class WorkspaceConversationActionCardTest {
     }
 
     private fun assertStatusColor(text: String, expected: Color) {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
-            assertTrue(it(layouts))
-        }
-        assertEquals(text, expected, layouts.single().layoutInput.style.color)
+        compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
     }
 
     private fun render(

@@ -184,10 +184,7 @@ internal fun ConnectorConversationCard(
         status?.let {
             RecoveryNote(
                 stringResource(it),
-                error =
-                    phase == Phase.ReadFailed ||
-                        phase == Phase.ApplyFailed ||
-                        phase == Phase.FollowupUnconfirmed,
+                error = phase == Phase.ApplyFailed,
                 announced = true,
             )
         }
@@ -314,7 +311,6 @@ internal fun ConnectorAccountAuthorizationHost(
             if (failed) {
                 RecoveryNote(
                     stringResource(R.string.chat_remote_check_failed),
-                    error = true,
                     announced = true,
                 )
             } else {

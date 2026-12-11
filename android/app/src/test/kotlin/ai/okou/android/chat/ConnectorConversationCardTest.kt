@@ -14,8 +14,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -141,11 +143,14 @@ class ConnectorConversationCardTest {
             assertEquals(0, sent.size)
             compose.onNode(continueButton).performClick()
             compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
                 .onNodeWithText(
                     "The authorized account isn’t the default. Review the current default account before continuing.",
+                    useUnmergedTree = true,
                 )
                 .assertIsDisplayed()
+                .assertTextColor(colors.error)
             assertEquals(1, sent.size)
             compose.onNode(continueButton).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)

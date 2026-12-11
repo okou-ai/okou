@@ -4,6 +4,8 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -14,7 +16,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -197,6 +201,14 @@ class ElicitationActionCardTest {
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
         compose.onNodeWithText("Submit").performClick()
         await("Check status")
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        compose
+            .onNode(
+                hasText("Couldn’t confirm your response. Check status before trying again.") and
+                    hasAnyAncestor(hasTestTag("elicitation-action-card")),
+                useUnmergedTree = true,
+            )
+            .assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Check status").performClick()
         await("Submit")
         api.send = {}
@@ -228,7 +240,7 @@ class ElicitationActionCardTest {
             )
         store.put("elicitation", model)
         compose.setContent {
-            OkouTheme {
+            OkouTheme(dark = false) {
                 CompositionLocalProvider(LocalElicitationActions provides model, content = content)
             }
         }

@@ -84,12 +84,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         status?.let { id ->
             RecoveryNote(
                 stringResource(id),
-                error =
-                    directoryFailed ||
-                        phase == Phase.CheckFailed ||
-                        phase == Phase.ApprovalFailed ||
-                        phase == Phase.ApprovalUnconfirmed ||
-                        phase == Phase.FollowupUnconfirmed,
+                error = phase == Phase.ApprovalFailed,
                 announced = true,
             )
         }

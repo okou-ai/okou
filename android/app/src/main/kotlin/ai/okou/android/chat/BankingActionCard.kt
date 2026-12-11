@@ -186,19 +186,19 @@ internal fun BankingStatusNote(state: BankingState, key: BankingCardKey) {
     val continuation = state.continuations[key.clientEventId]
     val note =
         when {
-            state.unconfirmed != null -> R.string.banking_unconfirmed to true
+            state.unconfirmed != null -> R.string.banking_unconfirmed to false
             continuation == BankingContinuation.Unconfirmed ->
-                R.string.banking_followup_unconfirmed to true
+                R.string.banking_followup_unconfirmed to false
             state.writeFailed -> R.string.banking_write_failed to true
-            state.failed -> R.string.banking_read_failed to true
+            state.failed -> R.string.banking_read_failed to false
             continuation == BankingContinuation.Sent -> R.string.chat_remote_followup_sent to false
             state.pendingConnection -> R.string.banking_pending to false
             state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->
-                R.string.banking_connect_failed to false
+                R.string.banking_connect_failed to true
             state.status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED ->
                 R.string.connector_access_expired to false
             state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
-                R.string.banking_repair_needed to false
+                R.string.banking_repair_needed to true
             else -> null
         }
     if (note != null) {
