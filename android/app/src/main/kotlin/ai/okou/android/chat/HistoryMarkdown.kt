@@ -1691,6 +1691,7 @@ internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArt
         }
         .flatMap { it.artifacts() }
         .distinctBy { messageArtifactIdentity(it.link) ?: it.link }
+        .map { ReplyArtifact(it.link, it.title) }
         .toList()
 
 internal fun List<ReplyArtifact>.afterLatestReply(
@@ -1749,20 +1750,18 @@ private fun HistoryBlock.artifactMarkdownBlocks(
         )
     else emptyList()
 
-private fun HistoryMarkdownBlock.artifacts(): Sequence<ReplyArtifact> =
+private fun HistoryMarkdownBlock.artifacts(): Sequence<MarkdownCard> =
     when (this) {
-        is HistoryMarkdownBlock.Paragraph ->
-            cards.asSequence().map {
-                ReplyArtifact(it.link, text.text.substring(it.start, it.end))
-            }
+        is HistoryMarkdownBlock.Paragraph -> cards.asSequence()
         is HistoryMarkdownBlock.ListItems ->
             items.asSequence().flatMap { item ->
                 item.blocks.asSequence().flatMap { it.artifacts() }
             }
         is HistoryMarkdownBlock.Quote -> blocks.asSequence().flatMap { it.artifacts() }
+        is HistoryMarkdownBlock.Table ->
+            rows.asSequence().flatten().flatMap { it.content.cards.asSequence() }
         is HistoryMarkdownBlock.Code,
-        is HistoryMarkdownBlock.Divider,
-        is HistoryMarkdownBlock.Table -> emptySequence()
+        is HistoryMarkdownBlock.Divider -> emptySequence()
     }
 
 private fun historyMarkdownRows(

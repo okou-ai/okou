@@ -916,9 +916,11 @@ square brackets in IPv6 hosts.
 
 Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
 from the label. Allow natural wrap. Open the chat or message target and restore
-original draft, anchor and focus on return. Explain unavailable targets in the
-source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
-routing so device approval URLs preserve their query parameters.
+original draft, anchor and focus on return. Uppercase and lowercase chat UUIDs
+open the same conversation. Explain unavailable targets in the source.
+Keep remote-device approval links with or without a trailing slash after the
+chat UUID out of plain chat-jump routing so they preserve their query parameters.
+Recognize Plan Upgrade links from trusted platform origins.
 
 External URLs and valid trusted platform action URLs without an interactive
 native card follow the [external link rule](../shared/layout-and-navigation.md#external-links).
@@ -942,9 +944,12 @@ Artifacts, hosted pages and templates use their name, type and available
 thumbnail. Keep cards in message order and open the
 [appropriate preview](artifacts-and-sharing.md#artifact-previews), including
 when a previewable artifact link stays inline inside a table or after an
-earlier occurrence in the same reply. Use a type icon with missing art. Play
-media on user action. Recovery cards use their own controls and 8dp spacing.
-Keep cached details available within access scope.
+earlier occurrence in the same reply. Keep image artifact cards from table
+cells available when an earlier reply collapses. If the latest reply already
+shows the same artifact in a table, omit the duplicate card from earlier replies.
+Use a type icon with missing art. Play media on user action. Recovery cards use
+their own controls and 8dp spacing. Keep cached details available within access
+scope.
 
 ### Conversation resource cards
 
@@ -982,6 +987,10 @@ Use the [failure feedback card](#failed-replies-and-recovery) container
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
 and [write reconciliation rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
+If an action-card follow-up is rejected because its workspace credential
+expired, check the original input receipt with an authorized read. A recorded
+input settles delivery. If the receipt confirms the input is missing and the
+action is still allowed, resend once with the same input identity.
 Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
 unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
 write failures or rejections and for actionable account or authorization errors.
@@ -1253,6 +1262,8 @@ chat settles the card even when another client sent it.
 
 Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
+Require every batch entry to be valid. Show each connector and permission pair
+once, ordered by connector and then permission.
 Show existing explicit decisions. Let the user choose one hour, 24 hours,
 seven days or always for an allow request. Deny requests have no duration
 selector. Use the same [policy menu row](connectors.md#access-policy-row) as
@@ -1504,6 +1515,17 @@ again. Keep the original follow-up text when retrying the same input.
 
 ### Action card acceptance
 
+- Follow a trusted uppercase chat UUID with a message anchor. Verify it opens
+  the conversation at that anchor. Compare remote-device approval links with
+  and without a trailing slash. Both show the approval for the current chat.
+  A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Review a permission batch containing repeated pairs. Verify each pair is
+  listed once in order. Add a malformed duplicate and verify the action
+  becomes unavailable.
+- Expire the workspace credential during a follow-up. If the action is still
+  allowed and the receipt confirms it is missing, verify it sends once after
+  renewal with the same input identity. If the receipt records delivery or the
+  prerequisite is gone, verify there is no resend.
 - In light and dark themes, compare all action card groups. The containers, body
   text, and primary and secondary action styles match. A failed confirmation
   uses the error role and is announced. A browser launch failure shows the
@@ -1855,6 +1877,9 @@ are reached through Find.
 - Exercise cached open, history paging and direct hits in collapsed
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
+- Collapse an earlier reply containing an image artifact link in a table.
+  Verify its card remains available. Show the same artifact in the latest
+  reply's table and verify a duplicate earlier card does not appear.
 - Compare queued or running with zero, one, and multiple replies,
   completed, stopped and failed. Scroll Stop partially and fully offscreen,
   then back. Verify Stop is actionable in the activity row and the app bar
