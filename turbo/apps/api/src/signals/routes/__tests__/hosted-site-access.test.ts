@@ -825,6 +825,16 @@ describe("hosted site access", () => {
       return favoriteSite(site, favorited, token);
     };
 
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...viewer, orgId: siteWorkspace },
+      { [FeatureSwitchKey.ArtifactLibrary]: false },
+    );
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...viewer, orgId: openWorkspace },
+      { [FeatureSwitchKey.ArtifactLibrary]: false },
+    );
     // Without the library, the site and its favorite route never wait on a
     // workspace lookup.
     context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValue(
@@ -901,6 +911,11 @@ describe("hosted site access", () => {
       return favoriteSite(site, favorited, session);
     };
 
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...viewer, orgId: openWorkspace },
+      { [FeatureSwitchKey.ArtifactLibrary]: false },
+    );
     // The site's workspace does not collect a personal share.
     await enableLibrary(viewer, siteWorkspace);
     await expect(banner()).resolves.toBeUndefined();
@@ -939,6 +954,11 @@ describe("hosted site access", () => {
       return bannerFavorite(storage, site, session);
     };
 
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: siteWorkspace },
+      { [FeatureSwitchKey.ArtifactLibrary]: false },
+    );
     // The open workspace does not collect the owner's own site.
     await enableLibrary(owner, openWorkspace);
     await expect(banner()).resolves.toBeUndefined();
