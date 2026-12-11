@@ -124,13 +124,17 @@ internal fun rememberWorkspacePredictiveBack(
     durationMillis: Int = OkouMotion.Medium1,
 ): WorkspacePredictiveBackState {
     val interactive = LocalDestinationInteractive.current
-    // A modal child can be replaced by a directory refresh during a gesture.
-    val guardedPage = currentKey.takeIf { spec?.confirmNavigation != null }
-    val navigation = key(guardedPage) { rememberNavigationEventState(NavigationEventInfo.None) }
+    // Replace the gesture registration when its route changes. Keep the release state below
+    // outside this key so an accepted pop can finish animating on the new page.
+    val source = currentKey.takeIf { spec != null }
+    val navigation =
+        key(source, spec?.previousKey) {
+            rememberNavigationEventState(NavigationEventInfo.None)
+        }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
     val previousTransition =
         remember(navigation, dispatcher) {
-            if (guardedPage == null) null else dispatcher?.transitionState?.value
+            if (source == null) null else dispatcher?.transitionState?.value
         }
     val seek =
         spec != null &&

@@ -262,6 +262,47 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
+    fun replacingEitherLivePageRetiresItsInProgressBackGesture() {
+        var page by mutableIntStateOf(2)
+        var parent by mutableIntStateOf(1)
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            MaterialTheme {
+                LivePageHost(
+                    target = page,
+                    viewport = IntSize(360, 640),
+                    modifier = Modifier.size(360.dp, 640.dp),
+                    predictiveBack = LivePredictiveBackSpec(parent) { page = parent },
+                    transition = { from, to ->
+                        WorkspacePageTransition(
+                            if (to > from) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop,
+                        )
+                    },
+                ) { current ->
+                    Box(Modifier.fillMaxSize().testTag("page-$current"))
+                }
+            }
+        }
+
+        drag()
+        compose.runOnIdle { page = 3 }
+        compose.onNodeWithTag("page-3").assertExists()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("page-3").assertExists()
+
+        drag()
+        compose.runOnIdle { parent = 2 }
+        compose.waitForIdle()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("page-3").assertExists()
+
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("page-2").assertExists()
+    }
+
+    @Test
     fun interactiveLifecycleStartEffectDefersOnStartedUnderlayAndRunsOnCommit() {
         var starts = 0
         var stops = 0
