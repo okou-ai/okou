@@ -62,18 +62,18 @@ type (u8) | streamId (u32, big-endian) | seq (u32, big-endian) | payload
 
 The payload of one frame is at most `65536` bytes.
 
-| Type | Name    | Stream | Payload                                                    |
-| ---- | ------- | ------ | ---------------------------------------------------------- |
-| 0x01 | OPEN    | n > 0  | UTF-8 JSON `{"target": string, "reason"?: string}`         |
-| 0x02 | OPEN_OK | n > 0  | empty                                                      |
-| 0x03 | DATA    | n > 0  | raw bytes                                                  |
-| 0x04 | WINDOW  | n ≥ 0  | u32 BE credit increment (stream `0` = connection window)   |
-| 0x05 | END     | n > 0  | empty; sender will send no more DATA (half-close, TCP FIN) |
-| 0x06 | RST     | n > 0  | UTF-8 JSON `{"code": string, "message": string}`           |
-| 0x07 | ACK     | 0      | u32 BE count of sequenced frames received                  |
-| 0x08 | RESUME  | 0      | u32 BE count of sequenced frames received                  |
-| 0x09 | GOAWAY  | 0      | UTF-8 JSON `{"lastStreamId": number, "reason": string}`    |
-| 0x0A | CONTROL | 0      | UTF-8 JSON session control message (see L3)                |
+| Type | Name    | Stream | Payload                                                                                         |
+| ---- | ------- | ------ | ----------------------------------------------------------------------------------------------- |
+| 0x01 | OPEN    | n > 0  | UTF-8 JSON `{"target": string, "reason"?: string, "threadId"?: string, "threadTitle"?: string}` |
+| 0x02 | OPEN_OK | n > 0  | empty                                                                                           |
+| 0x03 | DATA    | n > 0  | raw bytes                                                                                       |
+| 0x04 | WINDOW  | n ≥ 0  | u32 BE credit increment (stream `0` = connection window)                                        |
+| 0x05 | END     | n > 0  | empty; sender will send no more DATA (half-close, TCP FIN)                                      |
+| 0x06 | RST     | n > 0  | UTF-8 JSON `{"code": string, "message": string}`                                                |
+| 0x07 | ACK     | 0      | u32 BE count of sequenced frames received                                                       |
+| 0x08 | RESUME  | 0      | u32 BE count of sequenced frames received                                                       |
+| 0x09 | GOAWAY  | 0      | UTF-8 JSON `{"lastStreamId": number, "reason": string}`                                         |
+| 0x0A | CONTROL | 0      | UTF-8 JSON session control message (see L3)                                                     |
 
 Receivers reject a frame shorter than 9 bytes, an unknown type, or a payload
 above the limit by closing the link with reason `protocol_error`.
@@ -266,7 +266,8 @@ closes the stream (END) after the response. `tcp://` streams carry raw bytes.
 ## L5 Services
 
 Every request needs `Authorization: Bearer <ticket>` whose scope covers the
-service, also on tunnel streams. `X-Okou-Reason` is written to Desktop Logs;
+service, also on tunnel streams. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+`X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
 `unauthorized`, `policy_denied`, `not_found`, `permission_denied`, `conflict`,
@@ -307,15 +308,15 @@ exchange exec messages on the same byte stream:
 type (u8) | length (u32, big-endian) | payload (length ≤ 65536)
 ```
 
-| Type | Direction     | Payload                                                        |
-| ---- | ------------- | -------------------------------------------------------------- |
-| 0x01 | client → node | STDIN bytes                                                    |
-| 0x02 | client → node | STDIN_EOF (empty)                                              |
-| 0x03 | client → node | SIGNAL, UTF-8 name: `INT`, `TERM`, `KILL`                      |
-| 0x11 | node → client | STDOUT bytes                                                   |
-| 0x12 | node → client | STDERR bytes                                                   |
-| 0x13 | node → client | EXIT, JSON `{"code":number                                     | null,"signal":string | null,"timedOut":bool}` |
-| 0x14 | node → client | ERROR, JSON `{"code":string,"message":string}` (spawn failure) |
+| Type | Direction     | Payload                                                                  |
+| ---- | ------------- | ------------------------------------------------------------------------ |
+| 0x01 | client → node | STDIN bytes                                                              |
+| 0x02 | client → node | STDIN_EOF (empty)                                                        |
+| 0x03 | client → node | SIGNAL, UTF-8 name: `INT`, `TERM`, `KILL`                                |
+| 0x11 | node → client | STDOUT bytes                                                             |
+| 0x12 | node → client | STDERR bytes                                                             |
+| 0x13 | node → client | EXIT, JSON `{"code":number\|null,"signal":string\|null,"timedOut":bool}` |
+| 0x14 | node → client | ERROR, JSON `{"code":string,"message":string}` (spawn failure)           |
 
 - `script` runs as `/bin/sh -c <script>`. There is no PTY.
 - The node reads child stdout/stderr only while the stream has send credit, and
@@ -326,6 +327,21 @@ type (u8) | length (u32, big-endian) | payload (length ≤ 65536)
   sends SIGTERM to the process group, then SIGKILL after 2 s.
 - rsync runs as `rsync --server ...` through `svc:exec`; the CLI points
   `rsync -e` at a bridge that opens `svc:exec`.
+
+### Activity Log
+
+The node appends records to `~/.okou/pipe/activity.jsonl`, which Desktop Logs
+reads, in the same format as the legacy pipe host. Labels come from the request
+headers above (services) or the OPEN payload (`tcp`); the CLI sends the reason
+and the run's chat thread, which the API returns with the ticket.
+
+- `exec` (and rsync `upload`/`download`): `running` with `pid`, `cwd` and the
+  labels, then `succeeded`/`failed` with the exit status and the first 64 KiB
+  of stdout and stderr (`stdoutTruncated`/`stderrTruncated` mark longer
+  output), or `cancelled` when the client ended the stream first.
+- `upload` through `PUT /v1/fs/write`: one `succeeded` record.
+- `pipe`: one record per forwarded port and session, `running` at the first
+  `tcp` stream to the port and `succeeded` when the session ends.
 
 ## Legacy Endpoints
 

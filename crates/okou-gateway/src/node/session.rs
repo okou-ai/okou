@@ -12,6 +12,9 @@ use tokio::net::TcpStream;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
+use crate::activity_log::{
+    ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
+};
 use crate::node::context::NodeContext;
 use crate::node::frame::{
     self, ClientInfo, Control, Frame, GoawayPayload, Limits, OpenPayload, decode_u32, encode_u32,
@@ -184,6 +187,44 @@ struct StreamSlot {
     cancel: CancellationToken,
 }
 
+/// One Desktop activity record per forwarded port, like the legacy forward
+/// pipe: `running` at the session's first stream to the port, `succeeded`
+/// when the session ends.
+#[derive(Default)]
+struct ForwardActivity(HashMap<u16, PipeActivityRecord>);
+
+impl ForwardActivity {
+    fn opened(&mut self, port: u16, labels: ActivityLabels) {
+        if self.0.contains_key(&port) {
+            return;
+        }
+        let record = PipeActivityRecord {
+            id: uuid::Uuid::new_v4().to_string(),
+            kind: "pipe",
+            status: "running",
+            reason: labels.reason,
+            thread_id: labels.thread_id,
+            thread_title: labels.thread_title,
+            host: Some("localhost".to_string()),
+            port: Some(port),
+            started_at: now_iso8601(),
+            ..Default::default()
+        };
+        append_activity_record(&record);
+        self.0.insert(port, record);
+    }
+}
+
+impl Drop for ForwardActivity {
+    fn drop(&mut self) {
+        for (_, mut record) in self.0.drain() {
+            record.status = "succeeded";
+            record.finished_at = Some(now_iso8601());
+            append_activity_record(&record);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
     Service(&'static str),
@@ -311,6 +352,7 @@ pub async fn run(
     let mut goaway_rx = ctx.goaway_receiver();
     let mut draining: Option<tokio::time::Instant> = None;
     let session_cancel = cancel.child_token();
+    let mut forwards = ForwardActivity::default();
 
     let reason = loop {
         if draining.is_some() && streams.is_empty() {
@@ -398,6 +440,16 @@ pub async fn run(
                                     Ok(()) => {
                                         if let Some(reason) = open.reason.as_deref() {
                                             tracing::info!(stream_id = id, target = %open.target, %reason, "Tunnel stream opened");
+                                        }
+                                        if let Target::Tcp(port) = target {
+                                            forwards.opened(
+                                                port,
+                                                ActivityLabels::new(
+                                                    open.reason.as_deref(),
+                                                    open.thread_id.as_deref(),
+                                                    open.thread_title.as_deref(),
+                                                ),
+                                            );
                                         }
                                         let slot = open_stream(
                                             id,

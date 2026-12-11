@@ -38,6 +38,9 @@ const nodeTunnelTicketSchema = object({
   ticketExp: number().int().positive(),
   nodeId: string(),
   localPort: number().int().min(1).max(65_535).nullable(),
+  /** Chat thread of the calling run; the CLI labels activity log records with it. */
+  threadId: string().optional(),
+  threadTitle: string().optional(),
 });
 
 const nodeTunnelPipeGrantSchema = object({

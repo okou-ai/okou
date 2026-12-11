@@ -105,6 +105,7 @@ export async function handleTunnelExecRequest(
       script: req.command,
       ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
       ...(req.reason === undefined ? {} : { reason: req.reason }),
+      ...tunnel.thread,
     });
     await channel.closeStdin();
   } catch (error) {
@@ -169,6 +170,7 @@ export async function handleTunnelRsyncRequest(
       ticket: tunnel.ticket(),
       argv: ["rsync", ...req.args],
       ...(req.reason === undefined ? {} : { reason: req.reason }),
+      ...tunnel.thread,
     });
   } catch (error) {
     writeLine(socket, { ok: false, error: messageOf(error) });

@@ -65,20 +65,22 @@ export async function serveTunnelForward(
       stream?.reset("cancelled", "The local connection failed");
       socket.destroy();
     });
-    tunnel.session.openStream(`tcp://127.0.0.1:${remotePort}`, { reason }).then(
-      (opened) => {
-        if (socket.destroyed) {
-          opened.reset("cancelled", "The local connection closed");
-          return;
-        }
-        stream = opened;
-        bridge(socket, opened, log);
-      },
-      (error: unknown) => {
-        log(`could not open remote port ${remotePort}: ${messageOf(error)}`);
-        socket.destroy();
-      },
-    );
+    tunnel.session
+      .openStream(`tcp://127.0.0.1:${remotePort}`, { reason, ...tunnel.thread })
+      .then(
+        (opened) => {
+          if (socket.destroyed) {
+            opened.reset("cancelled", "The local connection closed");
+            return;
+          }
+          stream = opened;
+          bridge(socket, opened, log);
+        },
+        (error: unknown) => {
+          log(`could not open remote port ${remotePort}: ${messageOf(error)}`);
+          socket.destroy();
+        },
+      );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

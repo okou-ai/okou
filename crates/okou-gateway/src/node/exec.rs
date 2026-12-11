@@ -13,7 +13,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Notify, mpsc};
 
 use crate::activity_log::{
-    PipeActivityRecord, append_activity_record, now_iso8601, parse_rsync_activity_meta,
+    ActivityLabels, MAX_INLINE_PREVIEW_BYTES, PipeActivityRecord, append_activity_record,
+    now_iso8601, parse_rsync_activity_meta,
 };
 use crate::config::home_dir;
 use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
@@ -55,14 +56,8 @@ impl ExecRequest {
             }
             _ => return None,
         };
-        let cwd = self
-            .cwd
-            .clone()
-            .map(std::path::PathBuf::from)
-            .or_else(|| home_dir().ok())
-            .unwrap_or_else(|| "/".into());
         command
-            .current_dir(cwd)
+            .current_dir(self.cwd())
             .envs(self.env.clone().unwrap_or_default())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -70,6 +65,15 @@ impl ExecRequest {
             .process_group(0)
             .kill_on_drop(true);
         Some(command)
+    }
+
+    /// The working directory: the requested one, else the home directory.
+    fn cwd(&self) -> std::path::PathBuf {
+        self.cwd
+            .clone()
+            .map(std::path::PathBuf::from)
+            .or_else(|| home_dir().ok())
+            .unwrap_or_else(|| "/".into())
     }
 
     fn display(&self) -> String {
@@ -99,6 +103,34 @@ fn parse_signal(name: &str) -> Option<libc::c_int> {
     }
 }
 
+/// The start of one output stream, kept for the activity log preview.
+#[derive(Default)]
+struct OutputPreview {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
+impl OutputPreview {
+    fn push(&mut self, chunk: &[u8]) {
+        let room = MAX_INLINE_PREVIEW_BYTES.saturating_sub(self.bytes.len());
+        if chunk.len() > room {
+            self.truncated = true;
+        }
+        self.bytes
+            .extend_from_slice(chunk.get(..chunk.len().min(room)).unwrap_or_default());
+    }
+
+    fn text(&self) -> Option<String> {
+        (!self.bytes.is_empty()).then(|| String::from_utf8_lossy(&self.bytes).into_owned())
+    }
+}
+
+#[derive(Default)]
+struct Output {
+    stdout: OutputPreview,
+    stderr: OutputPreview,
+}
+
 /// Owns the final activity record of a running exec. `finish` writes it once
 /// the child is reaped. If the exec future is dropped first (the session aborts
 /// a service that outlives its cancel grace), the guard kills the whole process
@@ -106,23 +138,37 @@ fn parse_signal(name: &str) -> Option<libc::c_int> {
 struct RunningExec {
     pgid: Option<libc::pid_t>,
     record: Option<PipeActivityRecord>,
+    output: Output,
 }
 
 impl RunningExec {
     fn finish(mut self, status: &'static str, exit: Option<ExitPayload>) {
-        if let Some(mut record) = self.record.take() {
-            record.status = status;
-            record.finished_at = Some(now_iso8601());
+        if let Some(record) = self.record.take() {
+            let mut record = self.completed(record, status);
             record.exit_code = exit.as_ref().and_then(|e| e.code);
             record.signal = exit.and_then(|e| e.signal);
             append_activity_record(&record);
         }
     }
+
+    fn completed(
+        &self,
+        mut record: PipeActivityRecord,
+        status: &'static str,
+    ) -> PipeActivityRecord {
+        record.status = status;
+        record.finished_at = Some(now_iso8601());
+        record.stdout = self.output.stdout.text();
+        record.stderr = self.output.stderr.text();
+        record.stdout_truncated = Some(self.output.stdout.truncated);
+        record.stderr_truncated = Some(self.output.stderr.truncated);
+        record
+    }
 }
 
 impl Drop for RunningExec {
     fn drop(&mut self) {
-        let Some(mut record) = self.record.take() else {
+        let Some(record) = self.record.take() else {
             return;
         };
         if let Some(pgid) = self.pgid {
@@ -131,9 +177,7 @@ impl Drop for RunningExec {
                 libc::killpg(pgid, libc::SIGKILL);
             }
         }
-        record.status = "cancelled";
-        record.finished_at = Some(now_iso8601());
-        append_activity_record(&record);
+        append_activity_record(&self.completed(record, "cancelled"));
     }
 }
 
@@ -148,12 +192,12 @@ async fn terminate(child: &mut Child) {
     }
 }
 
-pub async fn serve<S>(
+pub(crate) async fn serve<S>(
     mut io: S,
     request: Request,
     rest: Vec<u8>,
     _claims: &TicketClaims,
-    reason: Option<String>,
+    labels: ActivityLabels,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -207,6 +251,12 @@ where
         None => ("exec", None),
     };
     let display = exec_request.display();
+    let cwd = Some(exec_request.cwd().display().to_string());
+    let ActivityLabels {
+        reason,
+        thread_id,
+        thread_title,
+    } = labels;
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -217,7 +267,10 @@ where
                 kind: activity_kind,
                 status: "failed",
                 reason,
+                thread_id,
+                thread_title,
                 command: Some(display),
+                cwd,
                 started_at,
                 finished_at: Some(now_iso8601()),
                 error: Some(message.clone()),
@@ -240,20 +293,27 @@ where
         kind: activity_kind,
         status: "running",
         reason: reason.clone(),
+        thread_id: thread_id.clone(),
+        thread_title: thread_title.clone(),
         command: Some(display.clone()),
+        cwd: cwd.clone(),
         destination: destination.clone(),
         pid: child.id(),
         started_at: started_at.clone(),
         ..Default::default()
     });
-    let running = RunningExec {
+    let mut running = RunningExec {
         pgid: child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()),
+        output: Output::default(),
         record: Some(PipeActivityRecord {
             id: activity_id,
             kind: activity_kind,
             status: "running",
             reason,
+            thread_id,
+            thread_title,
             command: Some(display),
+            cwd,
             destination,
             pid: child.id(),
             started_at,
@@ -261,7 +321,13 @@ where
         }),
     };
 
-    let outcome = run(&mut io, &mut child, exec_request.timeout_ms).await;
+    let outcome = run(
+        &mut io,
+        &mut child,
+        exec_request.timeout_ms,
+        &mut running.output,
+    )
+    .await;
     match outcome {
         RunOutcome::Exited(exit) => {
             let frame = exec_codec::encode_json(exec_codec::EXIT, &exit);
@@ -328,7 +394,12 @@ fn signal_name(status: &std::process::ExitStatus) -> Option<String> {
     })
 }
 
-async fn run<S>(io: &mut S, child: &mut Child, timeout_ms: Option<u64>) -> RunOutcome
+async fn run<S>(
+    io: &mut S,
+    child: &mut Child,
+    timeout_ms: Option<u64>,
+    output: &mut Output,
+) -> RunOutcome
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -409,7 +480,9 @@ where
                 match read {
                     Ok(0) | Err(_) => stdout_open = false,
                     Ok(n) => {
-                        let frame = exec_codec::encode(exec_codec::STDOUT, out_buf.get(..n).unwrap_or_default());
+                        let chunk = out_buf.get(..n).unwrap_or_default();
+                        output.stdout.push(chunk);
+                        let frame = exec_codec::encode(exec_codec::STDOUT, chunk);
                         if io.write_all(&frame).await.is_err() {
                             return RunOutcome::Cancelled;
                         }
@@ -420,7 +493,9 @@ where
                 match read {
                     Ok(0) | Err(_) => stderr_open = false,
                     Ok(n) => {
-                        let frame = exec_codec::encode(exec_codec::STDERR, err_buf.get(..n).unwrap_or_default());
+                        let chunk = err_buf.get(..n).unwrap_or_default();
+                        output.stderr.push(chunk);
+                        let frame = exec_codec::encode(exec_codec::STDERR, chunk);
                         if io.write_all(&frame).await.is_err() {
                             return RunOutcome::Cancelled;
                         }

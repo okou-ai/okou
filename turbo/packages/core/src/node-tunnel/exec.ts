@@ -41,6 +41,8 @@ export interface NodeExecRequest {
   readonly env?: Record<string, string>;
   readonly timeoutMs?: number;
   readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -164,7 +166,7 @@ export async function openNodeExec(
       encodeRequestHead(
         "POST",
         "/v1/exec",
-        requestHeaders(request.ticket, request.reason, {
+        requestHeaders(request.ticket, request, {
           Upgrade: "okou-exec/1",
           Connection: "Upgrade",
           "Content-Type": "application/json",

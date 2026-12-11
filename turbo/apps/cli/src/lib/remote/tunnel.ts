@@ -20,6 +20,11 @@ export interface CliTunnel {
   readonly session: NodeTunnelSession;
   /** Ticket for service request headers; renewed while the tunnel is open. */
   ticket(): string;
+  /** The calling run's chat thread, for the Desktop activity log. */
+  readonly thread: {
+    readonly threadId?: string;
+    readonly threadTitle?: string;
+  };
   close(reason: string): void;
 }
 
@@ -100,6 +105,12 @@ export async function openCliTunnel(options: {
     session: opened,
     ticket: () => {
       return ticket;
+    },
+    thread: {
+      ...(issued.threadId === undefined ? {} : { threadId: issued.threadId }),
+      ...(issued.threadTitle === undefined
+        ? {}
+        : { threadTitle: issued.threadTitle }),
     },
     close: (reason) => {
       stopRenewal();

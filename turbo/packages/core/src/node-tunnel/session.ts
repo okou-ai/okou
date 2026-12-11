@@ -61,12 +61,34 @@ export interface NodeTunnelStream {
   reset(code: string, message: string): void;
 }
 
+/** Labels the node writes to the Desktop activity log for a stream. */
+export interface NodeActivityLabels {
+  readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
+}
+
+/** The labels that are set, keyed by their wire names. */
+export function definedLabels(
+  labels: NodeActivityLabels,
+): Partial<Record<keyof NodeActivityLabels, string>> {
+  return Object.fromEntries(
+    Object.entries({
+      reason: labels.reason,
+      threadId: labels.threadId,
+      threadTitle: labels.threadTitle,
+    }).filter(([, value]) => {
+      return value !== undefined;
+    }),
+  );
+}
+
 export interface NodeTunnelSession {
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
   openStream(
     target: string,
-    options?: { reason?: string; signal?: AbortSignal },
+    options?: NodeActivityLabels & { readonly signal?: AbortSignal },
   ): Promise<NodeTunnelStream>;
   reauth(ticket: string): Promise<void>;
   close(reason?: string): void;
@@ -399,7 +421,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
   async openStream(
     target: string,
-    options: { reason?: string; signal?: AbortSignal } = {},
+    options: NodeActivityLabels & { readonly signal?: AbortSignal } = {},
   ): Promise<NodeTunnelStream> {
     options.signal?.throwIfAborted();
     // A drained session closes once its streams end; both mean "reconnect".
@@ -426,11 +448,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       encodeFrame(
         FRAME.OPEN,
         id,
-        encodeJson(
-          options.reason === undefined
-            ? { target }
-            : { target, reason: options.reason },
-        ),
+        encodeJson({ target, ...definedLabels(options) }),
       ),
     );
     const signal = options.signal;

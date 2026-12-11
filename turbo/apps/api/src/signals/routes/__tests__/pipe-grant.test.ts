@@ -1,6 +1,7 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -11,6 +12,7 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
@@ -221,7 +223,11 @@ describe("Desktop Shell pipe relay grant route", () => {
       },
       {
         hostName: "Direct Pipe Mac",
-        supportedCapabilities: ["pipe.direct", "directories.pipe"],
+        supportedCapabilities: [
+          "pipe.direct",
+          "directories.pipe",
+          "node.tunnel.v1",
+        ],
       },
     );
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
@@ -328,6 +334,18 @@ describe("Desktop Shell pipe relay grant route", () => {
     );
     expect(first.body.port).toBe(TEST_PORT);
     expect(first.body.threadId).toBe(authorizedLaunch.threadId);
+    // A node tunnel ticket names the same thread, which the CLI passes on so
+    // the Desktop activity log links its commands to the chat.
+    const tunnelTicket = await accept(
+      setupApp({ context, routes: nodeTunnelRoutes })(
+        nodeTunnelContract,
+      ).createTicket({
+        headers: { authorization: `Bearer ${authorizedToken}` },
+        body: { connectionId: directHost.hostId, services: ["svc:exec"] },
+      }),
+      [200],
+    );
+    expect(tunnelTicket.body.threadId).toBe(authorizedLaunch.threadId);
     expect(first.body.exp).toBe(
       Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
     );

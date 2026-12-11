@@ -368,6 +368,8 @@ describe("node tunnel session", () => {
         path: "/v1/fs/list?path=%2Ftmp",
         ticket: "ticket",
         reason: "Browse\r\nfolders",
+        threadId: "thread-1",
+        threadTitle: "检查日志",
       });
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toStrictEqual({
@@ -380,8 +382,39 @@ describe("node tunnel session", () => {
       );
       expect(head).toContain("Authorization: Bearer ticket\r\n");
       expect(head).toContain("X-Okou-Reason: Browse folders\r\n");
+      expect(head).toContain("X-Okou-Thread-Id: thread-1\r\n");
+      expect(head).toContain("X-Okou-Thread-Title: 检查日志\r\n");
     },
   );
+
+  it("labels OPEN with the stream's reason and thread for the activity log", async () => {
+    const link = fakeNode((node, frame) => {
+      if (frame.type === FRAME.OPEN) node.reply(FRAME.OPEN_OK, frame.streamId);
+    });
+    const session = await start(link);
+    await session.openStream("tcp://127.0.0.1:3000", {
+      reason: "dev server",
+      threadId: "thread-1",
+      threadTitle: "检查日志",
+    });
+    await session.openStream("tcp://127.0.0.1:3000");
+    const opens = link.sent
+      .filter((f) => {
+        return f.type === FRAME.OPEN;
+      })
+      .map((f) => {
+        return decodeJson(f.payload);
+      });
+    expect(opens).toStrictEqual([
+      {
+        target: "tcp://127.0.0.1:3000",
+        reason: "dev server",
+        threadId: "thread-1",
+        threadTitle: "检查日志",
+      },
+      { target: "tcp://127.0.0.1:3000" },
+    ]);
+  });
 
   it("runs a command over svc:exec and cancels with RST", async () => {
     const execInput = new ExecMessageDecoder();

@@ -15,6 +15,7 @@ import {
   resolveDirectoryPipeAccess$,
   resolveLoopbackNodeAccess$,
   resolvePipeGrantAccess$,
+  resolveRunThreadContext$,
 } from "../services/computer-use.service";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
@@ -82,6 +83,8 @@ type NodeAccess =
       readonly localPort: number | null;
       readonly maxTtlSeconds: number | undefined;
       readonly browser: boolean;
+      /** The calling run, for agent tokens. */
+      readonly runId: string | null;
     }
   /** Unapproved own host: a ticket for the loopback link only, no relay pipe. */
   | {
@@ -171,6 +174,7 @@ const resolveNodeAccess$ = command(
             localPort: access.localPort,
             maxTtlSeconds: access.maxTtlSeconds,
             browser: true,
+            runId: null,
           };
         }
       }
@@ -211,6 +215,7 @@ const resolveNodeAccess$ = command(
           localPort: access.localPort,
           maxTtlSeconds: access.maxTtlSeconds,
           browser: false,
+          runId: target.runId,
         };
       }
     }
@@ -253,6 +258,15 @@ const createTicketInner$ = command(
     }
 
     const loopbackOnly = access.status === "loopback";
+    const runId = access.status === "allowed" ? access.runId : null;
+    const thread = runId
+      ? await set(
+          resolveRunThreadContext$,
+          { orgId: auth.orgId, userId: auth.userId, runId },
+          signal,
+        )
+      : null;
+    signal.throwIfAborted();
     const { ticket, ticketExp } = signNodeTicket({
       nodeId: access.hostId,
       orgId: auth.orgId,
@@ -268,6 +282,8 @@ const createTicketInner$ = command(
         ticketExp,
         nodeId: access.hostId,
         localPort: access.localPort,
+        ...(thread ? { threadId: thread.threadId } : {}),
+        ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
       },
     };
   },

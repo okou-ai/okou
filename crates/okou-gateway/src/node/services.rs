@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
-use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
+use crate::activity_log::{
+    ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
+};
 use crate::node::context::{NodeContext, Workspace};
 use crate::node::http::{self, BodyReader, Request};
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, TicketClaims};
@@ -69,8 +71,12 @@ where
             return http::write_error(&mut io, status, code, message).await;
         }
     };
-    let reason = request.header("x-okou-reason").map(str::to_string);
-    if let Some(ref reason) = reason {
+    let labels = ActivityLabels::new(
+        request.header("x-okou-reason"),
+        request.header("x-okou-thread-id"),
+        request.header("x-okou-thread-title"),
+    );
+    if let Some(ref reason) = labels.reason {
         tracing::info!(%path, %method, %reason, traceparent = request.header("traceparent").unwrap_or(""), "Node service request");
     }
 
@@ -80,8 +86,8 @@ where
         ("GET", "/v1/fs/list") => fs_list(&mut io, &ctx, &request).await,
         ("GET", "/v1/fs/search") => fs_search(&mut io, &ctx, &request).await,
         ("GET", "/v1/fs/read") => fs_read(&mut io, &ctx, &request).await,
-        ("PUT", "/v1/fs/write") => fs_write(&mut io, &ctx, &request, rest, reason).await,
-        ("POST", "/v1/exec") => exec::serve(io, request, rest, &claims, reason).await,
+        ("PUT", "/v1/fs/write") => fs_write(&mut io, &ctx, &request, rest, labels).await,
+        ("POST", "/v1/exec") => exec::serve(io, request, rest, &claims, labels).await,
         _ => http::write_error(&mut io, 405, "bad_request", "Method not allowed").await,
     }
 }
@@ -336,7 +342,7 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
     ctx: &NodeContext,
     request: &Request,
     rest: Vec<u8>,
-    reason: Option<String>,
+    labels: ActivityLabels,
 ) -> io::Result<()> {
     let Some(path) = request.query("path").and_then(|p| checked_path(ctx, p)) else {
         return http::write_error(
@@ -379,7 +385,9 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
                 status: "succeeded",
-                reason,
+                reason: labels.reason,
+                thread_id: labels.thread_id,
+                thread_title: labels.thread_title,
                 destination: Some(path.display().to_string()),
                 bytes_transferred: Some(written),
                 started_at,

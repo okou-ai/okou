@@ -12,6 +12,31 @@ const MAX_ACTIVITY_LOG_BYTES: u64 = 1024 * 1024;
 const COMPACT_RETAIN_LINES: usize = 200;
 pub(crate) const MAX_INLINE_PREVIEW_BYTES: usize = 64 * 1024;
 
+/// Caller-supplied labels that link an activity record to its chat thread.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ActivityLabels {
+    pub reason: Option<String>,
+    pub thread_id: Option<String>,
+    pub thread_title: Option<String>,
+}
+
+impl ActivityLabels {
+    /// Trims each label and drops empty ones.
+    pub fn new(reason: Option<&str>, thread_id: Option<&str>, thread_title: Option<&str>) -> Self {
+        let clean = |value: Option<&str>| {
+            value
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned)
+        };
+        Self {
+            reason: clean(reason),
+            thread_id: clean(thread_id),
+            thread_title: clean(thread_title),
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PipeActivityRecord {

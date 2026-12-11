@@ -4,6 +4,7 @@
  */
 import {
   NodeTunnelError,
+  type NodeActivityLabels,
   type NodeTunnelSession,
   type NodeTunnelStream,
 } from "./session";
@@ -27,6 +28,8 @@ export interface NodeTunnelRequest {
   readonly headers?: Record<string, string>;
   readonly body?: Uint8Array | ReadableStream<Uint8Array>;
   readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -49,14 +52,18 @@ export function encodeRequestHead(
 
 export function requestHeaders(
   ticket: string,
-  reason: string | undefined,
+  labels: NodeActivityLabels,
   extra: Record<string, string> = {},
 ): Array<[string, string]> {
   const headers: Array<[string, string]> = [
     ["Authorization", `Bearer ${ticket}`],
     ["Connection", "close"],
   ];
-  if (reason) headers.push(["X-Okou-Reason", reason]);
+  if (labels.reason) headers.push(["X-Okou-Reason", labels.reason]);
+  if (labels.threadId) headers.push(["X-Okou-Thread-Id", labels.threadId]);
+  if (labels.threadTitle) {
+    headers.push(["X-Okou-Thread-Title", labels.threadTitle]);
+  }
   for (const [name, value] of Object.entries(extra)) {
     headers.push([name, value]);
   }
@@ -304,7 +311,7 @@ export async function nodeTunnelFetch(
       encodeRequestHead(
         request.method,
         request.path,
-        requestHeaders(request.ticket, request.reason, extra),
+        requestHeaders(request.ticket, request, extra),
       ),
     );
     if (body instanceof Uint8Array) {

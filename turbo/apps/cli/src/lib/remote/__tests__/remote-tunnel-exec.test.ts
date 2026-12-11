@@ -132,6 +132,8 @@ describe("okou remote exec over the node tunnel", () => {
           ticketExp: Math.floor(Date.now() / 1000) + 300,
           nodeId: NODE_ID,
           localPort: nodePort,
+          threadId: "thread-1",
+          threadTitle: "检查日志",
         });
       }),
     );
@@ -184,6 +186,9 @@ describe("okou remote exec over the node tunnel", () => {
     expect(calls[0]?.head).toContain("Upgrade: okou-exec/1");
     expect(calls[0]?.head).toContain("Authorization: Bearer ticket");
     expect(calls[0]?.head).toContain("X-Okou-Reason: Check exit codes");
+    // The run's chat thread labels the command in the Desktop activity log.
+    expect(calls[0]?.head).toContain("X-Okou-Thread-Id: thread-1");
+    expect(calls[0]?.head).toContain("X-Okou-Thread-Title: 检查日志");
     expect(calls[0]?.body).toStrictEqual({
       script: "printf 'alpha\\n'; exit 3",
       cwd: "/tmp",

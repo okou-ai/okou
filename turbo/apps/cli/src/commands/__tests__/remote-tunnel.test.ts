@@ -47,7 +47,7 @@ async function allocateFreePort(): Promise<number> {
  * Minimal loopback node: answers hello with welcome and bridges each
  * `tcp://127.0.0.1:<port>` stream to a local TCP socket.
  */
-function startFakeNode(opens: string[]) {
+function startFakeNode(opens: unknown[]) {
   const wss = new WebSocketServer({
     host: "127.0.0.1",
     port: 0,
@@ -87,8 +87,9 @@ function startFakeNode(opens: string[]) {
         return;
       }
       if (frame.type === FRAME.OPEN) {
-        const { target } = decodeJson(frame.payload) as { target: string };
-        opens.push(target);
+        const open = decodeJson(frame.payload) as { target: string };
+        const { target } = open;
+        opens.push(open);
         const port = Number(target.split(":").pop());
         const connection = createConnection(port, "127.0.0.1", () => {
           send(encodeFrame(FRAME.OPEN_OK, frame.streamId));
@@ -158,7 +159,7 @@ describe("okou remote pipe over the node tunnel", () => {
     });
     const remotePort = (echo.address() as AddressInfo).port;
     const localPort = await allocateFreePort();
-    const opens: string[] = [];
+    const opens: unknown[] = [];
     const node = startFakeNode(opens);
     await new Promise<void>((resolve) => {
       node.once("listening", resolve);
@@ -178,6 +179,8 @@ describe("okou remote pipe over the node tunnel", () => {
           ticketExp: Math.floor(Date.now() / 1000) + 300,
           nodeId: NODE_ID,
           localPort: nodePort,
+          threadId: "thread-1",
+          threadTitle: "检查日志",
         });
       }),
     );
@@ -216,7 +219,15 @@ describe("okou remote pipe over the node tunnel", () => {
     expect(ticketRequests).toStrictEqual([
       { connectionId: CONNECTION_ID, services: ["tcp"] },
     ]);
-    expect(opens).toStrictEqual([`tcp://127.0.0.1:${remotePort}`]);
+    // OPEN carries the labels the node writes to the Desktop activity log.
+    expect(opens).toStrictEqual([
+      {
+        target: `tcp://127.0.0.1:${remotePort}`,
+        reason: "Forward local echo server",
+        threadId: "thread-1",
+        threadTitle: "检查日志",
+      },
+    ]);
 
     for (const client of node.clients) client.close(1000, "node stopped");
     await command;

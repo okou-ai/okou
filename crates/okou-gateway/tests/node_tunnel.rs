@@ -381,13 +381,24 @@ async fn start_exec(
     exec_ticket: &str,
     body: Value,
 ) -> Vec<u8> {
+    start_exec_with_headers(client, stream_id, exec_ticket, body, "").await
+}
+
+/// `headers` are extra request header lines, each ending in CRLF.
+async fn start_exec_with_headers(
+    client: &mut Client,
+    stream_id: u32,
+    exec_ticket: &str,
+    body: Value,
+    headers: &str,
+) -> Vec<u8> {
     assert_eq!(
         client.open(stream_id, "svc:exec").await.frame_type,
         frame::OPEN_OK
     );
     let body = body.to_string();
     let request = format!(
-        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
     );
     client
@@ -538,6 +549,107 @@ async fn resetting_an_exec_stream_ends_its_process_group_and_records_the_cancel(
         cancelled,
         "no cancelled activity record for exec {shell_pid}"
     );
+}
+
+/// Waits until the Desktop activity log has `count` records matching `filter`.
+async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let log = okou_gateway::config::home_dir()
+        .unwrap()
+        .join(".okou/pipe/activity.jsonl");
+    let mut records = Vec::new();
+    for _ in 0..50 {
+        records = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|record| filter(record))
+            .collect();
+        if records.len() >= count {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    records
+}
+
+#[tokio::test]
+async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy_log() {
+    let node = start_node().await;
+    let thread_id = uuid::Uuid::new_v4().to_string();
+    let cli_ticket = ticket(&["svc:exec", "tcp"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&cli_ticket, "cli").await;
+
+    // Exec: thread labels from headers, the working directory, and the start
+    // of each output stream (stderr exceeds the preview).
+    let cwd = std::env::temp_dir().canonicalize().unwrap();
+    let pending = start_exec_with_headers(
+        &mut client,
+        1,
+        &cli_ticket,
+        json!({
+            "script": "printf hello; head -c 70000 /dev/zero | tr '\\0' x >&2",
+            "cwd": cwd,
+        }),
+        &format!("X-Okou-Thread-Id: {thread_id}\r\nX-Okou-Thread-Title: 检查日志\r\n"),
+    )
+    .await;
+    read_exec_messages(&mut client, pending).await;
+    let exec = activity_records(2, |record| {
+        record["kind"] == "exec" && record["threadId"] == thread_id.as_str()
+    })
+    .await;
+    assert_eq!(exec.len(), 2, "{exec:?}");
+    assert_eq!(exec[0]["status"], "running");
+    let done = &exec[1];
+    assert_eq!(done["status"], "succeeded");
+    assert_eq!(done["threadTitle"], "检查日志");
+    assert_eq!(done["cwd"], cwd.display().to_string());
+    assert_eq!(done["stdout"], "hello");
+    assert_eq!(done["stdoutTruncated"], false);
+    assert_eq!(done["stderr"].as_str().unwrap().len(), 64 * 1024);
+    assert_eq!(done["stderrTruncated"], true);
+
+    // Forward: one record per port for the whole session, not per stream.
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let _ = target.accept().await;
+        }
+    });
+    for stream_id in [3, 5] {
+        let open = json!({
+            "target": format!("tcp://127.0.0.1:{target_port}"),
+            "reason": "dev server",
+            "threadId": thread_id,
+            "threadTitle": "检查日志",
+        });
+        client
+            .send(frame::OPEN, stream_id, serde_json::to_vec(&open).unwrap())
+            .await;
+        // Skip credit and END frames left over from the exec stream.
+        let reply = loop {
+            let reply = client.recv().await.unwrap();
+            if reply.stream_id == stream_id {
+                break reply;
+            }
+        };
+        assert_eq!(reply.frame_type, frame::OPEN_OK);
+    }
+    drop(client);
+    let forwards = activity_records(2, |record| {
+        record["kind"] == "pipe" && record["threadId"] == thread_id.as_str()
+    })
+    .await;
+    assert_eq!(forwards.len(), 2, "{forwards:?}");
+    for (record, status) in forwards.iter().zip(["running", "succeeded"]) {
+        assert_eq!(record["status"], status);
+        assert_eq!(record["port"], target_port);
+        assert_eq!(record["host"], "localhost");
+        assert_eq!(record["reason"], "dev server");
+        assert_eq!(record["threadTitle"], "检查日志");
+    }
 }
 
 #[tokio::test]
