@@ -251,6 +251,11 @@
           "source": "turbo/apps/cli",
           "dependent": "crates/runner",
           "minimumBump": "patch"
+        },
+        {
+          "source": "crates/okou-gateway",
+          "dependent": "desktop",
+          "minimumBump": "patch"
         }
       ]
     }
