@@ -11,17 +11,19 @@ export function createTerminalChatCallback(runId: string) {
   const dispatch$ = command(
     async (
       { set },
-      status: "completed" | "failed",
+      input: {
+        readonly status: "completed" | "failed";
+        readonly runSnapshot?: TerminalRunCallbackSnapshot;
+      },
       signal: AbortSignal,
-      runSnapshot?: TerminalRunCallbackSnapshot,
     ): Promise<void> => {
       await set(
         dispatchRunCallbacks$,
         {
           runId,
-          status,
+          status: input.status,
           settleWorkflowAutomation: false,
-          ...(runSnapshot ? { runSnapshot } : {}),
+          ...(input.runSnapshot ? { runSnapshot: input.runSnapshot } : {}),
         },
         signal,
       );

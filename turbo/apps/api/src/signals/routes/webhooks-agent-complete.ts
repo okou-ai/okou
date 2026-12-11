@@ -122,9 +122,13 @@ const completeAgentRunRoute$ = command(
       const chatCallback = await settle(
         set(
           bodyResult.terminalChatCallback.dispatch$,
-          result.sideEffects.status,
+          {
+            status: result.sideEffects.status,
+            ...(result.sideEffects.runSnapshot
+              ? { runSnapshot: result.sideEffects.runSnapshot }
+              : {}),
+          },
           signal,
-          result.sideEffects.runSnapshot,
         ),
       );
       signal.throwIfAborted();
