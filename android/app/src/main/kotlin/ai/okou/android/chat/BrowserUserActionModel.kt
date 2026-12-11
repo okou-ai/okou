@@ -646,6 +646,9 @@ internal constructor(
                         else "The user cancelled the browser input request.",
                     sortEventId = callback.sortEventId,
                     stillAllowed = {
+                        // A retry after a confirmed rejection starts with fresh verification.
+                        if (current(request)?.followup == BrowserFollowup.NeedsProof)
+                            update(request) { it.copy(followup = BrowserFollowup.Ready) }
                         val allowed = verifyCallback(request, action, callback)
                         if (allowed)
                             update(request) { it.copy(followup = BrowserFollowup.NeedsProof) }
