@@ -597,6 +597,9 @@ case "${1:-}" in
       "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a")
         [ "${MOCK_PI_MEMORY_RETIRED_FLOOR_VALID:-1}" = "1" ]
         ;;
+      "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1")
+        [ "${MOCK_ACTIVE_RUN_SESSION_COLUMNS_VALID:-1}" = "1" ]
+        ;;
       "a635ec3afa20cdb5df9c8125afe6cec24ef53e16")
         [ "${MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID:-1}" = "1" ]
         ;;
@@ -753,6 +756,9 @@ case "${1:-}" in
     ;;
   log)
     case "$*" in
+      *rollback-floors/active-run-session-columns-independent-api*)
+        printf '%s\n' "${MOCK_ACTIVE_RUN_SESSION_COLUMNS_COMMIT-a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}"
+        ;;
       *1634_connector_identity_writer_preparation.sql*)
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"
@@ -1625,6 +1631,8 @@ grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/m
 grep -Fxq "git merge-base --is-ancestor 1717171717171717171717171717171717171717 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the chat thread provider pin column drop floor"
 grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- turbo/packages/db/src/migrations/1333_drop_dead_model_provider_columns.sql" "${tmp_dir}/boundaries.log" || fail "dead model provider column floor must resolve the canonical main migration"
 grep -Fxq "git merge-base --is-ancestor 1818181818181818181818181818181818181818 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the dead model provider column drop floor"
+grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/active-run-session-columns-independent-api" "${tmp_dir}/boundaries.log" || fail "active run session column floor must resolve the canonical main marker"
+grep -Fxq "git merge-base --is-ancestor a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the active run session column drop floor"
 grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- turbo/packages/db/src/migrations/1334_connector_catalog_release_2_contraction.sql" "${tmp_dir}/boundaries.log" || fail "connector catalog Release 2 floor must resolve the canonical main migration"
 grep -Fxq "git merge-base --is-ancestor 1919191919191919191919191919191919191919 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the connector catalog Release 2 floor"
 grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- turbo/packages/db/src/migrations/1338_retire_model_route_state.sql" "${tmp_dir}/boundaries.log" || fail "model route state floor must resolve the canonical main migration"
@@ -2376,6 +2384,10 @@ queue_rejection "Rollback target predates the agent_run_callbacks table removal"
   MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_VALID=0
 queue_rejection "Cannot resolve the merged agent_run_callbacks contraction on main" '^(curl|ssh) ' '' '' \
   MOCK_AGENT_RUN_CALLBACKS_CONTRACTION_COMMIT=
+queue_rejection "Rollback target predates the active run session column drop" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_RUN_SESSION_COLUMNS_VALID=0
+queue_rejection "Cannot resolve the merged active run session column retirement on main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_RUN_SESSION_COLUMNS_COMMIT=
 
 # Required connection ownership and active-installation indexes must reject
 # incompatible API rollbacks before provider access; broken floors fail closed.

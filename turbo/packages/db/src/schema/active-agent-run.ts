@@ -43,9 +43,6 @@ export const activeAgentRuns = pgTable(
     nextAttemptAt: timestamp("next_attempt_at"),
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at"),
-    // Retired with `framework` and `framework_session_id`: no reader or
-    // writer remains. The declaration stays until the drop migration ships.
-    debugRun: boolean("debug_run"),
     /** Monotonic per-run built-in generation admissions started while active. */
     builtInStartedCount: integer("built_in_started_count").notNull().default(0),
     /** Immutable launch timestamp for ordering active indicators. */
@@ -59,9 +56,6 @@ export const activeAgentRuns = pgTable(
       "runner_cancellation_mode",
     ).$type<RunnerCancellationMode>(),
     cancellationRecoveryCompleted: boolean("cancellation_recovery_completed"),
-    // Retired: the Thread owns native session identity. See `debugRun`.
-    framework: varchar("framework", { length: 64 }),
-    frameworkSessionId: varchar("framework_session_id", { length: 255 }),
     prompt: text("prompt"),
     storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
     launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),

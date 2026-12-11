@@ -178,6 +178,7 @@ readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floor
 readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
 readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
 readonly RUN_HISTORY_TABLES_DROPPED_API_PATH=.github/rollback-floors/run-history-tables-dropped-api
+readonly ACTIVE_RUN_SESSION_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/active-run-session-columns-independent-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -1758,6 +1759,20 @@ if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" origin/mai
 fi
 if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the agent_runs and chat_output_materializations drop: ${run_history_tables_dropped_floor}."
+fi
+
+# Migration 1748 drops active_agent_runs.debug_run, framework and
+# framework_session_id. APIs before #55742 write debug_run on launch, record
+# the native session identity on the active row and read it during
+# completion. Resolve that PR's squash-merged main commit from its marker so no
+# branch-only SHA can become the floor.
+active_run_session_columns_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$ACTIVE_RUN_SESSION_COLUMNS_INDEPENDENT_API_PATH" | sed -n '1p')
+if [[ ! "$active_run_session_columns_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged active run session column retirement on main."
+fi
+if ! git merge-base --is-ancestor "$active_run_session_columns_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the active run session column drop: ${active_run_session_columns_commit}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath

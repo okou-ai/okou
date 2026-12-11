@@ -27,7 +27,7 @@ describe("Run ownership", () => {
 });
 
 describe("activeAgentRuns runtime columns", () => {
-  it("keeps all 28 runtime columns nullable and unindexed to preserve HOT updates", async () => {
+  it("keeps all 26 runtime columns nullable and unindexed to preserve HOT updates", async () => {
     const { activeAgentRuns } = await import("../schema/active-agent-run");
 
     const runtimeColumns = [
@@ -40,8 +40,6 @@ describe("activeAgentRuns runtime columns", () => {
         "cancellation_recovery_completed",
         "boolean",
       ],
-      ["framework", "framework", "varchar(64)"],
-      ["frameworkSessionId", "framework_session_id", "varchar(255)"],
       ["prompt", "prompt", "text"],
       ["storageMounts", "storage_mounts", "jsonb"],
       ["launchSnapshot", "launch_snapshot", "jsonb"],
@@ -73,7 +71,7 @@ describe("activeAgentRuns runtime columns", () => {
       ["selectedImageModel", "selected_image_model", "varchar(255)"],
     ] as const;
 
-    expect(runtimeColumns).toHaveLength(28);
+    expect(runtimeColumns).toHaveLength(26);
     for (const [key, name, sqlType] of runtimeColumns) {
       const column = activeAgentRuns[key];
       expect(column.name).toBe(name);
