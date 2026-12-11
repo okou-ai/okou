@@ -203,9 +203,7 @@ internal fun ArtifactCatalogBody(
                 }
         BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
             val empty = page?.items?.isEmpty() == true && page.nextCursor == null
-            val bottomPadding =
-                if (empty && query.keyword.isNotBlank()) workspaceSearchEmptyBottomPadding
-                else 20.dp
+            val bottomPadding = if (empty) workspaceSearchEmptyBottomPadding else 20.dp
             val viewport = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =

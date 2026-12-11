@@ -525,9 +525,7 @@ internal fun ConnectorCatalogBody(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val bottomPadding =
-                if (sections?.isEmpty == true && query.isNotEmpty())
-                    workspaceSearchEmptyBottomPadding
-                else 16.dp
+                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding else 16.dp
             val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             @Composable
             fun rowModifier(slug: String): Modifier {

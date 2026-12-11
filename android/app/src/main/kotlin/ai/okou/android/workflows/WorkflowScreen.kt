@@ -608,7 +608,27 @@ internal fun WorkflowCatalogBody(
                 state.connectionReadNotice(),
             )
     KeepWorkflowReadStart(position, accessFeedback != null)
-    LaunchedEffect(restoreCreateFocus) { if (restoreCreateFocus) position.scrollToItem(0) }
+    val unavailable = state.catalogFailure == WorkflowReadFailure.Unavailable
+    val hideCatalogHeader =
+        !unavailable &&
+            catalog != null &&
+            keyword.isNotEmpty() &&
+            rows.isEmpty() &&
+            !keepCreateFocus
+    val inputMode = LocalInputModeManager.current
+    LaunchedEffect(restoreCreateFocus, hideCatalogHeader, canNavigate) {
+        if (!restoreCreateFocus) return@LaunchedEffect
+        if (hideCatalogHeader) {
+            if (
+                canNavigate &&
+                    (inputMode.inputMode != InputMode.Keyboard || fallbackFocus.requestFocus())
+            ) {
+                onCreateFocusRestored()
+            }
+        } else {
+            position.scrollToItem(0)
+        }
+    }
     val rowFocus = remember { FocusRequester() }
     val readyToRestoreFocus = if (catalog == null) state.catalogFailure != null else true
     val returnRequest = returnFocus.pending
@@ -631,7 +651,6 @@ internal fun WorkflowCatalogBody(
             canNavigate &&
             state.catalogFailure != WorkflowReadFailure.Unavailable &&
             rows.isNotEmpty()
-    val unavailable = state.catalogFailure == WorkflowReadFailure.Unavailable
     val headerRow: @Composable () -> Unit = {
         WorkflowCatalogHeaderRow(
             heading = leadingHeading,
@@ -711,14 +730,14 @@ internal fun WorkflowCatalogBody(
                     }
                 else ->
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val noMatches = keyword.isNotEmpty() && rows.isEmpty()
                         val listPadding =
-                            if (noMatches) PaddingValues(bottom = workspaceSearchEmptyBottomPadding)
-                            else workflowDirectoryListPadding
+                            if (hideCatalogHeader) {
+                                PaddingValues(bottom = workspaceSearchEmptyBottomPadding)
+                            } else workflowDirectoryListPadding
                         val viewport =
                             (maxHeight -
                                     listPadding.calculateBottomPadding() -
-                                    if (noMatches) 0.dp else 48.dp)
+                                    if (hideCatalogHeader) 0.dp else 48.dp)
                                 .coerceAtLeast(0.dp)
                         @Composable
                         fun rowModifier(id: String): Modifier =
@@ -747,17 +766,19 @@ internal fun WorkflowCatalogBody(
                             contentPadding = listPadding,
                             userScrollEnabled = inputEnabled,
                         ) {
-                            if (!noMatches) item(key = WORKFLOW_CATALOG_HEADER) { headerRow() }
-                            if (createError != null) {
-                                item(key = WORKFLOW_CREATE_ERROR) {
-                                    WorkflowNotice(
-                                        createError,
-                                        PaddingValues(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            bottom = 8.dp,
-                                        ),
-                                    )
+                            if (!hideCatalogHeader) {
+                                item(key = WORKFLOW_CATALOG_HEADER) { headerRow() }
+                                if (createError != null) {
+                                    item(key = WORKFLOW_CREATE_ERROR) {
+                                        WorkflowNotice(
+                                            createError,
+                                            PaddingValues(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                bottom = 8.dp,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                             if (accessFeedback != null && rows.isNotEmpty()) {
