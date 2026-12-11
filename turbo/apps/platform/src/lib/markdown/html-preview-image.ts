@@ -12,6 +12,66 @@ const PRINT_WIDTH = 666;
 const PRINT_HEIGHT = 860;
 const MAX_CANVAS_PIXELS = 32_000_000;
 
+function pageBoundaries(root: HTMLElement, height: number) {
+  const top = root.getBoundingClientRect().top;
+  const atomic = Array.from(root.querySelectorAll("svg,img,tr"), (element) => {
+    const rect = element.getBoundingClientRect();
+    return { top: rect.top - top, bottom: rect.bottom - top };
+  });
+  const walker = root.ownerDocument.createTreeWalker(
+    root,
+    NodeFilter.SHOW_TEXT,
+  );
+  let text = walker.nextNode();
+  while (text) {
+    const range = root.ownerDocument.createRange();
+    range.selectNodeContents(text);
+    for (const rect of range.getClientRects()) {
+      if (rect.height > 0 && rect.width > 0) {
+        atomic.push({ top: rect.top - top, bottom: rect.bottom - top });
+      }
+    }
+    text = walker.nextNode();
+  }
+  // Prefer the ends of authored blocks; an indivisible oversized visual
+  // remains whole and pdfmake scales it to the page.
+  const preferred = Array.from(
+    root.querySelectorAll("div,li,tr,section,article,figure,svg,img"),
+    (element) => {
+      return Math.ceil(element.getBoundingClientRect().bottom - top);
+    },
+  )
+    .filter((value) => {
+      return (
+        value > 0 &&
+        value <= height &&
+        !atomic.some((rect) => {
+          return rect.top + 0.5 < value && rect.bottom - 0.5 > value;
+        })
+      );
+    })
+    .sort((a, b) => {
+      return a - b;
+    });
+  const lineBoundaries = atomic
+    .map((rect) => {
+      return Math.ceil(rect.bottom);
+    })
+    .filter((value) => {
+      return (
+        value > 0 &&
+        value <= height &&
+        !atomic.some((rect) => {
+          return rect.top + 0.5 < value && rect.bottom - 0.5 > value;
+        })
+      );
+    })
+    .sort((a, b) => {
+      return a - b;
+    });
+  return { preferred, lineBoundaries };
+}
+
 /** Rasterization happens before the Worker: DOM and browser layout cannot cross it. */
 export async function renderHtmlPreviewImages(
   source: string,
@@ -72,67 +132,7 @@ export async function renderHtmlPreviewImages(
       backgroundColor: "#ffffff",
     });
     signal.throwIfAborted();
-    const top = root.getBoundingClientRect().top;
-    const atomic = Array.from(
-      root.querySelectorAll("svg,img,tr"),
-      (element) => {
-        const rect = element.getBoundingClientRect();
-        return { top: rect.top - top, bottom: rect.bottom - top };
-      },
-    );
-    const walker = root.ownerDocument.createTreeWalker(
-      root,
-      NodeFilter.SHOW_TEXT,
-    );
-    let text = walker.nextNode();
-    while (text) {
-      const range = root.ownerDocument.createRange();
-      range.selectNodeContents(text);
-      for (const rect of range.getClientRects()) {
-        if (rect.height > 0 && rect.width > 0) {
-          atomic.push({ top: rect.top - top, bottom: rect.bottom - top });
-        }
-      }
-      text = walker.nextNode();
-    }
-    // Prefer the ends of authored blocks; an indivisible oversized visual
-    // remains whole and pdfmake scales it to the page.
-    const preferred = [
-      ...Array.from(
-        root.querySelectorAll("div,li,tr,section,article,figure,svg,img"),
-        (element) => {
-          return Math.ceil(element.getBoundingClientRect().bottom - top);
-        },
-      ),
-    ]
-      .filter((value) => {
-        return (
-          value > 0 &&
-          value <= height &&
-          !atomic.some((rect) => {
-            return rect.top + 0.5 < value && rect.bottom - 0.5 > value;
-          })
-        );
-      })
-      .sort((a, b) => {
-        return a - b;
-      });
-    const lineBoundaries = atomic
-      .map((rect) => {
-        return Math.ceil(rect.bottom);
-      })
-      .filter((value) => {
-        return (
-          value > 0 &&
-          value <= height &&
-          !atomic.some((rect) => {
-            return rect.top + 0.5 < value && rect.bottom - 0.5 > value;
-          })
-        );
-      })
-      .sort((a, b) => {
-        return a - b;
-      });
+    const { preferred, lineBoundaries } = pageBoundaries(root, height);
     const images: PdfRasterImage[] = [];
     let offset = 0;
     while (offset < height) {

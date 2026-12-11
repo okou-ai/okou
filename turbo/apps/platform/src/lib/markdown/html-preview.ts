@@ -3,7 +3,7 @@ import { generate, parse, walk } from "css-tree";
 
 import { fetchResource } from "../resource-fetch.ts";
 import { createDeferredPromise } from "../../signals/utils.ts";
-import previewBridge from "./html-preview-bridge.js?raw";
+import { htmlPreviewBridge } from "./html-preview-bridge.ts";
 
 interface HtmlPreviewTemplate {
   readonly html: string;
@@ -64,6 +64,61 @@ function rewriteCss(
   return generate(ast);
 }
 
+function rewriteLink(element: Element, baseUrl: string): void {
+  if (element.localName !== "a" && element.localName !== "area") {
+    return;
+  }
+  const href =
+    element.getAttribute("href") ?? element.getAttribute("xlink:href");
+  element.removeAttribute("xlink:href");
+  if (!href || href.startsWith("#")) {
+    if (href) {
+      element.setAttribute("href", href);
+    }
+    element.removeAttribute("target");
+    return;
+  }
+  const url = new URL(href, new URL(baseUrl, location.href));
+  if (
+    /^(?:https?:|mailto:|tel:)$/u.test(url.protocol) &&
+    !url.username &&
+    !url.password
+  ) {
+    element.setAttribute("href", url.href);
+    element.setAttribute("target", "_blank");
+    element.setAttribute("rel", "noopener noreferrer");
+  } else {
+    element.removeAttribute("href");
+  }
+}
+
+function rewriteImages(
+  element: Element,
+  image: (value: string) => string,
+): void {
+  if (element.localName === "img") {
+    const src = element.getAttribute("src");
+    if (src) {
+      element.setAttribute("src", image(src));
+    }
+    element.removeAttribute("loading");
+  }
+  if (element.namespaceURI !== "http://www.w3.org/2000/svg") {
+    return;
+  }
+  for (const attribute of ["href", "xlink:href"]) {
+    const value = element.getAttribute(attribute);
+    if (!value || value.startsWith("#")) {
+      continue;
+    }
+    if (element.localName === "image") {
+      element.setAttribute(attribute, image(value));
+    } else if (element.localName !== "a") {
+      element.removeAttribute(attribute);
+    }
+  }
+}
+
 /** Called outside React render, once for each document's source revision. */
 export function createHtmlPreviewTemplate(
   source: string,
@@ -122,49 +177,8 @@ export function createHtmlPreviewTemplate(
         element.removeAttribute(name);
       }
     }
-    if (element.localName === "img") {
-      const src = element.getAttribute("src");
-      if (src) {
-        element.setAttribute("src", image(src));
-      }
-      element.removeAttribute("loading");
-    }
-    if (element.namespaceURI === "http://www.w3.org/2000/svg") {
-      for (const attribute of ["href", "xlink:href"]) {
-        const value = element.getAttribute(attribute);
-        if (value && !value.startsWith("#")) {
-          if (element.localName === "image") {
-            element.setAttribute(attribute, image(value));
-          } else if (element.localName !== "a") {
-            element.removeAttribute(attribute);
-          }
-        }
-      }
-    }
-    if (element.localName === "a" || element.localName === "area") {
-      const href =
-        element.getAttribute("href") ?? element.getAttribute("xlink:href");
-      element.removeAttribute("xlink:href");
-      if (href && !href.startsWith("#")) {
-        const url = new URL(href, new URL(baseUrl, location.href));
-        if (
-          /^(?:https?:|mailto:|tel:)$/u.test(url.protocol) &&
-          !url.username &&
-          !url.password
-        ) {
-          element.setAttribute("href", url.href);
-          element.setAttribute("target", "_blank");
-          element.setAttribute("rel", "noopener noreferrer");
-        } else {
-          element.removeAttribute("href");
-        }
-      } else {
-        if (href) {
-          element.setAttribute("href", href);
-        }
-        element.removeAttribute("target");
-      }
-    }
+    rewriteImages(element, image);
+    rewriteLink(element, baseUrl);
     const style = element.getAttribute("style");
     if (style) {
       element.setAttribute("style", rewriteCss(style, true, image));
@@ -185,7 +199,7 @@ export function createHtmlPreviewTemplate(
     const css = rewriteCss(style.textContent, false, image);
     style.remove();
     // A CSS string must never terminate the application-owned style element.
-    return css.replaceAll("<", "\\3c ");
+    return css.replaceAll("<", String.raw`\3c `);
   }).join("\n");
   const body = document.body.innerHTML;
   const csp =
@@ -216,8 +230,11 @@ export function htmlPreviewWithBridge(
   const targetOrigin = /^https?:\/\//u.test(parentOrigin) ? parentOrigin : "*";
   // Serialize the trusted nonce explicitly: DOM nonce hiding can omit a nonce
   // property when an inert script element is serialized through outerHTML.
-  const scriptSource = previewBridge.replace(/<\/script/giu, "<\\/script");
-  const bridge = `<script nonce="${session}" data-session="${session}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
+  const scriptSource = htmlPreviewBridge.replace(
+    /<\/script/giu,
+    String.raw`<\/script`,
+  );
+  const bridge = `<script type="module" nonce="${session}" data-session="${session}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
   return `<!doctype html><html><head>${document.head.innerHTML}</head><body>${document.body.innerHTML}${bridge}</body></html>`;
 }
 

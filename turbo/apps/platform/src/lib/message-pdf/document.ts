@@ -515,15 +515,23 @@ function table(node: Element, context: Context, width: number): Content {
   };
 }
 
+function htmlPreviewBlock(
+  html: string,
+  context: Context,
+  width: number,
+): Content[] {
+  const images = context.assets.htmlPreviews?.get(html);
+  if (!images?.length) {
+    throw new Error("PDF HTML preview asset is missing");
+  }
+  return images.map((image) => {
+    return picture(image, width);
+  });
+}
+
 function block(node: Element, context: Context, width: number): Content[] {
   if (node.data?.htmlPreview) {
-    const images = context.assets.htmlPreviews?.get(node.data.htmlPreview.html);
-    if (!images?.length) {
-      throw new Error("PDF HTML preview asset is missing");
-    }
-    return images.map((image) => {
-      return picture(image, width);
-    });
+    return htmlPreviewBlock(node.data.htmlPreview.html, context, width);
   }
   if (omittedElement(node)) {
     return [];

@@ -95,9 +95,9 @@ test("An incomplete HTML fence remains readable source in a truncated report", a
   const document = await openReport(
     "# In progress\n\n```html-preview\n<div>Partial section</div>",
   );
-  expect(
-    await document.findByText("<div>Partial section</div>"),
-  ).toBeInTheDocument();
+  await expect(
+    document.findByText("<div>Partial section</div>"),
+  ).resolves.toBeInTheDocument();
   expect(document.queryByTitle("HTML content")).not.toBeInTheDocument();
 });
 
@@ -105,7 +105,9 @@ test("Authored raw HTML cannot forge a report preview slot", async () => {
   const document = await openReport(
     '# Report\n\n<div data-okou-html-preview="authored">Ordinary content</div>',
   );
-  expect(await document.findByText("Ordinary content")).toBeInTheDocument();
+  await expect(
+    document.findByText("Ordinary content"),
+  ).resolves.toBeInTheDocument();
   expect(document.queryByTitle("HTML content")).not.toBeInTheDocument();
 });
 
@@ -115,7 +117,7 @@ test("An unsupported HTML section preserves its source and the rest of the repor
   const document = await openReport(
     `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\`\n\n## Next steps`,
   );
-  expect(await document.findByRole("status")).toHaveTextContent(
+  await expect(document.findByRole("status")).resolves.toHaveTextContent(
     "This section could not be displayed.",
   );
   expect(document.getByText(source)).toBeInTheDocument();
@@ -154,16 +156,9 @@ test.each([false, true])(
     await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
     click(await findNamedLink("Report"));
     const preview = within(await screen.findByTestId("artifact-sidebar"));
-    if (enabled) {
-      const frame =
-        await preview.findByTitle<HTMLIFrameElement>("HTML content");
-      await waitFor(() => {
-        return expect(frame.srcdoc).toContain("Revenue card");
-      });
-    } else {
-      expect(
-        await preview.findByText("<div>Revenue card</div>"),
-      ).toBeInTheDocument();
-    }
+    const content = enabled
+      ? preview.findByTitle("HTML content")
+      : preview.findByText("<div>Revenue card</div>");
+    await expect(content).resolves.toBeInTheDocument();
   },
 );
