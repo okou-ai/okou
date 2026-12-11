@@ -401,13 +401,14 @@ private fun ChatResourcesList(
             relatedError == null &&
             (workflowIds.isEmpty() ||
                 workflows?.confirmedIds == workflowIds && workflowRows.isEmpty())
+    val hasResourceHeading = !allResourcesEmpty && (result != null || failure == null)
     val returnRequest = focusReturn.pending
     val restoreRow = returnRequest?.rowKey
     val returnRow = restoreRow?.let { key ->
         resourceReturnRow(
             key = key,
             allResourcesEmpty = allResourcesEmpty,
-            hasResourceHeading = result != null || failure == null,
+            hasResourceHeading = hasResourceHeading,
             showSkeleton = showSkeleton,
             initialFailure = failure == ArtifactCatalogFailure.Initial,
             emptyArtifacts = result?.items?.isEmpty() == true,
@@ -548,12 +549,14 @@ private fun ChatResourcesList(
             Modifier.fillMaxWidth().weight(1f),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val viewport = (maxHeight - 36.dp).coerceAtLeast(0.dp)
+            val topPadding = if (hasResourceHeading) 8.dp else 12.dp
+            val bottomPadding = 24.dp
+            val viewport = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
             LazyColumn(
                 state = position,
                 modifier =
                     Modifier.widthIn(max = 768.dp).fillMaxSize().testTag("chat_resources_list"),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
             ) {
                 if (allResourcesEmpty) {
                     item(key = "chat_resources_empty") {
@@ -565,7 +568,7 @@ private fun ChatResourcesList(
                     }
                     return@LazyColumn
                 }
-                if (result != null || failure == null)
+                if (hasResourceHeading)
                     item(key = "resource-heading") {
                         ResourceHeading(R.string.artifact_title)
                     }
