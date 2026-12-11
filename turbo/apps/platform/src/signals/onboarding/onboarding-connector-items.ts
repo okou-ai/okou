@@ -1,4 +1,4 @@
-import { marketingHandoff$ } from "../prompt-page/marketing-handoff.ts";
+import { legacyPrompt$ } from "../prompt-page/marketing-handoff.ts";
 import { computed } from "ccstate";
 import {
   connectorSlugSchema,
@@ -26,7 +26,7 @@ const requestedConnectorSlugs$ = computed((get) => {
   const requested = get(searchParams$).has("prefill")
     ? get(onboardingPrefill$)?.manifest?.connector
     : get(searchParams$).has("handoff")
-      ? get(marketingHandoff$)?.manifest.options.connector
+      ? get(legacyPrompt$)?.manifest.options.connector
       : get(searchParams$).get("connector");
   return (requested ?? "").split(",").flatMap((value) => {
     const parsed = connectorSlugSchema.safeParse(value.trim());

@@ -1,6 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { marketingHandoffsContract } from "@okouai/api-contracts/client/marketing-handoffs";
+import { marketingHandoffsContract as legacyHandoffsContract } from "@okouai/api-contracts/client/marketing-handoffs";
 import type { MarketingHandoffManifest } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -128,7 +128,7 @@ const internalHandoff$ = state<{
   intentId: string;
   manifest: MarketingHandoffManifest;
 } | null>(null);
-export const marketingHandoff$ = computed((get) => {
+export const legacyPrompt$ = computed((get) => {
   const value = get(internalHandoff$);
   return value &&
     value.owner === get(handoffOwner$) &&
@@ -153,7 +153,7 @@ export const loadMarketingHandoff$ = command(
     }
     set(settledHandoffUser$, { snapshot, userId: user.id });
     const owner = get(handoffOwner$);
-    const client = get(apiClient$)(marketingHandoffsContract);
+    const client = get(apiClient$)(legacyHandoffsContract);
     const resolved = await receiveMarketingHandoff(
       accept(
         client.resolve({
@@ -183,13 +183,18 @@ export const loadMarketingHandoff$ = command(
   },
 );
 
-export const importLegacyPromptFiles$ = command(
-  async ({ get, set }, hash: string, signal: AbortSignal) => {
+const importPromptFileReferences$ = command(
+  async (
+    { get },
+    request: { hash: string; intentId: string; indices?: number[] },
+    signal: AbortSignal,
+  ) => {
     const owner = get(handoffOwner$);
+    const { hash, ...body } = request;
     const imported = await accept(
-      get(apiClient$)(marketingHandoffsContract).import({
+      get(apiClient$)(legacyHandoffsContract).import({
         params: { hash },
-        body: { intentId: set(handoffIntent$, hash) },
+        body,
         fetchOptions: { signal, credentials: "include" },
       }),
       [200],
@@ -201,6 +206,74 @@ export const importLegacyPromptFiles$ = command(
       throw new DOMException("Session changed", "AbortError");
     }
     return imported.body.files;
+  },
+);
+
+const importLegacyPromptFiles$ = command(
+  async ({ set }, hash: string, signal: AbortSignal) => {
+    return await set(
+      importPromptFileReferences$,
+      { hash, intentId: set(handoffIntent$, hash) },
+      signal,
+    );
+  },
+);
+
+export const importSelectedLegacyPromptFiles$ = command(
+  async ({ get, set }, indices: number[], signal: AbortSignal) => {
+    const handoff = get(legacyPrompt$);
+    if (!handoff) {
+      throw new Error("The original task has not been loaded");
+    }
+    if (indices.length === handoff.manifest.files.length) {
+      return await set(importLegacyPromptFiles$, handoff.hash, signal);
+    }
+    const owner = get(handoffOwner$);
+    const client = get(apiClient$)(legacyHandoffsContract);
+    const config = await accept(
+      client.config({ fetchOptions: { signal, credentials: "include" } }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    if (owner !== get(handoffOwner$)) {
+      throw new DOMException("Session changed", "AbortError");
+    }
+    if (config.body.supportsFileSelection) {
+      return await set(
+        importPromptFileReferences$,
+        { hash: handoff.hash, intentId: handoff.intentId, indices },
+        signal,
+      );
+    }
+    // Older APIs reject selection fields. Keep this file-only bridge until the
+    // API rollback floor supports selection; edited prompts and new uploads
+    // never enter this manifest.
+    const selected = await accept(
+      client.create({
+        body: {
+          version: 1,
+          prompt: "",
+          options: {},
+          files: indices.map((index) => {
+            return handoff.manifest.files[index]!;
+          }),
+        },
+        fetchOptions: { signal, credentials: "include" },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (owner !== get(handoffOwner$)) {
+      throw new DOMException("Session changed", "AbortError");
+    }
+    return await set(
+      importPromptFileReferences$,
+      { hash: selected.body.hash, intentId: handoff.intentId },
+      signal,
+    );
   },
 );
 

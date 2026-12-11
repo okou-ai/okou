@@ -8,7 +8,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import {
-  marketingHandoffsContract,
+  marketingHandoffsContract as legacyHandoffsContract,
   type MarketingHandoffFile,
   type MarketingHandoffManifest,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
@@ -23,6 +23,7 @@ import { webFileUrlRoutes } from "../web-file-url";
 
 const context = testContext();
 const authorization = "Bearer clerk-session";
+const sourceBucket = "test-marketing-handoffs";
 
 interface Account {
   readonly userId: string;
@@ -41,7 +42,7 @@ interface StoredObject {
 
 /** Private R2 buckets for handoff content and imported artifacts. */
 function objectStorage() {
-  mockEnv("R2_MARKETING_HANDOFF_BUCKET_NAME", "test-marketing-handoffs");
+  mockEnv("R2_MARKETING_HANDOFF_BUCKET_NAME", sourceBucket);
   mockEnv("R2_MARKETING_HANDOFF_ACCESS_KEY_ID", "handoff-access-key");
   mockEnv("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY", "handoff-secret-key");
   const objects = new Map<string, StoredObject>();
@@ -100,6 +101,7 @@ function objectStorage() {
     }
     return Promise.reject(new Error("Unexpected storage operation"));
   });
+  return objects;
 }
 
 interface Browser {
@@ -113,7 +115,7 @@ function browser(origin = new URL(env("APP_URL")).origin): Browser {
 
 function handoffs() {
   return setupApp({ context, routes: marketingHandoffsRoutes })(
-    marketingHandoffsContract,
+    legacyHandoffsContract,
   );
 }
 
@@ -201,13 +203,13 @@ async function importFiles(
   signedIn: Account,
   hash: string,
   intentId: string,
-  withCookie = true,
+  options: { withCookie?: boolean; indices?: number[] } = {},
 ) {
   const response = await accept(
     handoffs().import({
-      ...request(from, signedIn, withCookie),
+      ...request(from, signedIn, options.withCookie ?? true),
       params: { hash },
-      body: { intentId },
+      body: { intentId, indices: options.indices },
     }),
     [200],
   );
@@ -215,6 +217,77 @@ async function importFiles(
 }
 
 describe("Marketing content handoff", () => {
+  it("advertises selective file import to compatible clients", async () => {
+    objectStorage();
+    const response = await accept(
+      handoffs().config(request(browser(), account(), false)),
+      [200],
+    );
+    expect(response.body).toStrictEqual({
+      enabled: true,
+      supportsFileSelection: true,
+    });
+  });
+
+  it("imports retained files after a removed source disappears, preserving their original identities", async () => {
+    const objects = objectStorage();
+    const page = browser();
+    const owner = account();
+    const removed = await upload(
+      page,
+      owner,
+      "removed.txt",
+      `removed ${randomUUID()}`,
+    );
+    const retained = await upload(
+      page,
+      owner,
+      "retained.txt",
+      `retained ${randomUUID()}`,
+    );
+    const created = await submit(
+      page,
+      owner,
+      manifest("Review retained notes", [removed, retained]),
+    );
+    const intentId = randomUUID();
+    const original = await importFiles(page, owner, created.hash, intentId);
+    objects.delete(`${sourceBucket}/files/${removed.hash}`);
+
+    const selected = await importFiles(page, owner, created.hash, intentId, {
+      indices: [1],
+    });
+
+    expect(selected.files).toStrictEqual([original.files[1]]);
+    expect(selected.files[0]?.filename).toBe("retained.txt");
+  });
+
+  it.each([
+    { indices: [1] },
+    { indices: [0, 0] },
+    { indices: [-1] },
+    { indices: [10] },
+  ])("rejects invalid file indices $indices", async ({ indices }) => {
+    objectStorage();
+    const page = browser();
+    const owner = account();
+    const file = await upload(
+      page,
+      owner,
+      "notes.txt",
+      `notes ${randomUUID()}`,
+    );
+    const created = await submit(page, owner, manifest("Review notes", [file]));
+
+    const response = await handoffs().import({
+      ...request(page, owner, true),
+      params: { hash: created.hash },
+      body: { intentId: randomUUID(), indices },
+    });
+
+    expect(response.status).toBe(400);
+  });
+
   it("marketing-handoffs-019 rejects requests from another origin even when the user is authenticated", async () => {
     objectStorage();
     const user = account();
@@ -418,21 +491,15 @@ describe("Marketing content handoff", () => {
     const created = await submit(page, owner, manifest("Notes", [file]), false);
     const intentId = randomUUID();
 
-    const first = await importFiles(page, owner, created.hash, intentId, false);
-    const retry = await importFiles(
-      page,
-      owner,
-      created.shortHash,
-      intentId,
-      false,
-    );
-    const another = await importFiles(
-      page,
-      owner,
-      created.hash,
-      randomUUID(),
-      false,
-    );
+    const first = await importFiles(page, owner, created.hash, intentId, {
+      withCookie: false,
+    });
+    const retry = await importFiles(page, owner, created.shortHash, intentId, {
+      withCookie: false,
+    });
+    const another = await importFiles(page, owner, created.hash, randomUUID(), {
+      withCookie: false,
+    });
 
     expect(retry).toStrictEqual(first);
     expect(

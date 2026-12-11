@@ -216,7 +216,7 @@ test.each([false, true])(
     expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
   },
 );
-test.each(["handoff", "prefill"] as const)(
+test.each(["handoff", "legacy-api", "prefill"] as const)(
   "an edited %s task sends the selected original file and pasted artifact together",
   async (transport) => {
     const upload = artifactUploads();
@@ -248,7 +248,11 @@ test.each(["handoff", "prefill"] as const)(
       mockAutoRunModel(),
       mockSubscriptionRunModel("gpt-6-astra"),
     ]);
-    if (transport === "handoff") {
+    const createdManifests: unknown[] = [];
+    const importedSources: { hash: string; indices: number[] | undefined }[] =
+      [];
+    const selectedHash = "b".repeat(64);
+    if (transport !== "prefill") {
       context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
         return respond(200, {
           version: 1,
@@ -257,9 +261,28 @@ test.each(["handoff", "prefill"] as const)(
           files: originalFiles,
         });
       });
-      context.mocks.api(legacyHandoffsContract.import, ({ respond }) => {
-        return respond(200, { files: imported });
+      context.mocks.api(legacyHandoffsContract.config, ({ respond }) => {
+        return respond(200, {
+          enabled: true,
+          ...(transport === "handoff"
+            ? { supportsFileSelection: true as const }
+            : {}),
+        });
       });
+      context.mocks.api(legacyHandoffsContract.create, ({ body, respond }) => {
+        createdManifests.push(body);
+        return respond(200, {
+          hash: selectedHash,
+          shortHash: selectedHash.slice(0, 12),
+        });
+      });
+      context.mocks.api(
+        legacyHandoffsContract.import,
+        ({ body, params, respond }) => {
+          importedSources.push({ hash: params.hash, indices: body.indices });
+          return respond(200, { files: [imported[1]!] });
+        },
+      );
     } else {
       context.mocks.api(prefillsContract.resolve, ({ respond }) => {
         return respond(200, {
@@ -292,7 +315,8 @@ test.each(["handoff", "prefill"] as const)(
       path:
         "/onboarding?" +
         new URLSearchParams({
-          [transport]: transport === "handoff" ? hash : id,
+          [transport === "prefill" ? "prefill" : "handoff"]:
+            transport === "prefill" ? id : hash,
         }),
     });
     const editor = await screen.findByLabelText("Onboarding prompt");
@@ -308,6 +332,28 @@ test.each(["handoff", "prefill"] as const)(
     });
     click(getAction("button", "Next"));
     const body = await sent.promise;
+    expect(createdManifests).toStrictEqual(
+      transport === "legacy-api"
+        ? [
+            {
+              version: 1,
+              prompt: "",
+              options: {},
+              files: [originalFiles[1]],
+            },
+          ]
+        : [],
+    );
+    expect(importedSources).toStrictEqual(
+      transport === "prefill"
+        ? []
+        : [
+            {
+              hash: transport === "handoff" ? hash : selectedHash,
+              indices: transport === "handoff" ? [1] : undefined,
+            },
+          ],
+    );
     const parts = body.userMessage!.parts;
     expect(body.prompt).toBe(
       "Summarize the corrected figures\n\nPresent the findings as a concise presentation with key results, recommendations, and next steps.",

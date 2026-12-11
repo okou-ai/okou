@@ -1,7 +1,7 @@
 import {
   loadMarketingHandoff$,
-  marketingHandoff$,
-  importLegacyPromptFiles$,
+  legacyPrompt$,
+  importSelectedLegacyPromptFiles$,
   finishLegacyPrompt$,
 } from "../prompt-page/marketing-handoff.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
@@ -197,7 +197,7 @@ const restoreOnboardingRequestDraft$ = command(
       }
     };
     const handoff = hash
-      ? (get(marketingHandoff$) ?? (await set(loadMarketingHandoff$, signal)))
+      ? (get(legacyPrompt$) ?? (await set(loadMarketingHandoff$, signal)))
       : null;
     checkOwner();
     if (hash && !handoff) {
@@ -208,25 +208,25 @@ const restoreOnboardingRequestDraft$ = command(
       return "hash" in file;
     });
     if (handoff && selected.length > 0) {
+      const indices = handoff.manifest.files.flatMap((original, index) => {
+        return selected.some((file) => {
+          return (
+            file.hash === original.hash && file.filename === original.filename
+          );
+        })
+          ? [index]
+          : [];
+      });
       const imported = await set(
-        importLegacyPromptFiles$,
-        handoff.hash,
+        importSelectedLegacyPromptFiles$,
+        indices,
         signal,
       );
       checkOwner();
-      if (imported.length !== handoff.manifest.files.length) {
+      if (imported.length !== selected.length) {
         throw new Error("The handoff attachments could not be restored");
       }
-      attachments.push(
-        ...imported.filter((_, index) => {
-          const original = handoff.manifest.files[index]!;
-          return selected.some((file) => {
-            return (
-              file.hash === original.hash && file.filename === original.filename
-            );
-          });
-        }),
-      );
+      attachments.push(...imported);
     }
     attachments.push(
       ...files.filter((file) => {
@@ -496,7 +496,7 @@ export const runPromptOnboarding$ = command(
     const { prompt } = get(onboardingDraft$);
     const output = get(onboardingPromptOutputs$);
     const template = get(searchParams$).get("handoff")
-      ? (get(marketingHandoff$)?.manifest.options.template ?? null)
+      ? (get(legacyPrompt$)?.manifest.options.template ?? null)
       : get(searchParams$).get("template")?.trim() || null;
     await set(runOnboardingRequest$, prompt, template, output, signal);
   },
