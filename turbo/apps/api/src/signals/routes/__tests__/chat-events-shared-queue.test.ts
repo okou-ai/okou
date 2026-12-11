@@ -1195,7 +1195,7 @@ describe("CHAT-02: shared user message queue", () => {
   );
 
   it(
-    "chat-events-shared-queue-004 persists user-forwarded run provenance across chat threads",
+    "chat-events-shared-queue-004 persists user-forwarded provenance from a finished run across chat threads",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor({
@@ -1213,6 +1213,8 @@ describe("CHAT-02: shared user message queue", () => {
         model: null,
         prompt: "Identify billing cutover risks for launch.",
       });
+      // People forward finished replies; the source no longer holds a slot.
+      await envActor.completeRunOk(sourceRun);
 
       const forwardedQuote =
         "Freeze billing schema migrations during the launch window.";
