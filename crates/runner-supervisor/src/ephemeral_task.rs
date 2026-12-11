@@ -13,7 +13,8 @@ use guest_contracts::guest_binary::AGENT_PATH;
 use runner_network::proxy::{EphemeralEgressSummary, MitmEphemeralControl};
 use sandbox::{
     EXEC_OUTPUT_LIMIT_7_MIB, ExecOutputLimits, ExecRequest, ExecTermination,
-    GuestStateRestoreRequest, GuestStateRestoreTimezone, Sandbox, SandboxConfig, SandboxFactory,
+    GuestStateRestoreRequest, GuestStateRestoreTimezone, Sandbox, SandboxConfig,
+    SandboxCreateCustody, SandboxFactory,
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -25,6 +26,7 @@ pub(crate) use request::{PreflightError, PreparedRequest};
 
 const REGISTRATION_GRACE_MS: u32 = 15_000;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
+const KILL_TIMEOUT: Duration = Duration::from_secs(5);
 const EXEC_GRACE: Duration = Duration::from_secs(5);
 const GUEST_STATE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -86,13 +88,14 @@ impl RetainedSandbox {
         self.destroy(factory).await
     }
 
-    /// At final shutdown all users of the pool have drained. An unresolved
-    /// registration no longer risks reuse, so the factory can release its VM.
+    /// At final shutdown all users of the pool have drained, so an unresolved
+    /// registration no longer risks reuse. A VM with unconfirmed exit goes
+    /// through the provider's Drop cleanup, which retains its physical leases.
     pub(crate) async fn destroy_at_shutdown(mut self, factory: &dyn SandboxFactory) {
         if self.stopped {
             let _ = self.remove_registration().await;
+            self.destroy(factory).await;
         }
-        self.destroy(factory).await;
     }
 
     async fn remove_registration(&mut self) -> Result<Option<EphemeralEgressSummary>, ()> {
@@ -203,13 +206,11 @@ impl RetainedSandbox {
                 64 * 1024,
             ),
         };
-        let result = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(Failure::Cancelled),
-            result = self.sandbox.exec_with_diagnostic_label(&exec, "ephemeral_exec") => {
-                result.map_err(|_| Failure::Execute)?
-            }
-        };
+        let result = self
+            .sandbox
+            .exec_with_diagnostic_label(&exec, "ephemeral_exec")
+            .await
+            .map_err(|_| Failure::Execute)?;
         if result.termination != (ExecTermination::Exited { exit_code: 0 })
             || result.stdout_truncated
         {
@@ -218,16 +219,15 @@ impl RetainedSandbox {
         serde_json::from_slice(&result.stdout).map_err(|_| Failure::Execute)
     }
 
-    async fn stop(&mut self) -> bool {
+    async fn kill(&mut self) -> bool {
         self.stopped = matches!(
-            AssertUnwindSafe(self.sandbox.stop()).catch_unwind().await,
-            Ok(Ok(()))
+            AssertUnwindSafe(async {
+                tokio::time::timeout(KILL_TIMEOUT, self.sandbox.kill()).await
+            })
+            .catch_unwind()
+            .await,
+            Ok(Ok(Ok(())))
         );
-        if !self.stopped {
-            // Request forced termination, but require external absence proof
-            // after a failed or unwound stop before clearing proxy ownership.
-            let _ = AssertUnwindSafe(self.sandbox.kill()).catch_unwind().await;
-        }
         self.stopped
     }
 }
@@ -275,6 +275,7 @@ async fn restore_state(sandbox: &dyn Sandbox) -> Result<(), Failure> {
 pub(crate) async fn run(
     factory: &dyn SandboxFactory,
     config: SandboxConfig,
+    create_custody: SandboxCreateCustody,
     restore_guest_state: bool,
     request: PreparedRequest,
     control: MitmEphemeralControl,
@@ -282,28 +283,42 @@ pub(crate) async fn run(
 ) -> (TaskOutcome, Teardown) {
     let task_id = request.task_id;
     let sandbox_id = config.id;
-    if cancel.is_cancelled() {
-        return (TaskOutcome::Failed, Teardown::Settled);
-    }
-    let created = AssertUnwindSafe(factory.create(config))
-        .catch_unwind()
-        .await;
+    let created = AssertUnwindSafe(async {
+        tokio::select! {
+            biased;
+            // No VM has started. The provider retains the capacity owner through
+            // any accepted allocation or rollback that outlives its waiter.
+            () = cancel.cancelled() => None,
+            result = factory.create_with_custody(config, create_custody) => Some(result),
+        }
+    })
+    .catch_unwind()
+    .await;
     let mut sandbox = match created {
-        Ok(Ok(sandbox)) => RetainedSandbox {
+        Ok(Some(Ok(sandbox))) => RetainedSandbox {
             sandbox,
             registration: None,
             stopped: false,
         },
-        Ok(Err(_)) => {
+        Ok(Some(Err(_))) => {
             warn!(%task_id, %sandbox_id, "ephemeral sandbox creation failed");
             return (TaskOutcome::Failed, Teardown::Settled);
         }
+        Ok(None) => return (TaskOutcome::Failed, Teardown::Settled),
         Err(_) => return (TaskOutcome::Failed, Teardown::Uncertain(None)),
     };
-    let outcome = AssertUnwindSafe(sandbox.execute(request, control, restore_guest_state, &cancel))
-        .catch_unwind()
-        .await;
-    if !sandbox.stop().await {
+    let outcome = AssertUnwindSafe(async {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(Failure::Cancelled),
+            result = sandbox.execute(request, control, restore_guest_state, &cancel) => result,
+        }
+    })
+    .catch_unwind()
+    .await;
+    // The execution waiter is gone, but the sandbox (even a partial boot)
+    // and any uncertain registration still belong to this task.
+    if !sandbox.kill().await {
         return (TaskOutcome::Failed, Teardown::Uncertain(Some(sandbox)));
     }
     let (summary, teardown) = match sandbox.remove_registration().await {

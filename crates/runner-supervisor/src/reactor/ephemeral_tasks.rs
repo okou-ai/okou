@@ -1,6 +1,7 @@
 //! Reactor-owned admission and capacity for non-Run sandbox work.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,10 @@ use runner_lifecycle::host_memory_operations::MemoryObservationSource;
 use runner_lifecycle::lifecycle::RunnerMode;
 use runner_network::proxy::{MitmEphemeralControl, MitmProxy, MitmRecovery};
 use runner_types::profile_name::DEFAULT_PROFILE;
-use sandbox::{DeviceRateLimits, HomeDriveConfig, ResourceLimits, SandboxConfig, SandboxId};
+use sandbox::{
+    DeviceRateLimits, HomeDriveConfig, ResourceLimits, SandboxConfig, SandboxCreateCustody,
+    SandboxId,
+};
 use tokio::sync::{Semaphore, oneshot};
 use tokio::task::{Id, JoinError, JoinSet};
 use tokio::time::{Instant, timeout};
@@ -24,7 +28,7 @@ use crate::orphan_reap::{EphemeralLease, OrphanedEphemeralSandboxes};
 const MEMORY_READ_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct InFlight {
-    lease: EphemeralLease,
+    lease: Arc<EphemeralLease>,
     clients: Option<(CancellationToken, oneshot::Sender<TaskOutcome>)>,
 }
 
@@ -47,6 +51,7 @@ impl EphemeralTasks {
         max_concurrent: u16,
         memory_headroom_mb: u32,
         memory_source: Arc<dyn MemoryObservationSource>,
+        base_dir: PathBuf,
     ) -> Self {
         Self {
             slots: Arc::new(Semaphore::new(usize::from(max_concurrent))),
@@ -54,7 +59,7 @@ impl EphemeralTasks {
             memory_headroom_mb,
             tasks: JoinSet::new(),
             in_flight: HashMap::new(),
-            orphans: OrphanedEphemeralSandboxes::default(),
+            orphans: OrphanedEphemeralSandboxes::new(base_dir),
         }
     }
 
@@ -63,7 +68,10 @@ impl EphemeralTasks {
     }
 
     pub(super) fn proxy_can_restart(&self) -> bool {
-        self.is_empty() && !self.orphans.may_have_live_vms()
+        // Clientless tasks reconcile already-stopped orphans. They keep the
+        // address leased and only unregister against the captured generation.
+        self.in_flight.values().all(|task| task.clients.is_none())
+            && !self.orphans.may_have_live_vms()
     }
 
     pub(super) fn admit(
@@ -96,11 +104,11 @@ impl EphemeralTasks {
             let _ = reply.send(TaskOutcome::Busy);
             return;
         };
-        let lease = EphemeralLease {
+        let lease = Arc::new(EphemeralLease {
             sandbox_id: SandboxId::new_v4(),
             task_id: request.task_id(),
             _slot: slot,
-        };
+        });
         let config = SandboxConfig {
             id: lease.sandbox_id,
             resources: ResourceLimits {
@@ -120,6 +128,7 @@ impl EphemeralTasks {
         let memory_source = Arc::clone(&self.memory_source);
         let required_bytes =
             (u64::from(profile.memory_mb) + u64::from(self.memory_headroom_mb)) * 1024 * 1024;
+        let create_custody = SandboxCreateCustody::new(lease.clone());
         let task = self.tasks.spawn(async move {
             // Sample immediately before growth without waiting in the reactor.
             // This preserves headroom at observation time only.
@@ -143,6 +152,7 @@ impl EphemeralTasks {
             let (outcome, teardown) = ephemeral_task::run(
                 factory.as_ref().as_ref(),
                 config,
+                create_custody,
                 restore,
                 request,
                 control,
@@ -221,7 +231,7 @@ impl EphemeralTasks {
 
     fn spawn_orphan_cleanup(
         &mut self,
-        lease: EphemeralLease,
+        lease: Arc<EphemeralLease>,
         sandbox: RetainedSandbox,
         factory: SharedFactory,
     ) {
