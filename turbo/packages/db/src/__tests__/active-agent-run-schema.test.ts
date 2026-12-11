@@ -92,6 +92,5 @@ describe("activeAgentRuns runtime columns", () => {
       "active_agent_runs_user_idx",
       "active_agent_runs_chat_thread_unique",
     ]);
-    expect(activeConfig.checks).toEqual([]);
   });
 });

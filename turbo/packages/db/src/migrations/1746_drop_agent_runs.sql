@@ -8,8 +8,8 @@
 -- that still launches Runs through agent_runs. RESTRICT fails instead of
 -- silently dropping an unexpected dependent. Its own chat_thread_id ->
 -- chat_threads ON DELETE SET NULL foreign key goes with it, so the DROP briefly
--- takes ACCESS EXCLUSIVE on chat_threads too, under the default 1s lock_timeout.
-DROP TABLE "agent_runs" RESTRICT;--> statement-breakpoint
+-- takes ACCESS EXCLUSIVE on chat_threads too, under the default 1s lock_timeout;
+-- it runs last so that lock is held only until the transaction commits.
 -- Same body as src/functions/delete-chat-thread-content.sql; only the comment
 -- about retained agent_runs history changes.
 CREATE OR REPLACE FUNCTION public.delete_chat_thread_content(
@@ -143,10 +143,21 @@ $chat_thread_deletion$;
 -- Production (2026-12-11T12:02Z) held 51 such rows, all fallback_pricing or
 -- missing_pricing, created on 2026-04-23 and 2026-09-05. They are deleted, not
 -- rolled up. Pending rows, rows inside the window and compactable rows
--- (billing_error IS NULL) are untouched, so no rollup amount changes. The
--- cutoff is computed at execution time exactly as the cron computes it.
+-- (billing_error IS NULL) are untouched, so no rollup row changes; usage
+-- history for those two days loses the deleted rows' 1,260 credits, which the
+-- owner accepted. The cutoff is computed at execution time exactly as the cron
+-- computes it.
 DELETE FROM "usage_event"
 WHERE "status" = 'processed'
   AND "billing_error" IS NOT NULL
   AND "created_at" < date_trunc('hour', timezone('UTC', statement_timestamp())) - interval '4 days'
-  AND "processed_at" < date_trunc('hour', timezone('UTC', statement_timestamp())) - interval '4 days';
+  AND "processed_at" < date_trunc('hour', timezone('UTC', statement_timestamp())) - interval '4 days'
+  -- Same settlement-key retention as compaction: keep a row whose idempotency
+  -- key an in-flight or recently completed image job can still settle.
+  AND NOT EXISTS (
+    SELECT 1 FROM "built_in_generation_jobs" AS job
+    WHERE job."request"->'__openAiImageSettlement'->'usageKeys' ? "usage_event"."idempotency_key"::text
+      AND (job."status" IN ('queued', 'running')
+        OR job."completed_at" >= date_trunc('hour', timezone('UTC', statement_timestamp())) - interval '4 days')
+  );--> statement-breakpoint
+DROP TABLE "agent_runs" RESTRICT;
