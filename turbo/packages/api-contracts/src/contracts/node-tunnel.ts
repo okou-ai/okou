@@ -33,6 +33,23 @@ const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
 
 const pipeTokenSchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
+const nodeTunnelTicketSchema = object({
+  ticket: string().min(1),
+  ticketExp: number().int().positive(),
+  nodeId: string(),
+  localPort: number().int().min(1).max(65_535).nullable(),
+});
+
+const nodeTunnelPipeGrantSchema = object({
+  mode: literal("tunnel"),
+  pipeId: pipeTokenSchema,
+  sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
+  port: number().int().min(1).max(65_535),
+  exp: number().int().positive(),
+  clientSig: pipeTokenSchema,
+  relayUrl: string().min(1),
+});
+
 export const nodeTunnelContract = initContract().router({
   keys: {
     method: "GET",
@@ -58,12 +75,7 @@ export const nodeTunnelContract = initContract().router({
       services: nodeTunnelServicesSchema,
     }).strict(),
     responses: {
-      200: object({
-        ticket: string().min(1),
-        ticketExp: number().int().positive(),
-        nodeId: string(),
-        localPort: number().int().min(1).max(65_535).nullable(),
-      }),
+      200: nodeTunnelTicketSchema,
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -82,15 +94,7 @@ export const nodeTunnelContract = initContract().router({
       connectionId: uuid(),
     }).strict(),
     responses: {
-      200: object({
-        mode: literal("tunnel"),
-        pipeId: pipeTokenSchema,
-        sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
-        port: number().int().min(1).max(65_535),
-        exp: number().int().positive(),
-        clientSig: pipeTokenSchema,
-        relayUrl: string().min(1),
-      }),
+      200: nodeTunnelPipeGrantSchema,
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -104,3 +108,5 @@ export const nodeTunnelContract = initContract().router({
 });
 
 export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
+export type NodeTunnelTicket = zInfer<typeof nodeTunnelTicketSchema>;
+export type NodeTunnelPipeGrant = zInfer<typeof nodeTunnelPipeGrantSchema>;
