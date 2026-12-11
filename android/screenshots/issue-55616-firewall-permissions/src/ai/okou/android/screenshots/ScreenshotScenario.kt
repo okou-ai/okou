@@ -23,6 +23,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -107,8 +108,8 @@ class ScreenshotScenario {
             ScreenshotCapture.capture("short-large-refresh-failure.png")
             check(device.wait(Until.gone(label(R.string.connector_refresh_failed)), 10_000))
             fixture.failPermissionReads = false
-            nav.reveal(scrollable, batchMenu(), requireFullAction = true).click()
-            click(label(R.string.connector_access_allow_always))
+            nav.reveal(scrollable, batchMenu())
+            stageBatchEdit()
             captureSaveFailure(fixture, "short-large-save-failure.png", inline = true)
         }
 
@@ -157,15 +158,13 @@ class ScreenshotScenario {
                     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                         try {
                             device.awaitChatList(app)
-                            click(description(R.string.chat_search_workspace))
+                            // The inactive search field opens on touch focus.
+                            nav.await(description(R.string.chat_search_workspace)).click()
                             click(label(R.string.connector_title))
                             click(text("Google Calendar"))
-                            nav.reveal(
-                                    scrollable,
-                                    label(R.string.connector_permissions),
-                                    requireFullAction = true,
-                                )
-                                .click()
+                            val permissions = label(R.string.connector_permissions)
+                            nav.reveal(scrollable, permissions)
+                            click(permissions)
                             nav.await(description(R.string.connector_permissions_search))
                             nav.await(label(R.string.connector_permissions_scope))
                             nav.await(batchMenu()) { it.isEnabled }
@@ -254,12 +253,11 @@ class ScreenshotScenario {
     ) {
         fixture.firewallWriteStatus = 500
         val apply = label(R.string.connector_permissions_apply)
-        if (inline) nav.reveal(scrollable, apply, requireFullAction = true).click()
-        else click(apply)
+        if (inline) nav.scrollToEnd(scrollable)
+        click(apply)
         val error = label(R.string.connector_permissions_save_failed)
         if (inline) {
             nav.reveal(scrollable, error)
-            nav.reveal(scrollable, apply, requireFullAction = true)
             nav.scrollToEnd(scrollable)
         }
         val status = nav.await(error)
@@ -279,6 +277,13 @@ class ScreenshotScenario {
         By.pkg(app.packageName)
             .desc(app.getString(R.string.connector_permissions_group_actions, "Calendar"))
 
-    private fun click(selector: BySelector) =
-        nav.await(selector) { it.isEnabled && it.isClickable }.click()
+    private fun click(selector: BySelector) {
+        fun action(node: UiObject2) =
+            generateSequence(node) { it.parent }
+                .firstOrNull {
+                    it.isEnabled && it.isClickable && !it.visibleBounds.isEmpty
+                }
+        val labeled = nav.await(selector) { action(it) != null }
+        checkNotNull(action(labeled)).click()
+    }
 }
