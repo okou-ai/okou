@@ -4,6 +4,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetBackPreview
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.artifacts.artifactFileType
@@ -438,6 +439,7 @@ internal fun MailReviewPanel(
         backFocus = backFocus,
         animateSize = true,
         navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
+        backPreview = batchLink?.let { SettingsSheetBackPreview(review.takeIf { id != null }) },
         feedback = SettingsSheetFeedback(snackbar),
     ) {
         if (batchLink != null && !focusedBatchOpen) {
