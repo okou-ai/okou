@@ -43,8 +43,8 @@ const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
   "input",
 ]);
 
-export function parseMessagePdfTree(source: string): Root {
-  return parseMarkdownTree(source, { math: true, mermaid: true });
+export function parseMessagePdfTree(source: string, htmlPreview = false): Root {
+  return parseMarkdownTree(source, { math: true, mermaid: true, htmlPreview });
 }
 
 function textOf(node: RootContent): string {
@@ -516,6 +516,15 @@ function table(node: Element, context: Context, width: number): Content {
 }
 
 function block(node: Element, context: Context, width: number): Content[] {
+  if (node.data?.htmlPreview) {
+    const images = context.assets.htmlPreviews?.get(node.data.htmlPreview.html);
+    if (!images?.length) {
+      throw new Error("PDF HTML preview asset is missing");
+    }
+    return images.map((image) => {
+      return picture(image, width);
+    });
+  }
   if (omittedElement(node)) {
     return [];
   }

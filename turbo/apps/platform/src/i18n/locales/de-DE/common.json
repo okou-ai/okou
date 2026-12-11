@@ -6523,6 +6523,10 @@
       "help": "Wir sind hier, um zu helfen",
       "title": "Hoppla! Etwas ging schief"
     },
+    "htmlPreview": {
+      "label": "HTML-Inhalt",
+      "loadError": "Dieser Abschnitt konnte nicht angezeigt werden. Der Quelltext steht unten."
+    },
     "mermaid": {
       "diagramLabel": "Diagramm",
       "expand": "Diagramm vergrößern",

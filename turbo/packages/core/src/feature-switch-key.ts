@@ -38,6 +38,7 @@ export enum FeatureSwitchKey {
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   ArtifactLibrary = "artifactLibrary",
+  MarkdownHtmlPreview = "markdownHtmlPreview",
   ArtifactLinkHoverCard = "artifactLinkHoverCard",
   ChatDirectDownloadUnsupportedFiles = "chatDirectDownloadUnsupportedFiles",
   ProjectArtifactMentions = "projectArtifactMentions",

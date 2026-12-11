@@ -2,10 +2,13 @@ import { computed, type Computed } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { authenticatedWebFile } from "../lib/message-url.ts";
 import { createPlainMarkdownTree } from "../lib/markdown/plain-markdown.ts";
 import { parseMarkdownTree } from "../lib/markdown/pipeline.ts";
+import { embedMarkdownHtmlPreviews } from "./markdown-html-preview.ts";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
@@ -31,6 +34,10 @@ export function createMarkdownPreviewTree(
   text$: TextPreviewComputed,
   openDiagram$: MermaidDiagramPreviewCommand,
   threadId?: string,
+  options: {
+    readonly baseUrl?: string | Computed<Promise<string>>;
+    readonly public?: boolean;
+  } = {},
 ): MarkdownPreviewTreeComputed {
   return computed(async (get): Promise<Root> => {
     const { text: source } = await get(text$);
@@ -42,7 +49,17 @@ export function createMarkdownPreviewTree(
       math: true,
       mermaid: true,
       tableExportThreadId: threadId,
+      htmlPreview:
+        options.public ||
+        (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview],
     });
+    const baseUrl =
+      typeof options.baseUrl === "string"
+        ? options.baseUrl
+        : options.baseUrl
+          ? await get(options.baseUrl)
+          : location.href;
+    embedMarkdownHtmlPreviews(tree, baseUrl);
     const diagrams = createMermaidDiagramRegistry(openDiagram$);
     embedMermaidSignals(tree, diagrams.register);
     const images = new Map<string, AttachmentPreviewSignals>();

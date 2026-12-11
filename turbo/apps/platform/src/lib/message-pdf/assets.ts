@@ -6,6 +6,7 @@ import { renderMermaidDiagramFile } from "../mermaid-renderer.ts";
 import { prepareSvgImage } from "./svg.ts";
 import type { PdfAssets, PdfRasterImage } from "./types.ts";
 import { imageResourceUrl, readPdfResource } from "./urls.ts";
+import { renderHtmlPreviewImages } from "../markdown/html-preview-image.ts";
 
 async function rasterizeImage(
   blob: Blob,
@@ -76,17 +77,36 @@ export async function preparePdfAssets(
   tree: Root,
   imageUrls: ReadonlyMap<string, string>,
   signal: AbortSignal,
+  baseUrl = location.href,
 ): Promise<PdfAssets> {
-  const assets: PdfAssets = { images: new Map(), diagrams: new Map() };
+  const htmlPreviews = new Map<string, readonly PdfRasterImage[]>();
+  const assets: PdfAssets = {
+    images: new Map(),
+    diagrams: new Map(),
+    htmlPreviews,
+  };
   const nodes: Element[] = [];
   visit(tree, "element", (node) => {
-    if (node.tagName === "img" || node.data?.mermaid) {
+    if (
+      node.tagName === "img" ||
+      node.data?.mermaid ||
+      node.data?.htmlPreview
+    ) {
       nodes.push(node);
     }
   });
   for (const node of nodes) {
     signal.throwIfAborted();
-    if (node.data?.mermaid) {
+    if (node.data?.htmlPreview) {
+      const html = node.data.htmlPreview.html;
+      if (!htmlPreviews.has(html)) {
+        htmlPreviews.set(
+          html,
+          await renderHtmlPreviewImages(html, imageUrls, baseUrl, signal),
+        );
+        signal.throwIfAborted();
+      }
+    } else if (node.data?.mermaid) {
       const code = node.data.mermaid.code;
       if (!assets.diagrams.has(code)) {
         const file = await renderMermaidDiagramFile(code);

@@ -24,10 +24,17 @@ const suggestionsFeedbackGuidance =
  * messaging and file rules live in `# Integration Note`, next to the
  * `# Current Integration` block they describe.
  */
-function buildIntegrationToolsPrompt(): readonly string[] {
+function buildIntegrationToolsPrompt(
+  markdownHtmlPreviewEnabled: boolean,
+): readonly string[] {
   const localFileContext = [
     "Honor the user's explicitly requested delivery format. Otherwise, choose the format based on how the user will use the result. Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation. Static text-and-image layouts are sufficient; interactivity is not required. Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient. Deliver HTML as an artifact; use Markdown for the accompanying chat reply. Do not create DOCX or PDF copies unless requested, exported by the user, or required by a selected generation template. Decide the format before choosing production and delivery tools.",
     "For Markdown deliverables, use portable Markdown with `#` for the document title, `##` for sections, and `###` for subsections as needed. Do not skip heading levels or use bold text instead of headings. Use concise lists and simple tables. Avoid raw HTML unless the content requires a rich visual layout. Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
+    ...(markdownHtmlPreviewEnabled
+      ? [
+          "Markdown reports support closed `html-preview` fenced blocks for static HTML, CSS, and SVG layouts such as metric cards and infographics. These blocks render inline in the report and become images in PDF exports. Keep headings, long prose, and ordinary tables in Markdown. Use self-contained CSS, responsive widths, system fonts, and absolute managed image references; scripts, external stylesheets, CDN fonts, and viewport-dependent heights are unsupported. Ordinary `html` fences remain source examples. Keep each visual block short enough to read and paginate.",
+        ]
+      : []),
     `Prefer the workspace directory (\`${CANONICAL_WORKING_DIR}\`) for file operations and project work.`,
     "A `[Web file]` block from any integration refers to a file stored by Okou. Use `okou web download-file -h` to download it with its `[ID]`.",
     "Local dev servers are useful for agent-side verification, but they are not by themselves a user-facing deliverable.",
@@ -54,6 +61,7 @@ export interface AgentToolsPromptInputs {
   readonly wechatEnabled: boolean;
   readonly remoteDevicesEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
+  readonly markdownHtmlPreviewEnabled: boolean;
 }
 
 export function buildAgentToolsPromptInputs(args: {
@@ -63,6 +71,10 @@ export function buildAgentToolsPromptInputs(args: {
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
+    markdownHtmlPreviewEnabled: isFeatureEnabled(
+      FeatureSwitchKey.MarkdownHtmlPreview,
+      context,
+    ),
     artifactThreePointTimingEnabled: isFeatureEnabled(
       FeatureSwitchKey.ArtifactThreePointTiming,
       context,
@@ -214,7 +226,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
           "- Lark messages: when the task explicitly asks to send or post to Lark, use `okou lark message send --help` for chats, DMs, and replies.",
         ]
       : []),
-    ...buildIntegrationToolsPrompt(),
+    ...buildIntegrationToolsPrompt(args.markdownHtmlPreviewEnabled),
     "- Custom website domains: when the user asks to connect their domain, read `okou host domain --help`. These commands use the same paid-subscription requirement as Customize URL in the App. Use the owned website's platform Site slug and one exact hostname, not a wildcard. Run `okou host domain add <site> <hostname>`, configure every returned DNS record through an authorized DNS provider or have the user configure them, then run `okou host domain verify <site> <hostname>` once. Verification may return additional certificate TXT records; apply them, allow DNS/HTTPS provisioning to finish, and explicitly verify again. Do not poll or guess DNS targets. Only after all checks are ready, run `okou host domain select <site> <hostname>` and return the saved effective URL. Pending/failed verification prints checks and exits 1. Use `okou host domain list <site> --json` to inspect or recover current state. `select <site> --default` restores the platform sharing URL while keeping connected domains active; `remove <site> <hostname>` revokes the binding and its sessions, then its DNS records can be removed. Preserve the website's existing visibility and private sign-in. After a conflict or uncertain mutation, inspect current settings before retrying; never automatically replay add, verify, select, or remove.",
     "- Presentation page images: use `okou presentation screenshot --input <deck.ppt|deck.pptx|deck.pdf|page.html|layouts-dir|url> --out <dir>` to render any presentation source to ordered `page-001.png` files at one fixed page size. PPT, PPTX, and PDF are rasterised through LibreOffice and Poppler; HTML pages, layout directories, and URLs are captured through a browser, one image per slide. It only writes local image files: it uploads nothing, publishes nothing, and is unrelated to `okou presentation-template publish`, so it is the right tool whenever page images are the goal, including review and analysis. Prefer it over `pdftoppm`, `soffice`, or hand-driven `agent-browser` screenshot calls, because a screenshot of a page the browser never painted looks like a successful screenshot. Run `okou presentation screenshot --help` for the current interface.",
     PRESENTATION_DELIVERY_INSTRUCTION,
