@@ -128,8 +128,11 @@ immediately and preserve the same focus, query, scroll and draft behavior.
 
 On a phone, swiping Back from a conversation opened from the list, New Chat,
 For You, or a selected search artifact, connector, or workflow reveals the
-source pane. The same gesture previews the parent of a Settings page or the
-workspace behind Settings.
+source pane. From Chat Options, the contextual connector directory pushes
+over the conversation or new-chat draft and pops back to it. Swiping Back
+from the directory previews that origin with the same page gesture. The
+gesture also previews the parent of a Settings page or the workspace behind
+Settings.
 
 Within the detail pane, predictive Back returns from Chat resources,
 Full-screen code, an inline artifact, and Find results to the conversation.
@@ -161,12 +164,11 @@ appearance change, keep the Search toolbar and results fully visible and
 stationary while dragging. Cancelling keeps the search field, selection, query
 and result position. Completing closes Search using the same return behavior
 as its toolbar Back button. Returning from a selected Find match to results,
-same-chat anchor jumps, share selection, the contextual connector hub and
-the composer's workflow picker keep their Back behavior on release. A dirty
-workflow editor asks to discard changes on release. A workflow write or
-handoff keeps its existing Back guard. Connector permissions handle Back on
-release with their discard confirmation and save lock. These actions show no
-page preview.
+same-chat anchor jumps, share selection, and the composer's workflow picker
+keep their Back behavior on release. A dirty workflow editor asks to discard
+changes on release. A workflow write or handoff keeps its existing Back guard.
+Connector permissions handle Back on release with their discard confirmation
+and save lock. These actions show no page preview.
 The IME, menus, dialogs, full-screen image viewer and sheets, including
 Personal Instructions, take precedence. IME insets
 pause the page preview. Once Android delivers Back to the page, complete the
