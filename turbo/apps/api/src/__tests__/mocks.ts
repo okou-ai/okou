@@ -26,6 +26,7 @@ import {
 } from "zod";
 
 import { mockStripeClient } from "../signals/external/stripe-client";
+import { apiTestStripeProduct } from "../test-fixtures/reward-catalog";
 import {
   TEST_EXTENSION_TARGETS,
   browserExtensionBootstrap,
@@ -560,11 +561,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       retrieve: vi
         .fn<(...args: unknown[]) => Promise<unknown>>()
         .mockImplementation((id) => {
-          return Promise.resolve({
-            id,
-            name: "Live billing product",
-            metadata: {},
-          });
+          return Promise.resolve(apiTestStripeProduct(id));
         }),
     },
   };
@@ -1789,11 +1786,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.prices.create.mockReset();
   apiTestMocks.stripe.products.retrieve.mockReset();
   apiTestMocks.stripe.products.retrieve.mockImplementation((id) => {
-    return Promise.resolve({
-      id,
-      name: "Live billing product",
-      metadata: {},
-    });
+    return Promise.resolve(apiTestStripeProduct(id));
   });
   apiTestMocks.apns.connect.mockReset();
   apiTestMocks.webpush.sendNotification.mockReset();
