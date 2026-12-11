@@ -1707,7 +1707,7 @@ fi
 
 # Remote Shell Release 3a (#55698) removed the last API readers and writers of
 # computer_use_commands and computer_use_command_audit_events, and migration
-# 1743 drops both tables. Earlier APIs still delete from them when a device is
+# 1744 drops both tables. Earlier APIs still delete from them when a device is
 # deleted and in the retention cron, so they would fail against the contracted
 # schema.
 if ! remote_shell_command_tables_floor=$(git show "origin/main:${REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH}"); then

@@ -12,6 +12,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { auditEventsRoutes } from "../audit-events";
 import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -19,6 +20,8 @@ import { runnerSshRoutes } from "../runner-ssh";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
@@ -215,4 +218,96 @@ test("keeps real-run activity in telemetry while auditing account creation and e
     }),
   ]);
   expect(JSON.stringify(result.body)).not.toContain("must-not-be-retained");
+});
+
+test("attributes agent account changes to the run's chat during and after the run", async () => {
+  const owner = await publicChatActor(context);
+  const { actor } = owner;
+  if (!actor.orgId) {
+    throw new Error("Expected a workspace member");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId },
+    { [FeatureSwitchKey.AuditEvents]: true },
+  );
+  const run = await owner.sendChatRun(actor, {
+    prompt: "Connect the research account",
+  });
+  const execution = await owner.executionInput(run.runId);
+  const agent = {
+    authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+  };
+  const account = (
+    await accept(
+      setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorManualGrantContract,
+      ).connect({
+        headers: agent,
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: "private-agent-audit-token" },
+          account: { intent: "add", displayName: "Agent research account" },
+        },
+      }),
+      [200],
+    )
+  ).body;
+  const completed = await createWebhookCallbackApi(
+    context,
+  ).requestAgentComplete(
+    {
+      runId: run.runId,
+      exitCode: 0,
+      completion: {
+        cliAgentType: execution.cliAgentType,
+        cliAgentSessionId: execution.piSessionId ?? `audit-${run.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    { authorization: `Bearer ${execution.sandboxToken}` },
+    [200],
+  );
+  expect(completed.body).toStrictEqual({ success: true, status: "completed" });
+  await flushWaitUntilForTest();
+  // The agent's credential outlives the run; its late change keeps the chat.
+  await accept(
+    setupApp({ context, routes: connectorAccountRoutes })(
+      connectorAccountsContract,
+    ).delete({
+      headers: agent,
+      params: { connectionId: account.connectionId },
+      body: { target: { kind: "builtin", connectorSlug: "openai" } },
+    }),
+    [200],
+  );
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  const history = await accept(
+    setupApp({ context, routes: auditEventsRoutes })(auditEventsContract).list({
+      headers: { authorization: "Bearer clerk-session" },
+      query: { runId: run.runId },
+    }),
+    [200],
+  );
+  expect(history.body.events).toStrictEqual([
+    expect.objectContaining({
+      action: "account.disconnected",
+      accountId: account.connectionId,
+      actorType: "agent",
+      runId: run.runId,
+      threadId: run.threadId,
+    }),
+    expect.objectContaining({
+      action: "account.connected",
+      accountId: account.connectionId,
+      actorType: "agent",
+      runId: run.runId,
+      threadId: run.threadId,
+    }),
+  ]);
 });

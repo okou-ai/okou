@@ -7,7 +7,7 @@ import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
@@ -293,8 +293,10 @@ const materializeAdmittedRunOutputEvents$ = command(
               plan.patch.firstAssistantEventAcknowledgedAt,
           })
           .where(plan.where)
-          .returning(plan.returning),
+          .returning({ id: agentRuns.id }),
       );
+      // The Run dual-write keeps the existing Run -> active lock order; the
+      // active row alone claims the first acknowledgement.
       const claimedActive = db.$with("run_output_first_assistant_active").as(
         db
           .update(activeAgentRuns)
@@ -302,9 +304,21 @@ const materializeAdmittedRunOutputEvents$ = command(
             firstAssistantEventAcknowledgedAt:
               plan.patch.firstAssistantEventAcknowledgedAt,
           })
-          .from(claimedRun)
-          .where(eq(activeAgentRuns.runId, claimedRun.id))
-          .returning({ runId: activeAgentRuns.runId }),
+          .where(
+            and(
+              eq(activeAgentRuns.runId, payload.runId),
+              isNotNull(activeAgentRuns.apiStartedAt),
+              isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
+              gte(
+                sql`(SELECT ${count()} FROM run_output_first_assistant_run)`,
+                0,
+              ),
+            ),
+          )
+          .returning({
+            runId: activeAgentRuns.runId,
+            apiStartedAt: activeAgentRuns.apiStartedAt,
+          }),
       );
       const [firstAssistantClaim] =
         (await observeRunOutputAuxiliaryWrite(
@@ -316,12 +330,8 @@ const materializeAdmittedRunOutputEvents$ = command(
           },
           db
             .with(claimedRun, claimedActive)
-            .select({
-              id: claimedRun.id,
-              apiStartedAt: claimedRun.apiStartedAt,
-            })
-            .from(claimedRun)
-            .leftJoin(claimedActive, eq(claimedActive.runId, claimedRun.id)),
+            .select({ apiStartedAt: claimedActive.apiStartedAt })
+            .from(claimedActive),
           signal,
         )) ?? [];
       firstAssistantAcknowledgement = firstAssistantClaim?.apiStartedAt

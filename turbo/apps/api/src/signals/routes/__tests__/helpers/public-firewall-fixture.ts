@@ -56,7 +56,7 @@ export function createPublicFirewallFixture(
       const cancel = await runs.requestCancelRun(
         actor,
         runId,
-        deletedRuns.has(runId) ? [200, 400, 404] : [200, 400],
+        deletedRuns.has(runId) ? [200, 400, 404] : [200, 404],
       );
       if (cancel.status === 404 && deletedRuns.has(runId)) {
         continue;

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.0](https://github.com/okou-ai/okou/compare/android-v0.129.7...android-v0.130.0) (2026-12-11)
+
+
+### Features
+
+* **android:** render native latex math in conversations (closes [#55424](https://github.com/okou-ai/okou/issues/55424)) ([#55685](https://github.com/okou-ai/okou/issues/55685)) ([f57fee2](https://github.com/okou-ai/okou/commit/f57fee26ffcdf9872889280c399c4376c52b1bf4))
+
 ## [0.129.7](https://github.com/okou-ai/okou/compare/android-v0.129.6...android-v0.129.7) (2026-12-11)
 
 

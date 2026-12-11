@@ -4653,8 +4653,15 @@
     {
       "idx": 1743,
       "version": "7",
-      "when": 1796981610014,
-      "tag": "1743_drop_computer_use_command_tables",
+      "when": 1796981540199,
+      "tag": "1743_read_active_runs_in_audit_and_thread_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 1744,
+      "version": "7",
+      "when": 1796984137084,
+      "tag": "1744_drop_computer_use_command_tables",
       "breakpoints": true
     }
   ]

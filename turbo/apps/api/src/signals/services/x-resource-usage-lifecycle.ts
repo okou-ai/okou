@@ -1,4 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -6,7 +6,10 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 export function xResourceClockQuery() {
   const expression = sql`clock_timestamp() AT TIME ZONE 'UTC'`;
   return new QueryBuilder()
-    .select({ at: expression.mapWith(agentRuns.createdAt).as("at") })
+    .select({
+      // Borrow a `timestamp without time zone` column only for its Date decoder.
+      at: expression.mapWith(activeAgentRuns.createdAt).as("at"),
+    })
     .from(sql`(VALUES (1)) AS x_resource_clock`)
     .as("x_resource_clock_sample");
 }

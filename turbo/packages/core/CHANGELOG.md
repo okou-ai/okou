@@ -1,5 +1,30 @@
 # Changelog
 
+## [8.944.0](https://github.com/okou-ai/okou/compare/core-v8.943.1...core-v8.944.0) (2026-12-11)
+
+
+### Features
+
+* **core:** roll out markdown table reader to all users ([#55716](https://github.com/okou-ai/okou/issues/55716)) ([f70c91e](https://github.com/okou-ai/okou/commit/f70c91ee61081af14bf72cb4cb0f05ab9b8e675b))
+* **core:** roll out strict model provider firewall to all users ([#55708](https://github.com/okou-ai/okou/issues/55708)) ([dd68393](https://github.com/okou-ai/okou/commit/dd6839376bf2e87981de9cf92cb122c9d8e0db7f))
+
+
+### Bug Fixes
+
+* **app:** render markdown footnotes behind a staff rollout ([#55700](https://github.com/okou-ai/okou/issues/55700)) ([aaa14c5](https://github.com/okou-ai/okou/commit/aaa14c5f70b887f0d0d3714bb44b008f1326bbfa))
+
+
+### Refactoring
+
+* **app:** remove image model descriptions and feature switch ([#55702](https://github.com/okou-ai/okou/issues/55702)) ([224363c](https://github.com/okou-ai/okou/commit/224363c9b0a795715d5c822e300566522807941c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.20.3
+
 ## [8.943.1](https://github.com/okou-ai/okou/compare/core-v8.943.0...core-v8.943.1) (2026-12-11)
 
 
