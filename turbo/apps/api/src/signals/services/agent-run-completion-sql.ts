@@ -23,10 +23,7 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import {
-  copyWorkflowTaskFact,
-  workflowRewardCompletedEventInsert,
-} from "./workflow-reward-source-publication";
+import { workflowRewardCompletedEventInsert } from "./workflow-reward-source-publication";
 import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
@@ -279,9 +276,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
-      qb
-        .$with("completion_task_fact", {})
-        .as(copyWorkflowTaskFact("completion_workflow_source")),
       qb
         .$with("completion_terminal_runs", {})
         .as(
