@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
+import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -73,7 +74,7 @@ internal class ConversationLinkPosition(
 )
 
 private val chatLinkPath =
-    Regex("/chats/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?")
+    Regex("/chats/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?")
 private val appWebOrigin = BuildConfig.WEB_ORIGIN.toHttpUrl()
 
 internal fun conversationLink(value: String): ConversationLink? =
@@ -105,7 +106,7 @@ internal fun conversationLink(
                 ?.substringAfter('-')
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { MessageLinkAnchor(it, isRun) }
-        return ConversationLink.Chat(threadId, anchor)
+        return ConversationLink.Chat(threadId.lowercase(Locale.ROOT), anchor)
     }
     return ConversationLink.Web(url, parsed.hasParentTraversal)
 }
