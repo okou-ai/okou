@@ -1,7 +1,4 @@
-import {
-  copyWorkflowTaskFact,
-  workflowRewardRunEventInsert,
-} from "./workflow-reward-source-publication";
+import { workflowRewardRunEventInsert } from "./workflow-reward-source-publication";
 import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,
@@ -3738,10 +3735,7 @@ function pendingAtomicLaunchPlan(
         sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
       ),
     );
-  const taskFact = new QueryBuilder()
-    .$with("launch_task_fact", {})
-    .as(copyWorkflowTaskFact("launch_workflow_source"));
-  const ctes = [...context.ctes, rewardSource, taskFact];
+  const ctes = [...context.ctes, rewardSource];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });
