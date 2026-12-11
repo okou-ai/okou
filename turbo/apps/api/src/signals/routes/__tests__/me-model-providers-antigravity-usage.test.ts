@@ -414,10 +414,10 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
-  it("shares a quota denial across both automatic list routes until the cooldown expires", async () => {
+  it("shares a quota denial after token renewal across both automatic list routes", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);
-    const { quotaRequests } = mockGoogle({
+    const { quotaRequests, refreshRequests } = mockGoogle({
       tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
         {
@@ -433,7 +433,7 @@ describe("Google AI subscription usage", () => {
       ],
     });
     await connectGoogleAccount();
-    const firstRefreshMs = baseTimeMs + 6 * 60_000;
+    const firstRefreshMs = baseTimeMs + 61 * 60_000;
     mockNow(firstRefreshMs);
     let deniedQuotaRequests = 0;
     server.use(
@@ -454,6 +454,7 @@ describe("Google AI subscription usage", () => {
     };
     await expect(listGoogleAccount()).resolves.toMatchObject(fallback);
     expect(deniedQuotaRequests).toBe(1);
+    expect(refreshRequests).toHaveLength(1);
 
     mockNow(firstRefreshMs + 59_999);
     const [listed, provider] = await Promise.all([

@@ -517,6 +517,58 @@ function antigravityRefreshedProviderResult(
   };
 }
 
+const readAntigravityQuota$ = command(
+  async (
+    { set },
+    args: RefreshProviderArgs & {
+      readonly grant: {
+        readonly accessToken: string;
+        readonly accountUpdatedAt: Date;
+      };
+      readonly refreshStartedAtMs: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const result = await settle(
+      fetchAntigravitySubscriptionMetadata(
+        {
+          accessToken: args.grant.accessToken,
+          modelAvailabilityEnabled: isFeatureEnabled(
+            FeatureSwitchKey.SubscriptionModelAvailability,
+            args.featureSwitchContext,
+          ),
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (
+      !result.ok &&
+      result.error instanceof AntigravityCloudCodeForbiddenError
+    ) {
+      await tapError(
+        set(
+          recordAntigravityQuotaDenial$,
+          {
+            credentials: args.prefetchedCiphertexts,
+            accountUpdatedAt: args.grant.accountUpdatedAt,
+            refreshStartedAtMs: args.refreshStartedAtMs,
+          },
+          signal,
+        ),
+        () => {
+          signal.throwIfAborted();
+          L.warn("failed to cache Antigravity quota denial", {
+            modelProviderAccountId: args.provider.id,
+          });
+        },
+      );
+    }
+    return result;
+  },
+);
+
 const refreshAntigravityProvider$ = command(
   async (
     { set },
@@ -527,6 +579,7 @@ const refreshAntigravityProvider$ = command(
     if (!args.provider.modelProviderId) {
       return { provider: args.provider, cacheSnapshot: null };
     }
+    const refreshStartedAtMs = now();
     const grant = await settle(
       set(
         refreshAntigravityAccessToken$,
@@ -552,17 +605,9 @@ const refreshAntigravityProvider$ = command(
       }
       throw grant.error;
     }
-    const firstMetadata = await settle(
-      fetchAntigravitySubscriptionMetadata(
-        {
-          accessToken: grant.value.accessToken,
-          modelAvailabilityEnabled: isFeatureEnabled(
-            FeatureSwitchKey.SubscriptionModelAvailability,
-            args.featureSwitchContext,
-          ),
-        },
-        signal,
-      ),
+    const firstMetadata = await set(
+      readAntigravityQuota$,
+      { ...args, grant: grant.value, refreshStartedAtMs },
       signal,
     );
     signal.throwIfAborted();
@@ -607,18 +652,19 @@ const refreshAntigravityProvider$ = command(
       }
       throw retriedGrant.error;
     }
-    const retriedMetadata = await fetchAntigravitySubscriptionMetadata(
-      {
-        accessToken: retriedGrant.value.accessToken,
-        modelAvailabilityEnabled: isFeatureEnabled(
-          FeatureSwitchKey.SubscriptionModelAvailability,
-          args.featureSwitchContext,
-        ),
-      },
+    const retriedMetadata = await set(
+      readAntigravityQuota$,
+      { ...args, grant: retriedGrant.value, refreshStartedAtMs },
       signal,
     );
     signal.throwIfAborted();
-    return antigravityRefreshedProviderResult(args.provider, retriedMetadata);
+    if (!retriedMetadata.ok) {
+      throw retriedMetadata.error;
+    }
+    return antigravityRefreshedProviderResult(
+      args.provider,
+      retriedMetadata.value,
+    );
   },
 );
 
@@ -803,6 +849,7 @@ const recordAntigravityQuotaDenial$ = command(
     args: {
       readonly credentials:
         PersonalSubscriptionAccountCiphertexts | null | undefined;
+      readonly accountUpdatedAt: Date;
       readonly refreshStartedAtMs: number;
     },
     signal: AbortSignal,
@@ -843,7 +890,7 @@ const recordAntigravityQuotaDenial$ = command(
           eq(modelProviderAccounts.id, account.id),
           eq(modelProviderAccounts.orgId, account.orgId),
           eq(modelProviderAccounts.userId, account.userId),
-          eq(modelProviderAccounts.updatedAt, account.updatedAt),
+          eq(modelProviderAccounts.updatedAt, args.accountUpdatedAt),
           eq(modelProviderAccounts.needsReconnect, false),
           isNull(modelProviderAccounts.disconnectedAt),
           or(
@@ -860,54 +907,38 @@ const recordAntigravityQuotaDenial$ = command(
   },
 );
 
-const handleSubscriptionRefreshFailure$ = command(
-  async (
-    { set },
-    args: {
-      readonly error: unknown;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly provider: ModelProviderResponse;
-      readonly credentials:
-        PersonalSubscriptionAccountCiphertexts | null | undefined;
-      readonly refreshStartedAtMs: number;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    const providerFields = {
-      ...(args.provider.modelProviderId
-        ? { modelProviderAccountId: args.provider.id }
-        : {}),
-      orgId: args.orgId,
-      providerType: args.provider.type,
-      userId: args.userId,
-    };
-    // The list still carries the stored account during a Codex usage outage.
-    if (isCodexUsageRequestError(args.error) && args.error.status === 503) {
-      L.info("codex usage unavailable upstream", {
-        status: args.error.status,
-        ...providerFields,
-      });
-      return;
-    }
-    const denied =
-      args.error instanceof AntigravityCloudCodeForbiddenError
-        ? args.error
-        : null;
-    L.warn("failed to refresh personal model provider subscription usage", {
-      error: args.error,
-      ...denied?.logFields,
+function logRefreshProviderError(args: {
+  readonly error: unknown;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly provider: ModelProviderResponse;
+}): void {
+  const providerFields = {
+    ...(args.provider.modelProviderId
+      ? { modelProviderAccountId: args.provider.id }
+      : {}),
+    orgId: args.orgId,
+    providerType: args.provider.type,
+    userId: args.userId,
+  };
+  // The list still carries the stored account during a Codex usage outage.
+  if (isCodexUsageRequestError(args.error) && args.error.status === 503) {
+    L.info("codex usage unavailable upstream", {
+      status: args.error.status,
       ...providerFields,
     });
-    if (denied) {
-      await tapError(set(recordAntigravityQuotaDenial$, args, signal), () => {
-        signal.throwIfAborted();
-        L.warn("failed to cache Antigravity quota denial", providerFields);
-      });
-    }
-  },
-);
+    return;
+  }
+  const denied =
+    args.error instanceof AntigravityCloudCodeForbiddenError
+      ? args.error
+      : null;
+  L.warn("failed to refresh personal model provider subscription usage", {
+    error: args.error,
+    ...denied?.logFields,
+    ...providerFields,
+  });
+}
 
 function subscriptionModelsChanged(args: {
   readonly previous: readonly ModelProviderResponse[];
@@ -1027,18 +1058,13 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
                 signal,
               ),
               (error) => {
-                return set(
-                  handleSubscriptionRefreshFailure$,
-                  {
-                    error,
-                    orgId: args.orgId,
-                    userId: args.userId,
-                    provider,
-                    credentials: prefetchedCiphertexts,
-                    refreshStartedAtMs,
-                  },
-                  signal,
-                );
+                signal.throwIfAborted();
+                logRefreshProviderError({
+                  error,
+                  orgId: args.orgId,
+                  userId: args.userId,
+                  provider,
+                });
               },
             )) ?? { provider, cacheSnapshot: null }
           );
