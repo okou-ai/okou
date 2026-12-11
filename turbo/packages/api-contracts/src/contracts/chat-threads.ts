@@ -646,7 +646,8 @@ export const chatThreadEstimatesContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "Read duration and credit estimates for runs in a private chat thread",
+    summary:
+      "Read duration and credit estimates for runs in a private chat thread",
   },
 });
 

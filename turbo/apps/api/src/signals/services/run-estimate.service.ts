@@ -5,12 +5,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { runEstimates } from "@okouai/db/schema/run-estimate";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
-import {
-  enum as zEnum,
-  number,
-  object,
-  type infer as zInfer,
-} from "zod";
+import { enum as zEnum, number, object, type infer as zInfer } from "zod";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
