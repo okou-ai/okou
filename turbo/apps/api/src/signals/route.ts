@@ -127,8 +127,6 @@ import { feishuConnectRoutes } from "./routes/feishu-connect";
 import { feishuEventsRoutes } from "./routes/feishu-events";
 import { feishuOauthRoutes } from "./routes/feishu-oauth";
 import { getStartedRoutes } from "./routes/get-started";
-import { marketingRewardSettlementRoutes } from "./routes/marketing-reward-settlement";
-import { marketingRewardNotificationRoutes } from "./routes/marketing-reward-notification";
 import { friendReferralRoutes } from "./routes/friend-referrals";
 import { githubOauthRoutes } from "./routes/github-oauth";
 import { googleDrivePickerRoutes } from "./routes/google-drive-picker";
@@ -276,8 +274,6 @@ import { workflowsRoutes } from "./routes/workflows";
 export const ROUTES: readonly RouteEntry[] = [
   ...runnersStartupRoutes,
   ...getStartedRoutes,
-  ...marketingRewardSettlementRoutes,
-  ...marketingRewardNotificationRoutes,
   ...friendReferralRoutes,
   ...healthRoutes,
   ...buildInfoRoutes,

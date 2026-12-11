@@ -512,10 +512,6 @@ import { marketingEventsContract as OriginalMarketingEventsContract } from "../c
 import { marketingEventsContract } from "./marketing-events";
 import { marketingHandoffsContract as OriginalMarketingHandoffsContract } from "../contracts/marketing-handoffs";
 import { marketingHandoffsContract } from "./marketing-handoffs";
-import { marketingRewardNotificationContract as OriginalMarketingRewardNotificationContract } from "../contracts/marketing-reward-notification";
-import { marketingRewardNotificationContract } from "./marketing-reward-notification";
-import { marketingRewardSettlementContract as OriginalMarketingRewardSettlementContract } from "../contracts/marketing-reward-settlement";
-import { marketingRewardSettlementContract } from "./marketing-reward-settlement";
 import { mcpProjectChatSearchContract as OriginalMcpProjectChatSearchContract } from "../contracts/mcp-chat-search";
 import { mcpProjectChatSearchContract } from "./mcp-chat-search";
 import { mcpThreadSnapshotContract as OriginalMcpThreadSnapshotContract } from "../contracts/mcp-chat-snapshots";
@@ -1240,14 +1236,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [mailContract, OriginalMailContract],
   [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
-  [
-    marketingRewardNotificationContract,
-    OriginalMarketingRewardNotificationContract,
-  ],
-  [
-    marketingRewardSettlementContract,
-    OriginalMarketingRewardSettlementContract,
-  ],
   [mcpProjectChatSearchContract, OriginalMcpProjectChatSearchContract],
   [mcpThreadSnapshotContract, OriginalMcpThreadSnapshotContract],
   [mcpChatCommandContract, OriginalMcpChatCommandContract],

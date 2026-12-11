@@ -1,7 +1,6 @@
 import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
-import { and, eq, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { isUniqueViolation } from "../../lib/pg-errors";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
 
 export function slackRewardIdentity(
@@ -48,19 +47,6 @@ export function slackRewardIdentity(
   };
 }
 
-export function slackRewardUnavailableReason(
-  rewardKey: string,
-  awards: readonly { rewardKey: string | null }[],
-) {
-  return awards.some((award) => {
-    return award.rewardKey === rewardKey;
-  })
-    ? "already_redeemed"
-    : awards.length > 0
-      ? "limit_reached"
-      : null;
-}
-
 /** Persist completion with its source publication, before financial settlement. */
 export function pendingSlackRewardSql(
   args: {
@@ -93,43 +79,4 @@ export function slackRewardWalletEntitlement(orgId: string) {
     { orgId, tier: "limited-free-1", source: "org_metadata_migration" },
     { stripeSubscriptionId: null, sourceMetadata: {} },
   );
-}
-
-export function slackRewardIneligibleValues(reason: string, at: Date) {
-  return {
-    status: "ineligible" as const,
-    reason,
-    updatedAt: at,
-    leaseId: null,
-    leaseExpiresAt: null,
-  };
-}
-
-/** Terminal claims are never rewritten by a later completion. */
-export function unsettledSlackClaim(id: string) {
-  return and(
-    eq(getStartedClaims.id, id),
-    notInArray(getStartedClaims.status, ["granted", "ineligible", "rejected"]),
-  );
-}
-
-/** Only the financial uniqueness constraints represent a lost reward race. */
-export function slackRewardGrantFailureReason(
-  result:
-    { readonly ok: true } | { readonly ok: false; readonly error: unknown },
-): ReturnType<typeof slackRewardUnavailableReason> {
-  if (result.ok) {
-    return null;
-  }
-  const error = result.error;
-  if (isUniqueViolation(error, "uq_get_started_reward_key")) {
-    return "already_redeemed";
-  }
-  if (
-    isUniqueViolation(error, "uq_get_started_slack_org") ||
-    isUniqueViolation(error, "uq_credit_expires_slack_reward_org")
-  ) {
-    return "limit_reached";
-  }
-  throw error;
 }

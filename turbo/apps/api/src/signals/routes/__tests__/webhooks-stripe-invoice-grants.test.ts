@@ -18,8 +18,6 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   createInvoiceGrantFixture,
   grantInvoice,
-  historicalPlanFixture,
-  historicalPlanInvoice,
   ends,
   proPrice,
   teamPrice,
@@ -644,22 +642,6 @@ test.each([
   },
 );
 
-test("leaves the paid subscription and wallets intact when an older bundled redemption tries to upgrade them", async () => {
-  const w = await workspace();
-  await runs.grantProEntitlement(w.admin, { customerId: w.customer });
-  const before = await w.status();
-  const initialMember = await w.credits();
-  const invoice = historicalPlanInvoice(w.customer, {
-    orgId: w.orgId,
-    tier: "team",
-    userId: w.admin.userId,
-  });
-  await deliver("invoice.paid", invoice);
-  await expect(w.status()).resolves.toStrictEqual(before);
-  await expect(w.credits()).resolves.toStrictEqual(initialMember);
-  expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
-});
-
 test.each(["active", "trialing", "past_due"] as const)(
   "protects a %s main subscription at Stripe before the purchase webhook arrives",
   async (status) => {
@@ -731,7 +713,7 @@ test("retries an unavailable Stripe subscription check and grants when the custo
   expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
 });
 
-test("the billing reconciliation cron expires legacy and current invoice gifts and preserves a later paid subscription", async () => {
+test("the billing reconciliation cron expires invoice gifts and preserves a later paid subscription", async () => {
   const cron = (
     await setupApp({
       context,
@@ -744,9 +726,9 @@ test("the billing reconciliation cron expires legacy and current invoice gifts a
   const legacy = await workspace();
   await deliver(
     "invoice.paid",
-    historicalPlanInvoice(legacy.customer, {
+    grantInvoice(legacy.customer, teamPrice, 1, {
       orgId: legacy.orgId,
-      tier: "team",
+      planExpiresAt: ends,
     }),
   );
   const current = await workspace();
@@ -770,7 +752,7 @@ test("the billing reconciliation cron expires legacy and current invoice gifts a
   });
   await expect(legacy.status()).resolves.toMatchObject({
     tier: "team",
-    subscriptionStatus: historicalPlanFixture.subscriptionStatus,
+    subscriptionStatus: "invoice_grant",
   });
   await expect(current.status()).resolves.toMatchObject({
     tier: "pro",

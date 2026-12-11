@@ -178,7 +178,6 @@
     "src/signals/services/get-started-invitation.service.ts",
     "src/signals/services/get-started-member-reward.ts",
     "src/signals/services/get-started-rewards.service.ts",
-    "src/signals/services/get-started-wallet.service.ts",
     "src/signals/services/org-billing-period.service.ts",
     "src/signals/services/org-concurrency-entitlements.service.ts",
     "src/signals/services/org-credit-expiration.service.ts",
