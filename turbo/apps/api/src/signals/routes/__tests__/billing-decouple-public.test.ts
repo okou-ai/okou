@@ -233,6 +233,127 @@ test(
 );
 
 test(
+  "keeps unpriced usage inside the compaction window and deletes it after the window",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    onTestFinished(() => {
+      clearMockNow();
+    });
+    const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
+      chatThreadUsageContract,
+    );
+    const telemetryApi = setupApp({
+      context,
+      routes: webhooksAgentHealthUsageTelemetryRoutes,
+    })(runWebhookContract);
+    const compactApi = setupApp({
+      context,
+      routes: cronCompactUsageEventsRoutes,
+    })(cronCompactUsageEventsContract);
+
+    const settleUnpricedTurn = async (prompt: string) => {
+      const owner = await publicChatActor(context, {
+        stripeTransport: "http",
+        clockTime: now,
+      });
+      const turn = await owner.sendChatRun(owner.actor, {
+        prompt,
+        model: null,
+      });
+      const execution = await owner.executionInput(turn.runId);
+      await accept(
+        telemetryApi.usageEvent({
+          headers: { authorization: `Bearer ${execution.sandboxToken}` },
+          body: {
+            runId: turn.runId,
+            events: [
+              {
+                kind: "connector",
+                provider: "fixture-unpriced-connector",
+                category: "invocation",
+                quantity: 1,
+                idempotencyKey: randomUUID(),
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: turn.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: execution.cliAgentType,
+            cliAgentSessionId: execution.piSessionId ?? `s-${turn.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      return { ...turn, actor: owner.actor };
+    };
+    const readTurnUsage = async (turn: {
+      readonly actor: ApiTestUser;
+      readonly threadId: string;
+      readonly runId: string;
+    }) => {
+      const read = await accept(
+        usageApi.read({
+          headers: session(turn.actor),
+          params: { id: turn.threadId },
+          body: { chatEventIds: [turn.runId] },
+        }),
+        [200],
+      );
+      return read.body.runs;
+    };
+    const unpricedUsage = (runId: string) => {
+      return [
+        {
+          runId,
+          usage: expect.objectContaining({
+            totalCredits: 0,
+            breakdown: [
+              expect.objectContaining({ kind: "connector", credits: 0 }),
+            ],
+          }),
+        },
+      ];
+    };
+
+    // Settle this turn ten days before the database clock, past the window.
+    mockNow(now() - 10 * 24 * 60 * 60 * 1000);
+    const expired = await settleUnpricedTurn("Unpriced usage past the window");
+    clearMockNow();
+    const recent = await settleUnpricedTurn("Unpriced usage inside the window");
+    expect(await readTurnUsage(expired)).toStrictEqual(
+      unpricedUsage(expired.runId),
+    );
+    expect(await readTurnUsage(recent)).toStrictEqual(
+      unpricedUsage(recent.runId),
+    );
+
+    const compacted = await accept(
+      compactApi.compact({
+        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+      }),
+      [200],
+    );
+    // The held-row signal still reports the error rows it removes.
+    expect(compacted.body.billingErrorHeldRows).toBeGreaterThanOrEqual(1);
+    expect(compacted.body.billingErrorRowsDeleted).toBeGreaterThanOrEqual(1);
+
+    expect(await readTurnUsage(expired)).toStrictEqual([]);
+    expect(await readTurnUsage(recent)).toStrictEqual(
+      unpricedUsage(recent.runId),
+    );
+  },
+);
+
+test(
   "embeds billing claims in sandbox JWTs and settles runner usage from JWT claims",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {

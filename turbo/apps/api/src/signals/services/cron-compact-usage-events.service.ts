@@ -42,6 +42,7 @@ interface UsageEventCompactionStats {
   readonly selectedGrains: number;
   readonly probedRawRows: number;
   readonly billingErrorHeldRows: number;
+  readonly billingErrorRowsDeleted: number;
   readonly rawRowsDeleted: number;
   readonly hourlyRowsDeleted: number;
   readonly hourlyRowsInserted: number;
@@ -68,6 +69,10 @@ const holdProbeRowSchema = object({
   billingErrorHeldRows: int(),
 });
 
+const billingErrorDeletionRowSchema = object({
+  billingErrorRowsDeleted: int(),
+});
+
 const compactionRowSchema = object({
   seededRawRows: int(),
   selectedGrains: int(),
@@ -84,12 +89,12 @@ const compactionRowSchema = object({
 // idx_usage_event_processed_org_user index. Eligible rows are always non-null.
 const oldestProcessedEventOrder = sql`${asc(event.processedAt)} NULLS FIRST`;
 
-function eligibleRawPredicate(cutoff: string): SQL {
+// Processed rows past the cutoff whose settlement keys are no longer retained.
+function expiredRawPredicate(cutoff: string): SQL {
   return sql`${and(
     eq(event.status, sql`'processed'`),
     isNotNull(event.processedAt),
     lt(event.processedAt, sql`${cutoff}::timestamp`),
-    isNull(event.billingError),
     // The checkpoint precedes publication of these raw events, so a snapshot
     // seeing an event also sees its retained identity. Do not key this on the
     // provider task: response cleanup must not shorten financial retention.
@@ -105,6 +110,17 @@ function eligibleRawPredicate(cutoff: string): SQL {
         )}
     )`),
   )}`;
+}
+
+function eligibleRawPredicate(cutoff: string): SQL {
+  return sql`${and(expiredRawPredicate(cutoff), isNull(event.billingError))}`;
+}
+
+// A billing error is logged when the row is priced and counted by the hold
+// probe above. The row never enters a rollup, so it leaves the hot table once
+// the compaction window passes instead of staying forever.
+function expiredBillingErrorPredicate(cutoff: string): SQL {
+  return sql`${and(expiredRawPredicate(cutoff), isNotNull(event.billingError))}`;
 }
 
 function rollupGrainColumns(aliasName: string): SQL {
@@ -324,6 +340,29 @@ function compactionHoldProbeSql(cutoff: string, rawSeedLimit: number): SQL {
   `;
 }
 
+function deleteExpiredBillingErrorEventsSql(
+  cutoff: string,
+  limit: number,
+): SQL {
+  return sql`
+    WITH expired AS MATERIALIZED (
+      SELECT event.id
+      FROM ${usageEvent} ${event}
+      WHERE ${expiredBillingErrorPredicate(cutoff)}
+      ORDER BY ${oldestProcessedEventOrder}
+      LIMIT ${limit}
+    ),
+    deleted AS (
+      DELETE FROM ${usageEvent} ${event}
+      USING expired
+      WHERE event.id = expired.id
+        AND ${expiredBillingErrorPredicate(cutoff)}
+      RETURNING event.id
+    )
+    SELECT ${count()}::int AS "billingErrorRowsDeleted" FROM deleted
+  `;
+}
+
 const compactUsageEventBatch$ = command(
   async (
     { set },
@@ -387,13 +426,27 @@ const compactUsageEventBatch$ = command(
       throw new Error("Usage event compaction reconciliation failed");
     }
     signal.throwIfAborted();
+    const [billingErrorDeletion] = parseRawRows(
+      billingErrorDeletionRowSchema,
+      await db.execute(
+        deleteExpiredBillingErrorEventsSql(cutoff, rawSeedLimit),
+      ),
+    );
+    if (!billingErrorDeletion) {
+      throw new Error(
+        "Usage event billing error deletion returned no summary row",
+      );
+    }
+    signal.throwIfAborted();
     const [remaining] = await db
       .select({ id: event.id })
       .from(event)
       .where(eligibleRawPredicate(cutoff))
       .limit(1);
     signal.throwIfAborted();
-    const hasMoreRaw = remaining !== undefined;
+    const hasMoreRaw =
+      remaining !== undefined ||
+      billingErrorDeletion.billingErrorRowsDeleted === rawSeedLimit;
 
     return {
       cutoff: cutoffDate.toISOString(),
@@ -403,6 +456,7 @@ const compactUsageEventBatch$ = command(
       maxGrainSourceRows: compaction.maxGrainSourceRows,
       probedRawRows: holdProbe.probedRawRows,
       billingErrorHeldRows: holdProbe.billingErrorHeldRows,
+      billingErrorRowsDeleted: billingErrorDeletion.billingErrorRowsDeleted,
       rawRowsDeleted: compaction.rawRowsDeleted,
       hourlyRowsDeleted: compaction.hourlyRowsDeleted,
       hourlyRowsInserted: compaction.hourlyRowsInserted,
@@ -444,6 +498,7 @@ export const compactUsageEvents$ = command(
             hourly_rows_deleted: stats.hourlyRowsDeleted,
             hourly_rows_inserted: stats.hourlyRowsInserted,
             billing_error_held_rows: stats.billingErrorHeldRows,
+            billing_error_rows_deleted: stats.billingErrorRowsDeleted,
             logical_input_rows: logicalInputRows,
             max_grain_source_rows: maxGrainSourceRows,
             logical_compression_ratio:

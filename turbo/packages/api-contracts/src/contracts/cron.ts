@@ -165,6 +165,7 @@ const cronCompactUsageEventsResponseSchema = object({
   selectedGrains: number().int().nonnegative(),
   probedRawRows: number().int().nonnegative(),
   billingErrorHeldRows: number().int().nonnegative(),
+  billingErrorRowsDeleted: number().int().nonnegative(),
   rawRowsDeleted: number().int().nonnegative(),
   hourlyRowsDeleted: number().int().nonnegative(),
   hourlyRowsInserted: number().int().nonnegative(),
