@@ -27,6 +27,13 @@ while IFS= read -r -d '' path; do
     .github/scripts/tests/web-api-env-action-test.sh)
       continue
       ;;
+    # Rust tests read these Turbo-owned corpora directly. The standalone
+    # firewall job still owns the firewall semantics and base URL fixtures.
+    turbo/packages/pi-agent-runtime/src/test/fixtures/*.json | \
+    turbo/packages/api-contracts/src/contracts/__tests__/fixtures/storage-content-hash.json | \
+    turbo/packages/api-contracts/src/contracts/__tests__/fixtures/runner-execution-context.json | \
+    turbo/packages/api-contracts/src/contracts/__tests__/fixtures/runner-home-startup-telemetry.json | \
+    turbo/packages/connectors/src/__tests__/public-destination-policy-contract.json | \
     crates/* | rust-toolchain | rust-toolchain.toml | .cargo/* | \
     docker/toolchain/* | scripts/crate-changed.sh | \
     .github/workflows/crates.yml | .github/workflows/runner-image.yml | \

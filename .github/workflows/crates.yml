@@ -41,6 +41,7 @@ jobs:
     outputs:
       any-changed: ${{ steps.detect.outputs.any-changed }}
       workspace-checks-needed: ${{ steps.detect.outputs.workspace-checks-needed }}
+      gateway-macos-needed: ${{ steps.detect.outputs.gateway-macos-needed }}
       ci-changed: ${{ steps.detect.outputs.ci-changed }}
       coverage-needed: ${{ steps.detect.outputs.coverage-needed }}
       native-kerberos-needed: ${{ steps.detect.outputs.native-kerberos-needed }}
@@ -117,7 +118,10 @@ jobs:
           fi
           echo "workspace-checks-needed=$workspace_checks_needed" >> "$GITHUB_OUTPUT"
 
-          # Coverage has narrower inputs than generic CI/native checks.
+          check_crate okou-gateway
+          gateway_macos_needed=$crate_changed
+
+          # Coverage also owns shared Rust test fixtures outside crates.
           coverage_needed=$(bash .github/scripts/checks/crates-coverage-needed.sh "$BASE_REF")
           echo "coverage-needed=$coverage_needed" >> "$GITHUB_OUTPUT"
 
@@ -162,6 +166,13 @@ jobs:
             case "$changed_file" in
               .github/workflows/crates.yml | \
               .github/scripts/checks/changed-base-ref.sh | \
+              scripts/crate-changed.sh | .cargo/* | rust-toolchain)
+                gateway_macos_needed=true
+                ;;
+            esac
+            case "$changed_file" in
+              .github/workflows/crates.yml | \
+              .github/scripts/checks/changed-base-ref.sh | \
               scripts/crate-changed.sh | \
               crates/kerberos-worker/tests/native-test-environment.sh | \
               .github/scripts/tests/runner-firewall-contract-workflow-test.sh | \
@@ -189,15 +200,14 @@ jobs:
             esac
           done < "$changed_files"
           printf '%s\n' \
+            "gateway-macos-needed=$gateway_macos_needed" \
             "native-kerberos-needed=$native_kerberos_needed" \
             "native-gssapi-peer-needed=$native_gssapi_peer_needed" \
             "guest-home-cleanup-needed=$guest_home_cleanup_needed" >> "$GITHUB_OUTPUT"
-          rm -f "$changed_files"
-
           # Shared contract fixtures are stored under turbo but are read by
           # mitm-addon tests. Keep this separate from any-changed so a turbo-only
           # contract edit runs mitm-addon-test without forcing every crate job.
-          if git diff --name-only "$BASE_REF" HEAD | grep -Eqx "turbo/packages/(connectors/src/__tests__/(firewall-semantics-contract|firewall-base-url-validation-contract|public-destination-policy-contract)|api-contracts/src/contracts/__tests__/fixtures/x-resource-observations)\\.json"; then
+          if grep -Eqx "turbo/packages/(connectors/src/__tests__/(firewall-semantics-contract|firewall-base-url-validation-contract|public-destination-policy-contract)|api-contracts/src/contracts/__tests__/fixtures/x-resource-observations)\\.json" "$changed_files"; then
             echo "mitm-addon-test-inputs-changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "mitm-addon-test-inputs-changed=false" >> "$GITHUB_OUTPUT"
@@ -206,11 +216,12 @@ jobs:
           # The Rust runner independently validates the shared firewall
           # contracts. Run its focused conformance tests when only a
           # TypeScript-owned corpus changes, without selecting runner images.
-          if git diff --name-only "$BASE_REF" HEAD | grep -Eqx "turbo/packages/connectors/src/__tests__/(firewall-base-url-validation-contract|firewall-semantics-contract)\.json"; then
+          if grep -Eqx "turbo/packages/connectors/src/__tests__/(firewall-base-url-validation-contract|firewall-semantics-contract)\.json" "$changed_files"; then
             echo "runner-firewall-contract-inputs-changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "runner-firewall-contract-inputs-changed=false" >> "$GITHUB_OUTPUT"
           fi
+          rm -f "$changed_files"
 
           # test_x_billing.py checks X connector usage buckets against the
           # API pricing seed. Keep this separate from any-changed so a
@@ -445,10 +456,42 @@ jobs:
           cd crates
           cargo doc --workspace --all-features --no-deps
 
+      - name: Run workspace doctests
+        working-directory: crates
+        run: cargo test --locked --workspace --all-features --doc
+
       - name: Report peak memory
         if: always()
         continue-on-error: true
         uses: ./.github/actions/report-memory-peak
+
+  check-gateway-macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    needs: [detect]
+    if: needs.detect.outputs.gateway-macos-needed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      TARGET_TRIPLE: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Ensure Rust target installed
+        run: rustup target add "$TARGET_TRIPLE"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+        with:
+          workspaces: crates -> target
+          shared-key: gateway-macos-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check Gateway release configuration
+        working-directory: crates
+        run: cargo check --locked --release --target "$TARGET_TRIPLE" -p okou-gateway --bin okou-gateway
 
   check-guest-production:
     runs-on: ubuntu-latest
@@ -1733,6 +1776,7 @@ jobs:
       - detect
       - check
       - check-docs
+      - check-gateway-macos
       - check-guest-production
       - check-ably-smoke
       - coverage
@@ -1763,6 +1807,7 @@ jobs:
           IS_RELEASE: ${{ needs.detect-release.outputs.skip }}
           CHECKS_NEEDED: ${{ needs.detect.outputs.workspace-checks-needed }}
           CI_CHANGED: ${{ needs.detect.outputs.ci-changed }}
+          GATEWAY_MACOS_NEEDED: ${{ needs.detect.outputs.gateway-macos-needed }}
           GUEST_CONTROL_CHANGED: ${{ needs.detect.outputs.guest-control-tests-changed }}
           ABLY_CHANGED: ${{ needs.detect.outputs.ably-subscriber-changed }}
           COVERAGE_NEEDED: ${{ needs.detect.outputs.coverage-needed }}
@@ -1814,7 +1859,7 @@ jobs:
           CHECK_ALLOW_SKIP=""
           GUEST_CONTROL_ALLOW_SKIP=""
           ABLY_ALLOW_SKIP=""
-          for selection in "$CHECKS_NEEDED" "$CI_CHANGED" "$GUEST_CONTROL_CHANGED" "$ABLY_CHANGED" "$COVERAGE_NEEDED"; do
+          for selection in "$CHECKS_NEEDED" "$CI_CHANGED" "$GATEWAY_MACOS_NEEDED" "$GUEST_CONTROL_CHANGED" "$ABLY_CHANGED" "$COVERAGE_NEEDED"; do
             if [ "$selection" != "true" ] && [ "$selection" != "false" ]; then
               echo "::error::Missing or invalid check selection"
               FAILED=1
@@ -1822,6 +1867,10 @@ jobs:
           done
           if [ "$CHECKS_NEEDED" = "false" ]; then
             CHECK_ALLOW_SKIP=true
+          fi
+          GATEWAY_MACOS_ALLOW_SKIP=""
+          if [ "$GATEWAY_MACOS_NEEDED" = "false" ]; then
+            GATEWAY_MACOS_ALLOW_SKIP=true
           fi
           if [ "$CHECKS_NEEDED" = "false" ] || \
              { [ "$CI_CHANGED" = "false" ] && [ "$GUEST_CONTROL_CHANGED" = "false" ]; }; then
@@ -1869,6 +1918,7 @@ jobs:
           # May-skip only when the corresponding work was not selected.
           check_result "check" "${{ needs.check.result }}" "$CHECK_ALLOW_SKIP"
           check_result "check-docs" "${{ needs.check-docs.result }}" "$CHECK_ALLOW_SKIP"
+          check_result "check-gateway-macos" "${{ needs.check-gateway-macos.result }}" "$GATEWAY_MACOS_ALLOW_SKIP"
           check_result "check-guest-production" "${{ needs.check-guest-production.result }}" "$GUEST_CONTROL_ALLOW_SKIP"
           check_result "check-ably-smoke" "${{ needs.check-ably-smoke.result }}" "$ABLY_ALLOW_SKIP"
           check_result "coverage" "${{ needs.coverage.result }}" "$COVERAGE_ALLOW_SKIP"

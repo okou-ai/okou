@@ -114,6 +114,7 @@ scenarios = [
     ('guest-api-contracts', ['crates/api-contracts/src/lib.rs'], 'coverage', True, True, False, False),
     ('runner-types', ['crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('gateway-only', ['crates/okou-gateway/src/pipe_host.rs'], 'coverage', False, False, False, False),
+    ('gateway-dependency', ['crates/ably-subscriber/src/lib.rs'], 'coverage', False, True, False, False),
     ('rfb-client', ['crates/rfb-client/src/qemu_gssapi.rs'], 'coverage', True, True, False, True),
     ('kerberos-worker', ['crates/kerberos-worker/src/lib.rs'], 'coverage', True, True, True, True),
     ('vnc-admission', ['crates/runner-remote/src/vnc/authority.rs'], 'coverage', True, True, True, False),
@@ -135,6 +136,16 @@ scenarios = [
     ('qemu-producer', ['crates/rfb-client/tests/fixtures/prepare-qemu-gssapi-fixture.py'], 'coverage', True, True, False, True),
     ('qemu-download', ['.github/scripts/download-verified.sh'], 'coverage', True, True, False, False),
     ('fixture-only', [corpus], standalone, False, True, False, False),
+    ('fixture-renamed', [corpus], standalone, False, True, False, False),
+    ('pi-fixture', ['turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json'],
+     'coverage', False, False, False, False),
+    ('storage-contract-fixture',
+     ['turbo/packages/api-contracts/src/contracts/__tests__/fixtures/storage-content-hash.json'],
+     'coverage', False, False, False, False),
+    ('public-destination-fixture', ['turbo/packages/connectors/src/__tests__/public-destination-policy-contract.json'],
+     'coverage', False, True, False, False),
+    ('turbo-source', ['turbo/packages/pi-agent-runtime/src/model-request-diagnostics.ts'],
+     None, False, False, False, False),
     ('desktop-generated', ['desktop/Okou/Core/Generated/ApiTypes.swift'], None, False, False, False, False),
     ('fixture-and-rust', [corpus, 'crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('fixture-and-ci', [corpus, '.github/workflows/crates.yml'], 'coverage', True, True, True, True),
@@ -332,6 +343,7 @@ CHECK
              'nbd-cow', 'guest-control-tests', 'xtask', 'rfb-client', 'kerberos-worker',
              'kerberos-credentials', 'guest-agent', 'guest-contracts', 'okou-gateway']
     dependencies = {
+        'okou-gateway': ['ably-subscriber'],
         'runner': ['runner-types', 'rfb-client', 'runner-remote'],
         'runner-remote': ['runner-types', 'rfb-client'],
         'runner-types': ['api-contracts', 'guest-contracts'],
@@ -377,8 +389,11 @@ cat "$CARGO_METADATA_FIXTURE"
         shutil.copytree(repo, case_repo)
         try:
             for relative in paths:
-                with (case_repo / relative).open('a') as changed:
-                    changed.write(f'# {label} change\n')
+                if label == 'fixture-renamed':
+                    run(['git', 'mv', relative, 'renamed-contract.json'], case_repo)
+                else:
+                    with (case_repo / relative).open('a') as changed:
+                        changed.write(f'# {label} change\n')
             run(['git', 'add', '.'], case_repo)
             run(['git', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', label], case_repo)
             output = directory / f'{label}.output'
@@ -449,6 +464,14 @@ cat "$CARGO_METADATA_FIXTURE"
         pending_gate_checks.append((gateway, {name: 'skipped'}, False, f'gateway-only: {name} skipped'))
     assert not selected('mitm-addon-packaged-control', gateway)
     assert selected('api-contracts-rust-bindings', contexts['desktop-generated'])
+
+    gateway_macos = 'check-gateway-macos'
+    for label in ['gateway-only', 'gateway-dependency', 'workspace-lock', 'ci']:
+        values = contexts[label]
+        assert selected(gateway_macos, values), label
+        pending_gate_checks.append((values, {gateway_macos: 'skipped'}, False, f'{label}: macOS skipped'))
+    for label in ['other-crate', 'desktop-generated', 'turbo-source', 'pi-fixture', 'web-only']:
+        assert not selected(gateway_macos, contexts[label]), label
 
     # Optional jobs may skip, but their failures must still fail the gate.
     unrelated = contexts['unrelated']
@@ -576,8 +599,8 @@ cat "$CARGO_METADATA_FIXTURE"
             for result in ['failure', 'cancelled', '']:
                 pending_gate_checks.append((values, native_skipped | {name: result}, False, f'{event}: native {result!r}'))
 
-    # Every native dependency closure must fail closed after generic outputs.
-    for call in [8, 9, 10]:
+    # Every platform-specific dependency closure must fail closed after generic outputs.
+    for call in [8, 9, 10, 11]:
         output = directory / f'metadata-error-{call}.output'
         output.write_text('')
         failed = subprocess.run(
@@ -585,10 +608,10 @@ cat "$CARGO_METADATA_FIXTURE"
             cwd=repo, env=env | {'GITHUB_OUTPUT': str(output), 'CARGO_METADATA_FAILURE_AT': str(call),
                                 'CARGO_METADATA_CALLS': str(directory / f'metadata-calls-{call}')},
             text=True, capture_output=True)
-        assert failed.returncode == 2, 'native metadata failure must fail detect'
+        assert failed.returncode == 2, 'platform metadata failure must fail detect'
         partial = dict(line.split('=', 1) for line in output.read_text().splitlines())
         assert all(name not in partial for name in [
-            'native-kerberos-needed', 'native-gssapi-peer-needed', 'guest-home-cleanup-needed'])
+            'gateway-macos-needed', 'native-kerberos-needed', 'native-gssapi-peer-needed', 'guest-home-cleanup-needed'])
 
     released = unrelated | {'needs.detect-release.outputs.skip': 'true'}
     release_results = {name: 'skipped' for name in gate['needs'] if name != 'detect-release'}
