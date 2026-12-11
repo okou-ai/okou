@@ -37,7 +37,11 @@ import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
-import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
+import {
+  activeRunLatestResult,
+  type ActiveRunLatestResult,
+  type TerminalRunCallbackSnapshot,
+} from "./chat-run-state-read.service";
 import {
   logAgentRunFailure,
   type AgentRunFailureLogSnapshot,
@@ -164,6 +168,8 @@ interface CompletionCommit {
 type ReleasedCompletionCommit = CompletionCommit & {
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly workflowCompletionEventId?: string | null;
+  /** Read from the active row by the statement that released it. */
+  readonly latestResult: ActiveRunLatestResult | null;
 };
 
 const L = logger("webhook:complete");
@@ -365,6 +371,7 @@ function completionPublicationCommit(
   run: RunRecord,
   output: RunResult | undefined,
   releasedSlots: readonly ReleasedRunSlot[],
+  latestResult: ActiveRunLatestResult | null,
 ): ReleasedCompletionCommit {
   const canTransition = run.status === "pending" || run.status === "running";
   const prepared = canTransition ? prepareCompletion(input, output) : null;
@@ -381,6 +388,7 @@ function completionPublicationCommit(
       : { transitionFailureReason: run.failureReason ?? undefined }),
     finalization: noActiveInputFinalization(),
     releasedSlots,
+    latestResult,
   };
 }
 
@@ -732,6 +740,7 @@ function buildCompletionRunSnapshot(
     modelRuntimeProvider: commit.run.modelRuntimeProvider,
     selectedModel: commit.run.selectedModel,
     lastEventSequence: resolvedLastEventSequence,
+    latestResult: commit.latestResult,
     autonomyBudget: initialRun.autonomyBudget,
     completedAt: nowDate(),
   };
@@ -802,6 +811,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             { ...row.run, failureReason: null },
             row.outputResult ?? undefined,
             releasedSlots,
+            activeRunLatestResult(row),
           );
           recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
           // Credential collection needs a fresh post-publication snapshot.

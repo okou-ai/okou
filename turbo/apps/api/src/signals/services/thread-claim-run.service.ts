@@ -2687,6 +2687,7 @@ export function createThreadClaimRunObjects(
                   modelRuntimeProvider: null,
                   selectedModel: pending.admittedLaunch.run.selectedModel,
                   lastEventSequence: null,
+                  latestResult: null,
                   autonomyBudget: null,
                   completedAt: nowDate(),
                 },
