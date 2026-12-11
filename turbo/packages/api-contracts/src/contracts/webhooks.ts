@@ -329,9 +329,9 @@ const webhookCompleteBodySchema = object({
   error: string().optional(),
   failureReason: runFailureReasonTokenSchema.optional(),
   lastEventSequence: eventSequenceNumberSchema.optional(),
-  // Sandbox id the run executed against. Optional because a run that fails
-  // before sandbox creation has no sandbox. The 255-char cap matches the
-  // active_agent_runs.sandbox_id column (defense in depth).
+  // Sandbox id the run executed against, still sent by runners. Optional
+  // because a run that fails before sandbox creation has no sandbox. The API
+  // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
   completion: runCompletionMetadataSchema.optional(),
 });

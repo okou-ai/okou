@@ -4,7 +4,6 @@
 //! writes its placeholder fields, and the trusted firewall supplies a real
 //! Google access token on admitted upstream requests.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use api_contracts::generated::constants::model_provider_env::placeholders::ANTIGRAVITY_ACCESS_TOKEN;
@@ -14,42 +13,19 @@ use serde_json::{Map, Value, json};
 use crate::error::AgentError;
 use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
-/// Legacy API field kept during the rollout to older Guests.
-pub(super) const CREDENTIAL_ENV: &str = "OKOU_ANTIGRAVITY_OAUTH_TOKEN";
-
 const SETTINGS_FILE: &str = "settings.json";
 
-const CONFIG_DIR_MODE: u32 = 0o700;
-
-/// Create (or validate) the `agy` config directory as a private `0700` real
-/// directory, refusing to follow a symlink planted by a reused sandbox.
-fn prepare_config_dir(config_dir: &Path) -> Result<(), AgentError> {
-    let metadata = match std::fs::symlink_metadata(config_dir) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir_all(config_dir)?;
-            std::fs::symlink_metadata(config_dir)?
-        }
-        Err(error) => return Err(error.into()),
-    };
-    if metadata.file_type().is_symlink() {
-        return Err(AgentError::Execution(format!(
-            "refusing to write antigravity credential through symlinked directory {}",
-            config_dir.display()
-        )));
-    }
-    if !metadata.is_dir() {
-        return Err(AgentError::Execution(format!(
-            "antigravity config path is not a directory: {}",
-            config_dir.display()
-        )));
-    }
-    std::fs::set_permissions(config_dir, std::fs::Permissions::from_mode(CONFIG_DIR_MODE))?;
-    Ok(())
+/// Install the files read by `agy acp` before launching it.
+pub(super) fn write_launch_config(home_dir: &str, settings: &Value) -> Result<(), AgentError> {
+    let config_dir = antigravity_config_dir(home_dir);
+    write_config_file(&config_dir.join(SETTINGS_FILE), settings)?;
+    write_config_file(
+        &config_dir.join(ANTIGRAVITY_CREDENTIAL_FILE),
+        &placeholder_credential(),
+    )
 }
 
-/// Install the native login document before `agy` starts, replacing any stale file.
-pub(super) fn write_placeholder_credential(home_dir: &str) -> Result<(), AgentError> {
+fn placeholder_credential() -> Value {
     let token = Map::from_iter([
         ("access_token".into(), json!(ANTIGRAVITY_ACCESS_TOKEN)),
         (
@@ -63,43 +39,28 @@ pub(super) fn write_placeholder_credential(home_dir: &str) -> Result<(), AgentEr
     credential.insert("token".into(), Value::Object(token));
     credential.insert("auth_method".into(), json!("consumer"));
 
-    let token_path = antigravity_config_dir(home_dir).join(ANTIGRAVITY_CREDENTIAL_FILE);
-    let bytes = serde_json::to_vec(&credential)?;
-    replace_private_atomic(
-        &token_path,
-        &bytes,
-        PrivateFileReplacementTarget::ReplaceFinalEntry,
-    )
-    .map_err(|error| {
-        AgentError::Execution(format!(
-            "failed to install antigravity credential at {}: {error}",
-            token_path.display()
-        ))
-    })
+    Value::Object(credential)
 }
 
-/// Write `settings.json` inside `~/.gemini/antigravity-cli` atomically before
-/// launching `agy acp` (which does not accept a `--settings` CLI flag).
-pub(super) fn write_settings(home_dir: &str, settings: &Value) -> Result<(), AgentError> {
-    let config_dir = antigravity_config_dir(home_dir);
-    prepare_config_dir(&config_dir)?;
-    let settings_path = config_dir.join(SETTINGS_FILE);
-    let bytes = serde_json::to_vec(settings)?;
+fn write_config_file(path: &Path, document: &Value) -> Result<(), AgentError> {
+    let bytes = serde_json::to_vec(document)?;
     replace_private_atomic(
-        &settings_path,
+        path,
         &bytes,
         PrivateFileReplacementTarget::ReplaceFinalEntry,
     )
     .map_err(|error| {
         AgentError::Execution(format!(
-            "failed to write antigravity settings at {}: {error}",
-            settings_path.display()
+            "failed to write antigravity configuration at {}: {error}",
+            path.display()
         ))
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     fn token_path(home: &Path) -> std::path::PathBuf {
@@ -107,11 +68,24 @@ mod tests {
     }
 
     #[test]
-    fn writes_native_placeholder_with_private_modes() {
+    fn writes_launch_config_with_private_modes() {
         let home = tempfile::tempdir().unwrap();
-        write_placeholder_credential(home.path().to_str().unwrap()).unwrap();
+        let settings = json!({"toolPermission": "always-proceed"});
+        write_launch_config(home.path().to_str().unwrap(), &settings).unwrap();
 
         let path = token_path(home.path());
+        let settings_path = path.with_file_name("settings.json");
+        let written_settings: Value =
+            serde_json::from_slice(&std::fs::read(&settings_path).unwrap()).unwrap();
+        assert_eq!(written_settings, settings);
+        assert_eq!(
+            std::fs::metadata(settings_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         let written = std::fs::read_to_string(&path).unwrap();
         let value: Value = serde_json::from_str(&written).unwrap();
         assert_eq!(
@@ -146,7 +120,7 @@ mod tests {
         let path = token_path(home.path());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{"access_token":"stale-access"}"#).unwrap();
-        write_placeholder_credential(home.path().to_str().unwrap()).unwrap();
+        write_launch_config(home.path().to_str().unwrap(), &json!({})).unwrap();
 
         let written = std::fs::read_to_string(&path).unwrap();
         let value: Value = serde_json::from_str(&written).unwrap();
@@ -162,7 +136,7 @@ mod tests {
         std::fs::create_dir_all(&real_elsewhere).unwrap();
         std::os::unix::fs::symlink(&real_elsewhere, gemini.join("antigravity-cli")).unwrap();
 
-        let error = write_placeholder_credential(home.path().to_str().unwrap())
+        let error = write_launch_config(home.path().to_str().unwrap(), &json!({}))
             .expect_err("symlinked config dir must be refused");
         assert!(error.to_string().contains("symlink"));
         assert!(std::fs::read_dir(&real_elsewhere).unwrap().next().is_none());

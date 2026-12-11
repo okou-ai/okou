@@ -19,7 +19,6 @@ import {
   normalizeRunModelId,
 } from "../model-provider-config";
 import {
-  ANTIGRAVITY_FIREWALL_PLACEHOLDER,
   ANTIGRAVITY_FIREWALL_SECRET,
   MODEL_PROVIDER_FIREWALL_CONFIGS,
   getModelProviderFirewall,
@@ -511,7 +510,8 @@ describe("antigravity cloud code firewall", () => {
           Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
         });
         expect(projected.placeholders).toStrictEqual({
-          [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+          [ANTIGRAVITY_FIREWALL_SECRET]:
+            MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN,
         });
       }
     },

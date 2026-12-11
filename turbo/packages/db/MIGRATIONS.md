@@ -194,6 +194,34 @@ these sources from the
 [pre-retirement revision](https://github.com/okou-ai/okou/tree/04d2ff311343ba3e095b5c5c8886caa821297257/turbo/packages/db/scripts).
 Shipped SQL, snapshots, journal and the 1658 rollback floor are unchanged.
 
+### Retired Run history validators (2026-12-11)
+
+Dropping the retired Run history table removes the validators whose fixtures
+or assertions depended on it:
+
+- `scripts/test-pi-memory-retirement.ts` replayed migration
+  `1448_retire_pi_memory_tables`.
+- `scripts/test-thread-predecessor-backfill.ts` replayed migration
+  `1463_repair_historical_thread_predecessor_agent`.
+- `scripts/test-run-output-memory-citation-retirement.ts` replayed migration
+  `1474_drop_run_output_memory_citations`.
+- `scripts/test-historical-run-cleanup.ts` replayed migration
+  `1477_retire_historical_run_callbacks` before the 1484 guard.
+- `scripts/test-agent-run-launch-snapshot.ts` and the permanent Run metadata
+  phase of `scripts/test-migration-consistency-schema.ts` checked the dropped
+  table's launch snapshot, metadata presence, autonomy budget and model
+  capture checks. The Run capture cases of
+  `scripts/test-canonical-model-selections-permanent.ts` are removed for the
+  same reason; its thread, member, thread event and chat event checks remain.
+- `scripts/audit-session-conversation-retirement.sql`, the historical #37970
+  preflight, no longer ran against the current schema. The Run census queries
+  of `scripts/audit-model-identity-history.sql` are removed.
+
+All of these migrations shipped to production long before the drop. Recover
+these sources from the
+[pre-retirement revision](https://github.com/okou-ai/okou/tree/14ce147305457311c1256ac9d51e6cdf42ed5f1a/turbo/packages/db/scripts).
+Shipped SQL, snapshots and journal are unchanged.
+
 ### Former transition validator inventory
 
 - `scripts/test-artifact-thread-catalog-migration.ts` replays the actual additive
@@ -269,9 +297,8 @@ Shipped SQL, snapshots, journal and the 1658 rollback floor are unchanged.
   inline/hash-backed native references remain unchanged. Keep it until #38114's
   serving, installed-consumer and retained-history gates close and the migration
   ships. `test-canonical-model-selections-permanent.ts` covers current defaults,
-  nonempty present selections/annotations, explicit effort keys and conditional
-  executable Built-in capture against both replayed and freshly generated
-  schemas. The completed numbered backfill operators and their dedicated
+  nonempty present selections/annotations and explicit effort keys against both
+  replayed and freshly generated schemas. The completed numbered backfill operators and their dedicated
   publication tests are retired after operator acceptance. Recover their exact
   historical implementation from Git if another operation is required; revalidate
   its current target and prerequisites before execution. Shipped SQL migrations
@@ -577,8 +604,8 @@ Migration `1337_retire_unused_model_route_data` clears data no live reader
 uses: `run_model_catalog.pi_route_class` values other than `gpt-codex`,
 `chat_threads.selected_model = 'deepseek/deepseek-v4-pro'` (NULL is the
 unpinned state and resolves to Auto) and every `built_in_model_keys` row other
-than `openrouter` (no foreign key references that table;
-`agent_runs.built_in_model_key_id` stays as unconstrained history). Migration
+than `openrouter` (no foreign key references that table; the Run history
+table's `built_in_model_key_id` stayed as unconstrained history). Migration
 `1338_retire_model_route_state` then narrows
 `chk_run_model_catalog_pi_route_class` to `gpt-codex` (the table is tiny, so
 the check is added directly), drops `model_provider_auth_sessions.sandbox_id`

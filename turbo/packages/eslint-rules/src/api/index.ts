@@ -6,7 +6,6 @@ import { noCatchAbort } from "./rules/no-catch-abort.ts";
 import { noCrossTestTimeStaggering } from "./rules/no-cross-test-time-staggering.ts";
 import { noDatabaseTrigger } from "./rules/no-database-trigger.ts";
 import { noDbTransaction } from "./rules/no-db-transaction.ts";
-import { noDirectAgentRunTerminalUpdate } from "./rules/no-direct-agent-run-terminal-update.ts";
 import { noFnDollarSuffix } from "./rules/no-fn-dollar-suffix.ts";
 import { noGetterSetterParams } from "./rules/no-getter-setter-params.ts";
 import { noGlobalSweepTestRoutes } from "./rules/no-global-sweep-test-routes.ts";
@@ -49,7 +48,6 @@ export const apiLintPlugin = {
     "no-cross-test-time-staggering": noCrossTestTimeStaggering,
     "no-database-trigger": noDatabaseTrigger,
     "no-db-transaction": noDbTransaction,
-    "no-direct-agent-run-terminal-update": noDirectAgentRunTerminalUpdate,
     "no-fn-dollar-suffix": noFnDollarSuffix,
     "no-getter-setter-params": noGetterSetterParams,
     "no-global-sweep-test-routes": noGlobalSweepTestRoutes,

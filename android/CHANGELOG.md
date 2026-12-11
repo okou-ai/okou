@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.2](https://github.com/okou-ai/okou/compare/android-v0.130.1...android-v0.130.2) (2026-12-11)
+
+
+### Refactoring
+
+* **android:** harden workspace lifecycle and bound caches ([#55723](https://github.com/okou-ai/okou/issues/55723)) ([00d9f0e](https://github.com/okou-ai/okou/commit/00d9f0e69f2bb8561802c013cad8da7260aa4bfc))
+
 ## [0.130.1](https://github.com/okou-ai/okou/compare/android-v0.130.0...android-v0.130.1) (2026-12-11)
 
 

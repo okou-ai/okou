@@ -1,7 +1,6 @@
 -- okou:non-transactional
 -- Fence concurrent run admissions on active_agent_runs and take a fresh snapshot
--- of built_in_generation_jobs after waiting, without touching agent_runs or
--- run_built_in_admissions.
+-- of built_in_generation_jobs after waiting.
 CREATE OR REPLACE FUNCTION public.admit_run_built_in_image_generation(
   p_run_id uuid,
   p_generation_id uuid,

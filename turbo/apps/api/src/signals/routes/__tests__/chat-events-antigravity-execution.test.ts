@@ -23,7 +23,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { array, object, string, unknown as zUnknown } from "zod";
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -299,18 +298,6 @@ describe("Antigravity execution", () => {
         expect(environment).toMatchObject({
           OKOU_ANTIGRAVITY_MODEL: "gemini-4-neon",
           OKOU_REASONING_EFFORT: "high",
-        });
-        const token = {
-          access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-          refresh_token: "okou-antigravity-local-refresh-placeholder",
-          token_type: "Bearer",
-        };
-        expect(
-          JSON.parse(environment.OKOU_ANTIGRAVITY_OAUTH_TOKEN ?? "null"),
-        ).toMatchObject({
-          ...token,
-          token,
-          auth_method: "consumer",
         });
         expect(refreshes).toHaveLength(0);
         expect(JSON.stringify(execution)).not.toContain("test-google-refresh");

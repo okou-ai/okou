@@ -11,6 +11,20 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.24.3](https://github.com/okou-ai/okou/compare/api-v3.24.2...api-v3.24.3) (2026-12-11)
+
+
+### Refactoring
+
+* **api,db:** keep the latest run result on the active run row ([#55734](https://github.com/okou-ai/okou/issues/55734)) ([27253c5](https://github.com/okou-ai/okou/commit/27253c5039dd0a78e6a96b445a7a5e9eba673b0d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.10.9
+
 ## [3.24.2](https://github.com/okou-ai/okou/compare/api-v3.24.1...api-v3.24.2) (2026-12-11)
 
 

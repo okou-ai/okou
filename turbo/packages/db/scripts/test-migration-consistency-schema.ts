@@ -7,12 +7,9 @@ import { validateUserNotificationStorage } from "./test-user-notification-storag
 
 import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
 
-import { validatePiMemoryRetirement } from "./test-pi-memory-retirement";
 import { validatePiResourceIndexRetirement } from "./test-pi-resource-index-retirement";
-import { validateRunOutputMemoryCitationRetirement } from "./test-run-output-memory-citation-retirement";
 import { validateStripeInvoicePaidRetirement } from "./test-stripe-invoice-paid-retirement";
 import { validateManagedDataRetirement } from "./test-managed-data-retirement";
-import { validateHistoricalRunCleanup } from "./test-historical-run-cleanup";
 /**
  * Migration Consistency Test - Schema Comparison
  *
@@ -48,11 +45,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
-import postgres from "postgres";
 import { migrationTimestamp } from "./migration-timestamp";
-import { applyPendingMigrations } from "./migration-runner";
 import { validateChatThreadEventExecutorRetirement } from "./test-chat-thread-event-executor-retirement";
-import { validateAgentRunLaunchSnapshotSchema } from "./test-agent-run-launch-snapshot";
 import { validateOfficialWorkflowCatalogArchive } from "./test-official-workflow-catalog-archive";
 import {
   validateOfficialWorkflowIdentityRetirement,
@@ -187,22 +181,6 @@ async function runMigrations(dbUrl: string): Promise<void> {
     env: { DATABASE_URL: dbUrl },
     cwd: PACKAGE_DIR,
   });
-}
-
-/** Replay 1477's unchanged transition under the schema it actually precedes. */
-async function validateHistoricalRunCleanupBeforeGuard(
-  dbUrl: string,
-): Promise<void> {
-  const beforeMillis = await migrationTimestamp(
-    "1484_threadless_run_restrictive_references",
-  );
-  const client = postgres(dbUrl, { max: 1 });
-  try {
-    await applyPendingMigrations(client, { beforeMillis });
-    await validateHistoricalRunCleanup(dbUrl);
-  } finally {
-    await client.end();
-  }
 }
 
 async function resetDatabase(dbUrl: string): Promise<void> {
@@ -1544,7 +1522,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "8931fefd29670033eda4af0e185fc8de",
+    bodyHash: "dea3a8da17b3be777cf57247dbe8d893",
   },
   {
     schemaName: "public",
@@ -1675,293 +1653,6 @@ async function validatePermanentTriggerAndFunctionInventory(
     });
 
     console.log("   ✅ Permanent trigger and function inventories match\n");
-  } finally {
-    await client.end();
-  }
-}
-
-async function validatePermanentAgentRunMetadataState(
-  dbUrl: string,
-): Promise<void> {
-  console.log(
-    "=== Phase 2.5.3: Validate permanent agent-run metadata state ===\n",
-  );
-  const client = new Client({ connectionString: dbUrl });
-  await client.connect();
-  const fixture = {
-    lifecycleRunId: "00000000-0000-4000-8000-000000270953",
-    outOfRangeRunId: "00000000-0000-4000-8000-000000270955",
-    partialRunId: "00000000-0000-4000-8000-000000270954",
-    productRunId: "00000000-0000-4000-8000-000000270952",
-    orgId: "permanent-agent-run-metadata-org",
-    userId: "permanent-agent-run-metadata-user",
-  } as const;
-
-  try {
-    const constraints = await client.query<{
-      definition: string;
-      name: string;
-      validated: boolean;
-    }>(`
-      SELECT
-        "conname" AS "name",
-        pg_get_constraintdef("oid", true) AS "definition",
-        "convalidated" AS "validated"
-      FROM "pg_constraint"
-      WHERE "conrelid" = 'public.agent_runs'::regclass
-        AND "conname" IN (
-          'agent_runs_autonomy_budget_check',
-          'agent_runs_builtin_capture_owner_check',
-          'agent_runs_metadata_presence_check',
-          'agent_runs_personal_capture_check'
-        )
-      ORDER BY "conname"
-    `);
-    assert.deepEqual(
-      constraints.rows.map((constraint) => {
-        return { name: constraint.name, validated: constraint.validated };
-      }),
-      [
-        { name: "agent_runs_autonomy_budget_check", validated: true },
-        { name: "agent_runs_builtin_capture_owner_check", validated: true },
-        { name: "agent_runs_metadata_presence_check", validated: true },
-        { name: "agent_runs_personal_capture_check", validated: true },
-      ],
-    );
-    const metadataPresence = constraints.rows.find((constraint) => {
-      return constraint.name === "agent_runs_metadata_presence_check";
-    });
-    assert.ok(metadataPresence);
-    const metadataColumns = [
-      "trigger_source",
-      "autonomy_budget",
-      "model_provider",
-      "model_provider_id",
-      "model_provider_credential_scope",
-      "selected_model",
-      "model_runtime_provider",
-      "model_runtime_model",
-      "built_in_model_key_id",
-      "selected_image_model",
-      "chat_thread_id",
-      "api_started_at",
-      "first_assistant_event_acknowledged_at",
-    ] as const;
-    for (const column of metadataColumns) {
-      assert.ok(metadataPresence.definition.includes(`${column} IS NULL`));
-    }
-    assert.ok(
-      metadataPresence.definition.includes("trigger_source IS NOT NULL"),
-    );
-    assert.ok(
-      metadataPresence.definition.includes("autonomy_budget IS NOT NULL"),
-    );
-
-    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 13);
-    assert.equal(
-      metadataPresence.definition.match(/ IS NOT NULL/gu)?.length,
-      2,
-    );
-    const discriminators = await client.query<{
-      columnDefault: string | null;
-      columnName: string;
-      isNullable: string;
-    }>(`
-      SELECT
-        "column_name" AS "columnName",
-        "is_nullable" AS "isNullable",
-        "column_default" AS "columnDefault"
-      FROM "information_schema"."columns"
-      WHERE "table_schema" = 'public'
-        AND "table_name" = 'agent_runs'
-        AND "column_name" IN ('trigger_source', 'autonomy_budget')
-      ORDER BY "column_name"
-    `);
-    assert.deepEqual(discriminators.rows, [
-      {
-        columnDefault: null,
-        columnName: "autonomy_budget",
-        isNullable: "YES",
-      },
-      {
-        columnDefault: null,
-        columnName: "trigger_source",
-        isNullable: "YES",
-      },
-    ]);
-
-    const retiredPhysicalState = await client.query<{
-      constraintCount: number;
-      physicalRelationCount: number;
-      rewriteReferenceCount: number;
-      routineReferenceCount: number;
-      tableAbsent: boolean;
-      transitionRoutineCount: number;
-      transitionTriggerCount: number;
-    }>(`
-      SELECT
-        to_regclass('public.zero_runs') IS NULL AS "tableAbsent",
-        (
-          SELECT count(*)::integer
-          FROM "pg_class" AS "relation_row"
-          INNER JOIN "pg_namespace" AS "namespace_row"
-            ON "namespace_row"."oid" = "relation_row"."relnamespace"
-          WHERE "namespace_row"."nspname" = 'public'
-            AND "relation_row"."relname" IN (
-              'zero_runs',
-              'zero_runs_pkey',
-              'idx_zero_runs_chat_thread_id',
-              'idx_zero_runs_workflow_automation'
-            )
-        ) AS "physicalRelationCount",
-        (
-          SELECT count(*)::integer
-          FROM "pg_constraint"
-          WHERE "conname" LIKE 'zero_runs_%'
-        ) AS "constraintCount",
-        (
-          SELECT count(*)::integer
-          FROM "pg_trigger"
-          WHERE "tgname" = 'sync_zero_run_metadata_to_agent_runs'
-            AND NOT "tgisinternal"
-        ) AS "transitionTriggerCount",
-        (
-          SELECT count(*)::integer
-          FROM "pg_proc" AS "routine_row"
-          INNER JOIN "pg_namespace" AS "namespace_row"
-            ON "namespace_row"."oid" = "routine_row"."pronamespace"
-          WHERE "namespace_row"."nspname" = 'public'
-            AND "routine_row"."proname" IN (
-              'sync_zero_run_metadata_to_agent_runs',
-              'backfill_agent_run_metadata_stage2'
-            )
-        ) AS "transitionRoutineCount",
-        (
-          SELECT count(*)::integer
-          FROM "pg_proc" AS "routine_row"
-          INNER JOIN "pg_namespace" AS "namespace_row"
-            ON "namespace_row"."oid" = "routine_row"."pronamespace"
-          WHERE "routine_row"."prokind" IN ('f', 'p')
-            AND "namespace_row"."nspname" NOT IN (
-              'pg_catalog',
-              'information_schema'
-            )
-            AND pg_get_functiondef("routine_row"."oid") ILIKE '%zero_runs%'
-        ) AS "routineReferenceCount",
-        (
-          SELECT count(*)::integer
-          FROM "pg_rewrite" AS "rewrite_row"
-          WHERE pg_get_ruledef("rewrite_row"."oid") ILIKE '%zero_runs%'
-        ) AS "rewriteReferenceCount"
-    `);
-    assert.deepEqual(retiredPhysicalState.rows, [
-      {
-        constraintCount: 0,
-        physicalRelationCount: 0,
-        rewriteReferenceCount: 0,
-        routineReferenceCount: 0,
-        tableAbsent: true,
-        transitionRoutineCount: 0,
-        transitionTriggerCount: 0,
-      },
-    ]);
-
-    await client.query(
-      `INSERT INTO "agent_runs" (
-         "id", "user_id", "status", "prompt", "org_id"
-       ) VALUES
-         ($1, $3, 'failed', 'durable lifecycle-only history', $4),
-         ($2, $3, 'completed', 'valid product run', $4)`,
-      [
-        fixture.lifecycleRunId,
-        fixture.productRunId,
-        fixture.userId,
-        fixture.orgId,
-      ],
-    );
-    await client.query(
-      `UPDATE "agent_runs"
-       SET "trigger_source" = 'chat', "autonomy_budget" = 128
-       WHERE "id" = $1`,
-      [fixture.productRunId],
-    );
-    await expectDatabaseError(client, {
-      code: "23514",
-      messageIncludes: "agent_runs_metadata_presence_check",
-      query: `INSERT INTO "agent_runs" (
-        "id", "user_id", "status", "prompt", "org_id",
-        "trigger_source"
-      ) VALUES ($1, $2, 'failed', 'partial metadata', $3, 'chat')`,
-      values: [fixture.partialRunId, fixture.userId, fixture.orgId],
-    });
-    await expectDatabaseError(client, {
-      code: "23514",
-      messageIncludes: "agent_runs_autonomy_budget_check",
-      query: `INSERT INTO "agent_runs" (
-        "id", "user_id", "status", "prompt", "org_id",
-        "trigger_source", "autonomy_budget"
-      ) VALUES ($1, $2, 'failed', 'invalid budget', $3, 'chat', 129)`,
-      values: [fixture.outOfRangeRunId, fixture.userId, fixture.orgId],
-    });
-
-    // Every remaining optional metadata term must reject partial SQL writes.
-    // Valid values for each type ensure the constraint, not a cast, rejects it.
-    const metadataValues = {
-      trigger_source: "'chat'",
-      autonomy_budget: "1",
-      model_provider: "'fixture'",
-      model_provider_id: "gen_random_uuid()",
-      model_provider_credential_scope: "'user'",
-      selected_model: "'fixture'",
-      model_runtime_provider: "'fixture'",
-      model_runtime_model: "'fixture'",
-      built_in_model_key_id: "gen_random_uuid()",
-      selected_image_model: "'fixture'",
-      chat_thread_id: "gen_random_uuid()",
-      api_started_at: "now()",
-      first_assistant_event_acknowledged_at: "now()",
-    } as const;
-    for (const column of metadataColumns) {
-      await expectDatabaseError(client, {
-        code: "23514",
-        messageIncludes: "agent_runs_metadata_presence_check",
-        query: `UPDATE agent_runs SET "${column}" = ${metadataValues[column]} WHERE id = $1`,
-        values: [fixture.lifecycleRunId],
-      });
-    }
-
-    const validStates = await client.query<{
-      autonomyBudget: number | null;
-      id: string;
-      triggerSource: string | null;
-    }>(
-      `
-      SELECT
-        "id"::text AS "id",
-        "trigger_source" AS "triggerSource",
-        "autonomy_budget" AS "autonomyBudget"
-      FROM "agent_runs"
-      WHERE "id" IN ($1, $2)
-      ORDER BY "id"
-    `,
-      [fixture.productRunId, fixture.lifecycleRunId],
-    );
-    assert.deepEqual(validStates.rows, [
-      {
-        autonomyBudget: 128,
-        id: fixture.productRunId,
-        triggerSource: "chat",
-      },
-      {
-        autonomyBudget: null,
-        id: fixture.lifecycleRunId,
-        triggerSource: null,
-      },
-    ]);
-
-    console.log(
-      "   ✅ nullable two-state metadata, range, permanent readers, and physical zero_runs removal are enforced\n",
-    );
   } finally {
     await client.end();
   }
@@ -2989,7 +2680,6 @@ async function main(): Promise<void> {
     console.log("=== Phase 2: Test existing migrations ===\n");
     await createDatabase(TEST_DB_1);
     const dbUrl1 = createTestDbUrl(TEST_DB_1);
-    await validateHistoricalRunCleanupBeforeGuard(dbUrl1);
     await validatePiResourceIndexRetirement(
       dbUrl1,
       await migrationTimestamp("1595_drop_legacy_pi_resource_version_indexes"),
@@ -3071,12 +2761,9 @@ async function main(): Promise<void> {
     await validatePermanentTriggerAndFunctionInventory(dbUrl1);
     await validateCanonicalBillingSources(dbUrl1);
     await validatePermanentArtifactThreadCatalog(dbUrl1);
-    await validatePiMemoryRetirement(dbUrl1);
-    await validateRunOutputMemoryCitationRetirement(dbUrl1);
     await validateStripeInvoicePaidRetirement(dbUrl1);
     await validateManagedDataRetirement(dbUrl1);
     await validatePermanentUsagePackPendingSnapshotState(dbUrl1);
-    await validatePermanentAgentRunMetadataState(dbUrl1);
     await validatePermanentBuiltInModelKeyState(dbUrl1);
     await validatePermanentDiscordFoundation(dbUrl1);
     await validatePermanentDiscordChat(dbUrl1);
@@ -3103,7 +2790,6 @@ async function main(): Promise<void> {
     await validatePermanentConnectorDeletionAudit(dbUrl1);
     await validateModelCatalogSeed(dbUrl1);
     await validateXResourceUsageSchema(dbUrl1);
-    await validateAgentRunLaunchSnapshotSchema(dbUrl1);
     // Transition regression uses retained SQL before fresh-schema generation.
     await validateOfficialWorkflowStorageRetirement(dbUrl1);
     await validateOfficialWorkflowCatalogArchive(dbUrl1);
@@ -3162,7 +2848,6 @@ async function main(): Promise<void> {
     await validateCanonicalModelSelections(dbUrl2);
     await validatePermanentConnectorDeletionAudit(dbUrl2);
     await validateXResourceUsageSchema(dbUrl2);
-    await validateAgentRunLaunchSnapshotSchema(dbUrl2);
     await validateConnectorSkillBundleSchema(dbUrl2);
     await validateChatConnectorAccessSchema(dbUrl2);
     await validateConnectorDefaultPromotion(dbUrl2);

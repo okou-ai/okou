@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "3.10.8",
+  "version": "3.10.9",
   "private": true,
   "type": "module",
   "exports": {
@@ -36,10 +36,6 @@
       "import": "./src/operations/banking-connect-session-replacement.ts",
       "types": "./src/operations/banking-connect-session-replacement.ts"
     },
-    "./operations/run-history-deletion": {
-      "import": "./src/operations/run-history-deletion.ts",
-      "types": "./src/operations/run-history-deletion.ts"
-    },
     "./operations/native-thread-binding": {
       "import": "./src/operations/native-thread-binding.ts",
       "types": "./src/operations/native-thread-binding.ts"
@@ -65,9 +61,6 @@
     "test:project-sort-order-migration": "tsx scripts/test-project-sort-order-migration.ts",
     "lint:jsonb-contracts": "tsx scripts/check-jsonb-contracts.ts",
     "test:migration-smoke-diagnostics": "tsx scripts/test-migration-smoke-diagnostics.ts",
-    "test:thread-predecessor-backfill": "tsx scripts/test-thread-predecessor-backfill.ts",
-    "test:pi-memory-retirement": "tsx scripts/test-pi-memory-retirement.ts",
-    "test:run-output-memory-citation-retirement": "tsx scripts/test-run-output-memory-citation-retirement.ts",
     "test:registry-resource-publication": "node scripts/test-registry-publication.mjs"
   },
   "dependencies": {

@@ -33,6 +33,7 @@ pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-
 antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
 remote_shell_command_tables_floor=$(<"${repo_root}/.github/rollback-floors/remote-shell-command-tables-independent-api")
 active_agent_runs_only_floor=$(<"${repo_root}/.github/rollback-floors/active-agent-runs-only-api")
+run_history_tables_dropped_floor=$(<"${repo_root}/.github/rollback-floors/run-history-tables-dropped-api")
 invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
 run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 chat_event_v9_release_2_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-2-api")
@@ -44,6 +45,7 @@ decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-st
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
+antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 remote_direct_pipe_release_1_floor=$(<"${repo_root}/.github/rollback-floors/remote-direct-pipe-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
@@ -220,6 +222,10 @@ case "${1:-}" in
           *) [ "${MOCK_RUNNER_BROWSER_RPC_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
+      "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR")
+        [ "${4:-}" != bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] ||
+          [ "${MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID:-1}" = "1" ]
+        ;;
       "$MOCK_RUN_EVENTS_FLOOR")
         case "${4:-}" in
           origin/main) exit 0 ;;
@@ -309,6 +315,13 @@ case "${1:-}" in
           [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RUN_HISTORY_TABLES_DROPPED_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_HISTORY_TABLES_DROPPED_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_HISTORY_TABLES_DROPPED_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR")
@@ -1022,6 +1035,9 @@ case "${1:-}" in
         [ "${MOCK_RUNNER_BROWSER_RPC_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_RUNNER_BROWSER_RPC_COMMIT-$MOCK_RUNNER_BROWSER_RPC_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/antigravity-guest-auth-synthesis")
+        printf '%s\n' "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
@@ -1071,6 +1087,10 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/active-agent-runs-only-api")
         [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT-$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-history-tables-dropped-api")
+        [ "${MOCK_RUN_HISTORY_TABLES_DROPPED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_HISTORY_TABLES_DROPPED_COMMIT-$MOCK_RUN_HISTORY_TABLES_DROPPED_FLOOR}"
         ;;
       "origin/main:.github/rollback-floors/invitation-attempt-storage-independent-api")
         [ "${MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
@@ -1203,6 +1223,7 @@ run_resolver() {
     MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
     MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR="$remote_shell_command_tables_floor" \
     MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR="$active_agent_runs_only_floor" \
+    MOCK_RUN_HISTORY_TABLES_DROPPED_FLOOR="$run_history_tables_dropped_floor" \
     MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
     MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_CHAT_EVENT_V9_RELEASE_2_FLOOR="$chat_event_v9_release_2_floor" \
@@ -1214,6 +1235,7 @@ run_resolver() {
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
+    MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR="$remote_direct_pipe_release_1_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
@@ -1481,6 +1503,14 @@ queue_rejection "Cannot read the active-agent-runs-only rollback floor from main
   MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE=0
 queue_rejection "Missing or invalid active-agent-runs-only rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the agent_runs and chat_output_materializations drop" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_TARGET_VALID=0
+queue_rejection "Run-history-tables-dropped rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_ON_MAIN=0
+queue_rejection "Cannot read the run-history-tables-dropped rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_AVAILABLE=0
+queue_rejection "Missing or invalid run-history-tables-dropped rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the invitation-attempt storage retirement" '^(curl|ssh) ' '' '' \
   MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID=0
 queue_rejection "Invitation-attempt storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
@@ -1667,6 +1697,8 @@ queue_rejection "Rollback API target predates Runner Browser RPC cutover" '^(cur
   MOCK_RUNNER_BROWSER_RPC_API_VALID=0
 queue_rejection "Runner release runner-rs-v1.2.3 predates Runner Browser RPC cutover" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates Antigravity Guest auth synthesis" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID=0
 
 browser_rpc_boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 run_resolver "${tmp_dir}/browser-rpc-exact.output" \

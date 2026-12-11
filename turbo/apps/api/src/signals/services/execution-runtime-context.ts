@@ -1,4 +1,3 @@
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../lib/model-provider-firewalls";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
@@ -70,14 +69,21 @@ export interface ExecutionRuntimeResources {
 function executionPlatform({ run, facts }: ExecutionInput) {
   const framework = run.framework;
   const integration = facts.integration;
+  const provider = facts.modelProvider;
+  if (provider.type === "antigravity" && !provider.id) {
+    throw new Error("An Antigravity run requires its member account");
+  }
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
       ...runPlatformEnvironment(run),
+      ...(provider.type === "antigravity"
+        ? { OKOU_ANTIGRAVITY_MODEL: provider.upstreamModel }
+        : {}),
       ...paidToolPlatformEnvironment({
         disabledTools: facts.disabledPaidTools,
         framework,
-        modelProviderType: facts.modelProvider.type,
+        modelProviderType: provider.type,
         piExecution: framework === "pi",
       }),
       ...(facts.limitsPresentationSlides
@@ -104,39 +110,6 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   };
 }
 
-function antigravityEnvironment(
-  facts: ExecutionInput["facts"],
-): ReturnType<typeof emptyEnvironment> {
-  if (facts.modelProvider.type !== "antigravity") {
-    return emptyEnvironment();
-  }
-  if (!facts.modelProvider.id) {
-    throw new Error("An Antigravity run requires its member account");
-  }
-  // The native CLI reads this local marker before it makes any request.
-  // The firewall owns the real token lifetime. The synthetic refresh value also
-  // satisfies the existing Guest validator during a mixed-version rollout.
-  const antigravityPlaceholderToken = {
-    access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-    refresh_token: "okou-antigravity-local-refresh-placeholder",
-    token_type: "Bearer",
-    expiry: "2099-01-01T00:00:00Z",
-  };
-  const antigravityPlaceholder = JSON.stringify({
-    ...antigravityPlaceholderToken,
-    token: antigravityPlaceholderToken,
-    auth_method: "consumer",
-  });
-  return {
-    ...emptyEnvironment(),
-    platformEnvironment: {
-      OKOU_ANTIGRAVITY_MODEL: facts.modelProvider.upstreamModel,
-      OKOU_ANTIGRAVITY_OAUTH_TOKEN: antigravityPlaceholder,
-    },
-    reservedSecretAliases: ["OKOU_ANTIGRAVITY_OAUTH_TOKEN"],
-  };
-}
-
 function executionEnvironment(input: ExecutionInput) {
   const { run, facts } = input;
   const { connectorEnvironment } = facts;
@@ -156,24 +129,9 @@ function executionEnvironment(input: ExecutionInput) {
     platformEnvironment: { OKOU_TOKEN: token },
     reservedSecretAliases: ["OKOU_TOKEN"],
   };
-  const antigravity = antigravityEnvironment(facts);
   const environment = mergeEnvironments(
-    [
-      connectorEnvironment,
-      modelEnvironment,
-      platform,
-      data,
-      tokenEnvironment,
-      antigravity,
-    ],
-    [
-      data,
-      modelEnvironment,
-      connectorEnvironment,
-      platform,
-      tokenEnvironment,
-      antigravity,
-    ],
+    [connectorEnvironment, modelEnvironment, platform, data, tokenEnvironment],
+    [data, modelEnvironment, connectorEnvironment, platform, tokenEnvironment],
   );
   const untrustedEnvironment = Object.fromEntries(
     Object.entries(environment.environment ?? {}).filter(([key]) => {

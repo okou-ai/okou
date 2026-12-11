@@ -4677,6 +4677,13 @@
       "when": 1796991382467,
       "tag": "1746_keep_latest_result_on_active_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 1747,
+      "version": "7",
+      "when": 1796993077344,
+      "tag": "1747_drop_agent_runs",
+      "breakpoints": true
     }
   ]
 }
