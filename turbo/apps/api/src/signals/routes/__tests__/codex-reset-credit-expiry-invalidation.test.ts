@@ -2,11 +2,13 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import {
   createCodexExpiryFixture,
   credentials,
+  expiryResponse,
   expectExpiry,
   upstream,
 } from "./helpers/codex-reset-credit-expiry";
@@ -65,6 +67,88 @@ async function reconnectAfterCachedRead(sameAccount: boolean) {
 }
 
 describe("Codex expiry invalidation and identity isolation", () => {
+  it("does not join an expired account read for the next credit expiry", async () => {
+    const start = now();
+    mockNow(start);
+    const control = upstream();
+    const owner = await codexOwner();
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const oldExpiry = control.expiry;
+    control.details = async () => {
+      entered.resolve();
+      await release.promise;
+      return expiryResponse(oldExpiry);
+    };
+    const previous = owner.list();
+    await entered.promise;
+
+    mockNow(start + 31_000);
+    const nextExpiry = new Date(start + 7_200_000).toISOString();
+    control.details = () => {
+      return expiryResponse(nextExpiry);
+    };
+    control.usage = () => {
+      release.resolve();
+      return HttpResponse.json({
+        rate_limit_reset_credits: { available_count: 1 },
+      });
+    };
+    const [, current] = await Promise.all([previous, owner.list()]);
+    expectExpiry(current, nextExpiry, 1);
+    expectExpiry(await owner.list(), nextExpiry, 1);
+    expect(control.detailsCalls).toBe(3);
+  });
+
+  it("respects Retry-After when the published expiry loses freshness", async () => {
+    const start = now();
+    mockNow(start);
+    const control = upstream();
+    const owner = await codexOwner();
+    expectExpiry(await owner.list(), control.expiry);
+
+    const expired = start + 5 * 60_000;
+    mockNow(expired);
+    control.details = () => {
+      return new HttpResponse(null, {
+        status: 429,
+        headers: { "Retry-After": "120" },
+      });
+    };
+    expectExpiry(await owner.list(), null);
+    const nextExpiry = new Date(start + 7_200_000).toISOString();
+    control.details = () => {
+      return expiryResponse(nextExpiry);
+    };
+    mockNow(expired + 119_999);
+    expectExpiry(await owner.list(), null);
+    expect(control.detailsCalls).toBe(3);
+    mockNow(expired + 120_000);
+    expectExpiry(await owner.list(), nextExpiry);
+    expect(control.detailsCalls).toBe(4);
+  });
+
+  it("reads a new expiry when credits return after a confirmed zero", async () => {
+    const control = upstream();
+    let count = 1;
+    control.usage = () => {
+      return HttpResponse.json({
+        rate_limit_reset_credits: { available_count: count },
+      });
+    };
+    const owner = await codexOwner();
+    expectExpiry(await owner.list(), control.expiry, 1);
+    count = 0;
+    expectExpiry(await owner.list(), null, 0);
+    expect(control.detailsCalls).toBe(2);
+
+    count = 1;
+    control.expiry = new Date(now() + 7_200_000).toISOString();
+    expectExpiry(await owner.list(), control.expiry, 1);
+    expectExpiry(await owner.list(), control.expiry, 1);
+    expect(control.detailsCalls).toBe(3);
+  });
+
   it("codex-reset-credit-expiry-invalidation-001 invalidates the expiry after an ambiguous consume failure on the provider-type route", async () => {
     const { control, owner, requests, consumed, providers } =
       await consumeWithAmbiguousFailure(false);

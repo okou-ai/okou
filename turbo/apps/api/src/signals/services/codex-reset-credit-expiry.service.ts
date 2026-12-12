@@ -1,5 +1,6 @@
 import { parseRetryAfterDeadline } from "../../lib/retry-after";
 import { accept } from "@okouai/connectors/accept";
+import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { createHash } from "node:crypto";
 import { array, object, string } from "zod";
 
@@ -87,15 +88,19 @@ function ownerKey(owner: CodexExpiryOwner): string {
   return digest([owner.orgId, owner.userId]);
 }
 
-function invalidate(entry: Entry): void {
+function retireReaders(entry: Entry): void {
   entry.version += 1;
-  entry.expiresAt = null;
-  entry.trustedUntil = 0;
-  entry.cooldownUntil = 0;
   const flight = entry.flight;
   entry.flight = undefined;
   // This is owned cache invalidation, not a caller AbortError.
   flight?.controller.abort(new Error("Codex expiry read invalidated"));
+}
+
+function invalidate(entry: Entry): void {
+  retireReaders(entry);
+  entry.expiresAt = null;
+  entry.trustedUntil = 0;
+  entry.cooldownUntil = 0;
 }
 
 export function invalidateCodexResetCreditExpiry(
@@ -217,14 +222,37 @@ async function load(
  * after the independent main usage GET/body may have finished much later. */
 export function prepareCodexResetCreditExpiryRead(
   expiryOwner: CodexExpiryOwner,
-  binding: string | null = null,
+  source:
+    | "connect"
+    | {
+        readonly id: string;
+        readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
+      },
 ) {
+  const binding = source === "connect" ? source : source.id;
   const owner = ownerKey(expiryOwner);
   const key = digest([owner, binding]);
   const cache = entries();
   let entry = cache.get(key);
   if (entry) {
     cache.delete(key);
+    if (source !== "connect") {
+      // Only the winning account read gets here. Any older reader has lost
+      // its claim, even if it is still resolving credentials or fetching details.
+      retireReaders(entry);
+      const snapshot = source.subscriptionUsageCache;
+      // A zero count or reset on any instance can revoke a cached date.
+      // Keep the independent Retry-After deadline when discarding it.
+      if (
+        entry.expiresAt &&
+        (entry.expiresAt.toISOString() !==
+          snapshot?.subscriptionResetCreditsNextExpiresAt ||
+          entry.trustedUntil !== snapshot.resetCreditExpiryTrustedUntilMs)
+      ) {
+        entry.expiresAt = null;
+        entry.trustedUntil = 0;
+      }
+    }
   } else {
     if (cache.size >= MAX_ENTRIES) {
       const oldest = cache.entries().next().value;

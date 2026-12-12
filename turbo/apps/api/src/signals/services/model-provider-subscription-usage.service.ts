@@ -212,7 +212,7 @@ interface RefreshProviderArgs {
   readonly userId: string;
   readonly provider: ModelProviderResponse;
   readonly featureSwitchContext: FeatureSwitchContext;
-  readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
+  readonly prefetchedCiphertexts: PersonalSubscriptionAccountCiphertexts;
 }
 
 function unavailableCodexProviderResult(
@@ -257,9 +257,6 @@ const refreshCodexProvider$ = command(
     args: RefreshProviderArgs,
     signal: AbortSignal,
   ): Promise<RefreshedProviderResult> => {
-    const expiryBinding = args.provider.modelProviderId
-      ? args.provider.id
-      : null;
     const accountMetadata = {
       sourceType: "model-provider" as const,
       sourceUserId: args.userId,
@@ -268,7 +265,7 @@ const refreshCodexProvider$ = command(
     };
     const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
       { orgId: args.orgId, userId: args.userId },
-      expiryBinding,
+      args.prefetchedCiphertexts.account,
     );
     const accessTokenResult = await set(
       resolveCurrentPersonalSubscriptionBundleForApi$,
