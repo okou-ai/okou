@@ -39,6 +39,7 @@ fn mark_accepted(controller: &ActiveInputController, uuid: &str, expects_replay:
             &ActiveInputFrame {
                 uuid: uuid.to_owned(),
                 text: String::new(),
+                voice: None,
             },
             expects_replay,
         )
@@ -1121,4 +1122,34 @@ async fn mark_written_pending_confirmation_clears_sink_in_flight_until_final_set
         .finalize_steered_declarations()
         .await
         .expect("finalization must succeed when no sink write is in flight");
+}
+
+#[test]
+fn active_input_retry_cannot_substitute_other_voice_clips() {
+    let runtime = enabled_runtime();
+    let controller = runtime.controller();
+    let mut writer = runtime.into_writer();
+    let payload = |clip: u64| {
+        guest_contracts::active_input::encode_active_input_with_voice(
+            &active_input_uuid(1),
+            "transcribe",
+            Some(&guest_contracts::env::VoiceInput {
+                file_ids: vec![active_input_uuid(clip)],
+                transcribe_prompt: "transcribe".into(),
+            }),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        controller.handle_control_payload(&payload(2)),
+        ActiveInputControlOutcome::Accepted
+    );
+    assert!(matches!(
+        controller.handle_control_payload(&payload(3)),
+        ActiveInputControlOutcome::Rejected { .. }
+    ));
+    assert_eq!(
+        writer.try_next_frame().unwrap().voice.unwrap().file_ids,
+        [active_input_uuid(2)]
+    );
 }

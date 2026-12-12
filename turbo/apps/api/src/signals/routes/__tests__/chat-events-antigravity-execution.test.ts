@@ -474,6 +474,8 @@ describe("Antigravity execution", () => {
 
         expect(execution.cliAgentType).toBe("antigravity");
 
+        expect(execution.voice?.fileIds).toStrictEqual([initialClipId]);
+        expect(execution.prompt).toContain(execution.voice?.transcribePrompt);
         expect(execution.prompt).toContain(
           "[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order.",
         );
@@ -598,6 +600,8 @@ describe("Antigravity execution", () => {
         expect(input.prompt.match(/\[Voice message\]/gu)).toHaveLength(1);
         expect(input.prompt).toMatch(/^\[Voice message\]/u);
         const command = `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${first} --file-id ${second}`;
+        expect(input.voice?.fileIds).toStrictEqual([first, second]);
+        expect(input.voice?.transcribePrompt).toContain(command);
         expect(input.prompt).toContain(command);
         expect(input.prompt.indexOf(command)).toBeLessThan(
           input.prompt.indexOf("Add the morning brief"),

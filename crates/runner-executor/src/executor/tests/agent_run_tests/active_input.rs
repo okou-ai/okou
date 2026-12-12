@@ -948,3 +948,34 @@ async fn assert_uncertain_delivery_is_suppressed(outcome: sandbox::ProcessContro
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].message_id, EVENT_ID);
 }
+
+#[tokio::test]
+async fn active_input_forwards_ordered_voice_metadata_to_guest_control() {
+    let voice = serde_json::json!({
+        "fileIds": ["eaad4257-5fc9-46b3-af2d-b88ef97abd21","889aaa05-9ac1-4ea5-b1ff-7f0b81117e1f"],
+        "transcribePrompt": "transcribe"
+    });
+    let response = serde_json::json!({"input": {
+        "eventId": EVENT_ID,
+        "prompt": "transcribe and summarize",
+        "voice": voice
+    }});
+    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
+        "200 OK",
+        &response.to_string(),
+    ))])
+    .await;
+    let notifications = ActiveInputNotifications::new();
+    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
+    run.expect_next_request(&mut server, "voice input").await;
+    run.expect_control_calls(1).await;
+    let overrides = run.finish().await;
+    server.assert_finished().await;
+    let calls = overrides.process_control_calls();
+    let mut frame = guest_contracts::active_input::decode_active_input(&calls[0].payload).unwrap();
+    assert_eq!(serde_json::to_value(frame.take_voice()).unwrap(), voice);
+    assert_eq!(
+        frame.into_parts(),
+        (EVENT_ID.into(), "transcribe and summarize".into())
+    );
+}

@@ -745,6 +745,16 @@ pub mod runners {
         pub mod steerable_inputs {
             /// DTOs for reading the next steerable prompt or run-targeted budget.
             pub mod next {
+                /// Voice attachment metadata for one user input.
+                #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                pub struct ResponseInputVoice {
+                    /// Private voice clip IDs in recording order.
+                    pub file_ids: Vec<String>,
+                    /// Exact generated block replaced when audio is attached.
+                    pub transcribe_prompt: String,
+                }
+
                 /// Prompt or run-targeted budget the run may steer.
                 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
                 #[serde(rename_all = "camelCase")]
@@ -753,6 +763,9 @@ pub mod runners {
                     pub event_id: String,
                     /// Materialized prompt sent to the active Guest.
                     pub prompt: String,
+                    /// Ordered voice attachment metadata for native audio input.
+                    #[serde(default, skip_serializing_if = "Option::is_none")]
+                    pub voice: Option<ResponseInputVoice>,
                 }
 
                 /// Next prompt or run-targeted budget a running run may steer.

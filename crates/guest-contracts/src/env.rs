@@ -349,6 +349,16 @@ pub struct NativeContinuation {
     pub recovery_prompt: Option<String>,
 }
 
+/// Audio from the current message, separate from model-visible text.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceInput {
+    /// Authorized clip IDs, in recording order.
+    pub file_ids: Vec<String>,
+    /// Generated text to replace only when all audio is available.
+    pub transcribe_prompt: String,
+}
+
 /// Runner-owned variable-length run payload sent through
 /// [`CANONICAL_RUN_PAYLOAD_FILE_ENV`].
 ///
@@ -358,6 +368,9 @@ pub struct NativeContinuation {
 pub struct RunPayload {
     /// User prompt payload sent to the guest-agent.
     pub prompt: String,
+    /// Optional audio for a multimodal backend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<VoiceInput>,
     /// Optional extra system prompt text.
     #[serde(default)]
     pub append_system_prompt: String,
@@ -400,6 +413,7 @@ impl RunPayload {
     /// Return all logical string fields carried by this run payload.
     pub fn fields(&self) -> [RunPayloadField<'_>; 10] {
         let Self {
+            voice: _,
             prompt,
             append_system_prompt,
             native_continuation,

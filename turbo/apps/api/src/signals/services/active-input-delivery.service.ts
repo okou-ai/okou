@@ -38,7 +38,11 @@ import {
   revokedChatEventReadPlan,
   revokedChatEventIdsFromRows,
 } from "./chat-event-queue.service";
-import { projectUserMessage } from "./chat-user-message.service";
+import type { VoiceInput } from "@okouai/api-contracts/contracts/runners";
+import {
+  projectLeadingVoice,
+  projectUserMessage,
+} from "./chat-user-message.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 
 /*
@@ -83,6 +87,7 @@ type SteeredInputDeclarationResult =
 interface NextSteerableInput {
   readonly eventId: string;
   readonly prompt: string;
+  readonly voice?: VoiceInput;
 }
 
 type NextSteerableInputResult =
@@ -351,12 +356,25 @@ export const loadNextSteerableInput$ = command(
       }
       return { outcome: "found", input: null };
     }
-    if (!activeInputDeliveryPromptFitsControlPayload(source.id, prompt.value)) {
+    const voice = source.userMessage
+      ? projectLeadingVoice(source.userMessage)?.voice
+      : undefined;
+    if (
+      !activeInputDeliveryPromptFitsControlPayload(
+        source.id,
+        prompt.value,
+        voice,
+      )
+    ) {
       return { outcome: "found", input: null };
     }
     return {
       outcome: "found",
-      input: { eventId: source.id, prompt: prompt.value },
+      input: {
+        eventId: source.id,
+        prompt: prompt.value,
+        ...(voice && { voice }),
+      },
     };
   },
 );
