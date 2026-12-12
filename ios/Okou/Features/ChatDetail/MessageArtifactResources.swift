@@ -69,13 +69,22 @@ final class MessageArtifactResources {
     try detail(artifact).refresh(in: store)
   }
 
-  func prepareMetadata(_ artifact: ChatArtifact) async throws {
+  func prepareMetadata(_ artifact: ChatArtifact) async throws -> ChatArtifact {
     guard !closed else { throw CancellationError() }
-    try await detail(artifact).prepare(in: store)
+    let read = detail(artifact)
+    try await read.prepare(in: store)
+    try Task.checkCancellation()
+    guard !closed else { throw CancellationError() }
+    // A memory warning may have evicted this read while it was in flight.
+    return metadata(artifact, confirmed: read.confirmed)
   }
 
   func metadata(_ artifact: ChatArtifact) -> ChatArtifact {
-    guard let value = details.lookup(artifact.id)?.confirmed else { return artifact }
+    metadata(artifact, confirmed: details.lookup(artifact.id)?.confirmed)
+  }
+
+  private func metadata(_ artifact: ChatArtifact, confirmed: ChatArtifact?) -> ChatArtifact {
+    guard let value = confirmed else { return artifact }
     return ChatArtifact(
       source: artifact.source, filename: value.filename, contentType: value.contentType,
       size: value.size, artifactKind: value.artifactKind, previewKind: value.previewKind,
@@ -87,11 +96,7 @@ final class MessageArtifactResources {
   {
     // Refreshing file details must not download
     // every already displayed cover again. Each card has its own explicit retry.
-    let read = detail(resource)
-    try await read.prepare(in: store)
-    try Task.checkCancellation()
-    guard !closed else { throw CancellationError() }
-    let artifact = withExtendedLifetime(read) { metadata(resource) }
+    let artifact = try await prepareMetadata(resource)
     do {
       if !thumbnail {
         let resolved = try await service.resolve(artifact)
