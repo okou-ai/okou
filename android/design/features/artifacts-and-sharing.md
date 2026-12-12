@@ -360,9 +360,32 @@ access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [conversation sharing](conversation.md#share-conversation).
 Read visibility when opening the link controls and resume a failed access read
-when the panel returns to the foreground. Keep the previous scope during submit.
-A failed or unknown save retains the draft and restores Save under the shared
-write rules.
+when the panel returns to the foreground. Current access and the Android
+share title describe the confirmed audience. For workspace and public links,
+include the confirmed member or link role when available. Invited people
+includes the owner and individual invitees. Workspace access includes both
+members and invitees. Individual grants can allow editing independently of
+the member role. Keep invitations intact.
+
+For files and managed sites that report roles, use a second selectable group
+of wrapping `SettingsRadioRow` controls under a `titleSmall` heading naming
+the audience. Viewer allows viewing and Editor allows changes to the original.
+
+- On entry to workspace access, require a Viewer or Editor selection before
+  enabling Save. Explain that it replaces any previous workspace role, which
+  can survive a switch to restricted access.
+- When switching to Anyone with the link, explain that the link starts with
+  Viewer. Offer role selection only after public access is confirmed.
+- Never carry a draft role across audiences. Returning to the current scope
+  restores its confirmed role. Private access has no audience role.
+- A role change alone enables Save. Recheck the scope before a role-only
+  write. If it changed, show the refreshed access for review without writing.
+  While saving, disable both groups and keep Current access unchanged.
+  A failed or unknown save retains the draft and restores Save under the
+  shared write rules.
+- For older responses without roles, keep scope-only editing where authorized.
+  Warn that returning to the workspace may restore editing. Omit role claims
+  and controls. Read-only links never offer Manage access.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels
@@ -431,6 +454,18 @@ cancelling system UI restores item, zoom, scroll and focus.
   and 200% font scale. Check all three descriptions and the source workspace
   name, initial selected-row focus, URL wrapping, and stable action and
   status placement during a permission change.
+- With an invited editor, restrict a workspace-editable file. Verify Invited
+  people and the owner and invitee copy explanation. Return to workspace and
+  choose Viewer explicitly. Check the member role and the distinct invitation.
+  Repeat for a hosted site, retaining the selected version and address.
+- Enter public access from an editable workspace. Check Viewer first, then
+  change only the role to Editor. Verify selected and disabled radio semantics,
+  wrapping, keyboard reachability, and the confirmed summary before and after
+  Save. Reject a save and retry. Change scope elsewhere before a role save and
+  verify it cannot reopen the old scope on detecting the change.
+- Compare a role-less owner response, a legacy read-only deployment, and a
+  private conversation. Check available actions, absence of guessed roles,
+  and the owner-only conversation default.
 - Reject Copy link in a private Share link panel, then retry. Verify the
   address stays visible, the inline error reserves the same action position,
   and the panel closes after a successful copy. Reject Copy link in the

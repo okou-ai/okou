@@ -10,6 +10,10 @@
     <string name="conversation_share_create">リンクを作成</string>
     <string name="conversation_share_creating">リンクを作成中…</string>
     <string name="conversation_share_link_ready">リンクを作成しました</string>
+    <string name="conversation_share_private">自分のみ</string>
+    <string name="conversation_share_workspace">ワークスペースのメンバー</string>
+    <string name="conversation_share_who_can_view">閲覧できるユーザー</string>
+    <string name="conversation_share_named_workspace_hint">%1$s のメンバーはこのリンクを開けます。</string>
     <string name="conversation_share_private_hint">このリンクを開けるのは自分だけです。</string>
     <string name="conversation_share_workspace_hint">元のワークスペースのメンバーがこのリンクを開けます。</string>
     <string name="conversation_share_selection_changed">一部のメッセージを利用できなくなりました。選択内容を確認してください。</string>

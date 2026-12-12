@@ -441,12 +441,17 @@ text, status text, and the outside edge of the URL frame with the 16dp
 `ListItemDefaults.ContentPadding` text column inside the body. The footer
 uses the sheet's standard inset.
 
-Under Who can view, use one selectable group of whole-row `SettingsRadioRow`
-controls in this order: Only me, Workspace members, and Anyone with the link.
+Use one selectable group of whole-row `SettingsRadioRow` controls. Conversation
+snapshots use Who can view, with Only me (owner only), Workspace members,
+and Anyone with the link. Keep Only me as the default. Artifacts use Who
+can access, with Invited people, Workspace members and invited people,
+and Anyone with the link. Use the same resource-specific labels in Current
+access. Only [artifact access](../features/artifacts-and-sharing.md#sharing-and-access)
+supports a second group for the audience role.
+
 Each row has wrapping `bodyMedium` supporting text that explains who can open
-it, including the source workspace name for Workspace members. If that name
-is unavailable, identify the original workspace. The private explanation
-reflects whether the resource can also be opened by invited people. When the
+the link. Name the source workspace or identify the original workspace
+when its name is unavailable. When the
 panel opens, use `SettingsChoiceFocus` once to reveal the selected option and
 focus it in keyboard mode. Arrow keys move focus, and confirmation selects
 the draft. The option group remains readable while submission is pending.
