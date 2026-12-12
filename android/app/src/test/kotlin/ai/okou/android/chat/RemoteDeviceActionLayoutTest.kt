@@ -69,6 +69,69 @@ class RemoteDeviceActionLayoutTest {
         "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
 
     @Test
+    fun externalGrantAndReceiptReplaceTheApprovalControlsWithoutATap() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var granted = false
+        var recorded = false
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, TextDisposition.Queued.takeIf { recorded })
+
+                override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                    error("Passive refresh must not send")
+            }
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() =
+                    RemoteDeviceDirectory(
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItem(
+                                deviceId,
+                                "Desktop",
+                                granted,
+                                null,
+                                emptyList(),
+                            ),
+                        ),
+                    )
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): Nothing = error("Passive refresh must not approve")
+            }
+        compose.setContent {
+            val model = viewModel { RemoteDeviceActionModel(service, composer, changes, {}, {}) }
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                OkouTheme(dark = true) {
+                    RemoteDeviceApprovalCard(
+                        RemoteDeviceRequest(
+                            threadId,
+                            deviceId,
+                            actionId,
+                            "Check the desktop",
+                            "Continue",
+                        ),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
+        compose.runOnIdle {
+            granted = true
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Continue").assertIsDisplayed()
+        compose.runOnIdle {
+            recorded = true
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
+    }
+
+    @Test
     fun existingAccessOffersContinueAndSendsTheOriginalInput() {
         val sent = mutableListOf<SendRequestVariant1>()
         val composer =

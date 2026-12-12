@@ -979,6 +979,7 @@ class SessionModel(
                                     workspaceFailure(ticket, snapshot, error)
                                 },
                                 recoveredEntries = recoveredActions?.devices.orEmpty(),
+                                history = chats.history.uiState,
                             )
                         }
                     }

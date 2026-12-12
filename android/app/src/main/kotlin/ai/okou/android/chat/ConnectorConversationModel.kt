@@ -285,14 +285,17 @@ internal constructor(
             Phase.Ready -> Unit
             Phase.ApplyFailed ->
                 if (request.action !is MemberApproval && request.action !is Permissions) return
+            Phase.Applied,
             Phase.Unavailable -> if (request.action !is Permissions) return
-            else -> return
+            Phase.Sent -> return
         }
         put(id, entry.copy(phase = Phase.Reading))
         viewModelScope.launch {
             try {
                 val loaded =
                     readWithBoundedRetry({ viewModelScope.isActive }) {
+                        // The last copy may have left during backoff. Recheck on activation.
+                        if (id !in visible.keys) return@readWithBoundedRetry entry
                         if (followupRecorded(id, request)) {
                             entry.copy(phase = Phase.Sent)
                         } else {
@@ -323,12 +326,13 @@ internal constructor(
                                     readPolicyReview(entry, loadBranding = true)?.let { review ->
                                         review.copy(
                                             phase =
-                                                if (
+                                                when {
+                                                    entry.phase == Phase.Applied -> Phase.Applied
                                                     entry.phase == Phase.ApplyFailed &&
-                                                        review.needsPolicyChange
-                                                )
-                                                    Phase.ApplyFailed
-                                                else Phase.Ready,
+                                                        review.needsPolicyChange ->
+                                                        Phase.ApplyFailed
+                                                    else -> Phase.Ready
+                                                },
                                         )
                                     } ?: entry.copy(phase = Phase.Unavailable)
                                 is ConnectorConversationAction.Browser ->
@@ -515,7 +519,11 @@ internal constructor(
                 } else entry.copy(member = actions.memberApproval(action))
             is Permissions ->
                 loadPermissions(action.items)?.let {
-                    entry.copy(permissions = it.withActiveGrants(clock.now()))
+                    val review = entry.copy(permissions = it.withActiveGrants(clock.now()))
+                    // A read can confirm the last group of a previously partial save.
+                    if (entry.request.prompt == null && !review.needsPolicyChange)
+                        review.copy(selectedDuration = null)
+                    else review
                 }
             else -> null
         }
@@ -701,7 +709,7 @@ internal constructor(
     private fun complete(id: String, entry: Entry, recheck: Boolean = false) {
         val prompt = entry.request.prompt
         if (prompt == null) {
-            put(id, entry.copy(phase = Phase.Applied))
+            put(id, entry.copy(phase = Phase.Applied, selectedDuration = null))
             return
         }
         val action = entry.request.action
@@ -768,6 +776,9 @@ internal constructor(
             }
         val settled =
             when (entry.phase) {
+                Phase.Applied ->
+                    if (now != null && current.needsPolicyChange) current.copy(phase = Phase.Ready)
+                    else current
                 Phase.Sent,
                 Phase.CheckingPolicy,
                 Phase.Applying,
@@ -821,7 +832,11 @@ internal constructor(
 
     private fun schedulePermissionExpiry(id: String, entry: Entry, now: Instant) {
         permissionExpiries.remove(id)?.cancel()
-        if (id !in visible.keys || entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed)) return
+        if (
+            id !in visible.keys ||
+                entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed, Phase.Applied)
+        )
+            return
         val deadline = entry.permissions.mapNotNull { it.grant?.expiresAt }.minOrNull() ?: return
         permissionExpiries[id] = viewModelScope.launch {
             delay(deadline - now)

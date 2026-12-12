@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -48,6 +49,7 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: List<Entry> = emptyList(),
     private val clock: Clock = Clock.System,
+    history: Flow<ConversationUiState> = emptyFlow(),
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -107,6 +109,8 @@ internal constructor(
     private val mutable =
         MutableStateFlow(Snapshot(entries = recoveredEntries.associateBy { it.request.key }))
     private var directoryInvalidated = false
+    private var refreshReceipts = false
+    private val checkAgain = mutableSetOf<RemoteDeviceRequest>()
     private var grantRevision = 0L
     private var expiry: Job? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
@@ -131,14 +135,32 @@ internal constructor(
         viewModelScope.launch {
             directoryChanges.collect {
                 if (hasVisibleRequest()) {
+                    refreshReceipts = true
                     invalidateDirectory()
                     for (request in visible.keys) {
-                        when (mutable.value.requestPhase(request)) {
-                            Phase.CheckFailed,
-                            Phase.FollowupUnconfirmed -> prepare(request)
-                            else -> Unit
-                        }
+                        if (mutable.value.requestPhase(request) == Phase.FollowupUnconfirmed)
+                            prepare(request)
                     }
+                }
+            }
+        }
+        viewModelScope.launch {
+            // A callback can be persisted after the grant's only directory notification.
+            var matches = emptySet<RemoteDeviceRequest>()
+            history.collect { state ->
+                if (visible.keys.isEmpty()) {
+                    matches = emptySet()
+                    return@collect
+                }
+                val previous = matches
+                matches =
+                    visible.keys.filterTo(mutableSetOf()) {
+                        it.callbackPrompt != null &&
+                            it.threadId == state.thread?.id &&
+                            state.transcript?.persistedIds?.contains(it.actionId) == true
+                    }
+                for (request in matches) {
+                    if (request !in previous) checkReceipt(request)
                 }
             }
         }
@@ -148,10 +170,12 @@ internal constructor(
         val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
         recent.remove(request.key)
-        if (mutable.value.requestPhase(request) == Phase.Unavailable) return
+        val phase = mutable.value.requestPhase(request)
+        if (phase == Phase.Unavailable) return
         if (firstVisibleCard) invalidateDirectory()
         updateExpiry()
-        prepare(request)
+        // The directory owns the check when it confirms a previously uncertain grant.
+        if (phase != Phase.ApprovalUnconfirmed) prepare(request)
     }
 
     internal fun deactivate(request: RemoteDeviceRequest) {
@@ -165,6 +189,10 @@ internal constructor(
         return visible.keys.any { snapshot.requestPhase(it) != Phase.Unavailable }
     }
 
+    // An explicit Allow can still be waiting for the directory after the card leaves.
+    private fun needsDirectory(): Boolean =
+        hasVisibleRequest() || mutable.value.entries.values.any { it.phase.isSubmittingApproval }
+
     private fun prepare(request: RemoteDeviceRequest) {
         val phase = mutable.value.requestPhase(request)
         if (phase == Phase.Unavailable) return
@@ -175,24 +203,49 @@ internal constructor(
             viewModelScope.launch { continueChat(request, prompt, recheckGrant = true) }
             return
         }
-        if (phase !in setOf(Phase.Initial, Phase.Ready, Phase.CheckFailed)) return
-        if (prompt == null) {
+        if (prompt == null && phase == Phase.Initial) {
             setPhase(request, Phase.Ready)
             return
         }
+        checkReceipt(request)
+    }
+
+    private fun checkReceipt(request: RemoteDeviceRequest) {
+        if (request.callbackPrompt == null) return
+        val phase = mutable.value.requestPhase(request)
+        when (phase) {
+            Phase.Checking -> {
+                checkAgain.add(request)
+                return
+            }
+            Phase.Initial,
+            Phase.Ready,
+            Phase.CheckFailed,
+            Phase.ApprovalFailed -> Unit
+            else -> return
+        }
         setPhase(request, Phase.Checking)
         viewModelScope.launch {
-            val resolved =
-                try {
-                    val recorded =
+            var resolved: Phase
+            do {
+                resolved =
+                    try {
                         readWithBoundedRetry({ viewModelScope.isActive }) {
-                            continuation.isRecorded(request.threadId, request.actionId)
+                            when {
+                                request !in visible.keys -> phase
+                                continuation.isRecorded(request.threadId, request.actionId) ->
+                                    Phase.Continued
+                                phase == Phase.ApprovalFailed -> phase
+                                else -> Phase.Ready
+                            }
                         }
-                    if (recorded) Phase.Continued else Phase.Ready
-                } catch (failure: ApiFailure) {
-                    reportSessionFailure(failure)
-                    Phase.CheckFailed
-                }
+                    } catch (failure: ApiFailure) {
+                        reportSessionFailure(failure)
+                        Phase.CheckFailed
+                    }
+            } while (
+                checkAgain.remove(request) && resolved != Phase.Continued && request in visible.keys
+            )
             setPhase(request, resolved)
         }
     }
@@ -211,7 +264,7 @@ internal constructor(
                 val directory =
                     try {
                         readWithBoundedRetry({ viewModelScope.isActive }) {
-                            remoteDevices.remoteDeviceDirectory()
+                            if (needsDirectory()) remoteDevices.remoteDeviceDirectory() else null
                         }
                     } catch (failure: ApiFailure) {
                         reportSessionFailure(failure)
@@ -233,8 +286,34 @@ internal constructor(
                             revision == grantRevision
                         }
                 publishDirectory(devices ?: mutable.value.devices, status)
+                if (!readAgain && refreshReceipts) refreshVisibleReceipts()
             } while (readAgain && viewModelScope.isActive)
         }
+    }
+
+    private fun refreshVisibleReceipts() {
+        refreshReceipts = false
+        val snapshot = mutable.value
+        val now = clock.now()
+        for (request in visible.keys) {
+            if (
+                snapshot.requestPhase(request) == Phase.CheckFailed ||
+                    snapshot.directoryStatus == DirectoryStatus.Failed ||
+                    snapshot.devices[request.deviceId]?.hasActiveAccess(now) == true
+            )
+                checkReceipt(request)
+        }
+    }
+
+    // The grant and the result of a local approval can arrive in either order.
+    // A pending directory refresh already checks all visible grants after its last read.
+    private fun checkConfirmedApproval(request: RemoteDeviceRequest) {
+        if (
+            !refreshReceipts &&
+                request in visible.keys &&
+                mutable.value.phase(request, clock.now()) == Phase.Allowed
+        )
+            checkReceipt(request)
     }
 
     private fun publishDirectory(
@@ -259,7 +338,10 @@ internal constructor(
                 directoryStatus = status,
                 entries = if (resolved.isEmpty()) snapshot.entries else snapshot.entries + resolved,
             )
-        for (key in resolved.keys) pruneInactive(key)
+        for ((key, entry) in resolved) {
+            pruneInactive(key)
+            checkConfirmedApproval(entry.request)
+        }
         updateExpiry()
     }
 
@@ -388,6 +470,7 @@ internal constructor(
                     }
                 setPhase(request, phase)
                 reportSessionFailure(failure)
+                checkConfirmedApproval(request)
                 return@launch
             }
             if (prompt == null) {
