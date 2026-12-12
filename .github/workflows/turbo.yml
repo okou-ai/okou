@@ -993,6 +993,9 @@ jobs:
         working-directory: turbo
         env:
           DATABASE_URL: postgresql://postgres@postgres:5432/postgres
+          # Each shard discards its database. Keep slow WAL flushes out of
+          # test deadlines while preserving visibility across connections.
+          PGOPTIONS: "-c synchronous_commit=off"
           FAL_KEY: ${{ secrets.FAL_KEY }}
         run: pnpm vitest run --project=api --shard=${{ matrix.shard }}/8 --coverage.enabled --coverage.reporter=json
       - name: Upload coverage to Codecov
