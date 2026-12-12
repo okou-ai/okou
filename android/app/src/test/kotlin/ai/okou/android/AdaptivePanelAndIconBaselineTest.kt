@@ -59,6 +59,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -558,9 +559,15 @@ class AdaptivePanelAndIconBaselineTest {
                     }
                 }
 
-                compose.waitUntil(5_000) {
+                // Coil reports errors before AsyncImage delivers them to the logo. The initials
+                // are only exposed in the unmerged tree because the parent announces the name.
+                val acmeInitials = compose.onAllNodesWithText("A", useUnmergedTree = true)
+                val elanInitial = compose.onAllNodesWithText("É", useUnmergedTree = true)
+                compose.waitUntil("six logo failures and the three fallback initials", 5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    errors.get() >= 6
+                    errors.get() >= 6 &&
+                        acmeInitials.fetchSemanticsNodes().size == 2 &&
+                        elanInitial.fetchSemanticsNodes().size == 1
                 }
                 compose.waitForIdle()
 
