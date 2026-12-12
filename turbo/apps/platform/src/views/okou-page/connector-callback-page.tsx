@@ -1,4 +1,5 @@
-import { AlertCircle, Check, Loader2, WalletCards } from "lucide-react";
+import { AlertCircle, Check, Loader2, Plug, WalletCards } from "lucide-react";
+import { useLoadable } from "ccstate-react";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { Button, buttonVariants } from "@okouai/ui/components/ui/button";
@@ -6,6 +7,8 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ConnectorFlowCard } from "./connector-flow-card.tsx";
 import { MercuryDisclosure } from "./components/settings/mercury-disclosure.tsx";
+import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
+import { callbackCustomConnector$ } from "../../signals/connectors-page/custom-connector-callback.ts";
 
 type ConnectorCallbackPageStatus = "loading" | "success" | "error";
 
@@ -22,6 +25,29 @@ interface ConnectorCallbackPageProps {
 
 function linkWalletIcon(label: string) {
   return <WalletCards size={20} role="img" aria-label={label} />;
+}
+
+export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
+  const loadable = useLoadable(callbackCustomConnector$);
+  const connector = loadable.state === "hasData" ? loadable.data : null;
+  return (
+    <ConnectorCallbackPage
+      {...props}
+      connectorLabel={connector?.displayName ?? props.connectorLabel}
+      iconContent={
+        connector ? (
+          <CustomConnectorIcon
+            id={connector.id}
+            displayName={connector.displayName}
+            iconDataUrl={connector.iconDataUrl}
+            size={20}
+          />
+        ) : (
+          <Plug size={20} role="img" aria-label={props.connectorLabel} />
+        )
+      }
+    />
+  );
 }
 
 export function ConnectorCallbackPage({

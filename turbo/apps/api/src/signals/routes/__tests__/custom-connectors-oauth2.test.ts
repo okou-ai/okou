@@ -176,6 +176,7 @@ describe("Custom connector OAuth callbacks", () => {
     );
     expect(callback.body).toMatchObject({
       status: "success",
+      customConnectorId: connector.id,
       nativeAppReturn: {
         platform: "ios",
         attemptId: started.oauthAttemptId,
@@ -183,6 +184,26 @@ describe("Custom connector OAuth callbacks", () => {
       },
     });
     expect(receipt.status).toBe(200);
+  });
+
+  it("keeps the custom connector identity on a native browser result redirect", async () => {
+    useHostedOrigins();
+    const owner = bdd.user();
+    const provider = mockCustomConnectorOAuth2Provider(context);
+    const connector = await createStaticOAuthConnector(owner, provider);
+    const started = await startAuthorization(owner, connector.id, true);
+    const callback = await connectors.completeCustomConnectorOAuth2Callback({
+      state: stateOf(started.authorizationUrl),
+      code: "native-browser-code",
+    });
+    const location = callback.headers.get("location");
+    expect(location).toBeTruthy();
+    const result = new URL(location ?? "");
+    expect(result.pathname).toBe("/connectors/custom/callback/success");
+    expect(result.searchParams.get("customConnectorId")).toBe(connector.id);
+    expect(result.searchParams.get("nativeAppAttemptId")).toBe(
+      started.oauthAttemptId,
+    );
   });
 
   it("custom-connectors-oauth2-004 uses the Okou App callback for authorization and token exchange", async () => {
@@ -206,7 +227,9 @@ describe("Custom connector OAuth callbacks", () => {
 
     expect(authorization.searchParams.get("redirect_uri")).toBe(APP_CALLBACK);
     expect(authorization.searchParams.get("state")).toMatch(/^[0-9a-f]{64}$/u);
-    expect(callback.headers.get("location")).toBe(`${APP_CALLBACK}/success`);
+    expect(callback.headers.get("location")).toBe(
+      `${APP_CALLBACK}/success?customConnectorId=${connector.id}`,
+    );
     expect(
       provider.tokenBodies.map((body) => {
         return body.get("redirect_uri");
@@ -220,6 +243,38 @@ describe("Custom connector OAuth callbacks", () => {
       externalUsername: null,
       externalEmail: null,
     });
+  });
+
+  it("identifies a denied connector only after validating the OAuth state", async () => {
+    useHostedOrigins();
+    const owner = bdd.user();
+    const provider = mockCustomConnectorOAuth2Provider(context);
+    const connector = await createStaticOAuthConnector(owner, provider);
+    const started = await startAuthorization(owner, connector.id);
+    const denied = await connectors.completeCustomConnectorOAuth2CallbackResult(
+      {
+        state: stateOf(started.authorizationUrl),
+        error: "access_denied",
+      },
+    );
+    expect(denied.body).toMatchObject({
+      status: "error",
+      message: "access_denied",
+      customConnectorId: connector.id,
+    });
+    const invalid = await accept(
+      oauthClient().callback({
+        query: {
+          state: "unverified",
+          code: "code",
+          customConnectorId: connector.id,
+          responseMode: "json",
+        },
+      }),
+      [200],
+    );
+    expect(invalid.body).toMatchObject({ status: "error" });
+    expect(invalid.body.customConnectorId).toBeUndefined();
   });
 
   it("custom-connectors-oauth2-005 stores the verified OIDC identity of the grant", async () => {
