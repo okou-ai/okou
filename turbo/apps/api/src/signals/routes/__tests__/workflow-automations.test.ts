@@ -1588,12 +1588,7 @@ describe("okou workflow automations", () => {
     });
   });
 
-  it("workflow-automations-028 creates Notion database item automations by validating and storing the data source", async () => {
-    mockNotionConnectorOAuth();
-    const { setupOrgWorkflow, asActor, automations } = setupClients();
-    const { actor, workflowId } = await setupOrgWorkflow({ tier: "pro" });
-    await workflowsBdd.connectConnector(actor, "notion");
-
+  function mockNotionDatabase() {
     const databaseId = randomUUID();
     const dataSourceId = randomUUID();
     const rawUrl = `https://www.notion.so/Bug-Bash-${databaseId.replaceAll("-", "")}`;
@@ -1626,6 +1621,16 @@ describe("okou workflow automations", () => {
       }),
     );
 
+    return { rawUrl, dataSourceId, dataSourceUrl };
+  }
+
+  it("workflow-automations-028 creates Notion database item automations by validating and storing the data source", async () => {
+    mockNotionConnectorOAuth();
+    const { setupOrgWorkflow, asActor, automations } = setupClients();
+    const { actor, workflowId } = await setupOrgWorkflow({ tier: "pro" });
+    await workflowsBdd.connectConnector(actor, "notion");
+
+    const { rawUrl, dataSourceId, dataSourceUrl } = mockNotionDatabase();
     asActor(actor);
     const created = await accept(
       automations.create({
@@ -1731,6 +1736,52 @@ describe("okou workflow automations", () => {
             title: "Roadmap",
             rawUrl,
           },
+        },
+      },
+    });
+  });
+
+  it("keeps a disabled Notion content update scoped to the selected database", async () => {
+    mockNotionConnectorOAuth();
+    const { setupOrgWorkflow, asActor, automations } = setupClients();
+    const { actor, workflowId } = await setupOrgWorkflow({ tier: "pro" });
+    await workflowsBdd.connectConnector(actor, "notion");
+    const { rawUrl, dataSourceId, dataSourceUrl } = mockNotionDatabase();
+
+    asActor(actor);
+    const created = await accept(
+      automations.create({
+        headers: AUTH_HEADERS,
+        params: { workflowId },
+        body: {
+          kind: "event",
+          enabled: false,
+          eventType: "notion-page-content-updated",
+          eventConfig: {
+            provider: "notion",
+            event: "page_content_updated",
+            databaseUrl: rawUrl,
+          },
+        },
+      }),
+      [201],
+    );
+
+    const saved = await accept(
+      automations.get({
+        headers: AUTH_HEADERS,
+        params: { id: created.body.id },
+      }),
+      [200],
+    );
+    expect(saved.body).toMatchObject({
+      enabled: false,
+      eventType: "notion-page-content-updated",
+      eventConfig: {
+        event: "page_content_updated",
+        scope: {
+          type: "data_source",
+          dataSource: { id: dataSourceId, url: dataSourceUrl, rawUrl },
         },
       },
     });
