@@ -55,14 +55,16 @@ class ScreenshotScenario {
             val show = By.text("Show addresses")
             ui.text("Show addresses")
             ScreenshotCapture.capture("all.png")
-            for (step in 1..6) {
-                if (
-                    device.hasObject(By.focused(true).hasDescendant(By.copy(show))) ||
-                        device.hasObject(By.copy(show).focused(true))
-                )
-                    break
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.setInTouchMode(false)
+            val focused = By.pkg(ui.app.packageName).focused(true)
+            val button = ui.action("Show addresses").visibleBounds
+            var previous = device.findObject(focused)?.visibleBounds
+            for (step in 1..4) {
+                if (previous == button) break
                 check(device.pressKeyCode(android.view.KeyEvent.KEYCODE_TAB))
-                device.waitForIdle()
+                previous =
+                    ui.navigation.await(focused) { it.visibleBounds != previous }.visibleBounds
             }
             device.awaitKeyboardFocus(show)
             check(device.pressEnter())
@@ -106,7 +108,12 @@ class ScreenshotScenario {
             ui.text("Bounced")
             ui.action("Bounced").click()
             ui.text("Sent email")
-            ui.revealText("$longAddress · Address not found")
+            ui.navigation.reveal(
+                By.pkg(ui.app.packageName).scrollable(true),
+                By.pkg(ui.app.packageName).text("Subject"),
+            )
+            val line = ui.text("$longAddress · Address not found")
+            check(line.visibleBounds.height() >= 140)
             ScreenshotCapture.capture("short-detail.png")
         }
     }
@@ -228,6 +235,7 @@ class ScreenshotScenario {
             for (cleanup in
                 listOf<() -> Unit>(
                     { activity?.close() },
+                    { instrumentation.resetInTouchMode() },
                     fixture::close,
                     cache::restore,
                     { app.restoreApiPreferences(preferences) },
