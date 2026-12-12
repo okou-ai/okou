@@ -218,6 +218,7 @@ final class WorkspaceSynchronization {
       add(.integrations)
     case .threadList:
       add(.chats)
+      add(.models)
       add(.projects)
     case .history, .detail:
       add(.chats)
@@ -252,8 +253,11 @@ final class WorkspaceSynchronization {
           case .chats:
             await refreshChats(batch)
           case .models:
-            // A deep link might still need its chat row before metadata can be read.
-            let waitingForRow = selectedThreadID != nil && selectedConversation == nil
+            // Publishing the list can supply a missing row or reveal a conflict with a
+            // confirmed model. Start independent model reads before waiting for that row.
+            let waitingForRow =
+              selectedThreadID != nil
+              && (selectedConversation == nil || batch.contains(where: \.refreshesThreadList))
             let row = waitingForRow ? workers[.chats] : nil
             await refreshModels(batch)
             await row?.value
