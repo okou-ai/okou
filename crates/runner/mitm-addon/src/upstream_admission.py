@@ -173,6 +173,17 @@ def platform_connector_auth_path_decision(path: str) -> PlatformConnectorAuthPat
     return "deny"
 
 
+def is_exact_https_api_origin(flow: http.HTTPFlow, api_url: str) -> bool:
+    """Platform routing also accepts subdomains. Agent credentials stay on one origin."""
+    destination = _api_destination(api_url)
+    return (
+        destination is not None
+        and destination.scheme == flow.request.scheme == "https"
+        and destination.host == flow_metadata.trusted_authority_host(flow.metadata)
+        and destination.port == flow.request.port
+    )
+
+
 def api_destination_matches(
     api_url: str,
     *,

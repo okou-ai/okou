@@ -51,6 +51,7 @@ fn base_registration<'a>() -> SandboxRegistration<'a> {
         run_id: "run-test",
         cli_agent_type: "claude-code",
         sandbox_token: "tok",
+        okou_token: None,
         firewall_token: None,
         network_log_path: Path::new("/tmp/network-run-test.jsonl"),
         proxy_log_path: Path::new("/tmp/proxy-run-test.jsonl"),
@@ -315,6 +316,7 @@ async fn registry_register_and_unregister() {
             run_id: "test-run".to_string(),
             cli_agent_type: "claude-code".to_string(),
             sandbox_token: String::new(),
+            okou_token: None,
             firewall_token: None,
             registered_at: 1000,
             usage_generation: None,
@@ -466,6 +468,7 @@ async fn registry_handle_register_and_unregister() {
 
     // Register via handle.
     let registration = SandboxRegistration {
+        okou_token: Some("signed-agent-identity"),
         run_id: "run-1",
         ..base_registration()
     };
@@ -478,6 +481,8 @@ async fn registry_handle_register_and_unregister() {
     let loaded = read_registry(harness.registry_path()).await.unwrap();
     let sandbox = loaded.sandboxes.get("10.200.0.2").unwrap();
     assert_eq!(sandbox.run_id, "run-1");
+
+    assert_eq!(sandbox.okou_token.as_deref(), Some("signed-agent-identity"));
 
     // Re-register same IP overwrites the entry.
     let registration2 = SandboxRegistration {
@@ -494,6 +499,8 @@ async fn registry_handle_register_and_unregister() {
     let sandbox = loaded.sandboxes.get("10.200.0.2").unwrap();
     assert_eq!(sandbox.run_id, "run-2");
     assert_eq!(sandbox.cli_agent_type, "codex");
+
+    assert!(sandbox.okou_token.is_none());
 
     // Unregister via handle.
     harness

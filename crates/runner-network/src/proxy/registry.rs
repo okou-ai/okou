@@ -41,6 +41,8 @@ struct SandboxEntry<P = NetworkPolicy> {
     sandbox_token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     firewall_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    okou_token: Option<String>,
     registered_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     usage_generation: Option<String>,
@@ -79,6 +81,8 @@ pub struct SandboxRegistration<'a> {
     pub run_id: &'a str,
     pub cli_agent_type: &'a str,
     pub sandbox_token: &'a str,
+    /// Signed agent identity. Only the signature-free placeholder enters the guest.
+    pub okou_token: Option<&'a str>,
     /// Host-only firewall resolver authority. Standalone jobs have no credential.
     pub firewall_token: Option<&'a str>,
     pub network_log_path: &'a std::path::Path,
@@ -887,6 +891,7 @@ impl ProxyRegistryHandle {
                 run_id: registration.run_id.to_string(),
                 cli_agent_type: registration.cli_agent_type.to_string(),
                 sandbox_token: registration.sandbox_token.to_string(),
+                okou_token: registration.okou_token.map(String::from),
                 firewall_token: registration.firewall_token.map(String::from),
                 registered_at: now,
                 usage_generation,
