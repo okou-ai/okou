@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
+  chatThreadByIdContract,
   chatThreadDraftContract,
   chatThreadRenameContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -72,6 +73,56 @@ test("chat-continuity-drafts-004 returning from a neighboring chat restores the 
     ).toHaveTextContent("Unsent launch checklist");
   });
 });
+
+test("Editing a side chat leaves the main chat's pending draft save intact", async () => {
+  const main = continuityThread(766, 1, "Agenda");
+  const side = continuityThread(766, 2, "Minutes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 766,
+    threads: [main, side],
+    drafts: new Map([
+      [main.id, textContinuityDraft("Initial agenda")],
+      [side.id, textContinuityDraft("Initial minutes")],
+    ]),
+  });
+  const pending = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const committed = new Map<string, string>();
+  context.mocks.api(
+    chatThreadByIdContract.patch,
+    async ({ body, params, request, respond }) => {
+      if (params.id === main.id) {
+        pending.resolve();
+        await release.promise;
+      }
+      if (!request.signal.aborted) {
+        committed.set(params.id, draftPlainText(body.draftUserMessage));
+      }
+      return respond(204);
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + main.id + "?sidebar=" + side.id,
+    ...workspace.pageOptions,
+  });
+  const agenda = await screen.findByText("Initial agenda");
+  const minutes = await screen.findByText("Initial minutes");
+  try {
+    await fill(agenda, "Revised agenda");
+    await pending.promise;
+    await fill(minutes, "Revised minutes");
+    await waitFor(() => {
+      expect(committed.get(side.id)).toBe("Revised minutes");
+    });
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(committed.get(main.id)).toBe("Revised agenda");
+  });
+});
+
 test("chat-continuity-drafts-003 removing one restored attachment preserves the ordered draft and reference", async () => {
   const first = continuityThread(763, 1, "Release planning"),
     reference = continuityThread(763, 2, "Research notes");

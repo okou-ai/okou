@@ -45,15 +45,8 @@ import {
   createRestoredAttachment,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import { rootSignal$ } from "../root-signal.ts";
-import {
-  debounceCommand,
-  detach,
-  Reason,
-  resetSignal,
-  settle,
-} from "../utils.ts";
+import { debounceCommand, detach, Reason, settle } from "../utils.ts";
 import type {
   ChatEvent,
   OptimisticChatEvent,
@@ -74,10 +67,7 @@ import {
   type ThreadScrollPosition,
 } from "./chat-thread-scroll.ts";
 import { createHeaderAutomationSignals } from "./header-automation-menu.ts";
-import {
-  collectSuccessfulAttachmentInfos,
-  prepareUserMessageFromDraft$,
-} from "./resolve-draft-attachments.ts";
+import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
 import {
   createThreadSidebarSignals,
@@ -202,8 +192,8 @@ import { createForwardChatComposerSignals } from "../okou-page/workspace-compose
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
+  createDraftSync,
   createRemoteChatThreadDraft,
-  patchChatThreadDraft$,
   patchChatThreadModelSelection$,
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
@@ -540,123 +530,6 @@ const copyEvent$ = command(
     return copied;
   },
 );
-
-// ---------------------------------------------------------------------------
-// Sub-factory: draft server sync (debounced PATCH)
-// ---------------------------------------------------------------------------
-
-/** Milliseconds to wait before persisting a draft change to the server. */
-const DRAFT_SYNC_DEBOUNCE_MS = 500;
-
-function createDraftSync(threadId: string, draft: DraftSignals) {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-  // A reset signal is used to abort any in-flight debounced sync when a new
-  // change comes in or when the draft is cleared on send.
-  const draftSyncReset$ = resetSignal();
-
-  const syncDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (get(optimisticCreateUnsettled$)) {
-      L.debug("draft sync skipped for unsettled optimistic thread create", {
-        threadId,
-      });
-      return;
-    }
-
-    const attachments = get(draft.attachments$);
-
-    const infos = await Promise.allSettled(
-      attachments.map((a) => {
-        return get(a.fileInfo$);
-      }),
-    );
-    signal.throwIfAborted();
-    // A failed lookup is unknown, not an absent saved reference. Handoff
-    // cleanup may persist confirmed removals even when annotation rebuild fails.
-    const unresolved = infos.find((info) => {
-      return info.status === "rejected";
-    });
-    if (unresolved?.status === "rejected") {
-      throw unresolved.reason;
-    }
-    const persisted = collectSuccessfulAttachmentInfos(attachments, infos).map(
-      (r) => {
-        const annotations = get(r.attachment.annotations$);
-        const annotatedFileId = get(r.attachment.annotatedFileId$);
-        return {
-          id: r.info.id,
-          url: r.info.url,
-          filename: r.attachment.filename,
-          contentType: r.info.contentType,
-          size: r.info.size,
-          ...(annotatedFileId ? { annotatedFileId } : {}),
-          ...(annotations ? { annotations } : {}),
-        };
-      },
-    );
-    const payload = buildDraftPersistencePayload({
-      input: get(draft.input$),
-      editorDocument: set(draft.readEditorDocument$),
-      restoredUserMessage: set(draft.peekRestoredUserMessage$),
-      generationTemplate: get(draft.generationTemplate$),
-      attachments: persisted,
-      voiceClipIds: get(draft.voiceClipIds$),
-    });
-
-    const direction = get(draft.suggestionDirection$);
-    await set(
-      patchChatThreadDraft$,
-      {
-        threadId,
-        ...payload,
-        suggestionPreset:
-          payload.userMessage && direction?.direction_type === "preset"
-            ? direction
-            : undefined,
-      },
-      signal,
-    );
-  });
-
-  const debouncedSyncDraft$ = debounceCommand(
-    syncDraft$,
-    DRAFT_SYNC_DEBOUNCE_MS,
-  );
-
-  const queueDraftSync$ = command(async ({ set }, signal: AbortSignal) => {
-    const debouncedSignal = set(draftSyncReset$, signal);
-    await set(debouncedSyncDraft$, debouncedSignal);
-  });
-
-  const cancelDraftSync$ = command(({ set }) => {
-    set(draftSyncReset$);
-  });
-
-  const flushDraftClear$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
-      set(draftSyncReset$);
-      if (get(optimisticCreateUnsettled$)) {
-        L.debug(
-          "draft clear sync skipped for unsettled optimistic thread create",
-          { threadId },
-        );
-        return;
-      }
-      await set(
-        patchChatThreadDraft$,
-        {
-          threadId,
-          userMessage: null,
-          attachments: null,
-        },
-        signal,
-      );
-    },
-  );
-
-  return { queueDraftSync$, cancelDraftSync$, flushDraftClear$ };
-}
 
 // ---------------------------------------------------------------------------
 // Sub-factory: paginated chat events
@@ -2524,7 +2397,7 @@ function createThreadDraftPersistence(
   draft: DraftSignals,
   threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
 ) {
-  const sync = createDraftSync(threadId, draft);
+  const sync = createDraftSync(draft, threadId);
   return {
     ...sync,
     loadDraft$: createThreadDraftLoad(
