@@ -101,7 +101,7 @@
     <string name="artifact_link_loading">正在檢查存取權…</string>
     <string name="artifact_link_unavailable">無法存取連結</string>
     <string name="artifact_link_load_failed">暫時無法檢查連結存取權</string>
-    <string name="artifact_link_save_failed">未能確認存取權限是否儲存。已保留你的變更。</string>
+    <string name="artifact_link_save_failed">未能確認存取權限是否儲存。</string>
     <string name="artifact_link_handoff_failed">無法開啟 Android 分享面板</string>
     <string name="artifact_link_who_can_access">誰可以存取</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成員和受邀人員可以開啟這個連結。</string>

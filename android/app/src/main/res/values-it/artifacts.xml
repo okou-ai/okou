@@ -101,7 +101,7 @@
     <string name="artifact_link_loading">Verifica dell’accesso…</string>
     <string name="artifact_link_unavailable">L’accesso al link non è disponibile</string>
     <string name="artifact_link_load_failed">Impossibile verificare l’accesso al link</string>
-    <string name="artifact_link_save_failed">Impossibile confermare l’accesso. Le modifiche vengono mantenute.</string>
+    <string name="artifact_link_save_failed">Impossibile confermare l’accesso.</string>
     <string name="artifact_link_handoff_failed">Impossibile aprire il pannello di condivisione di Android</string>
     <string name="artifact_link_who_can_access">Chi può accedere</string>
     <string name="artifact_workspace_link_hint">I membri di %1$s e le persone invitate possono aprire questo link.</string>

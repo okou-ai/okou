@@ -556,7 +556,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Manage access").performScrollTo().performClick()
         compose.onNodeWithText("Anyone with the link").performScrollTo().performClick()
         panelAction("Save").performClick()
-        awaitText("Couldn’t confirm access. Your changes are kept.")
+        awaitText("Couldn’t confirm access.")
         compose.onNodeWithText("Anyone with the link").assertIsSelected()
         compose.onNodeWithText("Current access · Only me").assertDoesNotExist()
         compose

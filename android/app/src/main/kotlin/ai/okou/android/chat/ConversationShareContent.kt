@@ -403,7 +403,8 @@ internal fun ConversationShareSheet(
                 status = state.problem?.label() ?: linkNotice?.message,
                 statusLabels = statusLabels,
                 statusIsError =
-                    if (state.problem != null) !state.outcomeUnconfirmed
+                    if (state.problem != null)
+                        !state.outcomeUnconfirmed && state.link?.accessConfirmed != false
                     else linkNotice?.isError == true,
                 pending = busy,
                 onClick =

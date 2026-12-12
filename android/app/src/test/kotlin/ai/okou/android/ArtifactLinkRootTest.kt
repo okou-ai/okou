@@ -476,7 +476,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         openAccess(fixture)
         compose.onNodeWithText("Anyone with the link").performClick()
         compose.onNodeWithText("Save").performClick()
-        awaitText("Couldn’t confirm access. Your changes are kept.")
+        awaitText("Couldn’t confirm access.")
         compose.onNodeWithText("Current access · Invited people").assertDoesNotExist()
         compose.onNodeWithText("Last confirmed access · Invited people").assertIsDisplayed()
         compose.onNodeWithText("Anyone with the link").assertIsSelected()
@@ -568,7 +568,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             releaseRoleSave.countDown()
         }
-        awaitText("Couldn’t confirm access. Your changes are kept.")
+        awaitText("Couldn’t confirm access.")
         editor.assertIsSelected()
         compose.onNodeWithText(current).assertDoesNotExist()
         compose

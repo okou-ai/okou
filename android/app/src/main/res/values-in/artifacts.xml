@@ -101,7 +101,7 @@
     <string name="artifact_link_loading">Memeriksa akses…</string>
     <string name="artifact_link_unavailable">Akses tautan tidak tersedia</string>
     <string name="artifact_link_load_failed">Tidak dapat memeriksa akses tautan</string>
-    <string name="artifact_link_save_failed">Akses tidak dapat dikonfirmasi. Perubahan Anda tetap ada di formulir.</string>
+    <string name="artifact_link_save_failed">Akses tidak dapat dikonfirmasi.</string>
     <string name="artifact_link_handoff_failed">Tidak dapat membuka panel berbagi Android</string>
     <string name="artifact_link_who_can_access">Siapa yang dapat mengakses</string>
     <string name="artifact_workspace_link_hint">Anggota %1$s dan orang yang diundang dapat membuka tautan ini.</string>

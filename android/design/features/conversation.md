@@ -835,7 +835,8 @@ clears the prior error. Show `Link copied` on Android 12L and earlier and let
 Android 13 and later show the system clipboard confirmation.
 Scope edits retain the same link and take effect in the UI after server
 confirmation. A failed scope save keeps the draft and restores Save. When
-a response is lost, label the scope `Last confirmed access` even after Back.
+a response is lost, show `Couldn’t confirm access.` in the supporting color.
+Label the scope `Last confirmed access` even after Back.
 Keep Manage access available. Withhold link handoff until the scope is
 confirmed. Save checks the same link before writing. If the link becomes
 unavailable, clear its actions and keep the original chat accessible.
