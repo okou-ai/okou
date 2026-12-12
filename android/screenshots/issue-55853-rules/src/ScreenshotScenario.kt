@@ -147,8 +147,13 @@ class ScreenshotScenario {
                             configured(320, 1f)
                             device.executeShellCommand("settings put system font_scale 2.0")
                             configured(320, 2f)
+                            // At 200% the tabs are also scrollable. Target the vertical rules list.
+                            val chatList =
+                                By.pkg(app.packageName)
+                                    .scrollable(true)
+                                    .hasDescendant(By.textContains("Watched chat"))
                             nav.reveal(
-                                list,
+                                chatList,
                                 By.pkg(app.packageName)
                                     .clickable(true)
                                     .hasDescendant(By.text("Pause")),
@@ -158,7 +163,7 @@ class ScreenshotScenario {
                             device.waitForIdle()
                             ScreenshotCapture.capture("large.png")
                             nav.reveal(
-                                list,
+                                chatList,
                                 By.pkg(app.packageName)
                                     .clickable(true)
                                     .hasDescendant(By.text("Enable")),

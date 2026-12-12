@@ -105,6 +105,7 @@ internal class WorkflowGmailRuleRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         waitFor("Enabled · Needs connection")
+        scrollToRule("gmail")
 
         val inRule = hasAnyAncestor(hasTestTag("workflow_rule_gmail"))
         for (label in

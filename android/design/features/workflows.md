@@ -98,8 +98,10 @@ rule for themselves. System-managed rules are read-only.
 - Give each row 12dp above and below. Start with the event name as a
   heading. Show the watched source and then its matching conditions on
   wrapping supporting lines. Put the live rule status below the details,
-  followed by any recovery guidance and the available actions. Let long
-  names, IDs and patterns wrap in full and keep the actions in a wrapping row.
+  followed by any recovery guidance and the available actions. Use a
+  wrapping row with 8dp gaps so actions can follow the status on the same
+  line when there is room. Give connection guidance its own line before
+  actions. Let long names, IDs and patterns wrap in full.
   Schedules retain their frequency, local time and zone label, for example
   `Shanghai (UTC+8)`.
 - For `Chat run finished`, identify the watched chat by its full ID.

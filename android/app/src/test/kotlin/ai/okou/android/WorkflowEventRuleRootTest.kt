@@ -4,13 +4,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -144,8 +142,7 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
         compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("workflow_rule_$id")))
 
     private fun reveal(id: String, vararg labels: String) {
-        val inDetail = hasAnyAncestor(hasTestTag("workflow_detail"))
-        compose.onNode(hasScrollToIndexAction() and inDetail).performScrollToKey(id)
+        scrollToRule(id)
         for (label in labels) inRule(id, label).performScrollTo().assertIsDisplayed()
     }
 }
