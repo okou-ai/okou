@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import {
   type CommittedMemoryArchive,
@@ -16,6 +17,7 @@ import {
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { env } from "../../../lib/env";
+import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
@@ -90,9 +92,21 @@ test(
       const prepared = await owner.prepare(run, [{ path: filename, content }]);
       await accept(storage.storageCommit(prepareCommit(run, prepared)), [200]);
       const { group } = owner;
+      // Two fresh processes share the only eligible host. Only the latest
+      // heartbeat should receive a warm, regardless of the archive version.
+      const hostname = "peer-a.example.com";
       const [peer] = await Promise.all([
         owner.api.registerDirectRunner(group, {
-          hostname: "peer-a.example.com",
+          hostname,
+          runnerIdentity: { runnerId: randomUUID(), heartbeatGeneration: 7 },
+        }),
+        withMockNowForTest(now() - 30_000, () => {
+          return owner.api.registerDirectRunner(group, { hostname });
+        }),
+        withMockNowForTest(now() - 240_000, () => {
+          return owner.api.registerDirectRunner(group, {
+            hostname: "stale.example.com",
+          });
         }),
         owner.api.registerDirectRunner(group, { hostname: "10.0.0.1" }),
         owner.api.registerDirectRunner(`${group}-other`, {
@@ -174,7 +188,7 @@ test(
       await flushWaitUntilForTest();
       expect(requests).toStrictEqual([
         {
-          host: "peer-a.example.com",
+          host: hostname,
           path: `/runners/${peer.runnerId}/control/memory-warm`,
           authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
           generation: String(peer.heartbeatGeneration),
@@ -200,16 +214,12 @@ test(
       const next = await owner.startExecution(
         "Write the revised deployment decision",
       );
-      // A second process on a host must not consume another peer slot.
       await Promise.all(
-        [
-          "peer-b.example.com",
-          "peer-b.example.com",
-          "peer-c.example.com",
-          "peer-d.example.com",
-        ].map((hostname) => {
-          return owner.api.registerDirectRunner(group, { hostname });
-        }),
+        ["peer-b.example.com", "peer-c.example.com", "peer-d.example.com"].map(
+          (host) => {
+            return owner.api.registerDirectRunner(group, { hostname: host });
+          },
+        ),
       );
       requests.length = 0;
       await owner.publish(next, [
