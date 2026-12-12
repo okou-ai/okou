@@ -134,3 +134,89 @@ fn codex_message_preview_streams_resets_on_restart_and_links_completion() {
     assert_eq!(chunks[1], (completed_id.clone(), "Hello ".to_string()));
     assert_eq!(chunks[2], (completed_id, "world!".to_string()));
 }
+
+#[tokio::test]
+async fn initial_turn_stages_voice_during_startup_and_waits_for_both() {
+    use tokio::sync::oneshot;
+
+    for voice_first in [false, true] {
+        let (started, startup) = oneshot::channel();
+        let (downloaded, audio) = oneshot::channel();
+        let initializing = std::cell::Cell::new(false);
+        let downloading = std::cell::Cell::new(false);
+        let mut monitor = None;
+        let ready = prepare_initial_turn(
+            async {
+                initializing.set(true);
+                startup.await.unwrap()
+            },
+            async {
+                downloading.set(true);
+                audio.await.unwrap()
+            },
+            &mut monitor,
+        );
+        tokio::pin!(ready);
+        assert!(futures_util::poll!(&mut ready).is_pending());
+        assert!(initializing.get() && downloading.get());
+
+        let thread = ThreadIdentity {
+            wire_id: "thread".into(),
+            canonical_id: "thread".into(),
+        };
+        let input = json!([{"type":"localAudio","path":"voice.wav"}]);
+        if voice_first {
+            downloaded.send(input.clone()).unwrap();
+            assert!(futures_util::poll!(&mut ready).is_pending());
+            assert!(started.send(Ok(thread)).is_ok());
+        } else {
+            assert!(started.send(Ok(thread)).is_ok());
+            assert!(futures_util::poll!(&mut ready).is_pending());
+            downloaded.send(input.clone()).unwrap();
+        }
+        let (thread, prepared) = ready.await.map_err(|e| e.to_string()).unwrap();
+        assert_eq!(thread.wire_id, "thread");
+        assert_eq!(prepared, input);
+    }
+}
+
+#[tokio::test]
+async fn startup_failure_drops_pending_voice_download() {
+    let (abort, startup) = tokio::sync::oneshot::channel();
+    let (download, audio) = tokio::sync::oneshot::channel();
+    let mut monitor = None;
+    let ready = prepare_initial_turn(
+        async {
+            startup.await.unwrap();
+            Err(AgentError::Execution("startup failed".into()))
+        },
+        async { audio.await.unwrap() },
+        &mut monitor,
+    );
+    tokio::pin!(ready);
+    assert!(futures_util::poll!(&mut ready).is_pending());
+    abort.send(()).unwrap();
+    assert!(
+        matches!(ready.await, Err(NativeRunError::Execution(AgentError::Execution(message))) if message == "startup failed")
+    );
+    assert!(download.is_closed());
+}
+
+#[tokio::test]
+async fn heartbeat_loss_cancels_startup_and_voice_download() {
+    let (stop, heartbeat) = tokio::sync::oneshot::channel();
+    let (started, startup) = tokio::sync::oneshot::channel();
+    let (download, audio) = tokio::sync::oneshot::channel();
+    let mut monitor = Some(heartbeat);
+    let ready = prepare_initial_turn(
+        async { startup.await.unwrap() },
+        async { audio.await.unwrap() },
+        &mut monitor,
+    );
+    tokio::pin!(ready);
+    assert!(futures_util::poll!(&mut ready).is_pending());
+    assert!(stop.send(crate::cli::HeartbeatStatus::Stopped).is_ok());
+    assert!(matches!(ready.await, Err(NativeRunError::Execution(_))));
+    assert!(started.is_closed());
+    assert!(download.is_closed());
+}
