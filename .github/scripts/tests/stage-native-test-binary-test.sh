@@ -6,12 +6,14 @@ helper="$repo_root/.github/scripts/runner/stage-native-test-binary.sh"
 system_timeout=$(command -v timeout)
 test_root=$(mktemp -d)
 destination="/tmp/okou-native-stage-test-$$"
+rootfs_destination="/tmp/runner-rootfs-process-test-0$$-1-x86_64"
 cleanup() {
   for pid_file in "$test_root"/*/writer.pid; do
     [ -f "$pid_file" ] || continue
     kill -TERM -- "-$(cat "$pid_file")" 2>/dev/null || true
   done
   rm -rf -- "$destination" "$destination".upload.*
+  rm -f -- "$rootfs_destination"
   rm -rf -- "$test_root"
 }
 trap cleanup EXIT
@@ -84,9 +86,11 @@ if [ "$SCENARIO" = recovery-cancelled ] && [ "${!#}" = metal@host.vm3.ai ]; then
   exit 0
 fi
 if [ "$1" = -n ]; then
-  # Run the real directory removal before simulating its acknowledgement.
   [ "$2" = metal@host.vm3.ai ]
-  sh -c "$3"
+  shift 2
+  if [ "$*" = "uname -m" ]; then echo x86_64; exit 0; fi
+  # Run the real removal before simulating its acknowledgement.
+  sh -c "$*"
   case "$SCENARIO" in
     mkdir-cancelled)
       # A setup request still in flight can create the directory after
@@ -137,6 +141,12 @@ if [ -f "$CASE_DIR/count" ]; then count=$(cat "$CASE_DIR/count"); fi
 count=$((count + 1))
 echo "$count" > "$CASE_DIR/count"
 case "$SCENARIO" in
+  rootfs-cancelled)
+    [[ "$2" == *native-test-stage* ]]
+    sh -c "$2"
+    cmp "$TEST_BIN" "$ROOTFS_DESTINATION"
+    exit 143
+    ;;
   permanent) exit 7 ;;
   exhausted) exit 255 ;;
   cancelled | guarded-cancelled)
@@ -264,6 +274,27 @@ for scenario in success pipe lost-ack late-writer corrupt permanent exhausted; d
   fi
   rm -f "$case_dir/writer.pid"
 done
+
+# Publication can succeed before cancellation reaches the caller. Exercise the
+# rootfs step that owns the executable when the remote test never starts.
+case_dir="$test_root/rootfs-cancelled"
+mkdir "$case_dir"
+rootfs_step=$(yq -r '.jobs.runner-rootfs-process-test.steps[] | select(.name == "Run rootfs process ownership tests on metal") | .run' \
+  "$repo_root/.github/workflows/crates.yml")
+status=0
+(
+  cd "$repo_root" || exit 1
+  PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO=rootfs-cancelled \
+    METAL_USER=metal AWS_METAL_RUNNER_HOSTS=host.vm3.ai RUNNER_HOST_GROUP_ID=x86_64 \
+    JOB_REF=fixture GITHUB_RUN_ID="0$$" GITHUB_RUN_ATTEMPT=1 TEST_BIN="$test_root/test binary" \
+    ROOTFS_DESTINATION="$rootfs_destination" bash -eo pipefail -c "$rootfs_step"
+) >"$case_dir/out" 2>&1 || status=$?
+if [ "$status" -ne 143 ] || [ -e "$rootfs_destination" ]; then
+  cat "$case_dir/out" >&2
+  echo "rootfs cancellation must release the published binary and return 143 (got $status)" >&2
+  exit 1
+fi
+test "$(cat "$case_dir/count")" -eq 1
 
 large="$test_root/large-binary"
 ln -s "$large" "$test_root/linked-binary"

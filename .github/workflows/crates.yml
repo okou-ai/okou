@@ -1199,7 +1199,15 @@ jobs:
           HOST=$(.github/scripts/runner/runner-host-architecture-groups.sh select-host "$RUNNER_HOST_GROUP_ID" "$JOB_REF" "$HOSTS")
           REMOTE="${METAL_USER}@${HOST}"
           REMOTE_BIN="/tmp/runner-rootfs-process-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${RUNNER_HOST_GROUP_ID}"
-          bash .github/scripts/runner/stage-native-test-binary.sh "$TEST_BIN" "$REMOTE" "$REMOTE_BIN"
+          bash .github/scripts/runner/stage-native-test-binary.sh "$TEST_BIN" "$REMOTE" "$REMOTE_BIN" || {
+            status=$?
+            # Cancellation or a lost reply can follow publication before the
+            # remote test has installed its own cleanup trap.
+            OKOU_CLOUDFLARE_SSH_KILL_AFTER_SECONDS=2 \
+              timeout --kill-after=3s 5s ssh -n "$REMOTE" rm -f -- "$REMOTE_BIN" ||
+              echo "::warning::Rootfs process test binary cleanup unconfirmed" >&2
+            exit "$status"
+          }
           ssh "$REMOTE" sh -s -- "$REMOTE_BIN" <<'REMOTE_TEST'
           set -eu
           trap 'rm -f -- "$1"' EXIT

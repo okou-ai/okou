@@ -93,6 +93,13 @@ plus three for termination. If cancellation arrives during removal, staging
 finishes that request and returns the signal status. A missing acknowledgement
 leaves remote cleanup unconfirmed and produces a warning.
 
+The caller owns the published executable. If staging fails, the rootfs process
+step requests removal of its run-specific binary in case publication already
+succeeded. It allows five seconds for removal plus three for termination and
+preserves the staging status. After successful staging, the remote test handles
+removal. The local staging suite uses jq and yq v4 to exercise this workflow
+step with an isolated SSH fixture.
+
 ## Runner host architecture probe
 
 Runner host grouping and image preparation share the `uname -m` probe.
