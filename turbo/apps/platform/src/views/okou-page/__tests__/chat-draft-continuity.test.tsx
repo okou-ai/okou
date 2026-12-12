@@ -34,6 +34,7 @@ import {
 } from "./chat-list-test-helpers.ts";
 import {
   composerDraftContract,
+  type ComposerDraftRequest,
   type ComposerDraftResponse,
 } from "@okouai/api-contracts/contracts/composer-draft";
 import { findAction } from "./connector-integrations-test-helpers.ts";
@@ -453,6 +454,43 @@ test("chat-whitespace-drafts-005 a pasted space retains the attached file and th
   });
   expect(editor).toHaveTextContent("Shipping notes");
   expect(screen.getByText("manifest.txt")).toBeInTheDocument();
+});
+
+test("Adding text to a file-only workspace draft keeps the referenced files in message order", async () => {
+  const brief = continuityAttachment(765, 1, "brief.txt");
+  const notes = continuityAttachment(765, 2, "notes.txt");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 765,
+    threads: [],
+  });
+  const saved = context.mocks.deferred<ComposerDraftRequest>();
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      ...textContinuityDraft("", [brief, notes]),
+      draftAttachments: [notes, continuityAttachment(765, 3, "old.txt"), brief],
+    });
+  });
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    saved.resolve(body);
+    return respond(204);
+  });
+
+  await setupPage({ context, path: "/", ...workspace.pageOptions });
+  await findFastControl("button", "Remove brief.txt");
+  await findFastControl("button", "Remove notes.txt");
+  const editor = await findComposerEditor();
+  expect(editor.textContent).toBe("");
+  await fill(editor, "Compare");
+  await expect(saved.promise).resolves.toMatchObject({
+    draftUserMessage: {
+      parts: [
+        { type: "file", fileId: brief.id },
+        { type: "file", fileId: notes.id },
+        { type: "text", text: "Compare" },
+      ],
+    },
+    draftAttachments: [brief, notes],
+  });
 });
 
 test("The member workspace saves a blank draft after whitespace-only input", async () => {

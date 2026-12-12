@@ -1179,24 +1179,6 @@ function createDraftLifecycleSignals({
   return { clear$, seed$ };
 }
 
-function mergeComposerDraftDocument(
-  localDocument: UserMessageDocument,
-  restored: RestoredDraftState,
-): UserMessageDocument | null {
-  const remoteDocument: UserMessageDocument | null =
-    restored.userMessage ??
-    (restored.content.length > 0
-      ? {
-          version: 1,
-          parts: [{ type: "text", text: restored.content }],
-        }
-      : null);
-  if (remoteDocument) {
-    return prependMessageDocument(localDocument, remoteDocument);
-  }
-  return restored.attachments.length > 0 ? localDocument : null;
-}
-
 function createComposerDraftPrepend(
   {
     draftInput,
@@ -1390,14 +1372,12 @@ function createComposerDraftHandoffSignals({
                 : []),
             ],
           };
-        const mergedDocument = mergeComposerDraftDocument(
+        const mergedDocument = prependMessageDocument(
           localDocument,
-          restored,
+          restored.userMessage,
         );
-        const mergedContent = mergedDocument
-          ? messageDocumentToPrompt(mergedDocument)
-          : null;
-        if (mergedDocument && mergedContent !== null) {
+        const mergedContent = messageDocumentToPrompt(mergedDocument);
+        if (mergedContent !== null) {
           await set(
             seed$,
             {

@@ -5,34 +5,9 @@ import {
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
 import {
-  draftToEditorDoc,
-  messageDocumentToPrompt,
-  userMessageDraftAttachments,
+  userMessageDraftState,
   type RestoredDraftState,
 } from "../okou-page/user-message-document-codec.ts";
-
-function userMessageDraftState(
-  threadDraft: ChatThreadDraft,
-): RestoredDraftState | null {
-  const document = threadDraft.draftUserMessage;
-  if (draftToEditorDoc(document) === null) {
-    return null;
-  }
-  const content = document ? messageDocumentToPrompt(document) : "";
-  if (content === null) {
-    return null;
-  }
-  return {
-    content,
-    userMessage: document,
-    attachments: document
-      ? userMessageDraftAttachments(
-          document,
-          threadDraft.draftAttachments ?? [],
-        )
-      : [],
-  };
-}
 
 export function createThreadDraftLoad(
   threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
@@ -107,14 +82,7 @@ export function createThreadDraftLoad(
     }
 
     const restoredDraft = userMessageDraftState(threadDraft);
-    if (!restoredDraft) {
-      return;
-    }
-    const hasDraft =
-      restoredDraft.content.length > 0 ||
-      restoredDraft.userMessage !== null ||
-      restoredDraft.attachments.length > 0;
-    if (hasDraft) {
+    if (restoredDraft) {
       const restoredAttachments = restoredDraft.attachments.map(
         createRestoredAttachment,
       );
