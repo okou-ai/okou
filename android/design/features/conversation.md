@@ -855,9 +855,11 @@ only the selected content. Future messages never join it.
 In Share conversation and Share reply, explain that workspace mentions
 contribute path and skill name text without uploading workspace files.
 Viewers get copies of attachments and eligible artifact files linked anywhere
-in the shared text. Other links stay links. If a literal reference label
-contains a possible artifact link, keep the label intact and show the
-incomplete-preview warning. Android cannot predict the server's rewrite.
+in the shared text. Other links stay links. If a possible artifact link
+overlaps a literal reference label, keep the label intact and show the
+incomplete-preview warning. Check the joined text of each prompt and note,
+including paths split across adjacent parts. A separate link in ordinary
+text needs no warning. Android cannot predict the server's rewrite.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -925,8 +927,12 @@ created with the [shared compact panel transition](../shared/components.md#motio
   annotation data or a download action. Select two events with different
   names for one file, then deselect the earlier event and check the name.
 - Check a path containing an artifact link. Keep it literal and flag the
-  preview. With an attachment between a suggestion and its quote, compare
-  the preview to the shared suggestion title, rationale and note.
+  preview. Repeat with the directory mention `@Reports/artifacts` followed
+  by the text `/ab12cd34ef.pdf`, both in a prompt and in a note. A file
+  between the parts must not break the check in the prompt. Separate the
+  mention from a complete link with a space and verify the warning clears.
+- With an attachment between a suggestion and its quote, compare the
+  preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable
   text. Verify the warning before creation in both previews. Deselect it and
   verify the warning clears. Check that internal context alone adds neither

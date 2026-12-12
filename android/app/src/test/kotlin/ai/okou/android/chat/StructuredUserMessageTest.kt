@@ -255,6 +255,34 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareChecksLinksAcrossInlinePartsWithoutFlaggingSeparateLinks() {
+        val directory =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts","entryKind":"directory"}"""
+        val suffix = """{"type":"text","text":"/ab12cd34ef.pdf"}"""
+        val file =
+            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"ab12cd34ef.pdf","scope":"workspace"}"""
+        val separate = """{"type":"text","text":" /artifacts/ab12cd34ef.pdf"}"""
+        for (parts in
+            listOf(
+                "$directory,$suffix",
+                """{"type":"text","text":"@Reports/artifacts"},$skill""",
+            )) {
+            val prompt = message(eventParts(parts))
+            assertEquals("@Reports/artifacts/ab12cd34ef.pdf", prompt.blocks.userSummaryText())
+            assertTrue(prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$parts]}"""))
+            assertTrue(note.hasIncompleteSharePreview())
+        }
+        assertTrue(message(eventParts(directory, file, suffix)).hasIncompleteSharePreview())
+        assertFalse(message(eventParts(directory, separate)).hasIncompleteSharePreview())
+        val feedback = """{"type":"feedback","quote":"Quote","note":[$suffix]}"""
+        assertFalse(message(eventParts(directory, feedback)).hasIncompleteSharePreview())
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original =
             """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""

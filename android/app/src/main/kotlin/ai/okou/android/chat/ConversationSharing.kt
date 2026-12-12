@@ -14,6 +14,7 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAud
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import java.util.BitSet
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -142,23 +143,48 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
     return names
 }
 
-internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.any { block ->
-    block.needsPreviewWarning() || block.feedback?.note?.any { it.needsPreviewWarning() } == true
-}
+internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
 
-private fun HistoryBlock.needsPreviewWarning(): Boolean =
-    when (kind) {
-        HistoryBlockKind.Unsupported -> true
-        HistoryBlockKind.Attachment -> title.isNullOrBlank()
-        // The snapshot scans the projected text, even inside otherwise literal reference labels.
-        HistoryBlockKind.Reference ->
-            !inlineReference ||
-                title == null ||
-                "/artifacts/" in title ||
-                ApiHeaders.CHAT_UPLOADED_FILE_PATH in title ||
-                ".r2.cloudflarestorage.com/" in title
-        else -> false
+private val snapshotLinkPrefix =
+    Regex(
+        "/artifacts/|${Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)}|\\.r2\\.cloudflarestorage\\.com/",
+    )
+
+private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
+    var hasLabel = false
+    for (block in this) {
+        when (block.kind) {
+            HistoryBlockKind.Unsupported -> return true
+            HistoryBlockKind.Attachment -> if (block.title.isNullOrBlank()) return true
+            HistoryBlockKind.Feedback ->
+                if (block.feedback?.note?.needsPreviewWarning() == true) return true
+            HistoryBlockKind.Reference -> {
+                if (!block.inlineReference || block.title == null) return true
+                hasLabel = true
+            }
+            else -> Unit
+        }
     }
+    if (!hasLabel) return false
+
+    // The snapshot scans joined text after removing files. Warn only for prefixes that
+    // overlap a literal label, even when the rest of the prefix is in an adjacent part.
+    val text = StringBuilder()
+    val labels = BitSet()
+    for (block in this) {
+        when (block.kind) {
+            HistoryBlockKind.Text -> text.append(block.text)
+            HistoryBlockKind.Reference -> {
+                val start = text.length
+                text.append(block.title)
+                labels.set(start, text.length)
+            }
+            HistoryBlockKind.Attachment -> Unit
+            else -> text.append('\n')
+        }
+    }
+    return snapshotLinkPrefix.findAll(text).any { match -> match.range.any { labels[it] } }
+}
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
     sourceSeqId != null &&
