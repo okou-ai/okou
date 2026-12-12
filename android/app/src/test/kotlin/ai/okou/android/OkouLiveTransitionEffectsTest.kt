@@ -288,8 +288,15 @@ internal class OkouLiveTransitionEffectsTest {
             compose.waitForIdle()
             compose.onNodeWithTag("detail").assertDoesNotExist()
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
-            compose.onNodeWithTag("home-action").performTouchInput { click() }
+            val home = compose.onNodeWithTag("home-action")
+            home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
+
+            home.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(320)
+            compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
+            home.performTouchInput { up() }
+            compose.runOnIdle { assertEquals(listOf("detail", "home", "home"), actions) }
         } finally {
             compose.mainClock.autoAdvance = true
         }

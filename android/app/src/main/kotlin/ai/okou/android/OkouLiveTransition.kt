@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -164,30 +165,38 @@ private class FocusPresence {
     var hasFocus = false
 }
 
-private data class LiveLayerInput(val owner: Any?) : ModifierNodeElement<LiveLayerInputNode>() {
-    override fun create() = LiveLayerInputNode(owner)
+// An inert hit target. Detaching it cancels the entire pointer path below it, including
+// long presses that could otherwise fire before the next pointer event.
+private val LayerHitTarget = Modifier.pointerInput(Unit) {}
 
-    override fun update(node: LiveLayerInputNode) {
-        node.owner = owner
+// Compose tracks a shared hit as one path. Removing the exit's hit surface mid-press
+// would cancel the gesture on the destination too. Keep only the surface until release.
+private data class ShareLayerHits(val onPressedChange: (Boolean) -> Unit) :
+    ModifierNodeElement<ShareLayerHitsNode>() {
+    override fun create() = ShareLayerHitsNode(onPressedChange)
+
+    override fun update(node: ShareLayerHitsNode) {
+        node.onPressedChange = onPressedChange
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "shareLayerHits"
     }
 }
 
-private class LiveLayerInputNode(var owner: Any?) : Modifier.Node(), PointerInputModifierNode {
-    private var pressOwner: Any? = null
-
-    // A predictive or image exit draws above its destination. Let new hits reach that sibling.
-    override fun sharePointerInputWithSiblings() = owner == null
+private class ShareLayerHitsNode(var onPressedChange: (Boolean) -> Unit) :
+    Modifier.Node(), PointerInputModifierNode {
+    override fun sharePointerInputWithSiblings() = true
 
     override fun onPointerEvent(event: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         if (pass != PointerEventPass.Initial) return
-        // The hit path is fixed on down. Retire presses owned by the old page even on reversal,
-        // but never consume a new press shared with the destination underneath.
-        if (event.changes.none { it.previousPressed }) pressOwner = owner
-        if (pressOwner != null && pressOwner !== owner) event.changes.forEach { it.consume() }
+        if (event.changes.any { it.pressed != it.previousPressed }) {
+            onPressedChange(event.changes.any { it.pressed })
+        }
     }
 
     override fun onCancelPointerInput() {
-        pressOwner = null
+        onPressedChange(false)
     }
 }
 
@@ -197,7 +206,7 @@ private fun LiveTransitionLayer(
     maxLifecycle: Lifecycle.State,
     modifier: Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
-    content: @Composable () -> Unit,
+    content: (@Composable () -> Unit)?,
 ) {
     val interactive = active && LocalDestinationInteractive.current
     val focus = LocalFocusManager.current
@@ -207,10 +216,9 @@ private fun LiveTransitionLayer(
     }
     val semantics =
         if (interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-    val inputOwner = remember(interactive) { if (interactive) Any() else null }
     Box(
         modifier
-            .then(LiveLayerInput(inputOwner))
+            .then(if (interactive) LayerHitTarget else Modifier)
             .then(semantics)
             .onFocusChanged { focusPresence.hasFocus = it.hasFocus }
             .focusProperties {
@@ -220,14 +228,16 @@ private fun LiveTransitionLayer(
             .focusGroup(),
         contentAlignment = contentAlignment,
     ) {
-        ScopedEntryLifecycleOwner(maxLifecycle) {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides interactive,
-                content = content,
-            )
+        if (content != null) {
+            ScopedEntryLifecycleOwner(maxLifecycle) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides interactive,
+                    content = content,
+                )
+            }
         }
         // Stop hit testing at this layer's surface, before its controls, without consuming the hit.
-        if (!interactive) Spacer(Modifier.matchParentSize().pointerInput(Unit) {})
+        if (!interactive) Spacer(Modifier.matchParentSize().then(LayerHitTarget))
     }
 }
 
@@ -282,34 +292,43 @@ internal fun <T : Any> LivePageHost(
             frame.segment?.motion == WorkspacePageMotion.ImageViewer &&
                 frame.direction == WorkspacePageDirection.Pop
     val background = MaterialTheme.colorScheme.background
-    val shown = listOfNotNull(underlay ?: outgoing, target)
-    val inMotion = shown.size > 1
-    Box(if (inMotion) modifier.clipToBounds() else modifier) {
-        for (page in shown) {
-            val pageKey = contentKey(page)
+    var heldExitKey by remember(targetKey) { mutableStateOf<Any?>(null) }
+    val other = underlay ?: outgoing
+    val otherKey = other?.let(contentKey) ?: heldExitKey
+    Box(if (other != null) modifier.clipToBounds() else modifier) {
+        for (pageKey in listOfNotNull(otherKey, targetKey)) {
             key(pageKey) {
                 val active = pageKey == targetKey
+                val page = if (active) target else other
                 val layer =
                     when {
-                        !inMotion -> Modifier
+                        other == null -> Modifier
                         active ->
                             Modifier.zIndex(if (underlay != null || !exitOnTop) 1f else 0f)
                                 .workspaceLivePageLayer(frame, gesture, outgoing != null)
                         underlay != null -> Modifier.predictiveBackUnderlay(gesture.progress)
                         else ->
                             Modifier.zIndex(if (exitOnTop) 1f else 0f)
-                                .workspacePageLayer(frame, page)
+                                .workspacePageLayer(frame, other)
                                 .background(background)
                     }
+                val input =
+                    if (!active && (exitOnTop || page == null)) {
+                        ShareLayerHits { pressed -> heldExitKey = if (pressed) pageKey else null }
+                    } else Modifier
                 val maxLifecycle =
                     when {
                         active -> Lifecycle.State.RESUMED
                         underlay != null -> Lifecycle.State.STARTED
                         else -> Lifecycle.State.CREATED
                     }
-                LiveTransitionLayer(active, maxLifecycle, layer.fillMaxSize(), Alignment.Center) {
-                    content(page)
-                }
+                LiveTransitionLayer(
+                    active,
+                    maxLifecycle,
+                    layer.then(input).fillMaxSize(),
+                    Alignment.Center,
+                    content = page?.let { entry -> @Composable { content(entry) } },
+                )
             }
         }
     }

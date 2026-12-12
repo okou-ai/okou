@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
 import android.os.Looper
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
@@ -2280,6 +2281,43 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = ChatListApplication::class)
 internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun reversingSearchEntryCancelsAnInProgressRowLongPress() {
+        val app = compose.activity.application as ChatListApplication
+        app.responseGate.countDown()
+        awaitListAndNames()
+        val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+        val rename = compose.onNodeWithText("Rename chat")
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput { down(center) }
+            // Activate the controls without releasing the finger on the row.
+            compose
+                .onNodeWithTag("workspace_search_entry")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithTag("chat_search_query").assertIsDisplayed()
+            row.assertDoesNotExist()
+            compose
+                .onNodeWithContentDescription("Back")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(ViewConfiguration.getLongPressTimeout().toLong())
+            row.assertIsDisplayed()
+            rename.assertDoesNotExist()
+            row.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        rename.assertDoesNotExist()
+        row.performTouchInput { longClick() }
+        rename.assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun phoneSearchExpandsAndContractsInPlace() {
