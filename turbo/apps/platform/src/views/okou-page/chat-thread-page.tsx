@@ -3329,7 +3329,11 @@ function RunWorkSectionRow({
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
-        <ElapsedTime startTime={startTime} endTime={endTime}>
+        <ElapsedTime
+          className="tabular-nums"
+          startTime={startTime}
+          endTime={endTime}
+        >
           {(elapsedTime) => {
             const duration = formatCompactDuration(
               Math.max(1, Math.round(elapsedTime / 1000)),
