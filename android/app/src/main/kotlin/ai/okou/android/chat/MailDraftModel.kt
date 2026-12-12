@@ -137,7 +137,8 @@ internal constructor(
     private val batchReads = mutableMapOf<String, Job>()
     private val pendingBatches = mutableSetOf<String>()
     private val unconfirmedWrites = recoveredWrites.toMutableMap()
-    private var switchObservers = 0
+    private var mountedSwitchObservers = 0
+    private var resumedSwitchObservers = 0
     private var switchRead: Job? = null
     private var pendingSwitchRead = false
 
@@ -163,7 +164,7 @@ internal constructor(
         }
         viewModelScope.launch {
             changes.collect { change ->
-                if (change.resync && switchObservers > 0) refreshSwitches()
+                if (change.resync) refreshSwitches()
                 visibleBatches.keys.toList().forEach { id ->
                     val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
                     if (
@@ -250,8 +251,19 @@ internal constructor(
             }
         }
 
+    internal fun mountSwitches() {
+        mountedSwitchObservers++
+    }
+
+    internal fun unmountSwitches() {
+        // A pause keeps mounted content. A new visit must confirm bounce visibility again.
+        if (--mountedSwitchObservers == 0) {
+            mutableSwitches.value = mutableSwitches.value.copy(bounceEnabled = false)
+        }
+    }
+
     internal fun observeSwitches(reviewing: Boolean = false) {
-        if (++switchObservers == 1) {
+        if (++resumedSwitchObservers == 1) {
             refreshSwitches()
         } else if (reviewing) {
             retrySwitches()
@@ -259,8 +271,8 @@ internal constructor(
     }
 
     internal fun stopObservingSwitches() {
-        if (--switchObservers <= 0) {
-            switchObservers = 0
+        if (--resumedSwitchObservers <= 0) {
+            resumedSwitchObservers = 0
             pendingSwitchRead = false
             switchRead?.cancel()
             switchRead = null
@@ -280,7 +292,7 @@ internal constructor(
         }
 
     private fun refreshSwitches() {
-        if (switchObservers <= 0) return
+        if (resumedSwitchObservers <= 0) return
         if (switchRead?.isActive == true) {
             pendingSwitchRead = true
             return
@@ -290,7 +302,9 @@ internal constructor(
                 mutableSwitches.value = mutableSwitches.value.copy(failed = false)
                 try {
                     val enabled =
-                        readWithBoundedRetry({ switchObservers > 0 }) { readEnabledSwitches() }
+                        readWithBoundedRetry({ resumedSwitchObservers > 0 }) {
+                            readEnabledSwitches()
+                        }
                     currentCoroutineContext().ensureActive()
                     mutableSwitches.value =
                         Switches(
@@ -306,7 +320,7 @@ internal constructor(
                 } finally {
                     if (switchRead === currentCoroutineContext()[Job]) {
                         switchRead = null
-                        if (pendingSwitchRead && switchObservers > 0) {
+                        if (pendingSwitchRead) {
                             pendingSwitchRead = false
                             refreshSwitches()
                         }

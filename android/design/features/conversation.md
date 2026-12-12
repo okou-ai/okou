@@ -1117,7 +1117,10 @@ batch row, show `Bounced` while the email details load.
 Keep sent email details read-only and offer the provider link when available.
 If the first bounce status check fails, keep sent email review available.
 Check again when review opens, even if the card is still visible. Show
-failures only once bounce display is confirmed enabled.
+failures only once bounce display is confirmed enabled. Keep that
+confirmation during a pause while mail remains on screen. After leaving
+all mail views, wait for a fresh confirmation before showing bounce
+statuses, counts or addresses on a new visit.
 
 In single and batch member review, list the reported addresses and their
 localized reasons below the recipient fields. Use wrapping `bodyMedium`
@@ -1244,6 +1247,10 @@ matching realtime change, following the [shared read rules](../shared/state-and-
   connection and open the card without leaving the conversation. Once the
   check succeeds, verify the failed address and reason in review and
   `Bounced` on the card.
+- Pause and resume a visible bounced card. Keep its status while refreshing.
+  Leave the conversation, disable bounce status and return with the switch
+  read pending. Verify that the card shows `Sent` and review shows no bounce
+  details before or after the disabled result arrives.
 - With a one-email batch visible, its only sent member bounces. The card
   switches from sent progress to `Bounced`.
 - With two sent emails and one queued, two addresses on the same email

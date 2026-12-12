@@ -1228,6 +1228,48 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBounceTest : MailReviewPanelFixture() {
     @Test
+    fun returningToMailChecksBounceVisibilityAgainAfterCardsLeave() {
+        val sent = mailDraft().copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+        val fixture = Fixture(batchEnabled = false, draft = sent)
+        val release = CompletableDeferred<Unit>()
+        try {
+            content(fixture, standalone = true)
+            val card = hasTestTag("mail-review-card")
+            compose.waitUntilAtLeastOneExists(card and hasText("Bounced"), 5_000)
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.STARTED)
+            val beforeResume = compose.runOnIdle {
+                fixture.switchGate = release
+                fixture.switchReads
+            }
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.onNode(card and hasText("Bounced")).assertIsDisplayed()
+            compose.runOnIdle { assertTrue(fixture.switchReads > beforeResume) }
+
+            compose.runOnIdle { fixture.showConversation = false }
+            compose.onNode(card).assertDoesNotExist()
+            val beforeReturn = compose.runOnIdle {
+                fixture.bounceEnabled = false
+                fixture.showConversation = true
+                fixture.switchReads
+            }
+            compose.waitUntilAtLeastOneExists(card and hasText(sent.subject), 5_000)
+            compose.runOnIdle { assertTrue(fixture.switchReads > beforeReturn) }
+            compose.onNode(card and hasText("Bounced")).assertDoesNotExist()
+            compose.onNode(card and hasText("Sent")).performClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            val reason = "recipient@example.com · Mailbox full"
+            compose.onNodeWithText(reason).assertDoesNotExist()
+            compose.runOnIdle { release.complete(Unit) }
+            compose.onNodeWithText(sent.body).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(reason).assertDoesNotExist()
+        } finally {
+            release.complete(Unit)
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
     fun openingSentEmailRecoversFromFailedBounceSwitchReadOnMountedCard() {
         val sent = mailDraft().copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
         val fixture = Fixture(batchEnabled = false, draft = sent)

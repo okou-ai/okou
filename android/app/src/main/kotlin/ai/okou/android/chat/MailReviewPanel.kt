@@ -78,6 +78,10 @@ private const val MailBatchPageSize = 20
 
 @Composable
 internal fun ObserveMailSwitches(model: MailDraftModel, reviewing: Boolean = false) {
+    DisposableEffect(model) {
+        model.mountSwitches()
+        onDispose { model.unmountSwitches() }
+    }
     LifecycleResumeEffect(model, reviewing) {
         model.observeSwitches(reviewing)
         onPauseOrDispose { model.stopObservingSwitches() }
