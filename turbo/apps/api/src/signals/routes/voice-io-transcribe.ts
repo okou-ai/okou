@@ -21,7 +21,7 @@ import {
   sttDailyPolicy$,
 } from "../services/voice-io-post.service";
 import { transcribeVoiceSegment$ } from "../services/voice-io-transcribe.service";
-import { safeJsonParse } from "../utils";
+import { safeJsonParse, settle } from "../utils";
 
 const ALLOWED_VOICE_DRAFT_MIME_TYPES = [
   "audio/wav",
@@ -166,9 +166,14 @@ const voiceIoTranscribeHandler$ = command(
       };
     }
 
-    const formData = await get(request$).raw.formData();
-    signal.throwIfAborted();
-    const parsed = parseVoiceDraftForm(formData);
+    const formData = await settle(get(request$).raw.formData(), signal);
+    if (!formData.ok) {
+      if (formData.error instanceof TypeError) {
+        return badRequest("Invalid form data");
+      }
+      throw formData.error;
+    }
+    const parsed = parseVoiceDraftForm(formData.value);
     if ("status" in parsed) {
       return parsed;
     }
