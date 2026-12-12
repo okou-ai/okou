@@ -303,7 +303,9 @@ closing and reopening the suggestions also uses the latest data. Scrolling,
 keyboard highlight and IME composition-range changes alone do not adopt a
 background response. A popup suppressed by a Snackbar or without enough
 space has no retained presentation. Its first visible frame uses the latest
-available cache; retention starts only when the candidate surface is shown.
+available cache. Start each popup visit at the top without a keyboard
+highlight. Clear the highlight when the popup closes, the query changes
+or access is invalidated. Enter must never select a previous visit's row.
 With no snapshot, allow the first usable response to
 replace loading; a confirmed-empty snapshot is usable data. Apply the same
 rule to the shared Workflow reference picker and compact full-screen fallback,
@@ -676,6 +678,10 @@ position throughout.
   Type a slash while a Snackbar suppresses candidates, update the cache,
   then dismiss the Snackbar without editing. Verify that the first visible
   candidates use the latest directory and recent-use data.
+  Highlight a row, update recent use while the popup stays open and verify
+  that Enter inserts the highlighted command. Then highlight the last row,
+  show a Snackbar and change recent use while the popup is hidden. When it
+  reopens at the top, Enter must follow normal editor behavior.
   Repeat selection and inside/outside-touch dismissal in For You, including
   a large-text app bar and the hidden-bar low-space layout. Lock a direction
   during submission/confirmation: retain the leading target and text start,

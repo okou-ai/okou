@@ -412,8 +412,6 @@ internal fun ChatComposerField(
             if (workflowToken == null) WorkflowCandidates()
             else displayedWorkflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
         }
-    val workflowPosition = rememberLazyListState()
-    var highlightedWorkflow by remember(target.key, workflowToken) { mutableStateOf<String?>(null) }
     val workflowHeight =
         workflowPanelHeight(
             workflowAnchor,
@@ -436,6 +434,14 @@ internal fun ChatComposerField(
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
     if (workflowPresentation != null)
         SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
+    val workflowPosition = rememberLazyListState()
+    var highlightedWorkflow by
+        remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+            mutableStateOf<String?>(null)
+        }
+    LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+        if (workflowOpen) workflowPosition.requestScrollToItem(0)
+    }
     val mentionOpen = suggestionsAvailable && mentionToken != null && mentionHeight != null
     val suggestionOpen = workflowOpen || mentionOpen
     val compactToken = workflowToken.takeIf {
@@ -546,9 +552,6 @@ internal fun ChatComposerField(
     val workflowStart = workflowVisitToken?.range?.start
     LaunchedEffect(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
-    }
-    LaunchedEffect(workflowOpen, workflowQuery) {
-        if (workflowOpen) workflowPosition.requestScrollToItem(0)
     }
     LaunchedEffect(mentionOpen, mentionQuery) {
         mentionPosition?.requestScrollToItem(0)
