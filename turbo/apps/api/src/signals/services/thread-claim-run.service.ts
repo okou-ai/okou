@@ -56,7 +56,7 @@ import {
 } from "./thread-model.signals";
 import { feishuDeliveryFromContext } from "./feishu-queued-launch-context.service";
 import type { SlackThreadContext } from "./slack-queued-launch-context.service";
-import type { TelegramThreadContext } from "./telegram-queued-launch-context.service";
+import { telegramDeliveryFromContext } from "./telegram-queued-launch-context.service";
 import {
   createPromptAndPackageSignals,
   type PreparedRunPrompt,
@@ -152,7 +152,6 @@ import {
   type QueuedChatPromptData,
   type QueuedLaunchMaterial,
   type QueuedPromptLaunchContext,
-  queuedPromptRejectionContext,
   deliverQueuedPromptRejection$,
   deliverUnexpectedQueuedPromptRejection$,
   recordQueuedPromptRunLaunch$,
@@ -165,7 +164,7 @@ import {
 } from "./pending-launch-claim-plan";
 import { pendingLaunchInsertSql } from "./pending-launch-sql";
 
-import { agentphoneDeliveryTargetSchema } from "./agentphone-chat-callback-payload";
+import { agentphoneDeliveryFromContext } from "./agentphone-queued-launch-context.service";
 
 import {
   ApiDispatchPhaseCollector,
@@ -190,7 +189,6 @@ import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-con
 import { WechatLaunchUnavailableError } from "./wechat-context.service";
 
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -253,8 +251,6 @@ import { isPersonalSubscriptionProviderType } from "./model-provider-account.ser
 import type { ModelFirstPin } from "./model-selection.service";
 
 import { teamsDeliveryFromContext } from "./teams-queued-launch-context.service";
-
-import { telegramDeliveryTargetSchema } from "./telegram-chat-callback-payload";
 
 import { isWebChatContextId } from "./web-chat-queue-context.service";
 
@@ -410,29 +406,18 @@ function queuedSlackDelivery(context: NonNullable<SlackThreadContext>) {
   };
 }
 
-function queuedTelegramDelivery(context: NonNullable<TelegramThreadContext>) {
-  return telegramDeliveryTargetSchema.parse({
-    installationId: OFFICIAL_TELEGRAM_BOT_ID,
-    chatId: context.chatId,
-    messageId: context.messageId,
-    rootMessageId: context.rootMessageId,
-    userLinkId: context.userLinkId,
-    userLinkKind: context.userLinkKind,
-    isDM: context.chatType === "private",
-    ...(context.messageThreadId !== null
-      ? { messageThreadId: context.messageThreadId }
-      : {}),
-    ...(context.thinkingMessageId !== null
-      ? { thinkingMessageId: context.thinkingMessageId }
-      : {}),
-  });
-}
-
 class QueuedPromptLaunchUnavailableError extends Error {
   constructor(message = "This conversation is no longer available.") {
     super(message);
     this.name = "QueuedPromptLaunchUnavailableError";
   }
+}
+
+function requirePromptContext<T>(context: T | null): T {
+  if (!context) {
+    throw new QueuedPromptLaunchUnavailableError();
+  }
+  return context;
 }
 
 type ChatQueueRunAssembly =
@@ -1012,149 +997,111 @@ export function createThreadClaimRunObjects(
       queuedMessage,
     };
   });
-  const wechatPromptMaterial$ = computed(
+  const promptMaterial$ = computed(
     async (get): Promise<QueuedLaunchMaterial> => {
-      const context = await get(threadContext.wechatContext$);
-      if (!context) {
-        throw new WechatLaunchUnavailableError();
-      }
-      return {
-        triggerSource: "wechat",
-        delivery: { wechatDelivery: context.wechatDelivery },
-      };
-    },
-  );
-  const discordPromptMaterial$ = computed(
-    async (get): Promise<QueuedLaunchMaterial> => {
-      const context = await get(discordContext$);
-      if (!context) {
-        throw new DiscordQueuedLaunchUnavailableError();
-      }
-      return {
-        triggerSource: "discord",
-        delivery: { discordDelivery: context.target },
-      };
-    },
-  );
-  const emailPromptMaterial$ = computed(
-    async (get): Promise<QueuedLaunchMaterial> => {
-      const context = await get(threadContext.emailContext$);
-      if (!context) {
-        throw new QueuedPromptLaunchUnavailableError();
-      }
-      return {
-        triggerSource: "email",
-        delivery: { emailDelivery: emailDeliveryTargetSchema.parse(context) },
-      };
-    },
-  );
-  const promptSourceMaterial$ = computed(
-    async (get): Promise<QueuedLaunchMaterial> => {
-      const { queuedMessage } = await get(promptArgs$);
-      switch (queuedMessage.contextType) {
-        case "proactive": {
-          return { triggerSource: "proactive", delivery: {} };
-        }
+      const { threadId, userId, orgId, queuedMessage } = await get(promptArgs$);
+      const owner = { chatThreadId: threadId, userId, orgId };
+      const { contextType } = queuedMessage;
+      switch (contextType) {
+        case "proactive":
         case "web":
         case "agent_run": {
           return {
-            triggerSource:
-              queuedMessage.contextType === "agent_run" ? "agent" : "web",
-            delivery: {},
+            triggerSource: contextType === "agent_run" ? "agent" : contextType,
+            integrationHeartbeat: null,
           };
         }
         case "slack": {
-          const context = await get(slackContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(slackContext$));
+          const target = queuedSlackDelivery(context);
           return {
-            triggerSource: "slack",
-            delivery: {
-              slackDelivery: queuedSlackDelivery(context),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Slack", target },
           };
         }
         case "feishu": {
-          const context = await get(feishuContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(feishuContext$));
+          const target = feishuDeliveryFromContext(context);
           return {
             triggerSource: context.platform,
-            delivery: {
-              feishuDelivery: feishuDeliveryFromContext(context),
-            },
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Feishu", target },
           };
         }
         case "teams": {
-          const context = await get(teamsContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(teamsContext$));
+          const target = teamsDeliveryFromContext(context);
           return {
-            triggerSource: "teams",
-            delivery: {
-              teamsDelivery: teamsDeliveryFromContext(context),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Teams", target },
           };
         }
         case "telegram": {
           const context = await get(telegramContext$);
           if (!context || getOfficialTelegramBotConfig().botId === null) {
-            break;
+            throw new QueuedPromptLaunchUnavailableError();
           }
+          const target = telegramDeliveryFromContext(context);
           return {
-            triggerSource: "telegram",
-            delivery: {
-              telegramDelivery: queuedTelegramDelivery(context),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat: { type: contextType, intervalSeconds: 4 },
+            channel: { ...owner, kind: "Telegram", target },
           };
         }
         case "email": {
-          return await get(emailPromptMaterial$);
+          const context = requirePromptContext(
+            await get(threadContext.emailContext$),
+          );
+          const target = emailDeliveryTargetSchema.parse(context);
+          return {
+            triggerSource: contextType,
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Email", target },
+          };
         }
         case "agentphone": {
-          const context = await get(agentPhoneContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(agentPhoneContext$));
+          const target = agentphoneDeliveryFromContext(context);
           return {
-            triggerSource: "agentphone",
-            delivery: {
-              agentphoneDelivery: agentphoneDeliveryTargetSchema.parse({
-                messageId: context.messageId,
-                conversationId: context.conversationId,
-                ...(context.isGroup ? { groupId: context.groupId } : {}),
-                channel: context.channel,
-                isGroup: context.isGroup,
-                rootMessageId: context.rootMessageId,
-                phoneHandle: context.phoneHandle,
-                fromNumber: context.fromNumber,
-                toNumber: context.toNumber,
-                userLinkId: context.userLinkId,
-                agentphoneAgentId: context.agentphoneAgentId,
-              }),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat:
+              target.channel === "imessage" || target.channel === "whatsapp"
+                ? { type: contextType, intervalSeconds: 4 }
+                : null,
+            channel: { ...owner, kind: "AgentPhone", target },
           };
         }
         case "wechat": {
-          return await get(wechatPromptMaterial$);
+          const context = await get(threadContext.wechatContext$);
+          if (!context) {
+            throw new WechatLaunchUnavailableError();
+          }
+          const target = context.wechatDelivery;
+          return {
+            triggerSource: contextType,
+            integrationHeartbeat: { type: contextType, intervalSeconds: 5 },
+            channel: { ...owner, kind: "Wechat", target },
+          };
         }
         case "discord": {
-          return await get(discordPromptMaterial$);
+          const context = await get(discordContext$);
+          if (!context) {
+            throw new DiscordQueuedLaunchUnavailableError();
+          }
+          return {
+            triggerSource: contextType,
+            integrationHeartbeat: { type: contextType, intervalSeconds: 6 },
+            channel: { ...owner, kind: "Discord", target: context.target },
+          };
         }
       }
+      // Check known sources at build time. A newer writer can still queue an unknown source.
+      contextType satisfies never;
       throw new QueuedPromptLaunchUnavailableError();
     },
   );
-  const promptMaterial$ = computed(async (get) => {
-    const source = await get(promptSourceMaterial$);
-    return {
-      source,
-      launch: source,
-    };
-  });
   const runTemplates$ = threadContext.templates$;
   const assembledPrompt$ = computed(
     async (get): Promise<ChatQueueRunAssembly> => {
@@ -1176,16 +1123,14 @@ export function createThreadClaimRunObjects(
         performance.now() - startedAt,
         now(),
       );
+      const { triggerSource, channel } = material;
+      const rejection: ClaimRejectionContext = channel
+        ? { userId: args.userId, delivery: { kind: "channel", channel } }
+        : { userId: args.userId };
       const reject = (
         error: ChatQueueHeadRejection["error"],
       ): ChatQueueRunAssembly => {
-        return {
-          kind: "rejected",
-          rejection: {
-            ...queuedPromptRejectionContext(args, material.source.delivery),
-            error,
-          },
-        };
+        return { kind: "rejected", rejection: { ...rejection, error } };
       };
       const autonomy = args.queuedMessage.autonomyBudget;
       if (autonomy.kind !== "ok") {
@@ -1213,7 +1158,6 @@ export function createThreadClaimRunObjects(
       if (!session) {
         throw new Error("A valid prompt model is missing session preparation");
       }
-      const { triggerSource, delivery } = material.launch;
       const parts = (await get(queuedInput$))?.userMessage.parts.filter(
         (part) => {
           return (
@@ -1246,10 +1190,7 @@ export function createThreadClaimRunObjects(
           codexServiceTier: model.codexServiceTier,
           reasoningEffort: model.reasoningEffort,
           triggerSource,
-          integrationHeartbeat: deriveIntegrationHeartbeat(
-            triggerSource,
-            delivery,
-          ),
+          integrationHeartbeat: material.integrationHeartbeat,
           agentRunMetadata: { autonomyBudget: autonomy.autonomyBudget },
           ...(isFeatureEnabled(FeatureSwitchKey.RealAgentInPreview, features)
             ? { realAgentInPreview: true }
@@ -1258,7 +1199,7 @@ export function createThreadClaimRunObjects(
         },
         promptContinuation: session,
         runPrompt,
-        rejection: queuedPromptRejectionContext(args, delivery),
+        rejection,
         launchRecord: {
           kind: "prompt",
           templateUsageIdentities: templates.templateUsageIdentities,
@@ -1269,8 +1210,7 @@ export function createThreadClaimRunObjects(
             prompt: runPrompt.titlePrompt,
             voiceClipFileIds,
             triggerSource,
-            discordDelivery: delivery.discordDelivery,
-            wechatDelivery: delivery.wechatDelivery,
+            channel,
             titled: (await get(pickedEvent$))?.thread.titled ?? false,
           },
         },
@@ -3340,30 +3280,6 @@ interface ThreadRunCommand {
   readonly codexServiceTier?: CodexServiceTier;
   readonly reasoningEffort?: ReasoningEffort | null;
   readonly agentRunMetadata: AgentRunMetadata;
-}
-
-function deriveIntegrationHeartbeat(
-  triggerSource: TriggerSource,
-  delivery: QueuedLaunchMaterial["delivery"],
-): IntegrationHeartbeatConfig | null {
-  if (triggerSource === "telegram" && delivery.telegramDelivery !== undefined) {
-    return { type: "telegram", intervalSeconds: 4 };
-  }
-  if (
-    triggerSource === "agentphone" &&
-    delivery.agentphoneDelivery !== undefined &&
-    (delivery.agentphoneDelivery.channel === "imessage" ||
-      delivery.agentphoneDelivery.channel === "whatsapp")
-  ) {
-    return { type: "agentphone", intervalSeconds: 4 };
-  }
-  if (triggerSource === "wechat" && delivery.wechatDelivery !== undefined) {
-    return { type: "wechat", intervalSeconds: 5 };
-  }
-  if (triggerSource === "discord" && delivery.discordDelivery !== undefined) {
-    return { type: "discord", intervalSeconds: 6 };
-  }
-  return null;
 }
 
 // --- Thread-private implementation: launch input ---

@@ -168,7 +168,7 @@ function telegramUserInfoExtras(
   };
 }
 
-function telegramDeliveryFromContext(
+export function telegramDeliveryFromContext(
   context: NonNullable<TelegramThreadContext>,
 ) {
   return telegramDeliveryTargetSchema.parse({

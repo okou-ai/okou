@@ -1,3 +1,4 @@
+import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import {
   publishChatThreadMessageCreated$,
   projectCommittedChatThreadSearch$,
@@ -77,10 +78,7 @@ import {
   runLifecycleMarkerInsertSql,
   integrationCompletionFallbackInsertSql,
 } from "./chat-event.service";
-import type {
-  ChatQueueHeadContext,
-  ChatQueueHeadRejection,
-} from "./chat-queue-run-assembly";
+import type { ChatQueueHeadContext } from "./chat-queue-run-assembly";
 import type {
   QueuedUserMessage,
   QueuedUserMessageTriggerSource,
@@ -114,17 +112,6 @@ import type { TelegramDeliveryTarget } from "./telegram-chat-callback-payload";
 import { createTelegramQueuedDelivery } from "./telegram-queued-launch-context.service";
 
 const log = logger("callback:chat");
-
-interface QueuedIntegrationDeliveries {
-  readonly slackDelivery?: SlackDeliveryTarget;
-  readonly feishuDelivery?: FeishuDeliveryTarget;
-  readonly teamsDelivery?: TeamsDeliveryTarget;
-  readonly discordDelivery?: DiscordDeliveryTarget;
-  readonly wechatDelivery?: WechatDeliveryTarget;
-  readonly telegramDelivery?: TelegramDeliveryTarget;
-  readonly emailDelivery?: EmailDeliveryTarget;
-  readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-}
 
 type CompletedChatCallbackResult =
   | {
@@ -812,35 +799,20 @@ export interface QueuedChatPromptData {
   readonly queuedMessage: QueuedUserMessage;
 }
 
-export interface QueuedLaunchMaterial {
-  readonly triggerSource: QueuedUserMessageTriggerSource;
-  readonly delivery: QueuedIntegrationDeliveries;
-}
+type LocalPromptSource = "web" | "agent" | "proactive";
 
-function unreachableQueuedContextType(contextType: never): never {
-  throw new Error(`Unsupported queued context type: ${String(contextType)}`);
-}
-
-function requiredQueuedDelivery<Delivery>(
-  delivery: Delivery | undefined,
-  contextType: QueuedUserMessage["contextType"],
-): Delivery {
-  if (!delivery) {
-    throw new Error(`${contextType} queue item is missing delivery material`);
-  }
-  return delivery;
-}
-
-export function queuedPromptRejectionContext(
-  input: QueuedChatPromptData,
-  delivery: QueuedIntegrationDeliveries,
-): Omit<ChatQueueHeadRejection, "error"> {
-  const channel = queuedPromptRejectionChannel(input, delivery);
-  return {
-    userId: input.userId,
-    ...(channel ? { delivery: { kind: "channel", channel } } : {}),
-  };
-}
+export type QueuedLaunchMaterial = {
+  readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;
+} & (
+  | { readonly triggerSource: LocalPromptSource; readonly channel?: never }
+  | {
+      readonly triggerSource: Exclude<
+        QueuedUserMessageTriggerSource,
+        LocalPromptSource
+      >;
+      readonly channel: QueuedAdmissionFailureChannel;
+    }
+);
 
 interface QueuedAdmissionFailureDelivery {
   readonly chatThreadId: string;
@@ -875,88 +847,6 @@ type QueuedAdmissionFailureChannel = QueuedAdmissionFailureDelivery &
       }
   );
 
-/** Web admissions have no integration delivery. */
-function queuedPromptRejectionChannel(
-  input: QueuedChatPromptData,
-  delivery: QueuedIntegrationDeliveries,
-): QueuedAdmissionFailureChannel | undefined {
-  const base = {
-    chatThreadId: input.threadId,
-    userId: input.userId,
-    orgId: input.orgId,
-  };
-  const contextType = input.queuedMessage.contextType;
-  switch (contextType) {
-    case "proactive":
-    case "web":
-    case "agent_run": {
-      return undefined;
-    }
-    case "slack": {
-      return {
-        ...base,
-        kind: "Slack",
-        target: requiredQueuedDelivery(delivery.slackDelivery, contextType),
-      };
-    }
-    case "feishu": {
-      return {
-        ...base,
-        kind: "Feishu",
-        target: requiredQueuedDelivery(delivery.feishuDelivery, contextType),
-      };
-    }
-    case "teams": {
-      return {
-        ...base,
-        kind: "Teams",
-        target: requiredQueuedDelivery(delivery.teamsDelivery, contextType),
-      };
-    }
-    case "discord": {
-      return {
-        ...base,
-        kind: "Discord",
-        target: requiredQueuedDelivery(delivery.discordDelivery, contextType),
-      };
-    }
-    case "wechat": {
-      return {
-        ...base,
-        kind: "Wechat",
-        target: requiredQueuedDelivery(delivery.wechatDelivery, contextType),
-      };
-    }
-    case "telegram": {
-      return {
-        ...base,
-        kind: "Telegram",
-        target: requiredQueuedDelivery(delivery.telegramDelivery, contextType),
-      };
-    }
-    case "email": {
-      return {
-        ...base,
-        kind: "Email",
-        target: requiredQueuedDelivery(delivery.emailDelivery, contextType),
-      };
-    }
-    case "agentphone": {
-      return {
-        ...base,
-        kind: "AgentPhone",
-        target: requiredQueuedDelivery(
-          delivery.agentphoneDelivery,
-          contextType,
-        ),
-      };
-    }
-    default: {
-      return unreachableQueuedContextType(contextType);
-    }
-  }
-}
-
 const sendQueuedAdmissionFailure$ = command(
   async (
     { set },
@@ -966,118 +856,57 @@ const sendQueuedAdmissionFailure$ = command(
   ): Promise<void> => {
     // Preserve acquisition before channel dispatch, without forwarding the DB.
     set(writeDb$);
-    const base = {
-      chatThreadId: channel.chatThreadId,
-      orgId: channel.orgId,
-      userId: channel.userId,
-      chatEventId,
-    };
-    switch (channel.kind) {
+    const { kind, target, chatThreadId, orgId, userId } = channel;
+    const base = { chatThreadId, orgId, userId, chatEventId };
+    switch (kind) {
       case "Slack": {
-        await set(
+        return await set(
           deliverSlackChatAdmissionFailure$,
-          {
-            chatThreadId: channel.chatThreadId,
-            orgId: channel.orgId,
-            userId: channel.userId,
-            chatEventId,
-            ...channel.target,
-          },
+          { ...base, ...target },
           signal,
         );
-        return;
       }
       case "Feishu": {
-        await set(
+        return await set(
           deliverFeishuChatAdmissionFailure$,
-          {
-            chatThreadId: channel.chatThreadId,
-            orgId: channel.orgId,
-            userId: channel.userId,
-            chatEventId,
-            target: channel.target,
-          },
+          { ...base, target },
           signal,
         );
-        return;
       }
       case "Teams": {
-        await set(
+        return await set(
           deliverTeamsChatAdmissionFailure$,
-          {
-            chatThreadId: channel.chatThreadId,
-            orgId: channel.orgId,
-            userId: channel.userId,
-            chatEventId,
-            target: channel.target,
-          },
+          { ...base, target },
           signal,
         );
-        return;
       }
       case "Discord": {
-        await set(
-          sendDiscordChatReply$,
-          {
-            chatThreadId: channel.chatThreadId,
-            orgId: channel.orgId,
-            userId: channel.userId,
-            chatEventId,
-            target: channel.target,
-          },
-          signal,
-        );
-        return;
+        return await set(sendDiscordChatReply$, { ...base, target }, signal);
       }
       case "Wechat": {
-        await set(
-          sendWechatChatReply$,
-          { ...base, target: channel.target },
-          signal,
-        );
+        await set(sendWechatChatReply$, { ...base, target }, signal);
         return;
       }
       case "Telegram": {
-        await set(
+        return await set(
           deliverTelegramChatAdmissionFailure$,
-          {
-            chatThreadId: channel.chatThreadId,
-            userId: channel.userId,
-            orgId: channel.orgId,
-            chatEventId,
-            target: channel.target,
-          },
+          { ...base, target },
           signal,
         );
-        return;
       }
       case "Email": {
-        await set(
+        return await set(
           deliverEmailChatAdmissionFailure$,
-          {
-            chatThreadId: channel.chatThreadId,
-            userId: channel.userId,
-            orgId: channel.orgId,
-            chatEventId,
-            target: channel.target,
-          },
+          { ...base, target },
           signal,
         );
-        return;
       }
       case "AgentPhone": {
-        await set(
+        return await set(
           deliverAgentPhoneChatAdmissionFailure$,
-          {
-            chatThreadId: channel.chatThreadId,
-            userId: channel.userId,
-            orgId: channel.orgId,
-            chatEventId,
-            target: channel.target,
-          },
+          { ...base, target },
           signal,
         );
-        return;
       }
     }
   },
@@ -1138,8 +967,7 @@ export interface QueuedPromptLaunchContext {
   readonly prompt: string;
   readonly voiceClipFileIds?: readonly string[];
   readonly triggerSource: QueuedUserMessageTriggerSource;
-  readonly discordDelivery?: DiscordDeliveryTarget;
-  readonly wechatDelivery?: WechatDeliveryTarget;
+  readonly channel?: QueuedAdmissionFailureChannel;
   readonly integrationContext?: string;
   /** The claimed thread snapshot already had a title or rename. */
   readonly titled: boolean;
@@ -1154,7 +982,7 @@ export const recordQueuedPromptRunLaunch$ = command(
   ): void => {
     signal.throwIfAborted();
     set(writeDb$);
-    const { threadId, userId } = args;
+    const { threadId, userId, channel } = args;
     waitUntil(
       set(
         generateAndPersistChatThreadTitle$,
@@ -1171,18 +999,18 @@ export const recordQueuedPromptRunLaunch$ = command(
         signal,
       ),
     );
-    if (args.discordDelivery) {
+    if (channel?.kind === "Discord") {
       set(scheduleDiscordRunTyping$, {
         runId,
         chatThreadId: threadId,
-        target: args.discordDelivery,
+        target: channel.target,
       });
     }
-    if (args.wechatDelivery) {
+    if (channel?.kind === "Wechat") {
       waitUntil(
         set(
           reconcileWechatThreadTyping$,
-          { chatThreadId: threadId, target: args.wechatDelivery },
+          { chatThreadId: threadId, target: channel.target },
           new AbortController().signal,
         ),
       );
