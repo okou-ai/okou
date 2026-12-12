@@ -615,6 +615,98 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
+  it("keeps the weekly quota when a joined five-hour window resets while a sibling loads", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const actor = createBddApi(context).user();
+    const first = randomUUID();
+    const second = randomUUID();
+    const id = await connectCodexAccount(actor, first);
+    await connectCodexAccount(actor, second);
+    const entered = createDeferredPromise<void>(context.signal);
+    const siblingStarted = createDeferredPromise<void>(context.signal);
+    const published = createDeferredPromise<void>(context.signal);
+    const requests: string[] = [];
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          const account = request.headers.get("chatgpt-account-id") ?? "";
+          requests.push(account);
+          if (account === second) {
+            siblingStarted.resolve();
+            await published.promise;
+            mockNow(start + 1000);
+          } else if (requests.length === 1) {
+            entered.resolve();
+            await siblingStarted.promise;
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: {
+                  used_percent: 100,
+                  limit_window_seconds: 18_000,
+                  reset_at: start / 1000 + 1,
+                },
+                secondary_window: {
+                  used_percent: 30,
+                  limit_window_seconds: 604_800,
+                },
+              },
+            });
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: 10,
+                limit_window_seconds: 18_000,
+              },
+            },
+          });
+        },
+      ),
+    );
+
+    const detail = accept(
+      app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+      [200],
+    ).finally(() => {
+      published.resolve();
+    });
+    await entered.promise;
+    const [owner, joined] = await Promise.all([
+      detail,
+      accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      ),
+    ]);
+    const weekly = { remainingPercent: 70 };
+    expect(owner.body.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 0 },
+      weekly,
+    });
+    expect(
+      joined.body.subscriptions.find((row) => {
+        return row.id === id;
+      }),
+    ).toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    expect(requests).toStrictEqual([first, second]);
+
+    const next = await accept(
+      app()(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    expect(
+      next.body.modelProviders.find((row) => {
+        return row.id === id;
+      })?.subscriptionUsage?.fiveHour?.remainingPercent,
+    ).toBe(90);
+    expect(requests).toStrictEqual([first, second, first]);
+  });
+
   it("reports unavailable Codex credits while the first read is pending and preserves a published zero", async () => {
     const id = await connectCodexAccount(
       createBddApi(context).user(),

@@ -12,10 +12,11 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { delay } from "signal-timers";
 
 import {
-  applyCachedSubscriptionUsage,
+  storedSubscriptionUsage,
   subscriptionReadResult,
   subscriptionResetFields,
   subscriptionResponse,
+  subscriptionWindowsCurrent,
   type SubscriptionResult,
 } from "./subscription-usage-cache";
 import {
@@ -558,15 +559,17 @@ function cachedResponse(
   if (!cached || forceRefresh) {
     return null;
   }
-  const hit = applyCachedSubscriptionUsage(provider, cached, nowMs);
+  const hit = storedSubscriptionUsage(provider, cached, nowMs);
+  if (hit && subscriptionWindowsCurrent(hit.snapshot, nowMs)) {
+    return hit;
+  }
   if (
-    !hit &&
     provider.type === "antigravity" &&
     (cached.snapshot.antigravityQuotaRetryAfterMs ?? 0) > nowMs
   ) {
     return subscriptionReadResult({ provider, previous: cached, nowMs });
   }
-  return hit;
+  return null;
 }
 
 const startSubscriptionReads$ = command(
@@ -637,6 +640,18 @@ const startSubscriptionReads$ = command(
   },
 );
 
+// A failed or partial read can keep the prior usage timestamp. Sign-in can
+// also seed quota directly without a completed refresh ID.
+function hasNewUsage(
+  cached: StoredSubscriptionUsageCache,
+  previous: StoredSubscriptionUsageCache | undefined,
+) {
+  const lastRead = cached.snapshot.lastRead;
+  return lastRead
+    ? lastRead.hasUsage && lastRead.id !== previous?.snapshot.lastRead?.id
+    : cached.cachedAt?.getTime() !== previous?.cachedAt?.getTime();
+}
+
 // A competing request may be on a different API instance. Only observe its
 // progress here. An abandoned read can be replaced by a subsequent request.
 const publishedSubscriptions$ = command(
@@ -672,6 +687,10 @@ const publishedSubscriptions$ = command(
           account: row,
           provider: { id: row.modelProviderId },
         });
+        if (provider.needsReconnect) {
+          published.set(row.id, { provider, hasUsage: false });
+          continue;
+        }
         const cached = row.subscriptionUsageCache
           ? {
               snapshot: row.subscriptionUsageCache,
@@ -683,17 +702,14 @@ const publishedSubscriptions$ = command(
           waiting.push(provider);
           continue;
         }
-        // A partial success can keep the prior age, just like a failed read.
-        // Sign-in can also seed quota directly with only a timestamp.
         const previous = args.list.usageCacheByAccountId.get(row.id);
-        const lastRead = cached?.snapshot.lastRead;
-        const observed = lastRead
-          ? lastRead.hasUsage && lastRead.id !== previous?.snapshot.lastRead?.id
-          : row.subscriptionUsageCachedAt?.getTime() !==
-            previous?.cachedAt?.getTime();
+        const completed =
+          !pending && cached && hasNewUsage(cached, previous)
+            ? storedSubscriptionUsage(provider, cached, nowMs)
+            : null;
         published.set(
           row.id,
-          cachedResponse(provider, cached, nowMs, pending || !observed) ??
+          completed ??
             subscriptionReadResult({ provider, previous: cached, nowMs }),
         );
       }

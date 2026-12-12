@@ -79,27 +79,21 @@ export interface SubscriptionResult {
   readonly hasUsage: boolean;
 }
 
-export function applyCachedSubscriptionUsage(
+// A completed read can still supply one window after another has reset.
+// subscriptionResponse checks each reading at the time the list returns.
+export function storedSubscriptionUsage(
   provider: ModelProviderResponse,
   cached: StoredSubscriptionUsageCache,
   nowMs: number,
-): SubscriptionResult | null {
-  if (!fresh(cached.cachedAt?.getTime(), nowMs)) {
+) {
+  if (!cached.cachedAt || !fresh(cached.cachedAt.getTime(), nowMs)) {
     return null;
   }
   const data = storedSubscriptionUsageCacheSchema.safeParse(
     cached.snapshot,
   ).data;
   const usage = data?.subscriptionUsage;
-  const retained = data?.retainedExhaustion;
-  if (
-    !cached.cachedAt ||
-    !usage ||
-    (!usage.fiveHour && !usage.weekly) ||
-    (usage.fiveHour && !usableWindow(usage.fiveHour, nowMs)) ||
-    (usage.weekly && !usableWindow(usage.weekly, nowMs)) ||
-    (retained && !activeExhaustion(retained, nowMs))
-  ) {
+  if (!usage || (!usage.fiveHour && !usage.weekly)) {
     return null;
   }
   return {
@@ -113,6 +107,20 @@ export function applyCachedSubscriptionUsage(
     cachedAt: cached.cachedAt,
     hasUsage: true,
   };
+}
+
+// Before starting a read, any elapsed window makes the account due again.
+export function subscriptionWindowsCurrent(
+  snapshot: ModelProviderSubscriptionUsageCache,
+  nowMs: number,
+) {
+  const usage = snapshot.subscriptionUsage;
+  const retained = snapshot.retainedExhaustion;
+  return (
+    (!usage?.fiveHour || usableWindow(usage.fiveHour, nowMs) !== null) &&
+    (!usage?.weekly || usableWindow(usage.weekly, nowMs) !== null) &&
+    (!retained || activeExhaustion(retained, nowMs))
+  );
 }
 
 type QuotaReading = NonNullable<
