@@ -2535,7 +2535,7 @@ internal fun OkouApp(
         ConversationForkHost(
             composer,
             forkSource,
-            list.projects,
+            projects,
             defaultModel,
             attachmentPicker,
             chatArtifacts?.inlineImages,
