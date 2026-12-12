@@ -2,10 +2,6 @@ import { composerDraftSchema } from "@okouai/api-contracts/validators/chat-threa
 import { command, computed, state, type Command } from "ccstate";
 import { currentOrgInfo$, currentUserInfo$ } from "../auth.ts";
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import type {
-  PersistedAttachment,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { collectSuccessfulAttachmentInfos } from "../chat-page/resolve-draft-attachments.ts";
@@ -20,9 +16,7 @@ import {
   type DraftPersistencePayload,
 } from "./draft-persistence.ts";
 import {
-  draftToEditorDoc,
-  messageDocumentToPrompt,
-  userMessageDraftAttachments,
+  userMessageDraftState,
   type RestoredDraftState,
 } from "./user-message-document-codec.ts";
 
@@ -37,27 +31,6 @@ export interface WorkspaceDraftEntry {
 }
 
 const workspaceDraftCache$ = state(new Map<string, WorkspaceDraftEntry>());
-
-function userMessageWorkspaceDraftState(args: {
-  readonly draftUserMessage?: UserMessageDocument | null;
-  readonly draftAttachments: PersistedAttachment[] | null;
-}): RestoredDraftState | null {
-  const document = args.draftUserMessage ?? null;
-  if (draftToEditorDoc(document) === null) {
-    return null;
-  }
-  const content = document ? messageDocumentToPrompt(document) : "";
-  if (content === null) {
-    return null;
-  }
-  return {
-    content,
-    userMessage: document,
-    attachments: document
-      ? userMessageDraftAttachments(document, args.draftAttachments ?? [])
-      : [],
-  };
-}
 
 function createWorkspaceDraftSync(draft: DraftSignals) {
   const draftSyncReset$ = resetSignal();
@@ -228,9 +201,7 @@ function createWorkspaceDraftLoad(
       get(apiClient$)(composerDraftContract).get(),
       [200],
     );
-    return userMessageWorkspaceDraftState(
-      composerDraftSchema.parse(result.body),
-    );
+    return userMessageDraftState(composerDraftSchema.parse(result.body));
   });
   const load$ = command(async ({ get, set }, signal: AbortSignal) => {
     const hasLocalDraft = (): boolean => {
@@ -275,13 +246,6 @@ function createWorkspaceDraftLoad(
     }
 
     if (!restoredDraft) {
-      return;
-    }
-    const hasServerDraft =
-      restoredDraft.content.length > 0 ||
-      restoredDraft.userMessage !== null ||
-      restoredDraft.attachments.length > 0;
-    if (!hasServerDraft) {
       return;
     }
 

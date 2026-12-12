@@ -19,6 +19,7 @@ import type { PresentationOutputFormat } from "@okouai/core/presentation-output-
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type {
+  ComposerDraft,
   FeedbackNotePart,
   GenerationTemplateRequest,
   ImageAnnotation,
@@ -1343,35 +1344,38 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
 
 export interface RestoredDraftState {
   readonly content: string;
-  readonly userMessage: UserMessageDocument | null;
+  readonly userMessage: UserMessageDocument;
   readonly attachments: RestorableAttachment[];
 }
 
-/** Restorable composer attachments for the file parts a draft document still references. */
-export function userMessageDraftAttachments(
-  document: UserMessageDocument,
-  attachments: readonly PersistedAttachment[],
-): RestorableAttachment[] {
-  const attachmentById = new Map(
-    attachments.map((attachment) => {
-      return [attachment.id, attachment] as const;
-    }),
-  );
-  return document.parts.flatMap((part) => {
+/** Restore files in message order, including drafts with no prompt text. */
+export function userMessageDraftState({
+  draftUserMessage: userMessage,
+  draftAttachments,
+}: ComposerDraft): RestoredDraftState | null {
+  const content = messageDocumentToPrompt(userMessage);
+  if (!userMessage || content === null) {
+    return null;
+  }
+
+  const byId = new Map<string, PersistedAttachment>();
+  for (const attachment of draftAttachments ?? []) {
+    byId.set(attachment.id, attachment);
+  }
+  const attachments: RestorableAttachment[] = [];
+  for (const part of userMessage.parts) {
     if (part.type !== "file") {
-      return [];
+      continue;
     }
-    const attachment = attachmentById.get(part.fileId);
-    return attachment
-      ? [
-          {
-            ...attachment,
-            ...(part.annotatedFileId
-              ? { annotatedFileId: part.annotatedFileId }
-              : {}),
-            ...(part.annotations ? { annotations: part.annotations } : {}),
-          },
-        ]
-      : [];
-  });
+    const file = byId.get(part.fileId);
+    if (file) {
+      const { annotatedFileId, annotations } = part;
+      attachments.push({
+        ...file,
+        ...(annotatedFileId ? { annotatedFileId } : {}),
+        ...(annotations ? { annotations } : {}),
+      });
+    }
+  }
+  return { content, userMessage, attachments };
 }
