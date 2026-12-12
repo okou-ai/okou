@@ -615,6 +615,87 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
+  it.each(["activate", "disconnect"] as const)(
+    "keeps one active account when a list joins a read during %s",
+    async (action) => {
+      const actor = createBddApi(context).user();
+      const first = randomUUID();
+      const second = randomUUID();
+      const firstId = await connectCodexAccount(actor, first);
+      const secondId = await connectCodexAccount(actor, second);
+      const firstStarted = createDeferredPromise<void>(context.signal);
+      const secondStarted = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      const requests: string[] = [];
+      server.use(
+        http.get(
+          "https://chatgpt.com/backend-api/wham/usage",
+          async ({ request }) => {
+            const account = request.headers.get("chatgpt-account-id") ?? "";
+            requests.push(account);
+            const isFirst = account === first;
+            (isFirst ? firstStarted : secondStarted).resolve();
+            await release.promise;
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: {
+                  limit_window_seconds: 18_000,
+                  used_percent: isFirst ? 80 : 30,
+                },
+              },
+            });
+          },
+        ),
+      );
+      const detail = accept(
+        app()(personalSubscriptionsContract).get({
+          headers,
+          params: { id: firstId },
+        }),
+        [200, 404],
+      );
+      await firstStarted.promise;
+      const list = accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      await secondStarted.promise;
+      const accounts = app()(personalModelProviderAccountsByIdContract);
+      if (action === "activate") {
+        await accept(
+          accounts.activate({ headers, params: { id: secondId }, body: {} }),
+          [200],
+        );
+      } else {
+        await accept(
+          accounts.delete({ headers, params: { id: firstId } }),
+          [204],
+        );
+      }
+      release.resolve();
+      const [single, joined] = await Promise.all([detail, list]);
+      expect(single.status).toBe(action === "activate" ? 200 : 404);
+      const active = {
+        id: secondId,
+        isActive: true,
+        subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+      };
+      const inactive = {
+        id: firstId,
+        isActive: false,
+        subscriptionUsage: { fiveHour: { remainingPercent: 20 } },
+      };
+      const expected = action === "activate" ? [active, inactive] : [active];
+      expect(joined.body.subscriptions).toMatchObject(expected);
+      const cached = await accept(
+        app()(personalModelProvidersMainContract).list({ headers }),
+        [200],
+      );
+      expect(cached.body.modelProviders).toMatchObject(expected);
+      expect(requests).toStrictEqual([first, second]);
+    },
+  );
+
   it("keeps the weekly quota when a joined five-hour window resets while a sibling loads", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

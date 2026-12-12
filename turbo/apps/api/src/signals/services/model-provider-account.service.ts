@@ -215,6 +215,15 @@ function accountsWithUsageCache(
   };
 }
 
+export function personalModelProviderAccountOrder() {
+  return [
+    modelProviderAccounts.type,
+    desc(modelProviderAccounts.isActive),
+    asc(modelProviderAccounts.createdAt),
+    asc(modelProviderAccounts.id),
+  ] as const;
+}
+
 export function personalModelProviderAccountsWithUsageCache(
   scope$: Computed<{
     readonly orgId: string;
@@ -239,12 +248,7 @@ export function personalModelProviderAccountsWithUsageCache(
             isNull(modelProviderAccounts.disconnectedAt),
           ),
         )
-        .orderBy(
-          modelProviderAccounts.type,
-          desc(modelProviderAccounts.isActive),
-          asc(modelProviderAccounts.createdAt),
-          asc(modelProviderAccounts.id),
-        );
+        .orderBy(...personalModelProviderAccountOrder());
       return accountsWithUsageCache(rows);
     },
   );

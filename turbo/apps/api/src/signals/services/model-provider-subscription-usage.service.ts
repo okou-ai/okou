@@ -54,6 +54,7 @@ import type {
 } from "./model-provider-subscription-usage.types";
 import {
   accountResponse,
+  personalModelProviderAccountOrder,
   personalSubscriptionAccountsCiphertextsByIdFromRows,
   personalSubscriptionAccountsCiphertextsReadPlan,
   type PersonalSubscriptionAccountCiphertexts,
@@ -541,10 +542,10 @@ function sameAccount(provider: ModelProviderResponse) {
 }
 
 function readInProgress(
-  cached: StoredSubscriptionUsageCache | undefined,
+  snapshot: ModelProviderSubscriptionUsageCache | null | undefined,
   nowMs: number,
 ) {
-  return (cached?.snapshot.pendingRead?.expiresAtMs ?? 0) > nowMs;
+  return (snapshot?.pendingRead?.expiresAtMs ?? 0) > nowMs;
 }
 
 function cachedResponse(
@@ -659,63 +660,83 @@ const publishedSubscriptions$ = command(
     { get },
     args: {
       readonly list: SubscriptionListRead;
-      readonly missing: readonly ModelProviderResponse[];
+      readonly responses: ReadonlyMap<string, SubscriptionResult>;
     },
     signal: AbortSignal,
   ) => {
-    const db = get(db$);
-    const published = new Map<string, SubscriptionResult>();
-    let missing = args.missing;
-    for (const [index, wait] of OBSERVATION_DELAYS_MS.entries()) {
-      if (!missing.length) {
+    const { list, responses } = args;
+    const providers = list.result.modelProviders;
+    const ready: SubscriptionResult[] = [];
+    for (const provider of providers) {
+      const response = responses.get(provider.id);
+      if (!response || response.provider.isActive !== provider.isActive) {
         break;
       }
+      ready.push(response);
+    }
+    if (ready.length === providers.length) {
+      return ready;
+    }
+
+    // A switch or disconnect can change two rows together. Take membership,
+    // active flags and ordering from one observation of the requested IDs.
+    const db = get(db$);
+    const scope = and(
+      connectedAccount(list),
+      or(...providers.map(sameAccount)),
+    );
+    let rows: (typeof modelProviderAccounts.$inferSelect)[] = [];
+    for (const wait of OBSERVATION_DELAYS_MS) {
       if (wait) {
         await delay(wait, { signal });
       }
-      const rows = await db
+      rows = await db
         .select()
         .from(modelProviderAccounts)
-        .where(
-          and(connectedAccount(args.list), or(...missing.map(sameAccount))),
-        );
+        .where(scope)
+        .orderBy(...personalModelProviderAccountOrder());
       signal.throwIfAborted();
       const nowMs = now();
-      const waiting: ModelProviderResponse[] = [];
-      for (const row of rows) {
-        const provider = accountResponse({
-          account: row,
-          provider: { id: row.modelProviderId },
-        });
-        if (provider.needsReconnect) {
-          published.set(row.id, { provider, hasUsage: false });
-          continue;
-        }
-        const cached = row.subscriptionUsageCache
-          ? {
-              snapshot: row.subscriptionUsageCache,
-              cachedAt: row.subscriptionUsageCachedAt,
-            }
-          : undefined;
-        const pending = readInProgress(cached, nowMs);
-        if (pending && index < OBSERVATION_DELAYS_MS.length - 1) {
-          waiting.push(provider);
-          continue;
-        }
-        const previous = args.list.usageCacheByAccountId.get(row.id);
-        const completed =
-          !pending && cached && hasNewUsage(cached, previous)
-            ? storedSubscriptionUsage(provider, cached, nowMs)
-            : null;
-        published.set(
-          row.id,
-          completed ??
-            subscriptionReadResult({ provider, previous: cached, nowMs }),
+      const waiting = rows.some((row) => {
+        return (
+          !responses.has(row.id) &&
+          !row.needsReconnect &&
+          readInProgress(row.subscriptionUsageCache, nowMs)
         );
+      });
+      if (!waiting) {
+        break;
       }
-      missing = waiting;
     }
-    return published;
+
+    const nowMs = now();
+    return rows.map((row): SubscriptionResult => {
+      const provider = accountResponse({
+        account: row,
+        provider: { id: row.modelProviderId },
+      });
+      if (provider.needsReconnect) {
+        return { provider, hasUsage: false };
+      }
+      const cached = row.subscriptionUsageCache
+        ? {
+            snapshot: row.subscriptionUsageCache,
+            cachedAt: row.subscriptionUsageCachedAt,
+          }
+        : undefined;
+      const previous = list.usageCacheByAccountId.get(row.id);
+      const completed =
+        cached &&
+        (responses.get(row.id)?.hasUsage ||
+          (!readInProgress(cached.snapshot, nowMs) &&
+            hasNewUsage(cached, previous)))
+          ? storedSubscriptionUsage(provider, cached, nowMs)
+          : null;
+      return (
+        completed ??
+        subscriptionReadResult({ provider, previous: cached, nowMs })
+      );
+    });
   },
 );
 
@@ -878,7 +899,7 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       );
       if (hit) {
         responses.set(provider.id, hit);
-      } else if (!readInProgress(cached, refreshStartedAtMs)) {
+      } else if (!readInProgress(cached?.snapshot, refreshStartedAtMs)) {
         candidates.push(provider);
       }
     }
@@ -937,20 +958,15 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       }
     }
 
-    const missing = args.result.modelProviders.filter((provider) => {
-      return !responses.has(provider.id);
-    });
     const published = await set(
       publishedSubscriptions$,
-      { list: args, missing },
+      { list: args, responses },
       signal,
     );
     const nowMs = now();
     return {
-      modelProviders: args.result.modelProviders.flatMap((provider) => {
-        const response =
-          responses.get(provider.id) ?? published.get(provider.id);
-        return response ? [subscriptionResponse(response, nowMs)] : [];
+      modelProviders: published.map((response) => {
+        return subscriptionResponse(response, nowMs);
       }),
     };
   },
