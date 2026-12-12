@@ -44,6 +44,7 @@
     <string name="chat_swipe_unread">Unread</string>
     <string name="chat_swipe_archive">Archive</string>
     <string name="chat_swipe_restore">Restore</string>
+    <string name="chat_swipe_new_chat">New chat</string>
     <string name="chat_row_action_pending">Updating chat…</string>
     <string name="chat_row_action_rejected">Couldn’t finish changing the chat.</string>
     <string name="chat_rename">Rename chat</string>

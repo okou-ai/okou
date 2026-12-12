@@ -44,6 +44,7 @@
     <string name="chat_swipe_unread">Belum dibaca</string>
     <string name="chat_swipe_archive">Arsipkan</string>
     <string name="chat_swipe_restore">Pulihkan</string>
+    <string name="chat_swipe_new_chat">Chat baru</string>
     <string name="chat_row_action_pending">Memperbarui chat…</string>
     <string name="chat_row_action_rejected">Perubahan chat tidak dapat diselesaikan.</string>
     <string name="chat_rename">Ganti nama chat</string>

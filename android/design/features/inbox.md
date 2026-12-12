@@ -146,9 +146,19 @@ the remaining distance to the 112dp reveal limit. A 72dp drag reveals about
 66dp and a 112dp drag reveals about 86dp. Both sides follow the same curve
 when dragging out or back.
 
-Use the selected theme pair before the threshold. From either outer edge
-use a 12dp inset, an 18dp action icon, a 6dp gap and `labelMedium` (12/16sp,
-weight 500) text, all clipped to their visible portions. A swipe is ready when the finger's
+Use the selected theme pair before the threshold. For chats and Projects,
+align the action with a chat row that has a draft icon. Center the group
+vertically with the same ListItem inset (16dp for touch), 18dp icon, 8dp
+gap and regular `bodyLarge` title (16/24sp, weight 400). At the end edge,
+place the icon after the label so it stays nearest the outer edge. Keep
+the text in its normal reading order.
+
+Anchor the icon and single-line label to that edge throughout the drag.
+Use short, natural translations and clip the group at the moving row edge,
+even through a letter. Never hide or swap the label based on available
+width. Keep the full action names in the menu.
+
+A swipe is ready when the finger's
 horizontal displacement is at least 72dp and at least 1.5 times its vertical
 displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use
@@ -560,6 +570,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
+- Compare a chat swipe on each side and a Project swipe with a resting
+  draft row. Verify the icon and label alignment before the ready animation.
+  At 320dp width and 200% text size, drag out and back with a long translation.
+  Check that the outer icon stays in place and the label reveals continuously
+  in both LTR and RTL.
 - Swipe an expanded and a collapsed Project header with an existing workspace
   draft. Verify only the header moves, the editor opens once with that Project
   as the default destination, and the draft and expansion survive Back.

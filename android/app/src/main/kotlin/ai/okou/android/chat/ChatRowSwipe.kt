@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,9 +67,6 @@ import kotlinx.coroutines.launch
 
 private val swipeResistanceStart = 40.dp
 private val swipeRevealLimit = 112.dp
-private val swipeActionInset = 12.dp
-private val swipeIconSize = 18.dp
-private val swipeActionGap = 6.dp
 private const val SwipeHorizontalRatio = 1.5f
 private val swipeReturn = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Standard)
 private val swipeFeedback = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Standard)
@@ -320,21 +319,20 @@ private fun SwipeActionReveal(
     }
     val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, feedback.value)
     val label = stringResource(labelId)
-    val style = MaterialTheme.typography.labelMedium
     val icon: @Composable () -> Unit = {
         Icon(
             painterResource(iconId),
             contentDescription = null,
             tint = foreground,
             modifier =
-                Modifier.size(swipeIconSize).graphicsLayer {
+                Modifier.size(ChatListLeadingIconSize).graphicsLayer {
                     val scale = 1f + .12f * feedback.value
                     scaleX = scale
                     scaleY = scale
                 },
         )
     }
-    Box(
+    Row(
         modifier
             .drawWithContent {
                 // Use the same physical edge as the row's rounded, layout-relative offset.
@@ -350,17 +348,24 @@ private fun SwipeActionReveal(
                 )
                 clipRect(left = left, right = left + width) { this@drawWithContent.drawContent() }
             }
-            .padding(horizontal = swipeActionInset)
+            .padding(ListItemDefaults.ContentPadding)
+            // Measure the entire label so even a very long one cannot displace the end icon.
+            .wrapContentWidth(
+                align = if (reveal.fromStart) Alignment.Start else Alignment.End,
+                unbounded = true,
+            )
             .clearAndSetSemantics {},
-        contentAlignment = if (reveal.fromStart) Alignment.CenterStart else Alignment.CenterEnd,
+        horizontalArrangement = Arrangement.spacedBy(ChatListLeadingIconGap),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(swipeActionGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (reveal.fromStart) icon()
-            Text(label, color = foreground, style = style, maxLines = 1, softWrap = false)
-            if (!reveal.fromStart) icon()
-        }
+        if (reveal.fromStart) icon()
+        Text(
+            label,
+            color = foreground,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (!reveal.fromStart) icon()
     }
 }
