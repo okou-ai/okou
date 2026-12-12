@@ -145,10 +145,8 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
 
 internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
 
-private val snapshotLinkPrefix =
-    Regex(
-        "/artifacts/|${Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)}|\\.r2\\.cloudflarestorage\\.com/",
-    )
+// Match the API's ARTIFACT_REFERENCE_PATTERN, including ECMAScript whitespace on the JVM.
+private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
 
 private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
     var hasLabel = false
@@ -167,8 +165,8 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
     }
     if (!hasLabel) return false
 
-    // The snapshot scans joined text after removing files. Warn only for prefixes that
-    // overlap a literal label, even when the rest of the prefix is in an adjacent part.
+    // The snapshot scans joined text after removing files. A rewrite can consume a
+    // label anywhere in the link, including the query or fragment of an uploaded file.
     val text = StringBuilder()
     val labels = BitSet()
     for (block in this) {
@@ -183,7 +181,13 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
             else -> text.append('\n')
         }
     }
-    return snapshotLinkPrefix.findAll(text).any { match -> match.range.any { labels[it] } }
+    return snapshotLink.findAll(text).any { match ->
+        if (match.range.none { labels[it] }) return@any false
+        val link = match.value
+        "/artifacts/" in link ||
+            ApiHeaders.CHAT_UPLOADED_FILE_PATH in link ||
+            link.contains(".r2.cloudflarestorage.com/", ignoreCase = true)
+    }
 }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =

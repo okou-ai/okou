@@ -857,9 +857,10 @@ contribute path and skill name text without uploading workspace files.
 Viewers get copies of attachments and eligible artifact files linked anywhere
 in the shared text. Other links stay links. If a possible artifact link
 overlaps a literal reference label, keep the label intact and show the
-incomplete-preview warning. Check the joined text of each prompt and note,
-including paths split across adjacent parts. A separate link in ordinary
-text needs no warning. Android cannot predict the server's rewrite.
+incomplete-preview warning. Check the full link in the joined text of each
+prompt and note, including paths split across parts and labels that become
+part of a link's query or fragment. A separate link in ordinary text needs
+no warning. Android cannot predict the server's rewrite.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -931,6 +932,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   by the text `/ab12cd34ef.pdf`, both in a prompt and in a note. A file
   between the parts must not break the check in the prompt. Separate the
   mention from a complete link with a space and verify the warning clears.
+- Put a skill immediately after an uploaded file URL ending in `#`. Check
+  that `/review` remains visible with a warning, including in a quoted note.
+  End the URL with a space or closing parenthesis before the skill and
+  verify that the warning clears.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable

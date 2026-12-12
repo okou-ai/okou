@@ -283,6 +283,27 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareWarnsWhenTheSnapshotCanConsumeALabelAtTheEndOfAnUploadLink() {
+        val upload = "https://api.example.test/api/web/file-url?file_id=$artifactId"
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"personal"}"""
+        val file =
+            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        for (prefix in listOf("$upload#", "$upload&filename=")) {
+            val text = """{"type":"text","text":"$prefix"}"""
+            val prompt = message(eventParts(text, file, skill))
+            assertEquals("$prefix/review\nbrief.pdf", prompt.blocks.userSummaryText())
+            assertTrue(prompt.hasIncompleteSharePreview())
+            val note = """{"type":"feedback","quote":"Quote","note":[$text,$skill]}"""
+            assertTrue(message(eventParts(note)).hasIncompleteSharePreview())
+        }
+        for (prefix in listOf("$upload ", "$upload\u00a0", "($upload)", "https://example.org")) {
+            val text = """{"type":"text","text":"$prefix"}"""
+            assertFalse(message(eventParts(text, skill)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original =
             """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""
