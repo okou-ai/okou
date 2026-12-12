@@ -201,10 +201,14 @@ async fn scan_with_ripgrep(
         .spawn()
         .ok()?;
     let stdout = child.stdout.take()?;
-    let mut lines = BufReader::new(stdout).lines();
+    // `rg` prints raw path bytes. Decode each line lossily, as the walker
+    // does, so a name that is not UTF-8 neither ends the scan early nor drops
+    // the files after it.
+    let mut lines = BufReader::new(stdout).split(b'\n');
     let mut files = Vec::new();
     let mut truncated = false;
-    while let Ok(Some(line)) = lines.next_line().await {
+    while let Ok(Some(raw)) = lines.next_segment().await {
+        let line = String::from_utf8_lossy(&raw);
         let line = line.strip_suffix('\r').unwrap_or(&line);
         let line = line.strip_prefix("./").unwrap_or(line);
         if line.is_empty() {
@@ -217,6 +221,9 @@ async fn scan_with_ripgrep(
             break;
         }
     }
+    // Close the pipe before waiting: after a read error `rg` could otherwise
+    // block on a full pipe and never exit.
+    drop(lines);
     let _ = child.wait().await;
     Some((build_items(files), truncated))
 }
@@ -415,6 +422,39 @@ mod tests {
             Some("docs/package.json.md")
         );
         assert!(rank(&items, false, "zzz", 10).items.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ripgrep_scan_keeps_names_that_are_not_utf8_and_the_files_after_them() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("okou-rg-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Stands in for `rg --files`: a Latin-1 name, then more output than a
+        // pipe buffer holds, then one last file.
+        let rg = dir.join("rg");
+        std::fs::write(
+            &rg,
+            "#!/bin/sh\nprintf 'caf\\351.txt\\n'\ni=0\nwhile [ $i -lt 4000 ]; do \
+             printf 'dir/file-%05d-padding-padding.txt\\n' $i; i=$((i+1)); done\n\
+             printf 'last.txt\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&rg, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let (items, truncated) = tokio::time::timeout(
+            Duration::from_secs(10),
+            scan_with_ripgrep(&rg, &dir, 10_000),
+        )
+        .await
+        .expect("the scan finishes")
+        .expect("rg runs");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!truncated);
+        let paths: HashSet<&str> = items.iter().map(|item| item.path.as_str()).collect();
+        assert!(paths.contains("caf\u{FFFD}.txt"));
+        assert!(paths.contains("dir/file-03999-padding-padding.txt"));
+        assert!(paths.contains("last.txt"));
     }
 
     #[tokio::test]
