@@ -5,12 +5,15 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.ShareLinkChoice
+import ai.okou.android.ShareLinkChoiceGroup
 import ai.okou.android.ShareLinkCurrentAccess
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.shareLinkScopeLabel
 import android.content.ActivityNotFoundException
@@ -125,6 +128,7 @@ internal fun ArtifactLinkControls(
                 title,
                 state,
                 select = editor::select,
+                selectRole = editor::selectRole,
                 save = editor::save,
                 onLinkCopyFeedback = { reportCopyFeedback(it) },
                 dismiss = { panel = null },
@@ -249,6 +253,7 @@ private fun ArtifactLinkPanel(
     artifactTitle: String,
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
+    selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
     save: () -> Unit,
     onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     dismiss: () -> Unit,
@@ -272,12 +277,13 @@ private fun ArtifactLinkPanel(
             ArtifactLinkPhase.Saving -> R.string.settings_saving
             else -> normalAction
         }
-    val shareTitle = usable?.let { audienceLabel(it.audience, it.organization) }
+    val shareTitle = usable?.accessLabel()
     val message =
         when {
             state.phase == ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
             state.phase == ArtifactLinkPhase.SaveFailed -> R.string.artifact_link_save_failed
+            state.phase == ArtifactLinkPhase.AccessChanged -> R.string.artifact_access_changed
             else -> actionFailure
         }
     fun submit() {
@@ -349,6 +355,7 @@ private fun ArtifactLinkPanel(
                         R.string.artifact_link_unavailable,
                         R.string.artifact_link_load_failed,
                         R.string.artifact_link_save_failed,
+                        R.string.artifact_access_changed,
                         R.string.artifact_link_handoff_failed,
                         R.string.artifact_link_copy_failed,
                     ),
@@ -370,18 +377,9 @@ private fun ArtifactLinkPanel(
             else stringResource(R.string.artifact_metadata, artifactTitle, version),
         )
         if (confirmed != null) {
-            ShareLinkCurrentAccess(audienceLabel(confirmed.audience, confirmed.organization))
+            ShareLinkCurrentAccess(confirmed.accessLabel())
             if (manage && confirmed.canManage) {
-                ShareLinkScopeChoices(
-                    onlyMe = ArtifactAudience.PRIVATE,
-                    workspaceMembers = ArtifactAudience.ORGANIZATION,
-                    anyoneWithLink = ArtifactAudience.PUBLIC,
-                    selected = state.draft,
-                    enabled = state.canEdit,
-                    workspaceName = confirmed.organization,
-                    privateHint = R.string.artifact_private_link_hint,
-                    onSelect = select,
-                )
+                ArtifactAccessChoices(confirmed, state, select, selectRole)
             }
             if (!manage && usable != null) {
                 ConfirmedShareLink(usable.address.toString())
@@ -392,11 +390,113 @@ private fun ArtifactLinkPanel(
 }
 
 @Composable
-private fun audienceLabel(audience: ArtifactAudience, organization: String?): String =
-    shareLinkScopeLabel(
-        audience.label(),
-        organization.takeIf { audience == ArtifactAudience.ORGANIZATION },
+private fun ArtifactAccessChoices(
+    confirmed: ArtifactLink,
+    state: ArtifactLinkState,
+    select: (ArtifactAudience) -> Unit,
+    selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
+) {
+    val draft = state.draft ?: return
+    val privateHint =
+        if (
+            confirmed.audience == ArtifactAudience.PUBLIC &&
+                confirmed.audienceRole == ArtifactVisibilityAudienceRole.VIEWER
+        )
+            R.string.artifact_private_from_public_viewer_hint
+        else R.string.artifact_private_link_hint
+    val workspaceHint =
+        if (confirmed.organization.isNullOrBlank())
+            stringResource(R.string.artifact_workspace_unnamed_hint)
+        else stringResource(R.string.artifact_workspace_link_hint, confirmed.organization)
+    val workspaceNotice =
+        when {
+            confirmed.audience == ArtifactAudience.ORGANIZATION -> null
+            confirmed.audienceRole == null -> R.string.artifact_workspace_legacy_hint
+            else -> R.string.artifact_workspace_role_hint
+        }
+    val enteringPublic =
+        confirmed.audience != ArtifactAudience.PUBLIC && confirmed.audienceRole != null
+    ShareLinkScopeChoices(
+        heading = R.string.artifact_link_who_can_access,
+        choices =
+            listOf(
+                ShareLinkChoice(
+                    ArtifactAudience.PRIVATE,
+                    R.string.artifact_link_private,
+                    stringResource(privateHint),
+                ),
+                ShareLinkChoice(
+                    ArtifactAudience.ORGANIZATION,
+                    R.string.artifact_link_workspace,
+                    if (workspaceNotice == null) workspaceHint
+                    else "$workspaceHint ${stringResource(workspaceNotice)}",
+                ),
+                ShareLinkChoice(
+                    ArtifactAudience.PUBLIC,
+                    R.string.artifact_link_public,
+                    stringResource(
+                        if (enteringPublic) R.string.artifact_public_first_hint
+                        else R.string.artifact_public_link_hint,
+                    ),
+                ),
+            ),
+        selected = draft.audience,
+        enabled = state.canEdit,
+        onSelect = select,
     )
+    if (state.offersRoles) {
+        ShareLinkChoiceGroup(
+            title = draft.audience.roleHeading(),
+            choices =
+                listOf(
+                    ShareLinkChoice(
+                        ArtifactVisibilityAudienceRole.VIEWER,
+                        R.string.artifact_role_viewer,
+                        stringResource(
+                            if (draft.audience == ArtifactAudience.ORGANIZATION)
+                                R.string.artifact_workspace_viewer_hint
+                            else R.string.artifact_role_viewer_hint,
+                        ),
+                    ),
+                    ShareLinkChoice(
+                        ArtifactVisibilityAudienceRole.EDITOR,
+                        R.string.artifact_role_editor,
+                        stringResource(R.string.artifact_role_editor_hint),
+                    ),
+                ),
+            selected = draft.role,
+            enabled = state.canEdit,
+            onSelect = selectRole,
+        )
+    }
+}
+
+@Composable
+private fun ArtifactLink.accessLabel(): String {
+    val scope =
+        shareLinkScopeLabel(
+            audience.label(),
+            organization.takeIf { audience == ArtifactAudience.ORGANIZATION },
+        )
+    if (audience == ArtifactAudience.PRIVATE || audienceRole == null) return scope
+    val role =
+        when (audienceRole) {
+            ArtifactVisibilityAudienceRole.VIEWER -> R.string.artifact_role_viewer
+            ArtifactVisibilityAudienceRole.EDITOR -> R.string.artifact_role_editor
+        }
+    val roleLabel =
+        stringResource(
+            R.string.artifact_metadata,
+            stringResource(audience.roleHeading()),
+            stringResource(role),
+        )
+    return stringResource(R.string.artifact_metadata, scope, roleLabel)
+}
+
+@StringRes
+private fun ArtifactAudience.roleHeading() =
+    if (this == ArtifactAudience.ORGANIZATION) R.string.artifact_workspace_role
+    else R.string.artifact_public_role
 
 @StringRes
 private fun ArtifactAudience.label() =

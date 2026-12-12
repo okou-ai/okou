@@ -10,6 +10,10 @@
     <string name="conversation_share_create">링크 만들기</string>
     <string name="conversation_share_creating">링크 만드는 중…</string>
     <string name="conversation_share_link_ready">링크가 생성됨</string>
+    <string name="conversation_share_private">나만</string>
+    <string name="conversation_share_workspace">워크스페이스 구성원</string>
+    <string name="conversation_share_who_can_view">볼 수 있는 사용자</string>
+    <string name="conversation_share_named_workspace_hint">%1$s 구성원은 이 링크를 열 수 있습니다.</string>
     <string name="conversation_share_private_hint">나만 이 링크를 열 수 있습니다.</string>
     <string name="conversation_share_workspace_hint">원래 워크스페이스의 멤버가 이 링크를 열 수 있습니다.</string>
     <string name="conversation_share_selection_changed">일부 메시지를 더 이상 사용할 수 없습니다. 선택 항목을 확인하세요.</string>

@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -205,18 +206,20 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             openAccess(fixture)
             val save = compose.onNodeWithText("Save").assertIsNotEnabled()
             val idleBounds = save.getUnclippedBoundsInRoot()
-            val onlyMe = compose.onNodeWithText("Only me")
-            val workspace = compose.onNodeWithText("Workspace members")
+            val invited = compose.onNodeWithText("Invited people")
+            val workspace = compose.onNodeWithText("Workspace members and invited people")
             compose
                 .onNode(
-                    hasText("Only me") and
+                    hasText("Invited people") and
                         hasText("Only you and invited people can open this link."),
                 )
                 .assertIsDisplayed()
             compose
                 .onNode(
-                    hasText("Workspace members") and
-                        hasText("Members of Launch team can open this link."),
+                    hasText("Workspace members and invited people") and
+                        hasText(
+                            "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
+                        ),
                 )
                 .assertIsDisplayed()
             compose
@@ -225,26 +228,27 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                         hasText("Anyone with this link can open it."),
                 )
                 .assertIsDisplayed()
-            onlyMe.assertIsSelected().assertIsFocused().performKeyInput {
+            invited.assertIsSelected().assertIsFocused().performKeyInput {
                 pressKey(Key.DirectionDown)
             }
             workspace.assertIsFocused().assertIsNotSelected().performKeyInput {
                 pressKey(Key.Enter)
             }
             workspace.assertIsSelected()
-            onlyMe.assertIsNotSelected()
-            compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
+            compose.onNodeWithText("Workspace role").assertDoesNotExist()
+            invited.assertIsNotSelected()
+            compose.onNodeWithText("Current access · Invited people").assertIsDisplayed()
             assertEquals(emptyList<String>(), writes)
             save.performClick()
             awaitText("Saving…")
             val saving = compose.onNodeWithText("Saving…").assertIsNotEnabled()
             saving.assertWidthIsEqualTo(idleBounds.width).assertHeightIsEqualTo(idleBounds.height)
-            compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
+            compose.onNodeWithText("Current access · Invited people").assertIsDisplayed()
         } finally {
             respond.countDown()
             instrumentation.resetInTouchMode()
         }
-        val current = "Current access · Workspace members · Launch team"
+        val current = "Current access · Workspace members and invited people · Launch team"
         awaitText(current)
         assertEquals(
             parse("""{"visibility":"organization"}"""),
@@ -259,6 +263,195 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         shareFromPanel()
         // A recipient URL is a text payload, distinct from the original export.
         assertEquals(sharedLink, takeSharedText())
+    }
+
+    @Test
+    fun restoringWorkspaceAccessRequiresAnExplicitRoleAndExplainsIndividualEditorGrants() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val id = fixture.checklist.id
+        val previous = app.fixture.commandResponse
+        val writes = CopyOnWriteArrayList<String>()
+        app.fixture.commandResponse = { request ->
+            // An individual editor grant is independent of this file's audience.
+            // Only the owner visibility resource participates in these transitions.
+            if (request.path == "/api/artifacts/$id/visibility") {
+                if (request.method == "GET") policy(id, "organization", "editor")
+                else {
+                    writes += request.body.readUtf8()
+                    when (writes.size) {
+                        1 -> policy(id, "private", "viewer")
+                        2 -> policy(id, "organization", "viewer")
+                        else -> error("Unexpected write")
+                    }
+                }
+            } else previous(request)
+        }
+        val members = "Workspace members and invited people"
+        val summary = "Current access · $members · Launch team · Workspace role"
+        openAccess(fixture, "$summary · Editor")
+        val save = compose.onNodeWithText("Save")
+        val viewer = compose.onNodeWithText("Viewer")
+        val editor = compose.onNodeWithText("Editor")
+        editor.assertIsSelected()
+        viewer.performScrollTo().performClick()
+        save.assertIsEnabled()
+        compose.onNodeWithText("Invited people").performScrollTo().performClick()
+        viewer.assertDoesNotExist()
+        save.performClick()
+        awaitText("Current access · Invited people")
+        compose.onNodeWithText("Invited people").assertIsSelected()
+        compose.onNodeWithText(members).performScrollTo().performClick()
+        save.assertIsNotEnabled()
+        editor.assertIsNotSelected()
+        compose
+            .onNode(hasText("Viewer") and hasText("Members can view. Invited editors can edit."))
+            .assertIsNotSelected()
+            .performScrollTo()
+            .performClick()
+        save.performClick()
+        awaitText("$summary · Viewer")
+        viewer.assertIsSelected()
+        save.assertIsNotEnabled()
+        assertEquals(
+            listOf(
+                parse("""{"visibility":"private","expectedVisibility":"organization"}"""),
+                parse(
+                    """{"visibility":"organization","expectedVisibility":"private","audienceRole":"viewer"}""",
+                ),
+            ),
+            writes.map(::parse),
+        )
+    }
+
+    @Test
+    fun publicAccessStartsWithViewingAndDoesNotReopenARestrictedFileOnRoleChange() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val id = fixture.checklist.id
+        val previous = app.fixture.commandResponse
+        val writes = CopyOnWriteArrayList<String>()
+        val restricted = AtomicBoolean()
+        app.fixture.commandResponse = { request ->
+            if (request.path == "/api/artifacts/$id/visibility") {
+                if (request.method == "PATCH") writes += request.body.readUtf8()
+                when {
+                    restricted.get() -> policy(id, "private", "viewer")
+                    writes.isEmpty() -> policy(id, "organization", "editor")
+                    writes.size == 1 -> policy(id, "public", "viewer")
+                    else -> policy(id, "public", "editor")
+                }
+            } else previous(request)
+        }
+        val members = "Workspace members and invited people"
+        openAccess(fixture, "Current access · $members · Launch team · Workspace role · Editor")
+        val save = compose.onNodeWithText("Save")
+        val editor = compose.onNodeWithText("Editor")
+        compose.onNodeWithText("Viewer").performScrollTo().performClick()
+        val anyone = compose.onNodeWithText("Anyone with the link")
+        compose
+            .onNode(
+                hasText("Anyone with the link") and
+                    hasText(
+                        "The link starts as view-only, even for invited editors. Save before choosing Editor.",
+                    ),
+            )
+            .performScrollTo()
+            .performClick()
+        editor.assertDoesNotExist()
+        compose.onNodeWithText(members).performScrollTo().performClick()
+        editor.assertIsSelected()
+        save.assertIsNotEnabled()
+        anyone.performScrollTo().performClick()
+        save.performClick()
+        val summary = "Current access · Anyone with the link · Link role"
+        awaitText("$summary · Viewer")
+        compose
+            .onNode(hasText("Viewer") and hasText("View only, even for invited editors."))
+            .assertIsSelected()
+        compose
+            .onNode(
+                hasText("Invited people") and
+                    hasText(
+                        "Only you and invited people can open this link. Invited editors can edit again.",
+                    ),
+            )
+            .performScrollTo()
+            .performClick()
+        save.assertIsEnabled()
+        compose.onNodeWithText(members).performScrollTo().performClick()
+        save.assertIsNotEnabled()
+        compose
+            .onNode(hasText("Viewer") and hasText("Members can view. Invited editors can edit."))
+            .assertIsNotSelected()
+        anyone.performScrollTo().performClick()
+        save.assertIsNotEnabled()
+        editor.assertIsNotSelected().performScrollTo().performClick()
+        save.assertIsEnabled().performClick()
+        awaitText("$summary · Editor")
+        compose
+            .onNode(
+                hasText("Invited people") and
+                    hasText("Only you and invited people can open this link."),
+            )
+            .assertExists()
+        restricted.set(true)
+        compose.onNodeWithText("Viewer").performScrollTo().performClick()
+        save.performClick()
+        awaitText("Access changed. Review the current settings.")
+        compose.onNodeWithText("Current access · Invited people").assertExists()
+        save.assertIsNotEnabled()
+        assertEquals(
+            listOf(
+                parse(
+                    """{"visibility":"public","expectedVisibility":"organization","audienceRole":"viewer"}""",
+                ),
+                parse(
+                    """{"visibility":"public","expectedVisibility":"public","audienceRole":"editor"}""",
+                ),
+            ),
+            writes.map(::parse),
+        )
+    }
+
+    @Test
+    fun roleRetryDoesNotRestoreWorkspaceAccessRestrictedAfterRateLimiting() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val id = fixture.checklist.id
+        val previous = app.fixture.commandResponse
+        val writes = CopyOnWriteArrayList<String>()
+        val failNextRead = AtomicBoolean()
+        app.fixture.commandResponse = { request ->
+            when {
+                request.path != "/api/artifacts/$id/visibility" -> previous(request)
+                request.method == "PATCH" -> {
+                    writes += request.body.readUtf8()
+                    // Another client restricts the file before the retry.
+                    MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                }
+                writes.isNotEmpty() -> policy(id, "private", "viewer")
+                failNextRead.getAndSet(false) ->
+                    MockResponse().setResponseCode(502).setHeader("Retry-After", "0")
+                else -> policy(id, "organization", "viewer")
+            }
+        }
+        openAccess(
+            fixture,
+            "Current access · Workspace members and invited people · Launch team · Workspace role · Viewer",
+        )
+        compose.onNodeWithText("Editor").performScrollTo().performClick()
+        failNextRead.set(true)
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Access changed. Review the current settings.")
+        compose.onNodeWithText("Current access · Invited people").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals(
+            parse(
+                """{"visibility":"organization","expectedVisibility":"organization","audienceRole":"editor"}""",
+            ),
+            parse(writes.single()),
+        )
     }
 
     @Test
@@ -284,20 +477,21 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Anyone with the link").performClick()
         compose.onNodeWithText("Save").performClick()
         awaitText("Couldn’t save access. Your changes are kept.")
-        compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
+        compose.onNodeWithText("Current access · Invited people").assertIsDisplayed()
         compose.onNodeWithText("Anyone with the link").assertIsSelected()
         compose.onNodeWithText("Save").assertIsEnabled()
         assertEquals(listOf("read", "write"), calls)
     }
 
     @Test
-    fun websiteSharesItsAddressAndChangesVisibilityWithoutRevisionToken() {
+    fun websiteSharesItsAddressAndKeepsTheDraftRoleOnFailure() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val previous = app.fixture.commandResponse
         val workspaceId = app.fixture.identity.workspaceId
         val writes = CopyOnWriteArrayList<String>()
         val reassigned = AtomicBoolean()
+        val releaseRoleSave = CountDownLatch(1)
         val siteAddress = "https://launch.example.com/"
         app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
@@ -315,14 +509,25 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 "/api/artifacts/${fixture.site.id}/visibility" ->
                     if (request.method == "GET") {
                         jsonResponse(
-                            """{"artifactId":"${fixture.site.id}","kind":"hosted-site","visibility":"public","ownerUrl":"$siteAddress","shareUrl":"$siteAddress","shortUrl":"$siteAddress","organization":{"id":"$workspaceId","name":"Launch team"}}""",
+                            """{"artifactId":"${fixture.site.id}","kind":"hosted-site","visibility":"public","audienceRole":"viewer","ownerUrl":"$siteAddress","shareUrl":"$siteAddress","shortUrl":"$siteAddress","organization":{"id":"$workspaceId","name":"Launch team"}}""",
                         )
                     } else {
                         assertEquals("PATCH", request.method)
                         writes += request.body.readUtf8()
-                        jsonResponse(
-                            """{"artifactId":"${fixture.site.id}","kind":"hosted-site","visibility":"private","ownerUrl":"$siteAddress","shareUrl":null,"shortUrl":null,"organization":{"id":"$workspaceId","name":"Launch team"}}""",
-                        )
+                        when (writes.size) {
+                            1 -> {
+                                check(releaseRoleSave.await(15, TimeUnit.SECONDS))
+                                MockResponse().setResponseCode(409)
+                            }
+                            2 ->
+                                jsonResponse(
+                                    """{"artifactId":"${fixture.site.id}","kind":"hosted-site","visibility":"public","audienceRole":"editor","ownerUrl":"$siteAddress","shareUrl":"$siteAddress","shortUrl":"$siteAddress","organization":{"id":"$workspaceId","name":"Launch team"}}""",
+                                )
+                            else ->
+                                jsonResponse(
+                                    """{"artifactId":"${fixture.site.id}","kind":"hosted-site","visibility":"private","audienceRole":"viewer","ownerUrl":"$siteAddress","shareUrl":null,"shortUrl":null,"organization":{"id":"$workspaceId","name":"Launch team"}}""",
+                                )
+                        }
                     }
                 else -> previous(request)
             }
@@ -332,20 +537,41 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Share link").performClick()
         awaitText("${fixture.site.title} · Current version")
         compose.onNodeWithText("${fixture.site.title} · Version 1").assertDoesNotExist()
-        awaitText("Current access · Anyone with the link")
+        val current = "Current access · Anyone with the link · Link role · Viewer"
+        awaitText(current)
         awaitText(siteAddress)
         shareFromPanel()
         assertEquals(siteAddress, takeSharedText())
         compose.onNodeWithContentDescription("More actions").performClick()
         awaitText("Manage access")
         compose.onNodeWithText("Manage access").performClick()
-        awaitText("Current access · Anyone with the link")
-        compose.onNodeWithText("Only me").performClick()
+        awaitText(current)
+        val editor = compose.onNodeWithText("Editor")
+        try {
+            editor.performScrollTo().performClick()
+            compose.onNodeWithText("Save").performClick()
+            awaitText("Saving…")
+            editor.assertIsSelected().assertIsNotEnabled()
+            compose.onNodeWithText("Invited people").assertIsNotEnabled()
+            compose.onNodeWithText(current).assertExists()
+        } finally {
+            releaseRoleSave.countDown()
+        }
+        awaitText("Couldn’t save access. Your changes are kept.")
+        editor.assertIsSelected()
+        compose.onNodeWithText(current).assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        awaitText("Current access · Anyone with the link · Link role · Editor")
+        compose.onNodeWithText("Invited people").performScrollTo().performClick()
         compose.onNodeWithText("Save").performClick()
-        awaitText("Current access · Only me")
+        awaitText("Current access · Invited people")
+        val edit =
+            parse(
+                """{"visibility":"public","expectedVisibility":"public","audienceRole":"editor"}""",
+            )
         assertEquals(
-            parse("""{"visibility":"private"}"""),
-            parse(writes.single()),
+            listOf(edit, edit, parse("""{"visibility":"private","expectedVisibility":"public"}""")),
+            writes.map(::parse),
         )
         compose.onNodeWithContentDescription("Back").performClick()
         reassigned.set(true)
@@ -412,7 +638,10 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(title).performClick()
     }
 
-    private fun openAccess(fixture: ArtifactApiFixture) {
+    private fun openAccess(
+        fixture: ArtifactApiFixture,
+        current: String = "Current access · Invited people",
+    ) {
         openArtifact(fixture, fixture.checklist.title)
         compose.waitUntilExactlyOneExists(
             androidx.compose.ui.test.hasContentDescription("More actions"),
@@ -421,7 +650,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("More actions").performClick()
         awaitText("Manage access")
         compose.onNodeWithText("Manage access").performClick()
-        awaitText("Current access · Only me")
+        awaitText(current)
     }
 
     private fun grantApi32ReceiverPermission() {
@@ -470,11 +699,16 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         return send.getStringExtra(Intent.EXTRA_TEXT)
     }
 
-    private fun policy(id: String, audience: String = "private"): MockResponse {
+    private fun policy(
+        id: String,
+        audience: String = "private",
+        role: String? = null,
+    ): MockResponse {
         val open = audience != "private"
         val url = if (open) "\"$sharedLink\"" else "null"
+        val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
         return jsonResponse(
-            """{"artifactId":"$id","kind":"file","visibility":"$audience","ownerUrl":"$ownerLink","shareUrl":$url,"shortUrl":$url,"organization":{"id":"org","name":"Launch team"}}""",
+            """{"artifactId":"$id","kind":"file","visibility":"$audience"$grant,"ownerUrl":"$ownerLink","shareUrl":$url,"shortUrl":$url,"organization":{"id":"org","name":"Launch team"}}""",
         )
     }
 

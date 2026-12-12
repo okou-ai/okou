@@ -10,6 +10,10 @@
     <string name="conversation_share_create">Buat tautan</string>
     <string name="conversation_share_creating">Membuat tautan…</string>
     <string name="conversation_share_link_ready">Tautan dibuat</string>
+    <string name="conversation_share_private">Hanya saya</string>
+    <string name="conversation_share_workspace">Anggota ruang kerja</string>
+    <string name="conversation_share_who_can_view">Siapa yang dapat melihat</string>
+    <string name="conversation_share_named_workspace_hint">Anggota %1$s dapat membuka tautan ini.</string>
     <string name="conversation_share_private_hint">Hanya Anda yang dapat membuka tautan ini.</string>
     <string name="conversation_share_workspace_hint">Anggota ruang kerja asal dapat membuka tautan ini.</string>
     <string name="conversation_share_selection_changed">Beberapa pesan tidak lagi tersedia. Tinjau pilihan Anda.</string>

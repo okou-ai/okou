@@ -10,6 +10,10 @@
     <string name="conversation_share_create">创建链接</string>
     <string name="conversation_share_creating">正在创建链接…</string>
     <string name="conversation_share_link_ready">链接已创建</string>
+    <string name="conversation_share_private">仅自己</string>
+    <string name="conversation_share_workspace">工作区成员</string>
+    <string name="conversation_share_who_can_view">谁可以查看</string>
+    <string name="conversation_share_named_workspace_hint">「%1$s」的成员可以打开</string>
     <string name="conversation_share_private_hint">只有你可以打开此链接。</string>
     <string name="conversation_share_workspace_hint">原工作区的成员可以打开此链接。</string>
     <string name="conversation_share_selection_changed">部分消息已不可用，请检查你的选择。</string>

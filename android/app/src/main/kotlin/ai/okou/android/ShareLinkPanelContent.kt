@@ -33,58 +33,61 @@ import androidx.compose.ui.unit.dp
 
 internal val ShareLinkTextInset = 16.dp
 
+internal data class ShareLinkChoice<T>(
+    val value: T,
+    @param:StringRes val label: Int,
+    val hint: String,
+)
+
 @Composable
 internal fun <T : Enum<T>> ShareLinkScopeChoices(
-    onlyMe: T,
-    workspaceMembers: T,
-    anyoneWithLink: T,
+    @StringRes heading: Int,
+    choices: List<ShareLinkChoice<T>>,
     selected: T?,
     enabled: Boolean,
-    workspaceName: String?,
-    @StringRes privateHint: Int,
     onSelect: (T) -> Unit,
     content: @Composable (scopeChoices: @Composable () -> Unit) -> Unit = { it() },
 ) {
-    val workspaceHint =
-        if (workspaceName.isNullOrBlank())
-            stringResource(R.string.conversation_share_workspace_hint)
-        else stringResource(R.string.artifact_workspace_link_hint, workspaceName)
-    val choices =
-        listOf(
-            Triple(onlyMe, R.string.artifact_link_private, stringResource(privateHint)),
-            Triple(workspaceMembers, R.string.artifact_link_workspace, workspaceHint),
-            Triple(
-                anyoneWithLink,
-                R.string.artifact_link_public,
-                stringResource(R.string.artifact_public_link_hint),
-            ),
-        )
     SettingsChoiceFocus(
         rememberSettingsChoiceFocus(),
         initialKey = selected?.name,
-        isAvailable = { key -> choices.any { it.first.name == key } },
+        isAvailable = { key -> choices.any { it.value.name == key } },
+        // An opening sheet can consume bringIntoView's scroll before the body sees it.
+        selectionPending = !LocalSettingsSheetExpanded.current,
         revealOnOpen = true,
     ) { position ->
         content {
-            Text(
-                stringResource(R.string.artifact_link_who_can_view),
-                Modifier.padding(horizontal = ShareLinkTextInset, vertical = 8.dp).semantics {
-                    heading()
-                },
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                choices.forEach { (scope, title, hint) ->
-                    SettingsRadioRow(
-                        stringResource(title),
-                        selected = selected == scope,
-                        enabled = enabled,
-                        supportingText = hint,
-                        modifier = position(scope.name),
-                        onClick = { onSelect(scope) },
-                    )
-                }
+            ShareLinkChoiceGroup(heading, choices, selected, enabled, onSelect) {
+                position(it.name)
             }
+        }
+    }
+}
+
+@Composable
+internal fun <T> ShareLinkChoiceGroup(
+    @StringRes title: Int,
+    choices: List<ShareLinkChoice<T>>,
+    selected: T?,
+    enabled: Boolean,
+    onSelect: (T) -> Unit,
+    rowModifier: (T) -> Modifier = { Modifier },
+) {
+    Text(
+        stringResource(title),
+        Modifier.padding(horizontal = ShareLinkTextInset, vertical = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+    )
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        choices.forEach { (value, label, hint) ->
+            SettingsRadioRow(
+                stringResource(label),
+                selected = selected == value,
+                enabled = enabled,
+                supportingText = hint,
+                modifier = rowModifier(value),
+                onClick = { onSelect(value) },
+            )
         }
     }
 }
