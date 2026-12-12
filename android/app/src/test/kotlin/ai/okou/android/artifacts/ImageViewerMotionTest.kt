@@ -37,6 +37,7 @@ import com.github.panpf.zoomimage.compose.rememberZoomState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,9 +70,19 @@ class ImageViewerMotionTest {
         if (visible) {
             val layouts = mutableListOf<TextLayoutResult>()
             text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                it(layouts)
+                assertTrue(it(layouts))
             }
-            assertFalse(layouts.single().hasVisualOverflow)
+            // String semantics rebuild the paragraph at the maximum allowed width.
+            // Compare each centered line's actual span with the visible node instead.
+            val layout = layouts.single()
+            val bounds = text.fetchSemanticsNode().boundsInRoot
+            assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+            assertEquals("$label was clipped", layout.size.height.toFloat(), bounds.height, 1f)
+            for (line in 0 until layout.lineCount) {
+                assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+                val width = layout.getLineRight(line) - layout.getLineLeft(line)
+                assertTrue("$label needs $width px in $bounds", width <= bounds.width + 1f)
+            }
         } else {
             text.assertDoesNotExist()
         }
