@@ -415,6 +415,114 @@ class ConnectorConversationModelTest {
         }
 
     @Test
+    fun savedBatchRechecksOnTargetedChangesAndReactivationWithoutWriting() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                fixture.authorizeGmail()
+                val changes = MutableSharedFlow<ChatChanges>()
+                val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                val gmail = Permission("gmail", "读取邮件")
+                fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+                val request = permissionRequest(listOf(calendar, gmail))
+                withModel(
+                    fixture.service,
+                    TestChatComposerService(),
+                    Clock.System,
+                    invalidations = changes,
+                ) { model ->
+                    model.activate("batch", request)
+                    val first = model.state.first { it.entries["batch"]?.phase == Phase.Ready }
+                    val write = CountDownLatch(1)
+                    fixture.firewallWriteGate = write
+                    model.confirmPolicy(
+                        "batch",
+                        first.entries.getValue("batch"),
+                        PermissionDuration.Day,
+                    )
+                    try {
+                        withContext(Dispatchers.IO) {
+                            assertTrue(fixture.firewallWriteStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        changes.emit(ChatChanges(connectorSlugs = setOf(gmail.slug)))
+                        runCurrent()
+                        assertEquals(
+                            Phase.Applying,
+                            model.state.value.entries.getValue("batch").phase,
+                        )
+                        assertEquals(4, fixture.firewallReads.size)
+                    } finally {
+                        write.countDown()
+                    }
+                    model.state.first { it.entries["batch"]?.phase == Phase.Applied }
+                    assertEquals(6, fixture.firewallReads.size)
+                    changes.emit(ChatChanges(connectorSlugs = setOf("unrelated")))
+                    runCurrent()
+                    assertEquals(Phase.Applied, model.state.value.entries.getValue("batch").phase)
+
+                    model.deactivate("batch")
+                    fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
+                    changes.emit(ChatChanges(connectorPermissions = true))
+                    runCurrent()
+                    assertEquals(6, fixture.firewallReads.size)
+
+                    model.activate("batch", request)
+                    val refreshed =
+                        model.state
+                            .first { it.entries["batch"]?.phase == Phase.Ready }
+                            .entries
+                            .getValue("batch")
+                    assertEquals(setOf(calendar), refreshed.permissionsNeedingChange)
+                    assertEquals(null, refreshed.selectedDuration)
+                    assertEquals(8, fixture.firewallReads.size)
+                    assertEquals(1, fixture.firewallWrites.size)
+                }
+            }
+        }
+
+    @Test
+    fun savedSinglePermissionExpiresWithoutPollingOrReapplying() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val start = Clock.System.now()
+                val clock =
+                    object : Clock {
+                        override fun now() = start + testScheduler.currentTime.milliseconds
+                    }
+                val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                withModel(fixture.service, TestChatComposerService(), clock) { model ->
+                    model.activate("single", permissionRequest(listOf(calendar)))
+                    val first = model.state.first { it.entries["single"]?.phase == Phase.Ready }
+                    model.confirmPolicy("single", first.entries.getValue("single"))
+                    val saved = model.state.first { it.entries["single"]?.phase == Phase.Applied }
+                    val expiry =
+                        checkNotNull(
+                            saved.entries.getValue("single").permissions.single().grant?.expiresAt,
+                        )
+                    advanceTimeBy(expiry - start + 1.seconds)
+                    runCurrent()
+                    val expired = model.state.value.entries.getValue("single")
+                    assertEquals(Phase.Ready, expired.phase)
+                    assertEquals(setOf(calendar), expired.permissionsNeedingChange)
+                    assertEquals(null, expired.selectedDuration)
+                    assertEquals(2, fixture.firewallReads.size)
+                    assertEquals(1, fixture.firewallWrites.size)
+                }
+            }
+        }
+
+    private fun permissionRequest(items: List<Permission>) =
+        ConnectorConversationRequest(
+            "01a24a49-3810-796a-a869-67ff8a19c3ee",
+            null,
+            ConnectorConversationAction.Permissions(
+                items,
+                allow = true,
+                duration = PermissionDuration.Hour,
+                batch = items.size > 1,
+            ),
+        )
+
+    @Test
     fun visibleTimedGrantFallsBackToTheDefaultAtExpiryWithoutSendingOrPolling() =
         runTest(timeout = 5.seconds) {
             val now = Instant.parse("2026-12-10T00:00:00Z")

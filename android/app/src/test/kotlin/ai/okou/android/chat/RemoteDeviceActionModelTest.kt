@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_DATE
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -464,6 +466,126 @@ class RemoteDeviceActionModelTest {
     }
 
     @Test
+    fun sameChatReceiptSettlesBeforeOrAfterTheGrantWithoutAnotherDeviceSignal() = runTest {
+        for (grantFirst in listOf(true, false)) {
+            withFixture { fixture ->
+                fixture.model.activate(request)
+                runCurrent()
+                if (grantFirst) {
+                    fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+                    fixture.directoryChanges.emit(Unit)
+                    runCurrent()
+                    assertEquals(Phase.Allowed, fixture.phase(request))
+                }
+                val reads = fixture.observations.size
+                fixture.history.value = historyWithInput("other-chat", request.actionId)
+                runCurrent()
+                fixture.history.value = historyWithInput(request.threadId, "other-input")
+                runCurrent()
+                assertEquals(reads, fixture.observations.size)
+
+                fixture.recorded += request.actionId
+                fixture.history.value = historyWithInput(request.threadId, request.actionId)
+                runCurrent()
+                assertEquals(Phase.Continued, fixture.phase(request))
+                if (!grantFirst) {
+                    fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+                    fixture.directoryChanges.emit(Unit)
+                    runCurrent()
+                }
+                assertEquals(Phase.Continued, fixture.phase(request))
+                assertEquals(reads + 1, fixture.observations.size)
+                assertTrue(fixture.sends.isEmpty())
+                assertTrue(fixture.grants.isEmpty())
+            }
+        }
+    }
+
+    private fun historyWithInput(threadId: String, eventId: String) =
+        ConversationUiState(
+            thread =
+                ConfirmedChat(
+                    threadId,
+                    title = "Device",
+                    sortAt = CHAT_DATE,
+                    createdAt = CHAT_DATE,
+                    updatedAt = CHAT_DATE,
+                    pinnedAt = null,
+                    archived = false,
+                    renamedAt = null,
+                ),
+            transcript =
+                HistoryTranscript(
+                    listOf(
+                        HistoryMessage(
+                            eventId,
+                            null,
+                            HistoryRole.User,
+                            emptyList(),
+                            sourceSeqId = 1,
+                        ),
+                    ),
+                    HistoryExecution.Idle,
+                    0,
+                    persistedIds = setOf(eventId),
+                ),
+        )
+
+    @Test
+    fun visibleCallbackRecoversFromReadFailureAndSettlesWithoutWriting() = runTest {
+        withFixture { fixture ->
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            fixture.beforeObservation = { throw ApiFailure.IncompatibleResponse() }
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.CheckFailed, fixture.phase(request))
+
+            fixture.beforeObservation = {}
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(request))
+            fixture.recorded += request.actionId
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(List(4) { request.actionId }, fixture.observations)
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.grants.isEmpty())
+        }
+    }
+
+    @Test
+    fun deviceChangesDuringTheInitialReceiptReadCoalesceAndIgnoreHiddenCallbacks() = runTest {
+        withFixture { fixture ->
+            val first = CompletableDeferred<Unit>()
+            fixture.beforeObservation = { first.await() }
+            val hidden = request.copy(actionId = "other")
+            fixture.model.activate(request)
+            fixture.model.activate(hidden)
+            runCurrent()
+            fixture.model.deactivate(hidden)
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            fixture.directoryChanges.emit(Unit)
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            fixture.recorded += request.actionId
+            first.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertEquals(
+                listOf(request.actionId, hidden.actionId, request.actionId),
+                fixture.observations,
+            )
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.grants.isEmpty())
+        }
+    }
+
+    @Test
     fun visibleCardReflectsGrantExpiryAndRevocationWithoutWriting() = runTest {
         withFixture { fixture ->
             fixture.model.activate(request)
@@ -542,9 +664,11 @@ class RemoteDeviceActionModelTest {
         RemoteDeviceActionService, ChatComposerService by TestChatComposerService(), AutoCloseable {
         private val owners = ViewModelStore()
         val directoryChanges = MutableSharedFlow<Unit>()
+        val history = MutableStateFlow(ConversationUiState())
         val grants = mutableListOf<Pair<String, String>>()
         val sends = mutableListOf<SendRequestVariant1>()
         val recorded = mutableSetOf<String>()
+        val observations = mutableListOf<String>()
         val refreshedChats = mutableListOf<String>()
         var beforeGrant: suspend () -> Unit = {}
         var beforeSend: suspend () -> Unit = {}
@@ -568,6 +692,7 @@ class RemoteDeviceActionModelTest {
                     { refreshedChats += it },
                     { onSessionFailure(it) },
                     clock = clock,
+                    history = history,
                 )
                 .also { owners.put("owner-${ownerCount++}", it) }
 
@@ -604,11 +729,13 @@ class RemoteDeviceActionModelTest {
         }
 
         override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
+            observations += eventId
+            val recordedAtRead = eventId in recorded
             beforeObservation()
             return InputObservation(
                 threadId,
                 eventId,
-                TextDisposition.Queued.takeIf { eventId in recorded },
+                TextDisposition.Queued.takeIf { recordedAtRead },
             )
         }
 

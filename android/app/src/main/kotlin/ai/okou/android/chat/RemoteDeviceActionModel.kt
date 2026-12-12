@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -48,6 +49,7 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: List<Entry> = emptyList(),
     private val clock: Clock = Clock.System,
+    history: Flow<ConversationUiState> = emptyFlow(),
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -107,6 +109,8 @@ internal constructor(
     private val mutable =
         MutableStateFlow(Snapshot(entries = recoveredEntries.associateBy { it.request.key }))
     private var directoryInvalidated = false
+    private var refreshReceipts = false
+    private val checkAgain = mutableSetOf<RemoteDeviceRequest>()
     private var grantRevision = 0L
     private var expiry: Job? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
@@ -131,14 +135,32 @@ internal constructor(
         viewModelScope.launch {
             directoryChanges.collect {
                 if (hasVisibleRequest()) {
+                    refreshReceipts = true
                     invalidateDirectory()
                     for (request in visible.keys) {
-                        when (mutable.value.requestPhase(request)) {
-                            Phase.CheckFailed,
-                            Phase.FollowupUnconfirmed -> prepare(request)
-                            else -> Unit
-                        }
+                        if (mutable.value.requestPhase(request) == Phase.FollowupUnconfirmed)
+                            prepare(request)
                     }
+                }
+            }
+        }
+        viewModelScope.launch {
+            // A callback can be persisted after the grant's only directory notification.
+            var matches = emptySet<RemoteDeviceRequest>()
+            history.collect { state ->
+                if (visible.keys.isEmpty()) {
+                    matches = emptySet()
+                    return@collect
+                }
+                val previous = matches
+                matches =
+                    visible.keys.filterTo(mutableSetOf()) {
+                        it.callbackPrompt != null &&
+                            it.threadId == state.thread?.id &&
+                            state.transcript?.persistedIds?.contains(it.actionId) == true
+                    }
+                for (request in matches) {
+                    if (request !in previous) checkReceipt(request)
                 }
             }
         }
@@ -175,24 +197,49 @@ internal constructor(
             viewModelScope.launch { continueChat(request, prompt, recheckGrant = true) }
             return
         }
-        if (phase !in setOf(Phase.Initial, Phase.Ready, Phase.CheckFailed)) return
-        if (prompt == null) {
+        if (prompt == null && phase == Phase.Initial) {
             setPhase(request, Phase.Ready)
             return
         }
+        checkReceipt(request)
+    }
+
+    private fun checkReceipt(request: RemoteDeviceRequest) {
+        if (request.callbackPrompt == null) return
+        val phase = mutable.value.requestPhase(request)
+        when (phase) {
+            Phase.Checking -> {
+                checkAgain.add(request)
+                return
+            }
+            Phase.Initial,
+            Phase.Ready,
+            Phase.CheckFailed,
+            Phase.ApprovalFailed -> Unit
+            else -> return
+        }
         setPhase(request, Phase.Checking)
         viewModelScope.launch {
-            val resolved =
-                try {
-                    val recorded =
-                        readWithBoundedRetry({ viewModelScope.isActive }) {
-                            continuation.isRecorded(request.threadId, request.actionId)
+            var resolved: Phase
+            do {
+                resolved =
+                    try {
+                        val recorded =
+                            readWithBoundedRetry({ viewModelScope.isActive }) {
+                                continuation.isRecorded(request.threadId, request.actionId)
+                            }
+                        when {
+                            recorded -> Phase.Continued
+                            phase == Phase.ApprovalFailed -> phase
+                            else -> Phase.Ready
                         }
-                    if (recorded) Phase.Continued else Phase.Ready
-                } catch (failure: ApiFailure) {
-                    reportSessionFailure(failure)
-                    Phase.CheckFailed
-                }
+                    } catch (failure: ApiFailure) {
+                        reportSessionFailure(failure)
+                        Phase.CheckFailed
+                    }
+            } while (
+                checkAgain.remove(request) && resolved != Phase.Continued && request in visible.keys
+            )
             setPhase(request, resolved)
         }
     }
@@ -233,7 +280,22 @@ internal constructor(
                             revision == grantRevision
                         }
                 publishDirectory(devices ?: mutable.value.devices, status)
+                if (!readAgain && refreshReceipts) refreshVisibleReceipts()
             } while (readAgain && viewModelScope.isActive)
+        }
+    }
+
+    private fun refreshVisibleReceipts() {
+        refreshReceipts = false
+        val snapshot = mutable.value
+        val now = clock.now()
+        for (request in visible.keys) {
+            if (
+                snapshot.requestPhase(request) == Phase.CheckFailed ||
+                    snapshot.directoryStatus == DirectoryStatus.Failed ||
+                    snapshot.devices[request.deviceId]?.hasActiveAccess(now) == true
+            )
+                checkReceipt(request)
         }
     }
 

@@ -1252,6 +1252,14 @@ grant and an unsent follow-up, offer `Continue`. Confirm that the grant is
 still active before sending. If access expires while checking Continue, ask
 the user to approve again. When access changes during an Allow action,
 finish checking the current directory before approving or continuing.
+
+With a request visible, grant access and send the follow-up on another
+client. Check the original input receipt on a device change and when that
+input appears in the same chat. Whether the receipt or the grant arrives
+first, show `Follow-up sent` without requiring a tap. If the receipt check
+fails, show the check failure and withhold Continue until a successful
+check. Refresh alone never grants access or starts a follow-up.
+
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
@@ -1325,6 +1333,13 @@ confirmation disabled until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
+
+Save a single or batch request without a follow-up. Show `Request saved`
+while all decisions still match. Recheck on permission changes, foreground
+return and reopening. At a timed grant's expiry, use the current default
+for that permission. If any decision no longer matches, restore `Review`
+and let the user choose a new duration for an allow request. Keep the other
+active grants. Only an explicit confirmation may save new decisions.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
