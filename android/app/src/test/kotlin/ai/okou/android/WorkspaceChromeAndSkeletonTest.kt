@@ -411,7 +411,7 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
-    fun composerWorkflowPickerFreezesDuringCompositionAndAllowsCommittedRegionRefresh() {
+    fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
         val alpha = ComposerWorkflowsItem("alpha", "deploy-alpha", "Alpha workflow", null)
         val beta = ComposerWorkflowsItem("beta", "deploy-beta", "Beta workflow", null)
         val unrelated = ComposerWorkflowsItem("other", "aaa-triage", "Other workflow", null)
@@ -508,8 +508,12 @@ class WorkspaceChromeAndSkeletonTest {
                 catalog.refresh()
             }
             awaitCatalogIdle {
-                compose.onAllNodes(hasText("/deploy-gamma")).fetchSemanticsNodes().size == 1
+                catalog.state.value.snapshot?.workflows == listOf(unrelated, gamma)
             }
+            compose.onNodeWithText("/deploy-beta").assertIsDisplayed()
+            compose.onNodeWithText("/deploy-gamma").assertDoesNotExist()
+            compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
+            compose.waitUntilExactlyOneExists(hasText("/deploy-gamma"), 5_000)
         } finally {
             scope.cancel()
         }

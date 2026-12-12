@@ -8,7 +8,6 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -256,11 +256,13 @@ internal fun ComposerWorkflowPickerContent(
 ) {
     val committedQuery = pickerState.committedQuery
     if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
-    val state by catalog.state.collectAsStateWithLifecycle()
-    val displayedState =
-        key(pickerState, committedQuery) {
-            retainSearchResultsWhileComposing(state, pickerState.hasPendingInput)
+    val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
+    val presentation =
+        remember(catalog, pickerState, committedQuery) {
+            WorkflowSuggestionPresentation()
         }
+    val displayedState = presentation.display(state, pickerState.hasPendingInput)
+    SideEffect { presentation.commit(displayedState, visible = true) }
     val candidates =
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
@@ -334,11 +336,6 @@ private fun ComposerWorkflowRows(
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
-    val atStart = !position.canScrollBackward
-    LaunchedEffect(grouped) {
-        // The first recent response can add rows above an already visible catalog.
-        if (grouped && atStart && highlighted == null) position.requestScrollToItem(0)
-    }
     if (candidates.rows.isEmpty()) {
         val label =
             when {
