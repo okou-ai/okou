@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -9,11 +10,49 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
+
+internal fun historyWithInput(
+    threadId: String,
+    eventId: String,
+    outcome: FollowupDelivery? = null,
+) =
+    ConversationUiState(
+        thread =
+            ConfirmedChat(
+                threadId,
+                title = "Chat",
+                sortAt = CHAT_DATE,
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            ),
+        transcript =
+            HistoryTranscript(
+                listOf(
+                    HistoryMessage(
+                        eventId,
+                        null,
+                        HistoryRole.User,
+                        emptyList(),
+                        sourceSeqId = 1,
+                    ),
+                ),
+                HistoryExecution.Idle,
+                0,
+                persistedIds = setOf(eventId),
+                pendingInputIds =
+                    if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
+                inputReceipts = outcome?.let { mapOf(eventId to it) }.orEmpty(),
+            ),
+    )
 
 class ChatActionContinuationTest {
     // The same assistant events and wire IDs are exercised through the Web page tests.
@@ -257,6 +296,31 @@ class ChatActionContinuationTest {
                 assertEquals(expectedPosts, posts.get())
                 assertTrue(api.inputs.isEmpty())
             }
+        }
+    }
+
+    @Test
+    fun competingReceiptSettlesAManualSendEvenWhenThePostIsRefused() = runTest {
+        ComposerApiFixture().use { api ->
+            val history = MutableStateFlow(ConversationUiState())
+            val respond = api.chats.commandResponse
+            api.chats.commandResponse = { request ->
+                if (request.method == "POST") {
+                    history.value =
+                        historyWithInput(CHAT_PERSONAL, BANK_ACCOUNT, FollowupDelivery.Sent)
+                    MockResponse().setResponseCode(403)
+                } else respond(request)
+            }
+            val delivery =
+                ChatActionContinuation(api.service, history).sendIfAllowed(
+                    CHAT_PERSONAL,
+                    BANK_ACCOUNT,
+                    "Continue",
+                ) {
+                    true
+                }
+            assertEquals(FollowupDelivery.Sent, delivery)
+            assertEquals(2, api.chats.server.requestCount)
         }
     }
 

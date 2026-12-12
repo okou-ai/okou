@@ -37,13 +37,15 @@ internal fun <T> T.withRecordedFollowup(
     rejected: T,
     revoked: T,
 ): T {
-    if (eventId == null || this == rejected || this == revoked) return this
-    return when (LocalConversationInputReceipts.current[eventId]) {
-        FollowupDelivery.Rejected -> rejected
-        FollowupDelivery.Revoked -> revoked
-        FollowupDelivery.Sent -> sent
-        else -> this
-    }
+    if (eventId == null) return this
+    val recorded =
+        when (LocalConversationInputReceipts.current[eventId]) {
+            FollowupDelivery.Rejected -> rejected
+            FollowupDelivery.Revoked -> revoked
+            FollowupDelivery.Sent -> sent
+            else -> null
+        }
+    return reconcileFollowup(recorded, rejected, revoked)
 }
 
 @Composable

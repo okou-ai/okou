@@ -385,6 +385,43 @@ class BrowserUserActionCardTest {
     }
 
     @Test
+    fun revocationIsVisibleWhileTheFollowupPostIsStillWaitingForItsResponse() {
+        BrowserUserActionFixture().use { api ->
+            val action = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+            api.response = action
+            val sending = CountDownLatch(1)
+            val reply = CountDownLatch(1)
+            api.composer.beforeSendReturn = {
+                sending.countDown()
+                check(reply.await(5, TimeUnit.SECONDS))
+            }
+            val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
+            render(api) {
+                CompositionLocalProvider(LocalConversationInputReceipts provides receipts.value) {
+                    BrowserUserActionCard(browserInputRequest, "card")
+                }
+            }
+            try {
+                compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntil(5_000) {
+                    compose.waitForIdle()
+                    sending.count == 0L
+                }
+                compose.runOnIdle {
+                    receipts.value =
+                        mapOf(action.callbackIds.success.clientEventId to FollowupDelivery.Revoked)
+                }
+                compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+            } finally {
+                reply.countDown()
+            }
+        }
+    }
+
+    @Test
     fun transcriptRevocationSettlesBrowserFollowupWhenStatusReadFails() {
         BrowserUserActionFixture().use { api ->
             val action =

@@ -15,12 +15,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -380,18 +383,34 @@ class BrowserUserActionModelTest {
 
     @Test
     fun prerequisiteReadCanConfirmCallbackWithoutSendingAgain() = runTest {
-        val accepted = mutableListOf<String>()
-        withModel(initialState = ActionState.SUCCEEDED, onAccepted = { accepted += it }) {
-            api,
-            model,
-            _ ->
-            api.response = api.response.copy(callbackDelivered = true)
-            model.continueRequest(request)
-
-            assertEquals(BrowserFollowup.Sent, model.settled { true }.followup)
-            assertEquals(listOf(request.threadId), accepted)
-            assertTrue(model.recoverEntries().isEmpty())
-            assertTrue(api.composer.requests.none { it.method == "POST" })
+        for (revoked in listOf(false, true)) {
+            val accepted = mutableListOf<String>()
+            val history = MutableStateFlow(ConversationUiState())
+            withModel(
+                initialState = ActionState.SUCCEEDED,
+                onAccepted = { accepted += it },
+                history = history,
+            ) { api, model, _ ->
+                api.response = api.response.copy(callbackDelivered = true)
+                if (revoked) {
+                    val id = api.response.callbackIds.success.clientEventId
+                    api.beforeRead = {
+                        history.value =
+                            historyWithInput(request.threadId, id, FollowupDelivery.Sent)
+                        api.composer.inputs[id] =
+                            JsonObject(mapOf("threadId" to JsonPrimitive(request.threadId)))
+                        api.composer.inputDisposition = "revoked"
+                    }
+                }
+                model.continueRequest(request)
+                assertEquals(
+                    if (revoked) BrowserFollowup.Revoked else BrowserFollowup.Sent,
+                    model.settled { true }.followup,
+                )
+                assertEquals(if (revoked) emptyList() else listOf(request.threadId), accepted)
+                assertTrue(model.recoverEntries().isEmpty())
+                assertTrue(api.composer.requests.none { it.method == "POST" })
+            }
         }
     }
 
@@ -669,6 +688,7 @@ class BrowserUserActionModelTest {
         initialState: ActionState = ActionState.PENDING,
         onAccepted: (String) -> Unit = {},
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
+        history: MutableStateFlow<ConversationUiState>? = null,
         test:
             suspend (
                 BrowserUserActionFixture,
@@ -691,6 +711,7 @@ class BrowserUserActionModelTest {
                         onAccepted,
                         onSessionFailure,
                         recovered,
+                        history,
                     )
                 scopeJob = checkNotNull(model.viewModelScope.coroutineContext[Job])
                 store.put("browser", model)

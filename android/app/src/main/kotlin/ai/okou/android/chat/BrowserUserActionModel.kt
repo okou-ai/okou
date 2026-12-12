@@ -678,9 +678,11 @@ internal constructor(
                     },
                 )
             currentCoroutineContext().ensureActive()
-            // The prerequisite read can also confirm that the callback was delivered.
+            // The prerequisite read can itself observe a receipt, or change the callback.
+            val checked = current(request) ?: return
+            if (checked.followupEventId != callback.clientEventId) return
             if (result == FollowupDelivery.PrerequisiteLost) {
-                if (current(request)?.followup == BrowserFollowup.Sent) onAccepted(request.threadId)
+                if (checked.followup == BrowserFollowup.Sent) onAccepted(request.threadId)
             } else settleFollowup(request, result, notify = true)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
@@ -727,8 +729,11 @@ internal constructor(
                 FollowupDelivery.Unconfirmed -> BrowserFollowup.NeedsProof
                 FollowupDelivery.PrerequisiteLost -> return
             }
-        update(request) { it.copy(followup = phase) }
-        if (notify && phase == BrowserFollowup.Sent) onAccepted(request.threadId)
+        val previous = current(request)?.followup ?: return
+        val settled =
+            previous.reconcileFollowup(phase, BrowserFollowup.Rejected, BrowserFollowup.Revoked)
+        update(request) { it.copy(followup = settled) }
+        if (notify && settled == BrowserFollowup.Sent) onAccepted(request.threadId)
     }
 
     private fun surfaceAccessFailure(

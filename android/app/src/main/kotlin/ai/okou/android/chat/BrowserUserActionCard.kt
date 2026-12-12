@@ -125,7 +125,9 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.operation == BrowserActionOperation.Applying -> R.string.browser_input_applying
             entry.operation == BrowserActionOperation.Cancelling ->
                 R.string.browser_input_cancelling
-            entry.operation == BrowserActionOperation.FollowingUp -> R.string.composer_sending
+            entry.operation == BrowserActionOperation.FollowingUp &&
+                (entry.followup == BrowserFollowup.Ready ||
+                    entry.followup == BrowserFollowup.NeedsProof) -> R.string.composer_sending
             entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
             entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
             entry.action?.state == ActionState.APPLYING -> R.string.browser_input_applying

@@ -23,7 +23,6 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -81,7 +80,10 @@ internal constructor(
         Sent,
         ReadFailed,
         ApplyFailed,
-        Unavailable,
+        Unavailable;
+
+        val isReceipt: Boolean
+            get() = this == Sent || this == FollowupRejected || this == FollowupRevoked
     }
 
     internal data class PermissionRow(
@@ -146,7 +148,7 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val visible = VisibleConversationCards<String>()
     private val refreshAgain = mutableSetOf<String>()
-    private val followups = mutableMapOf<String, Job>()
+    private val followups = mutableSetOf<String>()
     private val permissionExpiries = mutableMapOf<String, Job>()
     private val recent = RecentConversationEntries<String>()
     private var authorizationNavigationEpoch = 0
@@ -210,14 +212,8 @@ internal constructor(
                 history.collect {
                     for (id in visible.keys) {
                         val entry = mutable.value.entries[id] ?: continue
-                        val recorded = historyReceipt(id, entry.request) ?: continue
-                        if (entry.phase == recorded) continue
-                        if (entry.phase == Phase.Continuing) {
-                            followups[id]?.cancel()
-                            put(id, entry.copy(phase = recorded))
-                        } else {
-                            put(id, entry)
-                        }
+                        val recorded = recordedPhase(id, entry.request) ?: continue
+                        if (entry.phase != recorded) put(id, entry)
                     }
                 }
             }
@@ -254,9 +250,10 @@ internal constructor(
     internal fun activate(id: String, request: ConnectorConversationRequest) {
         if (!visible.enter(id)) return
         recent.remove(id)
-        val entry = mutable.value.entries[id]
-        if (entry?.request == request && historyReceipt(id, request) != null) put(id, entry)
+        // Start any outstanding receipt check before projecting a queued row as sent.
         prepare(id, request)
+        val entry = mutable.value.entries[id]
+        if (entry?.request == request && recordedPhase(id, request) != null) put(id, entry)
     }
 
     internal fun deactivate(id: String) {
@@ -346,15 +343,10 @@ internal constructor(
                             }
                         }
                     }
-                // History can acknowledge the queue while this status read is in flight.
-                val phase = mutable.value.entries[id]?.phase
-                if (
-                    phase == Phase.Reading ||
-                        phase == Phase.Sent &&
-                            (loaded.phase == Phase.FollowupRejected ||
-                                loaded.phase == Phase.FollowupRevoked)
-                )
-                    put(id, loaded)
+                val current = mutable.value.entries[id] ?: return@launch
+                if (current.phase == Phase.Reading) put(id, loaded)
+                else if (current.phase.isReceipt && loaded.phase.isReceipt)
+                    put(id, current.copy(phase = loaded.phase))
             } catch (error: ApiFailure) {
                 if (mutable.value.entries[id]?.phase != Phase.Reading) return@launch
                 put(
@@ -398,9 +390,16 @@ internal constructor(
             FollowupDelivery.PrerequisiteLost -> null
         }
 
-    private fun historyReceipt(id: String, request: ConnectorConversationRequest): Phase? {
+    private fun recordedPhase(id: String, request: ConnectorConversationRequest): Phase? {
         if (request.prompt == null) return null
-        return continuation.recorded(request.threadId, id)?.phase()
+        val previous = mutable.value.entries[id]?.takeIf { it.request == request }?.phase
+        return previous
+            ?.takeIf { it.isReceipt }
+            .reconcileFollowup(
+                continuation.recorded(request.threadId, id)?.phase(),
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
+            )
     }
 
     private suspend fun loadPermissions(items: List<Permission>): List<PermissionRow>? =
@@ -575,7 +574,7 @@ internal constructor(
                     return@launch
                 }
                 val review = readPolicyReview(pending)
-                historyReceipt(id, entry.request)?.let {
+                recordedPhase(id, entry.request)?.let {
                     put(id, (review ?: pending).copy(phase = it))
                     return@launch
                 }
@@ -650,7 +649,7 @@ internal constructor(
             review.copy(phase = Phase.Applying, selectedDuration = duration.takeIf { allow })
         put(id, applying)
         for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
-            if (historyReceipt(id, applying.request) != null) break
+            if (recordedPhase(id, applying.request) != null) break
             val (slug, items) = group
             val permissions = items.map { it.name }
             val rules =
@@ -724,8 +723,9 @@ internal constructor(
             put(id, entry.copy(phase = Phase.Applied, selectedDuration = null))
             return
         }
-        historyReceipt(id, entry.request)?.let {
-            put(id, entry.copy(phase = it))
+        val previous = mutable.value.entries[id]
+        if (previous?.request == entry.request && previous.phase.isReceipt) {
+            put(id, entry.copy(phase = previous.phase))
             return
         }
         val action = entry.request.action
@@ -736,40 +736,37 @@ internal constructor(
                 "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
             } else prompt
         put(id, entry.copy(phase = Phase.Continuing))
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                var verified = entry
-                try {
-                    val delivery =
-                        continuation.sendAutomatically(
-                            entry.request.threadId,
-                            id,
-                            input,
-                            visible,
-                            id,
-                            recheck,
-                        ) {
-                            verified = verifyFollowup(verified)
-                            verified.phase == Phase.Continuing
-                        }
-                    put(id, verified.copy(phase = delivery.phase() ?: verified.phase))
-                    if (delivery == FollowupDelivery.Sent) onAccepted(entry.request.threadId)
-                } catch (error: ApiFailure) {
-                    val phase =
-                        if (error.targetUnavailable()) Phase.Unavailable
-                        else Phase.FollowupUnconfirmed
-                    put(id, verified.copy(phase = phase))
-                    report(error)
-                } finally {
-                    followups.remove(id)
-                    drainRefresh(id, entry.request)
-                }
+        followups.add(id)
+        viewModelScope.launch {
+            var verified = entry
+            try {
+                val delivery =
+                    continuation.sendAutomatically(
+                        entry.request.threadId,
+                        id,
+                        input,
+                        visible,
+                        id,
+                        recheck,
+                    ) {
+                        verified = verifyFollowup(verified)
+                        verified.phase == Phase.Continuing
+                    }
+                val published = put(id, verified.copy(phase = delivery.phase() ?: verified.phase))
+                if (published.phase == Phase.Sent) onAccepted(entry.request.threadId)
+            } catch (error: ApiFailure) {
+                val phase =
+                    if (error.targetUnavailable()) Phase.Unavailable else Phase.FollowupUnconfirmed
+                put(id, verified.copy(phase = phase))
+                report(error)
+            } finally {
+                followups.remove(id)
+                drainRefresh(id, entry.request)
             }
-        followups[id] = job
-        job.start()
+        }
     }
 
-    private fun put(id: String, entry: Entry) {
+    private fun put(id: String, entry: Entry): Entry {
         // Reconcile again when an in-flight action publishes a result. The history collector may
         // have received the receipt while the card was still busy.
         val now = if (entry.request.action is Permissions) clock.now() else null
@@ -784,19 +781,24 @@ internal constructor(
                 Phase.Applied ->
                     if (now != null && current.needsPolicyChange) current.copy(phase = Phase.Ready)
                     else current
-                Phase.FollowupRejected,
-                Phase.FollowupRevoked,
                 Phase.CheckingPolicy,
-                Phase.Applying,
-                Phase.Continuing -> current
-                else ->
-                    historyReceipt(id, entry.request)?.let { current.copy(phase = it) } ?: current
+                Phase.Applying -> current
+                else -> {
+                    val phase =
+                        entry.phase.reconcileFollowup(
+                            recordedPhase(id, entry.request),
+                            Phase.FollowupRejected,
+                            Phase.FollowupRevoked,
+                        )
+                    if (phase == current.phase) current else current.copy(phase = phase)
+                }
             }
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))
         }
         recent.remove(id)
         if (now != null) schedulePermissionExpiry(id, settled, now)
+        return settled
     }
 
     private fun pruneInactive(id: String) {

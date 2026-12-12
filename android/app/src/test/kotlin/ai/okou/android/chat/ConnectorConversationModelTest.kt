@@ -1017,52 +1017,72 @@ class ConnectorConversationModelTest {
     fun cachedQueuedConnectorInputDoesNotHideTheFinalReceipt() =
         checkQueuedConnectorReceipt(alreadyQueued = true)
 
-    private fun checkQueuedConnectorReceipt(alreadyQueued: Boolean) = runTest {
-        ConnectorApiFixture().use { fixture ->
-            val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
-            val id = "30000000-0000-4000-8000-000000000018"
-            val request =
-                ConnectorConversationRequest(
-                    chat.id,
-                    "Continue",
-                    ConnectorConversationAction.Authorize("gmail", null),
-                )
-            val history = MutableStateFlow(ConversationUiState(thread = chat))
-            val status = CompletableDeferred<TextDisposition>()
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun observeInput(threadId: String, eventId: String) =
-                        InputObservation(threadId, eventId, status.await())
-                }
-            withModel(fixture.service, composer, Clock.System, history = history) { model ->
-                val queued =
-                    HistoryEvent.decode(
-                        historyEventWire(
-                            id = id,
-                            seq = 1,
-                            thread = chat.id,
-                            type = "input.prompt",
-                            run = null,
-                            payload =
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Continue"}]}}""",
-                        ),
+    @Test
+    fun queuedInputDuringFollowupRecoveryCannotCancelTheFinalStatusRead() =
+        checkQueuedConnectorReceipt(alreadyQueued = false, recovering = true)
+
+    @Test
+    fun queuedInputBeforeFollowupRecoveryStillChecksTheFinalStatus() =
+        checkQueuedConnectorReceipt(alreadyQueued = true, recovering = true)
+
+    private fun checkQueuedConnectorReceipt(alreadyQueued: Boolean, recovering: Boolean = false) =
+        runTest {
+            ConnectorApiFixture().use { fixture ->
+                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                val id = "30000000-0000-4000-8000-000000000018"
+                val request =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize("gmail", null),
                     )
-                if (alreadyQueued) history.value = withHistory(chat, queued)
-                model.activate(id, request)
-                runCurrent()
-                if (!alreadyQueued) history.value = withHistory(chat, queued)
-                runCurrent()
-                assertEquals(Phase.Sent, model.state.value.entries[id]?.phase)
-                status.complete(TextDisposition.Revoked)
-                runCurrent()
-                assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
-                model.deactivate(id)
-                model.activate(id, request)
-                runCurrent()
-                assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val status = CompletableDeferred<TextDisposition>()
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun observeInput(threadId: String, eventId: String) =
+                            InputObservation(threadId, eventId, status.await())
+                    }
+                val recovered =
+                    if (recovering)
+                        mapOf(
+                            id to
+                                ConnectorConversationModel.Entry(
+                                    request,
+                                    Phase.FollowupUnconfirmed,
+                                ),
+                        )
+                    else emptyMap()
+                withModel(fixture.service, composer, Clock.System, recovered, history = history) {
+                    model ->
+                    val queued =
+                        HistoryEvent.decode(
+                            historyEventWire(
+                                id = id,
+                                seq = 1,
+                                thread = chat.id,
+                                type = "input.prompt",
+                                run = null,
+                                payload =
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Continue"}]}}""",
+                            ),
+                        )
+                    if (alreadyQueued) history.value = withHistory(chat, queued)
+                    model.activate(id, request)
+                    runCurrent()
+                    if (!alreadyQueued) history.value = withHistory(chat, queued)
+                    runCurrent()
+                    assertEquals(Phase.Sent, model.state.value.entries[id]?.phase)
+                    status.complete(TextDisposition.Revoked)
+                    runCurrent()
+                    assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                    model.deactivate(id)
+                    model.activate(id, request)
+                    runCurrent()
+                    assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                }
             }
         }
-    }
 
     @Test
     fun receiptDuringConnectorAccountReadPreventsOpeningAuthorization() =

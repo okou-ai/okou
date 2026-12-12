@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
@@ -738,6 +737,50 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun sentResponseCannotUndoARevocationReceivedDuringThePost() = runTest {
+        withFixture { fixture ->
+            val response = CompletableDeferred<Unit>()
+            fixture.beforeSend = { response.await() }
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(request.actionId, fixture.sends.single().clientEventId)
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+            runCurrent()
+            response.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.FollowupRevoked, fixture.phase(request))
+            assertEquals(Phase.FollowupRevoked, fixture.model.recoveryEntries().single().phase)
+            assertTrue(fixture.refreshedChats.isEmpty())
+            assertEquals(1, fixture.grants.size)
+        }
+    }
+
+    @Test
+    fun recordedInputWinsEvenWhenTheGrantCheckLosesAccess() = runTest {
+        withFixture { fixture ->
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            fixture.model.activate(request)
+            runCurrent()
+            val check = CompletableDeferred<RemoteDeviceDirectory>()
+            fixture.readDirectory = { check.await() }
+            fixture.model.continueAccess(request)
+            runCurrent()
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Rejected)
+            runCurrent()
+            check.complete(fixture.directory("Desktop", granted = false))
+            runCurrent()
+            assertEquals(Phase.FollowupRejected, fixture.phase(request))
+            assertTrue(fixture.grants.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.refreshedChats.isEmpty())
+        }
+    }
+
+    @Test
     fun matchingRevocationDuringBackoffStopsReplayWhileStatusIsUnavailable() = runTest {
         withFixture { fixture ->
             fixture.beforeSend = { throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5) }
@@ -754,7 +797,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertEquals(Phase.Continuing, fixture.phase(request))
             fixture.history.value =
                 historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
-            advanceTimeBy(3_000)
             runCurrent()
             assertEquals(Phase.FollowupRevoked, fixture.phase(request))
             fixture.model.deactivate(request)
@@ -767,43 +809,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertTrue(fixture.refreshedChats.isEmpty())
         }
     }
-
-    private fun historyWithInput(
-        threadId: String,
-        eventId: String,
-        outcome: FollowupDelivery? = null,
-    ) =
-        ConversationUiState(
-            thread =
-                ConfirmedChat(
-                    threadId,
-                    title = "Device",
-                    sortAt = CHAT_DATE,
-                    createdAt = CHAT_DATE,
-                    updatedAt = CHAT_DATE,
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                ),
-            transcript =
-                HistoryTranscript(
-                    listOf(
-                        HistoryMessage(
-                            eventId,
-                            null,
-                            HistoryRole.User,
-                            emptyList(),
-                            sourceSeqId = 1,
-                        ),
-                    ),
-                    HistoryExecution.Idle,
-                    0,
-                    persistedIds = setOf(eventId),
-                    pendingInputIds =
-                        if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
-                    inputReceipts = outcome?.let { mapOf(eventId to it) }.orEmpty(),
-                ),
-        )
 
     @Test
     fun visibleCallbackRecoversFromReadFailureAndSettlesWithoutWriting() = runTest {
