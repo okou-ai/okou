@@ -14,6 +14,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.testPreferences
 import android.app.LocaleManager
 import android.os.LocaleList
+import android.view.WindowInsets
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -100,7 +101,11 @@ class ScreenshotScenario {
                 else ArtifactLinkSource.File(id)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 try {
+                    var contentBottom = 0
                     scenario.onActivity { activity ->
+                        val metrics = activity.windowManager.currentWindowMetrics
+                        val insets = metrics.windowInsets.getInsets(WindowInsets.Type.systemBars())
+                        contentBottom = metrics.bounds.bottom - insets.bottom
                         val model =
                             ViewModelProvider(
                                 activity,
@@ -141,14 +146,23 @@ class ScreenshotScenario {
                             if (site) "Share link" else if (chinese) "管理访问" else "Manage access",
                         ),
                     )
+                    if (!site) {
+                        // The heading appears before the sheet clears the navigation bar.
+                        nav.await(text(if (chinese) "保存" else "Save")) {
+                            it.visibleBounds.bottom <= contentBottom
+                        }
+                        device.waitForIdle()
+                    }
                     inspect()
                 } catch (e: Throwable) {
                     runCatching { takeScreenshot().writeToTestStorage("failure.png") }
+                        .onFailure(e::addSuppressed)
                     runCatching {
-                        TestStorage().openOutputFile("hierarchy.xml").use {
-                            device.dumpWindowHierarchy(it)
+                            TestStorage().openOutputFile("hierarchy.xml").use {
+                                device.dumpWindowHierarchy(it)
+                            }
                         }
-                    }
+                        .onFailure(e::addSuppressed)
                     throw e
                 }
             }
