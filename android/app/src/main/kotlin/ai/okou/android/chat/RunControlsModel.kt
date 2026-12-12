@@ -40,7 +40,7 @@ class RunControlsModel(
     service: RunControlService,
     private val owners: RunControlOwners,
     private val identity: WorkspaceIdentity,
-    private val history: ConversationHistoryModel,
+    history: ConversationHistoryModel,
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -74,11 +74,8 @@ class RunControlsModel(
 
     fun retry(id: String) = owner.retry(connection, id)
 
-    /** Outcome readback never acquires or completes the history owner's detail request. */
-    fun check(threadId: String) {
-        if (owner.hasPending(threadId)) owner.check(connection, threadId)
-        else refreshRecovery(threadId)
-    }
+    /** The history visit owns detail refreshes. Only pending controls need outcome readback. */
+    fun check(threadId: String) = owner.check(connection, threadId)
 
     internal fun checkUnknown(threadId: String) =
         owner.check(connection, threadId, unknownOnly = true)
@@ -88,11 +85,6 @@ class RunControlsModel(
 
     internal fun consumeActionFailure(receipt: FeedbackReceipt<RunControlIntent>) =
         owner.consumeActionFailure(connection, receipt)
-
-    fun refreshRecovery(threadId: String) {
-        if (connection.current() && history.uiState.value.thread?.id == threadId)
-            history.invalidateDetail(threadId)
-    }
 
     override fun onCleared() {
         connection.retired = true

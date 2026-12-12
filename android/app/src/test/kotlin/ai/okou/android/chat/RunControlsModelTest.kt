@@ -660,7 +660,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     it.phase == HistoryPhase.Ready && it.confirmation!!.revision > before
                 }
                 runCurrent()
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 f.history.uiState.first {
                     it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
                 }
@@ -676,7 +676,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
             }
             try {
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 entered.await()
                 f.remote.failRows.set(true)
                 if (retry) f.controls.retry(intent.id) else f.controls.check(CHAT_PERSONAL)
@@ -723,7 +723,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                             )
                             .setResponseCode(503)
                     }
-                    f.controls.refreshRecovery(CHAT_PERSONAL)
+                    f.history.invalidateDetail(CHAT_PERSONAL)
                     f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
                     val failed = f.controls.uiState.value
                     assertEquals(RunControlPhase.Checking, failed.phases[intent.id])
@@ -731,7 +731,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
                     release.countDown()
                     f.controls.uiState.first { it.phases[intent.id] == RunControlPhase.Retryable }
-                    f.controls.refreshRecovery(CHAT_PERSONAL)
+                    f.history.invalidateDetail(CHAT_PERSONAL)
                     f.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
                     assertEquals(1, f.remote.posts.size)
                 } finally {
@@ -765,7 +765,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             try {
                 f.controls.check(CHAT_PERSONAL)
                 entered.await()
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 f.history.uiState.first {
                     it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == null
                 }
@@ -1161,7 +1161,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                         )
                         .setResponseCode(503)
                 }
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
                 f.api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
                 peer.history.open(thread(CHAT_IN_PROJECT))
@@ -1179,15 +1179,19 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
                 }
                 peer.controls.check(CHAT_IN_PROJECT)
+                runCurrent()
+                assertEquals(ChatReadPhase.Ready, peer.history.uiState.value.detailPhase)
+                assertFalse(requested.isCompleted)
+                peer.history.invalidateDetail(CHAT_IN_PROJECT)
                 requested.await()
                 peer.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
-                f.controls.refreshRecovery(CHAT_IN_PROJECT)
+                f.history.invalidateDetail(CHAT_IN_PROJECT)
                 assertEquals(CHAT_PERSONAL, f.history.uiState.value.thread?.id)
                 assertEquals(ChatReadPhase.Failed, f.history.uiState.value.detailPhase)
                 assertEquals(CHAT_IN_PROJECT, peer.history.uiState.value.thread?.id)
                 assertTrue(f.remote.posts.isEmpty())
                 f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
-                f.controls.refreshRecovery(CHAT_PERSONAL)
+                f.history.invalidateDetail(CHAT_PERSONAL)
                 assertNull(
                     f.history.uiState
                         .first { it.detailPhase == ChatReadPhase.Ready }

@@ -17,6 +17,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,6 +103,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +114,8 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -342,6 +347,54 @@ class OkouAppTest {
     @After
     fun clearOwners() {
         compose.runOnIdle { owners.clear() }
+    }
+
+    @Test
+    fun idleRunControlsDoNotQueueDetailReadsOnOpenOrResume() {
+        val detailReads = AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        val service =
+            object : TestChatService() {
+                override suspend fun chatEvents(since: Long?) =
+                    if (since == null)
+                        Json.decodeFromString<ChatEvents>(
+                            """{"events":[${chatEventWire()}],"hasMore":false}""",
+                        )
+                    else ChatEvents(emptyList(), false)
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(emptyList(), cursor, false)
+
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    detailReads.incrementAndGet()
+                    release.await()
+                    return ThreadDetail(null)
+                }
+            }
+        render(chatService = service)
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val history = compose.runOnIdle {
+            ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java].history
+        }
+        compose.waitUntil("the conversation to share the opening detail read", 5_000) {
+            compose.runOnIdle { history.readSessionFor(CHAT_PERSONAL) != null }
+        }
+        compose.runOnIdle { release.complete(Unit) }
+        compose.runOnIdle {
+            assertEquals(ChatReadPhase.Ready, history.uiState.value.detailPhase)
+            assertEquals(1, detailReads.get())
+        }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.runOnIdle { assertNull(history.readSessionFor(CHAT_PERSONAL)) }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.runOnIdle {
+            assertNotNull(history.readSessionFor(CHAT_PERSONAL))
+            assertEquals(2, detailReads.get())
+        }
     }
 
     @Test

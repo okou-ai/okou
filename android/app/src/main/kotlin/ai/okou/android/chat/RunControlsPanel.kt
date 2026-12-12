@@ -187,8 +187,9 @@ internal fun ConversationRunControlVerification(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) model.check(threadId)
         }
+        // Adding the observer to an already resumed owner delivers ON_RESUME immediately.
         lifecycle.addObserver(observer)
-        model.check(threadId)
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.check(threadId)
         onDispose { lifecycle.removeObserver(observer) }
     }
 }
