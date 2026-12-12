@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
+import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -624,7 +625,7 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var requestedImage by remember(message.id) { mutableStateOf<ReplyMediaOpen?>(null) }
+    var requestedImage by rememberPendingInteraction<ReplyMediaOpen>(message.id)
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
@@ -660,6 +661,7 @@ private fun MessageBody(
                         links?.canOpen(it) == true
                     }
                 }
+            if (requestedImage != imageRequest) return@LaunchedEffect
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
                 focus == key ||

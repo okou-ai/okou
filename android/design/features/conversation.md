@@ -1988,6 +1988,11 @@ source editable, and workflow notes remain plain text in details.
 
 ### Image and video states and access
 
+If another destination takes over while a reply image or video is
+opening, cancel the pending tap. On wide screens, open Settings during
+the tap and return to the conversation. Verify that the viewer stays
+closed and playback waits for a fresh tap.
+
 Use alt text, then an authorized filename, then `Image` or `Video` for the
 accessible description. Start thumbnail or poster work on viewport entry,
 using the [shared image cache](artifacts-and-sharing.md#shared-image-cache).

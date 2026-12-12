@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -65,6 +66,14 @@ internal fun rememberDestinationActivated(vararg keys: Any?): Boolean {
     if (interactive && !activated) SideEffect { activated = true }
     return interactive || activated
 }
+
+/**
+ * Keep a pending user action only for the current interactive visit. Key its LaunchedEffect by the
+ * request so losing input cancels the work without replaying the tap on return.
+ */
+@Composable
+internal fun <T : Any> rememberPendingInteraction(key: Any): MutableState<T?> =
+    remember(key, LocalDestinationInteractive.current) { mutableStateOf(null) }
 
 @Composable
 internal fun LiveDestinationBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
@@ -188,10 +197,14 @@ private class ShareLayerHitsNode(var onPressedChange: (Boolean) -> Unit) :
     Modifier.Node(), PointerInputModifierNode {
     override fun sharePointerInputWithSiblings() = true
 
-    override fun onPointerEvent(event: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
         if (pass != PointerEventPass.Initial) return
-        if (event.changes.any { it.pressed != it.previousPressed }) {
-            onPressedChange(event.changes.any { it.pressed })
+        if (pointerEvent.changes.any { it.pressed != it.previousPressed }) {
+            onPressedChange(pointerEvent.changes.any { it.pressed })
         }
     }
 

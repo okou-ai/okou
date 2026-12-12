@@ -5,11 +5,14 @@ import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -26,6 +30,7 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -209,6 +214,36 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.runOnIdle { input.backCompleted() }
         conversation.assertIsDisplayed()
         find.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
+    fun openingSettingsCancelsPendingReplyMediaWhileTheConversationStaysMounted() {
+        val fixture = InlineImageFixture(app.fixture)
+        fixture.install(earlier = false)
+        val input = startOnList()
+        compose.onNodeWithText("Personal chat").performClick()
+        val image = hasContentDescription(fixture.readyAlt) and hasClickAction()
+        compose.waitUntilExactlyOneExists(image, 8_000)
+        val settings =
+            compose
+                .onNodeWithContentDescription("Settings")
+                .fetchSemanticsNode()
+                .config[SemanticsActions.OnClick]
+                .action
+        compose.onNode(image).performSemanticsAction(SemanticsActions.OnClick) { click ->
+            assertTrue(click())
+            assertTrue(checkNotNull(settings)())
+        }
+        awaitText("Settings")
+        compose.runOnIdle { assertNull(ready.chatArtifacts.previewVisit) }
+
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        compose.waitUntilExactlyOneExists(image, 8_000)
+        compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
+        compose.onNode(image).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 8_000)
     }
 
     @Test

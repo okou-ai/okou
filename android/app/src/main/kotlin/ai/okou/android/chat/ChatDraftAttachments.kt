@@ -8,6 +8,7 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import android.content.ActivityNotFoundException
@@ -113,8 +114,7 @@ internal fun ChatDraftAttachments(
     dismissToken: Int = 0,
 ) {
     val interactive = LocalDestinationInteractive.current
-    // Only an open file sheet is restorable. A tap belongs to this uninterrupted visit.
-    var requestedKey by remember(interactive, dismissToken) { mutableStateOf<String?>(null) }
+    var requestedKey by rememberPendingInteraction<String>(dismissToken)
     var openFileKey by rememberDraftAttachmentPreview()
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) openFileKey = null
