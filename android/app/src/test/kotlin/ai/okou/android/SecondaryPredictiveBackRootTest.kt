@@ -384,14 +384,23 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         app.fixture.historyReply = "[Jump to reply](/chats/$CHAT_PERSONAL#run-$HISTORY_RUN)"
         openChat()
         awaitText("Jump to reply", partial = true)
-        compose.onNodeWithText("Jump to reply", substring = true).performFirstLinkClick()
+        val link = compose.onNodeWithText("Jump to reply", substring = true)
+        link.performFirstLinkClick()
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val bounds = chat.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, chat.getUnclippedBoundsInRoot())
+        link.performFirstLinkClick()
         back.commit()
-        chat.assertIsDisplayed()
+
+        // Releasing the interrupted gesture must leave both jumps on the stack.
+        repeat(2) {
+            back.start()
+            assertEquals(bounds, chat.getUnclippedBoundsInRoot())
+            back.commit()
+            chat.assertIsDisplayed()
+        }
         back.assertShrinks(chat)
         back.commit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()

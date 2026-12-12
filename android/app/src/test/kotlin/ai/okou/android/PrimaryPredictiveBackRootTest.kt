@@ -231,6 +231,49 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
     }
 
+    @Test
+    fun openingResourcesDuringBackFromAFindMatchKeepsTheMatchOnReturn() {
+        val input = openChatActionDuringBackFromMatch("Chat resources")
+        val resources = compose.onNodeWithTag("chat_artifact_resources").assertIsDisplayed()
+        compose.runOnIdle { input.backCompleted() }
+        resources.assertIsDisplayed()
+
+        val initial = resources.fetchSemanticsNode().boundsInRoot
+        drag(input)
+        assertTrue(resources.fetchSemanticsNode().boundsInRoot.width < initial.width)
+        compose.runOnIdle { input.backCompleted() }
+        assertBackFromMatchReturnsToResults(input)
+    }
+
+    @Test
+    fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
+        val input = openChatActionDuringBackFromMatch("Share conversation")
+        val selection = compose.onNodeWithText("Selected: 0").assertIsDisplayed()
+        compose.runOnIdle { input.backCompleted() }
+        selection.assertIsDisplayed()
+
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        selection.assertDoesNotExist()
+        assertBackFromMatchReturnsToResults(input)
+    }
+
+    private fun openChatActionDuringBackFromMatch(action: String): DirectNavigationEventInput {
+        val input = openFindMatch()
+        compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+        drag(input)
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText(action).performClick()
+        return input
+    }
+
+    private fun assertBackFromMatchReturnsToResults(input: DirectNavigationEventInput) {
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
+    }
+
     private fun openFindMatch(): DirectNavigationEventInput {
         app.fixture.historyReply = "Launch checklist"
         val input = startOnList()

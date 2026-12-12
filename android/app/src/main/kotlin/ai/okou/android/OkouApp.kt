@@ -3292,7 +3292,6 @@ internal fun OkouApp(
             settings != null ||
                 directTool ||
                 activeShare != null ||
-                findVisit?.target != null ||
                 expandedCode ||
                 managingChatConnectors
         )
@@ -3320,10 +3319,8 @@ internal fun OkouApp(
                         )
                     } else null
                 is WorkspaceDetailPage.Main ->
-                    if (
-                        !searchActive ||
-                            listWidth != null && navigation.search == SearchRoute.OpenBeforeLink
-                    ) {
+                    // Pages above a Find match can still preview the conversation.
+                    if (!searchOwnsFallbackBack && findVisit?.target == null) {
                         contextualBackKey()
                             ?.takeUnless { it == detailRoute.key }
                             ?.let {
@@ -3419,8 +3416,9 @@ internal fun OkouApp(
                     } else null
                 } else null
         }
-    LiveDestinationBackHandler(
+    val fallbackBackEnabled =
         !directTool &&
+            activeShare == null &&
             outerPredictiveBack == null &&
             panePredictiveBack == null &&
             detailPredictiveBack == null &&
@@ -3431,16 +3429,18 @@ internal fun OkouApp(
                 settings != null ||
                 showWorkspaceBack ||
                 searchActive ||
-                findVisit != null),
-        onBack = {
+                findVisit != null)
+    // A same-chat jump changes the return stack even when both routes use ordinary Back.
+    key(screen, detailRoute) {
+        LiveDestinationBackHandler(fallbackBackEnabled) {
             if (codeVisible) closeCodeReader()
             else if (searchActive && selectedHubDetail == HubDetailKind.Artifact)
                 closeHubArtifactDetail()
             else if (searchActive && selectedHubDetail == HubDetailKind.Connector)
                 closeHubConnectorDetail()
             else if (searchOwnsFallbackBack) closeSearch() else back()
-        },
-    )
+        }
+    }
     LiveDestinationBackHandler(enabled = shareVisit != null, onBack = ::finishShare)
     val searchMessageAnchor =
         navigation.searchMessageAnchor.takeIf {
