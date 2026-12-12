@@ -189,19 +189,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun findMatchReturnsToResultsAndAFadeCancellationKeepsTheQuery() {
-        app.fixture.historyReply = "Launch checklist"
-        val input = startOnList()
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Launch checklist")
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Find messages").performClick()
+        val input = openFindMatch()
         val find = compose.onNodeWithTag("conversation_find")
         val query = compose.onNodeWithTag("conversation_find_query")
-        query.performTextReplacement("checklist")
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
-        compose
-            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
-            .performClick()
         val conversation = compose.onNodeWithTag("conversation")
         val matchBounds = conversation.getUnclippedBoundsInRoot()
         drag(input)
@@ -219,6 +209,41 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.runOnIdle { input.backCompleted() }
         conversation.assertIsDisplayed()
         find.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun openingSettingsDuringBackFromAFindMatchRetiresTheOldGesture() {
+        val input = openFindMatch()
+        val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
+
+        drag(input)
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        compose.runOnIdle { input.backCompleted() }
+        settings.assertIsDisplayed()
+
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        hit.assertIsDisplayed()
+        drag(input)
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
+    }
+
+    private fun openFindMatch(): DirectNavigationEventInput {
+        app.fixture.historyReply = "Launch checklist"
+        val input = startOnList()
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("Launch checklist")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Find messages").performClick()
+        compose.onNodeWithTag("conversation_find_query").performTextReplacement("checklist")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
+        compose
+            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
+            .performClick()
+        return input
     }
 
     private fun startOnList(): DirectNavigationEventInput {

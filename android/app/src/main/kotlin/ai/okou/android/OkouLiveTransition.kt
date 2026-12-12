@@ -53,8 +53,8 @@ internal val LocalDestinationInteractive = compositionLocalOf { true }
 
 @Composable
 internal fun LiveDestinationBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
-    // Removing the callback also cancels any Back gesture this page already owns.
-    if (LocalDestinationInteractive.current) BackHandler(enabled, onBack)
+    // A disabled callback can still receive the release of a gesture it started.
+    if (enabled && LocalDestinationInteractive.current) BackHandler(onBack = onBack)
 }
 
 private class InteractiveEffectCompletion {
