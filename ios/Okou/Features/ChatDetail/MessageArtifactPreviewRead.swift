@@ -126,10 +126,10 @@ final class MessageArtifactPreviewRead: Identifiable {
         artifact: artifact, images: images.map(reads.metadata).filter { $0.kind == .image },
         file: uploadedFile)
     }
-    try await reads.prepareMetadata(artifact)
+    let prepared = try await reads.prepareMetadata(artifact)
     try Task.checkCancellation()
     do {
-      return try await loadAuthorizedContent()
+      return try await loadAuthorizedContent(prepared)
     } catch {
       // Metadata reports its own access failures; report only this presentation's content I/O.
       if !closed, !Task.isCancelled { reportAccessFailure(error) }
@@ -148,8 +148,8 @@ final class MessageArtifactPreviewRead: Identifiable {
     return Content(artifact: artifact, images: knownImages)
   }
 
-  private func loadAuthorizedContent() async throws -> Content {
-    let resolved = try await service.resolve(reads.metadata(artifact))
+  private func loadAuthorizedContent(_ prepared: ChatArtifact) async throws -> Content {
+    let resolved = try await service.resolve(prepared)
     try Task.checkCancellation()
     var group = knownImages
     if resolved.artifact.kind == .image, case .transcript(_, let sources)? = self.group,
@@ -164,11 +164,11 @@ final class MessageArtifactPreviewRead: Identifiable {
           ChatArtifactReference.parse($0, webURL: webURL, apiURL: service.apiURL)
         }
         for resource in resources where seen.insert(resource.id).inserted {
-          if reads.metadata(resource).kind == .file {
-            try await reads.prepareMetadata(resource)
+          var candidate = reads.metadata(resource)
+          if candidate.kind == .file {
+            candidate = try await reads.prepareMetadata(resource)
             try Task.checkCancellation()
           }
-          let candidate = reads.metadata(resource)
           if candidate.kind == .image { group.append(candidate) }
         }
       }

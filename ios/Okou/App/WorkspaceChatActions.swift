@@ -596,9 +596,7 @@ extension WorkspaceStore {
     navigationActions.startFork(selection, from: conversation)
   }
 
-  func dismissFork() { dismissFork(feedback: nil) }
-
-  private func dismissFork(feedback: ChatThreadFeedback?) {
+  func dismissFork() {
     navigationActions.dismissFork()
   }
 
