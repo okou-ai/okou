@@ -136,7 +136,8 @@ internal constructor(
     @Volatile private var writer: PendingWrite? = null
     private val unreadLock = Mutex()
     private val readingLock = Mutex()
-    private val removals = HistoryRemovals(directory.resolve("history-removals"))
+    private val removalDirectory = directory.resolve("history-removals")
+    @Volatile private var removals = HistoryRemovals(removalDirectory)
     private val active = AtomicReference<Lease?>()
     private var database: ChatCacheDatabase? = null
     @Volatile private var databaseEpoch = 0L
@@ -292,6 +293,9 @@ internal constructor(
                 database?.close()
                 database = null
                 databaseEpoch++
+                // Files may be restored while the store is closed. Rebuild the removal
+                // index lazily from the same files that the next user will open.
+                removals = HistoryRemovals(removalDirectory)
             }
         }
 

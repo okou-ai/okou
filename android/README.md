@@ -231,8 +231,8 @@ the delete. It records an empty file under `history-removals/` in private
 storage before the database transaction. The marker stays until the old
 position is cleared and Room has deleted or fully replaced the history.
 Reopening the store after either step fails keeps old data hidden. If the
-marker cannot be written, protection for any remaining data lasts for the
-current process. Older app builds ignore these markers.
+marker cannot be written, protection for any remaining data lasts until
+the application-owned store closes. Older app builds ignore these markers.
 
 History cache reads page by sequence within one transaction. Write-ahead logging
 lets readers see committed data during a background write. Writes serialize
@@ -353,6 +353,9 @@ Compose suites hold real HTTP responses while exercising native navigation. `Nat
 runs list → history → Back, Settings and recreation on the existing API 35 managed
 device. History tests cover real gzip transport, malformed archives, paired
 cursors, disk reopen, dirty retry, retired results and visible read confirmation.
+The shared test fixture closes the store before saving or restoring the entire
+cache directory, including outstanding removal markers. The next open reads
+the restored markers together with the restored data.
 
 Instructions suites exercise conditional HTTP saves, owner validation, durable
 draft reopening/isolation, local IO failures and uncertain-write reconciliation.

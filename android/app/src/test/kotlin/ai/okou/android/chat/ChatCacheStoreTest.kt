@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.ChatCacheSnapshot
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ApiHeaders
@@ -20,6 +22,7 @@ import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
@@ -75,6 +78,44 @@ class ChatCacheStoreTest {
             page.events,
             page.events.last().cursor(),
         )
+    }
+
+    @Test
+    fun restoringACacheSnapshotRestoresOnlyItsOwnUnfinishedRemovals() = runTest {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val position = ConversationAnchor("old", 15f)
+        suspend fun ChatCacheStore.Lease.interruptRemoval(id: String) {
+            // Fail the position rewrite, leaving a durable removal marker.
+            val staging = root.resolve("reading-${identity.workspaceStorageKey()}.json.new")
+            assertTrue(staging.mkdir())
+            deleteHistory(id)
+            assertTrue(staging.delete())
+        }
+        store
+            .open(identity) { true }
+            .use {
+                it.saveReadingAnchor(CHAT_PERSONAL, position)
+                it.saveReadingAnchor(CHAT_IN_PROJECT, position)
+                it.interruptRemoval(CHAT_PERSONAL)
+                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
+        val snapshot = ChatCacheSnapshot(root, store)
+        store
+            .open(identity) { true }
+            .use {
+                it.deleteHistory(CHAT_PERSONAL)
+                it.interruptRemoval(CHAT_IN_PROJECT)
+                assertNull(it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
+        snapshot.restore()
+        store
+            .open(identity) { true }
+            .use {
+                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
     }
 
     @Test
