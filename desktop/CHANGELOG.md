@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.10.1](https://github.com/okou-ai/okou/compare/desktop-v1.10.0...desktop-v1.10.1) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
 ## [1.10.0](https://github.com/okou-ai/okou/compare/desktop-v1.9.1...desktop-v1.10.0) (2026-12-12)
 
 

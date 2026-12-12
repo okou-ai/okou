@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.132.1](https://github.com/okou-ai/okou/compare/android-v0.132.0...android-v0.132.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **android:** align chat and project swipe actions with list rows ([#55869](https://github.com/okou-ai/okou/issues/55869)) ([9efef17](https://github.com/okou-ai/okou/commit/9efef17150d1e4a81efd88b84b1c28632eacb581))
+* **android:** keep the running dot readable throughout the pulse ([#55858](https://github.com/okou-ai/okou/issues/55858)) ([6d00eb2](https://github.com/okou-ai/okou/commit/6d00eb24af43ceceaa38a543ec6a4af6d780ef6c))
+* **android:** match workspace references and file disclosures in share previews ([#55788](https://github.com/okou-ai/okou/issues/55788)) ([019f451](https://github.com/okou-ai/okou/commit/019f4511794b3919aa5a85a3eb69307ebeb7c4e0))
+* **android:** show active media loading labels when animations are disabled ([#55860](https://github.com/okou-ai/okou/issues/55860)) ([4aa67fa](https://github.com/okou-ai/okou/commit/4aa67fabaaad9386cd6d8ceb37436566f74d82aa))
+
 ## [0.132.0](https://github.com/okou-ai/okou/compare/android-v0.131.2...android-v0.132.0) (2026-12-12)
 
 

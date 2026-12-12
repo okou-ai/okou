@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.27.0](https://github.com/okou-ai/okou/compare/api-v3.26.1...api-v3.27.0) (2026-12-12)
+
+
+### Features
+
+* open approved remote desktops in the chat sidebar ([#55881](https://github.com/okou-ai/okou/issues/55881)) ([c1660b9](https://github.com/okou-ai/okou/commit/c1660b91e70afb02bcc3618c3cc0a81cf0de43e6))
+
+
+### Bug Fixes
+
+* **api:** return 400 for malformed logo and transcription uploads ([#55867](https://github.com/okou-ai/okou/issues/55867)) ([d824b4a](https://github.com/okou-ai/okou/commit/d824b4a6e26c724a38b806eeb7b76c963a96236d))
+* **runtime:** distinguish openrouter authentication rejections from unknown failures ([#55857](https://github.com/okou-ai/okou/issues/55857)) ([30444cb](https://github.com/okou-ai/okou/commit/30444cb037d3f66c20b7ca1481c3da795699ec6b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.23.0
+    * @okouai/core bumped to 8.948.0
+    * @okouai/db bumped to 3.11.2
+    * @okouai/pi-agent-runtime bumped to 1.54.40
+
 ## [3.26.1](https://github.com/okou-ai/okou/compare/api-v3.26.0...api-v3.26.1) (2026-12-12)
 
 

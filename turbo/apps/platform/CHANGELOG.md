@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1268.0](https://github.com/okou-ai/okou/compare/app-v0.1267.1...app-v0.1268.0) (2026-12-12)
+
+
+### Features
+
+* open approved remote desktops in the chat sidebar ([#55881](https://github.com/okou-ai/okou/issues/55881)) ([c1660b9](https://github.com/okou-ai/okou/commit/c1660b91e70afb02bcc3618c3cc0a81cf0de43e6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.23.0
+    * @okouai/core bumped to 8.948.0
+    * @okouai/ui bumped to 1.28.26
+
 ## [0.1267.1](https://github.com/okou-ai/okou/compare/app-v0.1267.0...app-v0.1267.1) (2026-12-12)
 
 
