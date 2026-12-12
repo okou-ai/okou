@@ -107,39 +107,42 @@ final class AuthenticationHTTPFixture: Sendable {
       }
       listener.start(queue: queue)
     }
-    let options = Clerk.Options(
-      telemetryEnabled: false, keychainConfig: .init(service: "ai.okou.tests." + host),
-      proxyUrl: url.absoluteString)
     let snapshot = state.withLock { value in
       let snapshot = value
       value.failActivation = false
       return snapshot
     }
-    let clerk = Clerk.configure(publishableKey: publishableKey, options: options)
-    configuredClerk = clerk
+    let clerk = configure(proxy: url)
     _ = try await clerk.auth.signInWithPassword(
       identifier: "startup@example.invalid", password: "synthetic-password")
     state.withLock { $0 = snapshot }
     try await clerk.refreshClient()
     try await clerk.refreshEnvironment()
-    // A cancelled poll can otherwise resolve its token through the next
-    // shared Clerk instance. Drain the old runtime before replacing its proxy.
-    await Clerk.resetSharedInstanceForTesting()
-    configuredClerk = nil
+    await retire(clerk)
     // Recreate the SDK with its real persisted session, as on a cold launch.
-    let restoredOptions = Clerk.Options(
-      telemetryEnabled: false,
-      keychainConfig: .init(service: "ai.okou.tests." + host, accessGroup: restoredAccessGroup),
-      proxyUrl: url.absoluteString,
-      middleware: .init(request: [AuthenticationRequestMiddleware()]))
-    let restored = Clerk.configure(publishableKey: publishableKey, options: restoredOptions)
-    configuredClerk = restored
+    let restored = configure(proxy: url, accessGroup: restoredAccessGroup)
     XCTAssertEqual(
       restored.session?.id, snapshot.signedOut ? nil : snapshot.sessionID,
       "The SDK must restore the committed session in its configured access group")
     let service = AuthenticationService(clerk: restored)
     restoredService = service
     return service
+  }
+
+  @MainActor
+  private func configure(proxy: URL, accessGroup: String? = nil) -> Clerk {
+    let middleware = AuthenticationRequestMiddleware()
+    let options = Clerk.Options(
+      telemetryEnabled: false,
+      keychainConfig: .init(service: "ai.okou.tests." + host, accessGroup: accessGroup),
+      proxyUrl: proxy.absoluteString, middleware: .init(request: [middleware]))
+    // SDK polling tasks inherit the owner that created them. An app request
+    // outside configure still goes through the normal HTTP contract.
+    let clerk = AuthenticationRequestScope.$runtime.withValue(middleware.runtime) {
+      Clerk.configure(publishableKey: publishableKey, options: options)
+    }
+    configuredClerk = clerk
+    return clerk
   }
 
   @MainActor
@@ -256,6 +259,16 @@ final class AuthenticationHTTPFixture: Sendable {
     for task in pending { await task.value }
   }
 
+  // Retire the identity before cancelling its poll and token work. Only the durable
+  // cache writes need to finish before the next SDK instance reads the keychain.
+  @MainActor
+  private func retire(_ clerk: Clerk) async {
+    clerk.runtime.state.retire()
+    clerk.runtime.stop()
+    await SessionTokenFetcher.shared.reset()
+    await clerk.runtime.dependencies.cacheWrites.waitForPendingWrites()
+  }
+
   @MainActor
   func closeIdentity() async {
     guard let clerk = configuredClerk else { return }
@@ -277,7 +290,7 @@ final class AuthenticationHTTPFixture: Sendable {
     } catch {
       XCTFail("Cannot close the fixture's Clerk session: \(error)")
     }
-    await Clerk.resetSharedInstanceForTesting()
+    await retire(clerk)
   }
 
   private static var expired: ChatHTTPResponse {
@@ -460,11 +473,19 @@ final class AuthenticationHTTPFixture: Sendable {
 
 private enum AuthenticationRequestScope {
   @TaskLocal static var id: String?
+  @TaskLocal static var runtime: UUID?
   static let header = "X-Okou-Lifecycle-Test"
 }
 
 private struct AuthenticationRequestMiddleware: ClerkRequestMiddleware {
+  let runtime = UUID()
+
   func prepare(_ request: inout URLRequest) async throws {
+    // Session.getToken uses the shared Clerk transport. A cancelled worker
+    // from a retired runtime must never send through its replacement.
+    if let origin = AuthenticationRequestScope.runtime, origin != runtime {
+      throw CancellationError()
+    }
     if let id = AuthenticationRequestScope.id {
       request.setValue(id, forHTTPHeaderField: AuthenticationRequestScope.header)
     }
