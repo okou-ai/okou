@@ -1,0 +1,110 @@
+import {
+  createPrivateKey,
+  createPublicKey,
+  hkdfSync,
+  randomUUID,
+  sign,
+  type KeyObject,
+} from "node:crypto";
+import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+
+import { env, envSingleton } from "../../lib/env";
+import { now } from "../../lib/time";
+
+/** Active signing key ID; rotating keys adds a new ID next to this one. */
+const NODE_TICKET_KID = "v1";
+const NODE_TICKET_KEY_INFO = `okou-node-ticket-ed25519-${NODE_TICKET_KID}`;
+const NODE_TICKET_TYPE = "okou-node-ticket";
+const NODE_TICKET_ISSUER = "okou-api";
+const NODE_TICKET_TTL_SECONDS = 5 * 60;
+// DER prefix of a PKCS#8 Ed25519 private key wrapping a 32-byte seed.
+const ED25519_PKCS8_PREFIX = Buffer.from(
+  "302e020100300506032b657004220420",
+  "hex",
+);
+// DER prefix of an SPKI Ed25519 public key before the raw 32-byte key.
+const ED25519_SPKI_PREFIX_BYTES = 12;
+
+interface NodeTicketKey {
+  readonly kid: string;
+  readonly privateKey: KeyObject;
+  readonly publicKey: string;
+}
+
+const getNodeTicketKey = envSingleton((): NodeTicketKey => {
+  const masterKey = Buffer.from(env("SECRETS_ENCRYPTION_KEY"), "hex");
+  const seed = Buffer.from(
+    hkdfSync("sha256", masterKey, "", NODE_TICKET_KEY_INFO, 32),
+  );
+  const privateKey = createPrivateKey({
+    key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
+    format: "der",
+    type: "pkcs8",
+  });
+  const spki = createPublicKey(privateKey).export({
+    format: "der",
+    type: "spki",
+  });
+  return {
+    kid: NODE_TICKET_KID,
+    privateKey,
+    publicKey: spki.subarray(ED25519_SPKI_PREFIX_BYTES).toString("base64url"),
+  };
+});
+
+export function nodeTicketPublicKeys(): {
+  readonly kid: string;
+  readonly publicKey: string;
+}[] {
+  const key = getNodeTicketKey();
+  return [{ kid: key.kid, publicKey: key.publicKey }];
+}
+
+function base64UrlJson(value: unknown): string {
+  return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+}
+
+/**
+ * Signs a compact EdDSA JWS node ticket (see docs/node-tunnel-protocol.md).
+ * `maxTtlSeconds` caps the lifetime so a ticket never outlives its approval.
+ */
+export function signNodeTicket(params: {
+  readonly nodeId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly scope: readonly NodeTunnelService[];
+  readonly maxTtlSeconds?: number;
+  /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
+  readonly loopbackOnly: boolean;
+}): { readonly ticket: string; readonly ticketExp: number } {
+  const key = getNodeTicketKey();
+  const iat = Math.floor(now() / 1000);
+  const ttlSeconds = Math.max(
+    1,
+    Math.min(
+      NODE_TICKET_TTL_SECONDS,
+      params.maxTtlSeconds ?? NODE_TICKET_TTL_SECONDS,
+    ),
+  );
+  const exp = iat + ttlSeconds;
+  const signingInput = `${base64UrlJson({
+    alg: "EdDSA",
+    typ: NODE_TICKET_TYPE,
+    kid: key.kid,
+  })}.${base64UrlJson({
+    iss: NODE_TICKET_ISSUER,
+    aud: params.nodeId,
+    sub: `${params.orgId}:${params.userId}`,
+    scope: params.scope,
+    iat,
+    exp,
+    jti: randomUUID(),
+    ...(params.loopbackOnly ? { link: "loopback" } : {}),
+  })}`;
+  const signature = sign(
+    null,
+    Buffer.from(signingInput, "utf8"),
+    key.privateKey,
+  ).toString("base64url");
+  return { ticket: `${signingInput}.${signature}`, ticketExp: exp };
+}

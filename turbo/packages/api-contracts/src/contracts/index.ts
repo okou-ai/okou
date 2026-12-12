@@ -1452,6 +1452,11 @@ export {
 
 export { desktopShellContract } from "./desktop-shell";
 export {
+  NODE_TUNNEL_CAPABILITY,
+  nodeTunnelContract,
+  type NodeTunnelService,
+} from "./node-tunnel";
+export {
   desktopShellAuthorizationContract,
   desktopShellAuthorizationSchema,
   type DesktopShellAuthorization,

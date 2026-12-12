@@ -1,6 +1,10 @@
-import { createHmac, hkdfSync } from "node:crypto";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
+import {
+  nodeTunnelContract,
+  type NodeTunnelService,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -11,6 +15,7 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
@@ -124,6 +129,9 @@ describe("Desktop Shell pipe relay grant route", () => {
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
+    const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
 
     // 1. Unauthenticated caller -> 401
     await accept(
@@ -203,6 +211,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     // 5. Authorized agent Run with RemoteDevices (grants computer-use:shell:write)
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: true,
     });
     const unsupportedHost = await hosts.start(
       member,
@@ -221,7 +230,11 @@ describe("Desktop Shell pipe relay grant route", () => {
       },
       {
         hostName: "Direct Pipe Mac",
-        supportedCapabilities: ["pipe.direct", "directories.pipe"],
+        supportedCapabilities: [
+          "pipe.direct",
+          "directories.pipe",
+          "node.tunnel.v1",
+        ],
       },
     );
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
@@ -274,6 +287,30 @@ describe("Desktop Shell pipe relay grant route", () => {
       [403],
     );
 
+    // The node tunnel routes follow the same rule: before approval an agent
+    // gets neither a ticket nor a relay pipe.
+    const agentHeaders = { authorization: `Bearer ${authorizedToken}` };
+    const tunnelTicketBody: {
+      readonly connectionId: string;
+      readonly services: NodeTunnelService[];
+    } = { connectionId: directHost.hostId, services: ["svc:exec", "tcp"] };
+    const tunnelPipeBody = { connectionId: directHost.hostId };
+    for (const unapproved of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [403],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [403],
+      ),
+    ])) {
+      expect(unapproved.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+    }
+
     // Grant access to both devices.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     await Promise.all([
@@ -303,6 +340,58 @@ describe("Desktop Shell pipe relay grant route", () => {
       }),
       [409],
     );
+    // A host from before the node tunnel answers the code the CLI falls back
+    // on, for tickets and for relay pipes.
+    for (const unsupported of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody, connectionId: unsupportedHost.hostId },
+        }),
+        [409],
+      ),
+      accept(
+        tunnel.createPipe({
+          headers: agentHeaders,
+          body: { connectionId: unsupportedHost.hostId },
+        }),
+        [409],
+      ),
+    ])) {
+      expect(unsupported.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
+    }
+    // A connection the user does not have is refused like an unapproved one.
+    const unknownConnection = await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { ...tunnelTicketBody, connectionId: randomUUID() },
+      }),
+      [403],
+    );
+    expect(unknownConnection.body.error.code).toBe(
+      "REMOTE_DEVICE_ACCESS_REQUIRED",
+    );
+    // The routes take a browser session or an agent token only. On the
+    // approved host, with a service a browser may use, a CLI PAT and the
+    // Runner sandbox callback token are still refused.
+    await Promise.all(
+      [cliToken.token, authorizedExec.sandboxToken].flatMap((bearer) => {
+        const refused = { authorization: `Bearer ${bearer}` };
+        return [
+          accept(
+            tunnel.createTicket({
+              headers: refused,
+              body: { connectionId: directHost.hostId, services: ["svc:fs"] },
+            }),
+            [403],
+          ),
+          accept(
+            tunnel.createPipe({ headers: refused, body: tunnelPipeBody }),
+            [403],
+          ),
+        ];
+      }),
+    );
     expect(
       publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
     ).toHaveLength(0);
@@ -328,6 +417,16 @@ describe("Desktop Shell pipe relay grant route", () => {
     );
     expect(first.body.port).toBe(TEST_PORT);
     expect(first.body.threadId).toBe(authorizedLaunch.threadId);
+    // A node tunnel ticket names the same thread, which the CLI passes on so
+    // the Desktop activity log links its commands to the chat.
+    const tunnelTicket = await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["svc:exec"] },
+      }),
+      [200],
+    );
+    expect(tunnelTicket.body.threadId).toBe(authorizedLaunch.threadId);
     expect(first.body.exp).toBe(
       Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
     );
@@ -426,6 +525,94 @@ describe("Desktop Shell pipe relay grant route", () => {
       publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
     ).toHaveLength(2);
 
+    // An approved agent's relay pipe wakes the node in tunnel mode and keeps
+    // the one-hour grant: the 15-minute cap is for browser sessions.
+    const tunnelPipe = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [200],
+      );
+    });
+    expect(tunnelPipe.body).toMatchObject({
+      mode: "tunnel",
+      sub: `${memberIdentity.orgId}:${memberIdentity.userId}`,
+      port: 1,
+      exp: Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
+      relayUrl: "wss://pipe.okou.site",
+    });
+    const tunnelWakes = publishedChannelMessages(
+      context.mocks,
+      computerUsePipeWakeEvent,
+    );
+    expect(tunnelWakes).toHaveLength(3);
+    expect(tunnelWakes[2]?.payload).toMatchObject({
+      pipeId: tunnelPipe.body.pipeId,
+      exp: tunnelPipe.body.exp,
+      mode: "tunnel",
+    });
+    // It reaches the same host as the direct pipe wakes above.
+    expect(tunnelWakes[2]?.channel).toBe(tunnelWakes[0]?.channel);
+
+    // A time-limited approval caps both lifetimes, so neither a ticket nor a
+    // relay pipe outlives it.
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    await accept(
+      remoteDevices.setAccess({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { deviceId: directDevice.id },
+        body: {
+          mode: "until",
+          expiresAt: new Date(grantTimeMs + 120_000).toISOString(),
+        },
+      }),
+      [200],
+    );
+    const cappedTicket = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [200],
+      );
+    });
+    const cappedPipe = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [200],
+      );
+    });
+    expect(cappedTicket.body.ticketExp).toBe(
+      Math.floor(grantTimeMs / 1000) + 120,
+    );
+    expect(cappedPipe.body.exp).toBe(Math.floor(grantTimeMs / 1000) + 120);
+
+    // With the `nodeTunnel` switch off, the agent is told to keep the legacy
+    // pipe modes, like the browser.
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: false,
+    });
+    for (const disabled of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [409],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [409],
+      ),
+    ])) {
+      expect(disabled.body.error.code).toBe("NODE_TUNNEL_UNSUPPORTED");
+    }
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+      [FeatureSwitchKey.NodeTunnel]: true,
+    });
+
     // Revoking Remote Device access immediately blocks subsequent pipe grants and wakes.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     await accept(
@@ -453,5 +640,50 @@ describe("Desktop Shell pipe relay grant route", () => {
         [403],
       );
     });
+    // The same revocation ends the agent's node tunnel access.
+    for (const revoked of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [403],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [403],
+      ),
+    ])) {
+      expect(revoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+    }
+
+    // Approved again but stopped, the host is offline for the agent.
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    await accept(
+      remoteDevices.setAccess({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { deviceId: directDevice.id },
+        body: { mode: "always" },
+      }),
+      [200],
+    );
+    await hosts.stop(directHost, (fn) => {
+      return fn();
+    });
+    for (const offline of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [409],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [409],
+      ),
+    ])) {
+      expect(offline.body.error.code).toBe("HOST_OFFLINE");
+    }
   });
 });

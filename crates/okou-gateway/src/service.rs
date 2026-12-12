@@ -8,8 +8,6 @@ pub const LAUNCHD_LABEL: &str = "ai.okou.gateway";
 pub struct InstallOptions {
     pub executable: PathBuf,
     pub host_name: Option<String>,
-    pub no_shell: bool,
-    pub allow_dir: Option<PathBuf>,
 }
 
 fn validate_no_control_chars(label: &str, value: &str) -> io::Result<()> {
@@ -26,19 +24,10 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
     let exe_str = opts.executable.to_string_lossy();
     validate_no_control_chars("executable path", &exe_str)?;
     let mut exec_parts = vec![systemd_quote(&exe_str), "run".to_string()];
-    if opts.no_shell {
-        exec_parts.push("--no-shell".to_string());
-    }
     if let Some(ref name) = opts.host_name {
         validate_no_control_chars("host name", name)?;
         exec_parts.push("--name".to_string());
         exec_parts.push(systemd_quote(name));
-    }
-    if let Some(ref dir) = opts.allow_dir {
-        let dir_str = dir.to_string_lossy();
-        validate_no_control_chars("allowed directory", &dir_str)?;
-        exec_parts.push("--allow-dir".to_string());
-        exec_parts.push(systemd_quote(&dir_str));
     }
     let exec_start = exec_parts.join(" ");
     Ok(format!(
@@ -62,19 +51,10 @@ pub fn render_launchd_plist(opts: &InstallOptions, log_dir: &Path) -> io::Result
     let exe_str = opts.executable.to_string_lossy().to_string();
     validate_no_control_chars("executable path", &exe_str)?;
     let mut args = vec![exe_str, "run".to_string()];
-    if opts.no_shell {
-        args.push("--no-shell".to_string());
-    }
     if let Some(ref name) = opts.host_name {
         validate_no_control_chars("host name", name)?;
         args.push("--name".to_string());
         args.push(name.clone());
-    }
-    if let Some(ref dir) = opts.allow_dir {
-        let dir_str = dir.to_string_lossy().to_string();
-        validate_no_control_chars("allowed directory", &dir_str)?;
-        args.push("--allow-dir".to_string());
-        args.push(dir_str);
     }
     let arg_xml: String = args
         .iter()
@@ -177,8 +157,6 @@ mod tests {
         let opts = InstallOptions {
             executable: PathBuf::from("/usr/local/bin/okou-gateway"),
             host_name: Some("dev-box".to_string()),
-            no_shell: false,
-            allow_dir: None,
         };
         let unit = render_systemd_unit(&opts).unwrap();
         assert!(unit.contains("ExecStart=\"/usr/local/bin/okou-gateway\" run --name \"dev-box\""));
@@ -196,16 +174,12 @@ mod tests {
         let injected = InstallOptions {
             executable: PathBuf::from("/usr/local/bin/okou-gateway"),
             host_name: Some("box\nExecStartPost=/bin/evil".to_string()),
-            no_shell: false,
-            allow_dir: None,
         };
         assert!(render_systemd_unit(&injected).is_err());
 
         let with_percent = InstallOptions {
             executable: PathBuf::from("/usr/local/bin/okou-gateway"),
             host_name: Some("dev-%u".to_string()),
-            no_shell: false,
-            allow_dir: None,
         };
         let unit = render_systemd_unit(&with_percent).unwrap();
         assert!(unit.contains("--name \"dev-%%u\""));

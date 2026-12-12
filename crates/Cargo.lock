@@ -3340,10 +3340,13 @@ name = "okou-gateway"
 version = "1.6.1"
 dependencies = [
  "ably-subscriber",
+ "aws-lc-rs",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "clap",
  "futures-util",
+ "httparse",
  "httpmock",
  "libc",
  "reqwest",

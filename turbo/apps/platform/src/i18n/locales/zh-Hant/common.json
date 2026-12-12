@@ -3919,35 +3919,6 @@
       "connected": "{{connector}}已連線"
     }
   },
-  "desktopShellAuthorization": {
-    "accessEnded": "{{computer}} · 存取已結束",
-    "actionFailed": "無法更新授權。",
-    "allow": "允許 1 小時",
-    "allowedTitle": "Shell 存取已允許",
-    "approved": "已授權",
-    "blocked": {
-      "computerChanged": "已切換電腦，請選回 {{computer}} 後再核准。"
-    },
-    "checkFailed": "無法檢查存取狀態，請稍後再試。",
-    "denied": "已拒絕申請",
-    "deniedTitle": "Shell 存取已拒絕",
-    "deny": "拒絕",
-    "description": "Agent 需要取得在你的電腦上使用 Shell 的權限。",
-    "duration": "核准後可存取 1 小時",
-    "expired": "授權已到期",
-    "expiredTitle": "Shell 存取已到期",
-    "loading": "正在載入授權…",
-    "pendingSummary": "{{computer}} · 1 小時",
-    "reasonTitle": "申請用途",
-    "requestExpired": "申請已過期",
-    "revoke": "撤銷",
-    "revoked": "已撤銷 Shell 授權",
-    "scope": "目前聊天的一小時存取權限",
-    "summary": "{{computer}} · 目前聊天",
-    "title": "Shell 存取",
-    "unavailable": "授權無法使用",
-    "unavailableTitle": "Shell 存取無法使用"
-  },
   "documentTemplates": {
     "agreementNote": "此範本可作為協議起點。簽署前，請根據專案與適用法律審閱條款。",
     "categories": {
@@ -4081,7 +4052,10 @@
       "vnc": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。"
     },
     "failed": "操作未完成，請重試以檢查權限並繼續。",
+    "loading": "正在載入授權…",
+    "reasonTitle": "申請用途",
     "retry": "重試",
+    "revoke": "撤銷",
     "scope": "僅此主機 · 僅目前聊天",
     "status": {
       "approved": "已允許 {{protocol}} 存取",

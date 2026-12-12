@@ -37,12 +37,12 @@ const ACK_THRESHOLD_BYTES: usize = 256 * 1024;
 const MAX_STREAMS: usize = 128;
 const STREAM_INBOUND_CHANNEL_CAPACITY: usize = 128;
 
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
-const RELAY_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
+pub(crate) const RELAY_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
 const RECONNECT_TIMEOUT: Duration = Duration::from_secs(60);
-const PEER_SILENCE_TIMEOUT: Duration = Duration::from_secs(120);
-const PIPE_PAIR_TIMEOUT: Duration = Duration::from_secs(90);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const PEER_SILENCE_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const PIPE_PAIR_TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 const FRAME_OPEN: u8 = 0x01;
 const FRAME_OPEN_OK: u8 = 0x02;
@@ -69,6 +69,8 @@ pub enum PipeHostMode {
     Forward,
     Remote,
     Directories,
+    /// Node tunnel session over the relay (`docs/node-tunnel-protocol.md`).
+    Tunnel,
 }
 
 #[derive(Debug, Clone)]
@@ -146,6 +148,7 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         "forward" => PipeHostMode::Forward,
         "remote" => PipeHostMode::Remote,
         "directories" => PipeHostMode::Directories,
+        "tunnel" => PipeHostMode::Tunnel,
         _ => return Err("Unsupported pipeWake mode".to_string()),
     };
     let relay_base = raw
@@ -278,21 +281,21 @@ fn encode_reset(message: &str) -> Vec<u8> {
     message.chars().take(512).collect::<String>().into_bytes()
 }
 
-fn is_terminal_close(code: u16) -> bool {
+pub(crate) fn is_terminal_close(code: u16) -> bool {
     (4400..=4499).contains(&code)
 }
 
 /// Wrapping u32 comparison (`a < b` in modular sequence space).
-fn seq_lt(a: u32, b: u32) -> bool {
+pub(crate) fn seq_lt(a: u32, b: u32) -> bool {
     let diff = b.wrapping_sub(a);
     diff > 0 && diff < (u32::MAX / 2)
 }
 
-fn seq_gt(a: u32, b: u32) -> bool {
+pub(crate) fn seq_gt(a: u32, b: u32) -> bool {
     seq_lt(b, a)
 }
 
-fn seq_le(a: u32, b: u32) -> bool {
+pub(crate) fn seq_le(a: u32, b: u32) -> bool {
     a == b || seq_lt(a, b)
 }
 
@@ -535,7 +538,7 @@ pub async fn run_pipe_host_with_config(
     let cancel = config.cancel;
     let directories = config.directories.unwrap_or_else(|| {
         let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
-        Arc::new(DirectoryBrowser::new(home, None))
+        Arc::new(DirectoryBrowser::new(home))
     });
     let mut target = validate_wss_or_loopback(pipe_url)?;
     let allowed_port = parse_allowed_port(&target)?;
@@ -1171,7 +1174,7 @@ fn acknowledge_frames(
     Ok(())
 }
 
-async fn dial_relay(
+pub(crate) async fn dial_relay(
     url: &str,
     timeout: Duration,
 ) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>, String>
@@ -1183,7 +1186,7 @@ async fn dial_relay(
     Ok(stream)
 }
 
-async fn reconnect_relay(
+pub(crate) async fn reconnect_relay(
     url: &str,
     down_since: &mut Option<Instant>,
     attempts: &mut usize,
@@ -1811,13 +1814,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn directories_mode_lists_within_boundary_and_rejects_exec() {
+    async fn directories_mode_lists_reports_errors_and_rejects_exec() {
         let outer = tempfile::tempdir().unwrap();
         let allowed = outer.path().join("allowed");
-        let outside = outer.path().join("outside");
+        let outside = outer.path().join("missing");
         fs::create_dir(&allowed).unwrap();
         fs::create_dir(allowed.join("repo-a")).unwrap();
-        fs::create_dir(&outside).unwrap();
 
         let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let relay_port = relay_listener.local_addr().unwrap().port();
@@ -1861,7 +1863,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            // Stream 3: directories.list outside boundary
+            // Stream 3: directories.list of a directory that does not exist
             ws.send(WsMessage::Binary(
                 encode_frame(FRAME_OPEN, 3, 3, &open_ok_req).into(),
             ))
@@ -1920,10 +1922,7 @@ mod tests {
         let url = format!(
             "ws://127.0.0.1:{relay_port}/v1/pipes/test-dirs?role=host&port=1&exp=9999999999&sig=abc"
         );
-        let browser = Arc::new(DirectoryBrowser::new(
-            allowed.clone(),
-            Some(allowed.clone()),
-        ));
+        let browser = Arc::new(DirectoryBrowser::new(allowed.clone()));
         let reason = run_pipe_host_with_config(
             &url,
             PipeHostConfig {
@@ -1944,7 +1943,7 @@ mod tests {
 
         let res3: serde_json::Value = serde_json::from_slice(&s3).unwrap();
         assert_eq!(res3["ok"], false);
-        assert_eq!(res3["error"]["code"], "permission_denied");
+        assert_eq!(res3["error"]["code"], "invalid_arguments");
 
         assert_eq!(
             s5_rst.as_deref(),

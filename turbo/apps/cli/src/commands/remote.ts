@@ -17,6 +17,8 @@ import {
 } from "../lib/pipe/remote-protocol";
 import { getPlatformOrigin } from "../lib/platform-url";
 import { runRemoteDaemonProcess } from "../lib/remote/daemon";
+import { openCliTunnel, type CliTunnel } from "../lib/remote/tunnel";
+import { serveTunnelForward } from "../lib/remote/tunnel-forward";
 import {
   runDesktopRemoteExec,
   runSshRemoteExec,
@@ -140,6 +142,38 @@ async function readStdinCommand(): Promise<string> {
     );
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+async function runTunnelForward(
+  tunnel: CliTunnel,
+  port: number,
+  remotePort: number,
+  log: (message: string) => void,
+  reason: string,
+): Promise<void> {
+  let server: Server;
+  try {
+    server = await serveTunnelForward(tunnel, port, remotePort, log, reason);
+  } catch (error) {
+    tunnel.close("Could not bind local forward port");
+    throw error;
+  }
+  log(
+    `forwarding 127.0.0.1:${port} -> computer localhost:${remotePort}; press Ctrl+C to stop`,
+  );
+  const stop = () => {
+    tunnel.close("Forward stopped");
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    const reason = await tunnel.session.closed;
+    log(`pipe closed: ${reason}`);
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    server.close();
+  }
 }
 
 export function createRemoteCommand(): Command {
@@ -554,6 +588,22 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           const log = (message: string) => {
             console.error(`okou remote pipe: ${message}`);
           };
+          const tunnel = await openCliTunnel({
+            connectionId: resolved.id,
+            services: ["tcp"],
+            log,
+          });
+          if (tunnel) {
+            await runTunnelForward(
+              tunnel,
+              port,
+              remotePort,
+              log,
+              options.reason,
+            );
+            return;
+          }
+          // N2: remove — legacy `forward` mode; gates: domains/node-tunnel.ts.
           const grant = await createDesktopShellPipeGrant({
             hostId: resolved.id,
             port: remotePort,

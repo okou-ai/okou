@@ -87,6 +87,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.NodeTunnel]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Reach your computers through the node tunnel for folder browsing, file search, and remote commands.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.MarkdownTableReader]: {
     maintainer: "ethan@okou.ai",
     description:

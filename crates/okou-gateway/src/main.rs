@@ -76,12 +76,6 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Disable remote execution and port forwarding (advertise only directory browsing)
-        #[arg(long)]
-        no_shell: bool,
-        /// Restrict directory browsing (`directories.pipe`) to this root directory
-        #[arg(long)]
-        allow_dir: Option<PathBuf>,
     },
     /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
     PipeHost {
@@ -94,21 +88,30 @@ enum Command {
         /// Log file path used when `--daemonize` is set
         #[arg(long)]
         log: Option<PathBuf>,
-        /// Restrict directory listing (`--mode directories`) to this root directory
+    },
+    /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
+    Node {
+        /// Okou API base URL used to fetch node ticket public keys
         #[arg(long)]
-        allow_dir: Option<PathBuf>,
+        api_url: Option<String>,
+        /// Okou Desktop version reported by `/v1/meta` and the legacy `/ping`
+        #[arg(long)]
+        app_version: String,
+        /// Preferred loopback port; an ephemeral port is used when it is taken
+        #[arg(long, default_value_t = okou_gateway::node::server::PREFERRED_PORT)]
+        port: u16,
+        /// Development and interop tests only: fixed node ID
+        #[arg(long, hide = true)]
+        dev_node_id: Option<String>,
+        /// Development and interop tests only: `{"keys":[{"kid","publicKey"}]}` file
+        #[arg(long, hide = true)]
+        dev_ticket_keys: Option<PathBuf>,
     },
     /// Install a user background service (systemd on Linux, launchd on macOS)
     Install {
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
-        /// Disable remote execution and port forwarding in the installed service
-        #[arg(long)]
-        no_shell: bool,
-        /// Restrict directory browsing (`directories.pipe`) to this root directory
-        #[arg(long)]
-        allow_dir: Option<PathBuf>,
     },
     /// Remove the installed user background service definition
     Uninstall,
@@ -166,10 +169,10 @@ fn main() -> ExitCode {
     let _ = raise_open_file_limit();
     init_tracing();
 
-    // `pipe-host` is launched by Okou Desktop and inherits the app's crash
-    // reporter exception ports; drop them before spawning any command.
+    // `node` and `pipe-host` are launched by Okou Desktop and inherit the app's
+    // crash reporter exception ports; drop them before spawning any command.
     #[cfg(target_os = "macos")]
-    if matches!(cli.command, Command::PipeHost { .. })
+    if matches!(cli.command, Command::Node { .. } | Command::PipeHost { .. })
         && let Err(kern_return) = okou_gateway::exception_ports::reset_inherited_exception_ports()
     {
         tracing::warn!(
@@ -217,15 +220,8 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             client_id,
             name,
         } => run_login(api_url, issuer, client_id, name).await,
-        Command::Run {
-            api_url,
-            name,
-            no_shell,
-            allow_dir,
-        } => run_foreground(api_url, name, no_shell, allow_dir).await,
-        Command::PipeHost {
-            mode, allow_dir, ..
-        } => {
+        Command::Run { api_url, name } => run_foreground(api_url, name).await,
+        Command::PipeHost { mode, .. } => {
             let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
             let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
             let cancel = CancellationToken::new();
@@ -238,7 +234,7 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
                 &url,
                 PipeHostConfig {
                     mode: mode.into(),
-                    directories: Some(Arc::new(DirectoryBrowser::new(home, allow_dir))),
+                    directories: Some(Arc::new(DirectoryBrowser::new(home))),
                     cancel,
                     register_pid: true,
                 },
@@ -247,11 +243,26 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             tracing::info!(%reason, "Pipe host exited");
             Ok(())
         }
-        Command::Install {
-            name,
-            no_shell,
-            allow_dir,
-        } => run_install(name, no_shell, allow_dir),
+        Command::Node {
+            api_url,
+            app_version,
+            port,
+            dev_node_id,
+            dev_ticket_keys,
+        } => {
+            okou_gateway::node::control::run_desktop_node(
+                okou_gateway::node::control::NodeCommandOptions {
+                    api_url,
+                    app_version,
+                    port,
+                    home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
+                    dev_node_id,
+                    dev_ticket_keys,
+                },
+            )
+            .await
+        }
+        Command::Install { name } => run_install(name),
         Command::Uninstall => run_uninstall(),
         Command::Status => run_status(),
         Command::Logout => run_logout().await,
@@ -335,11 +346,12 @@ async fn run_login(
                     host_name: cfg.resolved_host_name(None),
                     app_version: GATEWAY_VERSION.to_string(),
                     os_version: os_version_string(),
-                    supported_capabilities: supported_capabilities(false),
+                    supported_capabilities: supported_capabilities(),
                     permissions: HostPermissions {
                         accessibility: false,
                         screen_recording: false,
                     },
+                    local_port: None,
                 };
                 let enrolled = api
                     .enroll_host(&issued.access_token, &enroll_body)
@@ -370,8 +382,6 @@ async fn run_login(
 async fn run_foreground(
     api_url_override: Option<String>,
     name_override: Option<String>,
-    no_shell: bool,
-    allow_dir: Option<PathBuf>,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -399,11 +409,10 @@ async fn run_foreground(
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
-            allowed_dir: allow_dir,
             pipe_pids_dir: pipe_pids_dir().ok(),
-            enable_shell: !no_shell,
             ably_host: None,
             ably_rest_host: None,
+            node_port: okou_gateway::node::server::PREFERRED_PORT,
         },
         shutdown,
     )
@@ -433,11 +442,7 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
-fn run_install(
-    name: Option<String>,
-    no_shell: bool,
-    allow_dir: Option<PathBuf>,
-) -> Result<(), String> {
+fn run_install(name: Option<String>) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-gateway binary: {err}"))?;
@@ -446,8 +451,6 @@ fn run_install(
         &InstallOptions {
             executable,
             host_name: name,
-            no_shell,
-            allow_dir,
         },
     )
     .map_err(|err| err.to_string())?;

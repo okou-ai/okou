@@ -376,6 +376,71 @@ describe("okou remote pipe command", () => {
     echo.close();
   });
 
+  // N2: remove with the 404 fallback in `createNodeTunnelTicket`.
+  it("uses the legacy pipe when the API predates the node tunnel routes", async () => {
+    const ticketRequests: unknown[] = [];
+    const grantRequests: unknown[] = [];
+    const hosts: WebSocket[] = [];
+    server.use(
+      // An API without the route answers its catch-all 404, whose `error` is
+      // a string rather than an API error object.
+      http.post(
+        "http://localhost:3000/api/node-tunnel/tickets",
+        async ({ request }) => {
+          ticketRequests.push(await request.json());
+          return HttpResponse.json({ error: "Not found" }, { status: 404 });
+        },
+      ),
+      http.post(`${API_BASE}/shell/pipes`, async ({ request }) => {
+        const body = (await request.json()) as { port: number };
+        grantRequests.push(body);
+        const pipeId = randomBytes(32).toString("base64url");
+        hosts.push(new WebSocket(buildHostPipeUrl(pipeId, body.port)));
+        return HttpResponse.json({
+          pipeId,
+          sub: TEST_PIPE_SUB,
+          port: body.port,
+          exp: TEST_PIPE_EXP,
+          clientSig: TEST_PIPE_CLIENT_SIG,
+          wakeMode: "direct",
+          relayUrl: relay.url,
+        });
+      }),
+    );
+    const localPort = await allocateFreePort();
+
+    const command = createRemoteCommand().parseAsync([
+      "node",
+      "okou",
+      "pipe",
+      String(localPort),
+      "--connection-id",
+      DESKTOP_CONNECTION_ID,
+      "--reason",
+      "Forward port",
+    ]);
+    await vi.waitFor(() => {
+      expect(errorSpy.mock.calls.flat().join("\n")).toContain(
+        `forwarding 127.0.0.1:${localPort} -> computer localhost:${localPort}`,
+      );
+    });
+
+    expect(ticketRequests).toStrictEqual([
+      { connectionId: DESKTOP_CONNECTION_ID, services: ["tcp"] },
+    ]);
+    expect(grantRequests).toHaveLength(1);
+    expect(grantRequests[0]).toMatchObject({
+      hostId: DESKTOP_CONNECTION_ID,
+      port: localPort,
+      mode: "forward",
+    });
+
+    for (const host of hosts) {
+      host.send(JSON.stringify({ type: "close", reason: "Remote test done" }));
+    }
+    await command;
+  });
+
   it("aborts pairing immediately when direct wake retry reports revoked access", async () => {
     const wakeRequests: Array<Record<string, unknown>> = [];
     server.use(

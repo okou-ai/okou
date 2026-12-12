@@ -544,20 +544,20 @@ export const dispatchCompleteSideEffectsCore$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     // Both the requesting Run's terminal status and the released chat slot
-    // participate in shell approval eligibility, even without appended events.
-    const shellOwnerId =
+    // participate in authorization card eligibility, even without appended events.
+    const approvalOwnerId =
       input.kind === "terminal"
         ? input.deliveryNotification?.userId
         : input.chatThreadId !== null
           ? input.userId
           : undefined;
-    if (shellOwnerId !== undefined) {
+    if (approvalOwnerId !== undefined) {
       await set(
         notifyPhoneUseOwner$,
-        { orgId: input.orgId, userId: shellOwnerId },
+        { orgId: input.orgId, userId: approvalOwnerId },
         signal,
       );
-      await publishDesktopShellAuthorizationChangedSafely(shellOwnerId);
+      await publishDesktopShellAuthorizationChangedSafely(approvalOwnerId);
       signal.throwIfAborted();
     }
     if (input.kind === "cancellation-recovery") {

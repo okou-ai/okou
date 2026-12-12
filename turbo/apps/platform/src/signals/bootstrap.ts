@@ -78,7 +78,6 @@ import {
   setupSshAuthorizationPage$,
   setupVncAuthorizationPage$,
 } from "./host-authorization/host-authorization-page-setup.ts";
-import { setupDesktopShellAuthorizationPage$ } from "./desktop-shell-authorization/desktop-shell-authorization-page-setup.ts";
 import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-authorization-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
@@ -299,10 +298,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.sshAuthorize,
     setup: setupAuthPageWrapper(setupSshAuthorizationPage$),
-  },
-  {
-    path: ROUTES.desktopShellAuthorize,
-    setup: setupAuthPageWrapper(setupDesktopShellAuthorizationPage$),
   },
   {
     path: ROUTES.browserAuthorize,

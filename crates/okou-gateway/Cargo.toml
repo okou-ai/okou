@@ -9,16 +9,19 @@ path = "src/main.rs"
 
 [dependencies]
 ably-subscriber = { workspace = true }
+aws-lc-rs = { workspace = true, features = ["aws-lc-sys"] }
+base64 = { workspace = true, features = ["alloc"] }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
+httparse = { workspace = true, features = ["std"] }
 libc = { workspace = true, features = ["std"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util", "signal", "fs", "process"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util", "io-std", "signal", "fs", "process"] }
 tokio-tungstenite = { workspace = true, features = ["connect", "rustls-tls-native-roots"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tracing = { workspace = true, features = ["std"] }

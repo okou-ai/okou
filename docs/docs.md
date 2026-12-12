@@ -78,6 +78,9 @@ owning surface.
   persisted state, schema transitions, drain, and rollback requirements.
 - [Credential trust boundary](credential-trust-boundary.md): sandbox-visible
   token authority, trusted-host credentials and HTTP-time resolution.
+- [Node tunnel protocol](node-tunnel-protocol.md): Desktop/Gateway node and
+  client wire contract for loopback and relay links, frames, relay reliability,
+  sessions, tickets, targets, and services.
 - [Testing](testing.md): strategy, [external behavior](testing.md#external-behavior),
   [shared patterns](testing.md#shared-patterns), [anti-patterns](testing.md#anti-patterns),
   and routes to each affected surface.

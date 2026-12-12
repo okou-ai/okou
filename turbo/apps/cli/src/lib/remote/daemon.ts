@@ -36,6 +36,11 @@ import {
 } from "../pipe/remote-protocol";
 import { deliverTo, pumpToStream } from "../pipe/streams";
 import { connectGrantPipe } from "../../commands/pipe/wake";
+import { openCliTunnel, type CliTunnel } from "./tunnel";
+import {
+  handleTunnelExecRequest,
+  handleTunnelRsyncRequest,
+} from "./tunnel-daemon";
 import {
   connectionDir,
   daemonLockPath,
@@ -450,9 +455,14 @@ export interface RemoteDaemonHandle {
  */
 export async function serveRemoteDaemon(
   connectionId: string,
-  connection: PipeConnection,
+  transport: PipeConnection | CliTunnel,
   thread?: PipeThreadMetadata,
 ): Promise<RemoteDaemonHandle> {
+  const connection = "session" in transport ? null : transport;
+  const tunnel = "session" in transport ? transport : null;
+  const log = (message: string) => {
+    console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
+  };
   const dir = connectionDir(connectionId);
   ensurePrivateDir(dir);
   const sockPath = daemonSocketPath(connectionId);
@@ -480,17 +490,37 @@ export async function serveRemoteDaemon(
           return;
         }
         if (req.type === "exec") {
-          await handleExecRequest(
-            connection,
-            connectionId,
-            req,
-            socket,
-            thread,
-          );
+          if (tunnel) {
+            await handleTunnelExecRequest(
+              tunnel,
+              connectionId,
+              req,
+              socket,
+              randomUUID,
+            );
+            return;
+          }
+          // N2: remove — legacy `remote` mode; gates: domains/node-tunnel.ts.
+          if (connection) {
+            await handleExecRequest(
+              connection,
+              connectionId,
+              req,
+              socket,
+              thread,
+            );
+          }
           return;
         }
         if (req.type === "rsync") {
-          await handleRsyncRequest(connection, req, socket, rest, thread);
+          if (tunnel) {
+            await handleTunnelRsyncRequest(tunnel, req, socket, rest, log);
+            return;
+          }
+          // N2: remove — legacy `remote` mode; gates: domains/node-tunnel.ts.
+          if (connection) {
+            await handleRsyncRequest(connection, req, socket, rest, thread);
+          }
           return;
         }
         writeLine(socket, { ok: false, error: "Unknown daemon request" });
@@ -528,14 +558,15 @@ export async function serveRemoteDaemon(
       });
     });
     rmSync(sockPath, { force: true });
-    if (!connection.closed) {
+    if (tunnel) {
+      tunnel.close("Remote daemon stopped");
+    } else if (connection && !connection.closed) {
       connection.close("Remote daemon stopped");
     }
   };
 
-  connection
-    .waitForClose()
-    .then(() => {
+  (tunnel ? tunnel.session.closed : (connection?.waitForClose() ?? null))
+    ?.then(() => {
       return close();
     })
     .catch(() => {});
@@ -550,6 +581,29 @@ export async function runRemoteDaemonProcess(
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
+  const tunnel = await openCliTunnel({
+    connectionId,
+    services: ["svc:exec"],
+    log,
+  });
+  if (tunnel) {
+    const handle = await serveRemoteDaemon(connectionId, tunnel);
+    const stopTunnel = () => {
+      tunnel.close("Remote daemon terminated");
+    };
+    process.once("SIGINT", stopTunnel);
+    process.once("SIGTERM", stopTunnel);
+    try {
+      const reason = await tunnel.session.closed;
+      log(`device tunnel closed: ${reason}`);
+    } finally {
+      process.off("SIGINT", stopTunnel);
+      process.off("SIGTERM", stopTunnel);
+      await handle.close();
+    }
+    return;
+  }
+  // N2: remove — legacy `remote` mode; gates: domains/node-tunnel.ts.
   const grant = await createDesktopShellPipeGrant({
     hostId: connectionId,
     port: REMOTE_PIPE_PORT,

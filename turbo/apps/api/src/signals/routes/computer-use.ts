@@ -8,6 +8,7 @@ import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
   listComputerUseHosts$,
+  PIPE_DIRECT_CAPABILITY,
   resolvePipeGrantAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
@@ -71,7 +72,11 @@ const hostsListInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body };
 });
 
-const commandTarget$ = command(
+/**
+ * Resolves the host an agent token may target: the run-bound host, or the
+ * requested host in Remote Device mode.
+ */
+export const commandTarget$ = command(
   async (
     { get, set },
     requestedHostId: string | undefined,
@@ -130,6 +135,7 @@ const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       runId: target.runId,
       deviceMode: target.deviceMode ?? false,
       targetHostId: target.targetHostId,
+      requiredCapability: PIPE_DIRECT_CAPABILITY,
     },
     signal,
   );
@@ -218,6 +224,7 @@ const pipeWakeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       runId: target.runId,
       deviceMode: target.deviceMode ?? false,
       targetHostId: target.targetHostId,
+      requiredCapability: PIPE_DIRECT_CAPABILITY,
     },
     signal,
   );

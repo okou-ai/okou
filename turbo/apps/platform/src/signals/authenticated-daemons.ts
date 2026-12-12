@@ -14,6 +14,7 @@ import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
+import { closeNodeTunnelsOnExit$ } from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
@@ -42,6 +43,7 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeCloudflareAccessChanged$, signal);
     set(subscribeTailscaleChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
+    set(closeNodeTunnelsOnExit$, signal);
   },
 );
 

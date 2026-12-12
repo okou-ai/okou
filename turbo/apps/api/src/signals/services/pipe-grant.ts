@@ -11,7 +11,7 @@ import { now } from "../../lib/time";
 
 const PIPE_SIGNING_KEY_INFO = "okou-pipe-signing-v1";
 // Matches MAX_PIPE_LIFETIME_MS (1 hour) in @okouai/pipe-worker and the
-// one-hour device/shell approval window.
+// one-hour Remote Device approval window.
 export const PIPE_GRANT_MAX_TTL_SECONDS = 60 * 60;
 const PIPE_GRANT_CLOCK_SKEW_SECONDS = 5 * 60;
 const PIPE_SUBJECT_COMPONENT_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;

@@ -49,10 +49,6 @@ import {
   type HostAuthorizationDescriptor,
 } from "./host-authorization-block.ts";
 import {
-  parseDesktopShellAuthorizationUrl,
-  type DesktopShellAuthorizationDescriptor,
-} from "./desktop-shell-authorization-block.ts";
-import {
   parsePlanUpgradeUrl,
   type PlanUpgradeDescriptor,
 } from "./plan-upgrade-block.ts";
@@ -165,11 +161,6 @@ export type ParsedBodyBlock =
       type: "ssh-authorization" | "vnc-authorization";
       resourceKey: string;
       descriptor: HostAuthorizationDescriptor;
-    }
-  | {
-      type: "desktop-shell-authorization";
-      resourceKey: string;
-      descriptor: DesktopShellAuthorizationDescriptor;
     }
   | {
       type: "plan-upgrade";
@@ -706,14 +697,6 @@ function createComputerAuthorizationBlock(
       type: "ssh-authorization",
       resourceKey: sshAuthorization.id,
       descriptor: sshAuthorization,
-    };
-  }
-  const desktopShellAuthorization = parseDesktopShellAuthorizationUrl(url);
-  if (desktopShellAuthorization) {
-    return {
-      type: "desktop-shell-authorization",
-      resourceKey: desktopShellAuthorization.originalUrl,
-      descriptor: desktopShellAuthorization,
     };
   }
 

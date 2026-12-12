@@ -1,0 +1,556 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createPrivateKey, randomBytes, randomUUID, sign } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { openNodeExec } from "../exec";
+import { nodeTunnelFetch } from "../http";
+import {
+  buildRelayClientUrl,
+  openLoopbackTunnel,
+  openRelayTunnel,
+} from "../index";
+import { RelayLink } from "../links";
+import {
+  NodeTunnelError,
+  startTunnelSession,
+  type NodeTunnelSession,
+} from "../session";
+
+const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
+const binary = join(repoRoot, "crates/target/debug/okou-gateway");
+const ticketFixture = join(repoRoot, "fixtures/node-tunnel/tickets.json");
+const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
+const SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const privateKey = createPrivateKey({
+  key: Buffer.concat([
+    Buffer.from("302e020100300506032b657004220420", "hex"),
+    Buffer.from(SEED, "hex"),
+  ]),
+  format: "der",
+  type: "pkcs8",
+});
+const client = { kind: "cli", version: "interop" } as const;
+const encoder = new TextEncoder();
+
+/** Whether `pid` runs; a killed child lingering as a zombie does not count. */
+function processRuns(pid: number): boolean {
+  if (process.platform === "linux") {
+    const status = `/proc/${pid}/status`;
+    return (
+      existsSync(status) && !/^State:\s+Z/m.test(readFileSync(status, "utf8"))
+    );
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ticket(overrides: Record<string, unknown> = {}): string {
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (value: unknown) => {
+    return Buffer.from(JSON.stringify(value)).toString("base64url");
+  };
+  const input = `${b64({ alg: "EdDSA", typ: "okou-node-ticket", kid: "test" })}.${b64(
+    {
+      iss: "okou-api",
+      aud: NODE_ID,
+      sub: "org_1:user_1",
+      scope: ["svc:meta", "svc:fs", "svc:exec", "tcp"],
+      iat: now,
+      exp: now + 300,
+      jti: randomUUID(),
+      ...overrides,
+    },
+  )}`;
+  return `${input}.${sign(null, Buffer.from(input), privateKey).toString("base64url")}`;
+}
+
+/** Loopback stand-in for pipe-worker: pairs host/client by pipe ID. */
+class TestRelay {
+  readonly server: WebSocketServer;
+  readonly sockets = new Map<
+    string,
+    { host?: WebSocket; client?: WebSocket }
+  >();
+
+  constructor() {
+    this.server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    this.server.on("connection", (socket, request) => {
+      const url = new URL(request.url ?? "/", "http://relay");
+      const pipeId = url.pathname.split("/").pop() ?? "";
+      const role = url.searchParams.get("role") === "host" ? "host" : "client";
+      const pair = this.sockets.get(pipeId) ?? {};
+      pair[role] = socket;
+      this.sockets.set(pipeId, pair);
+      socket.on("message", (data: RawData, isBinary) => {
+        if (!isBinary) {
+          if (data.toString() === "ping") socket.send("pong");
+          return;
+        }
+        const current = this.sockets.get(pipeId);
+        const peer = role === "host" ? current?.client : current?.host;
+        if (peer?.readyState === WebSocket.OPEN)
+          peer.send(data, { binary: true });
+      });
+      if (
+        pair.host?.readyState === WebSocket.OPEN &&
+        pair.client?.readyState === WebSocket.OPEN
+      ) {
+        pair.host.send(JSON.stringify({ type: "paired" }));
+        pair.client.send(JSON.stringify({ type: "paired" }));
+      }
+    });
+  }
+
+  get url(): string {
+    const address = this.server.address();
+    if (typeof address !== "object" || address === null)
+      throw new Error("relay not listening");
+    return `ws://127.0.0.1:${address.port}`;
+  }
+
+  close(): void {
+    for (const client of this.server.clients) client.terminate();
+    this.server.close();
+  }
+}
+
+class NodeProcess {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly port: Promise<number>;
+
+  constructor() {
+    const dir = mkdtempSync(join(tmpdir(), "okou-node-interop-"));
+    const keys = join(dir, "keys.json");
+    writeFileSync(keys, readFileSync(ticketFixture));
+    this.child = spawn(
+      binary,
+      [
+        "node",
+        "--app-version",
+        "interop",
+        "--port",
+        "0",
+        "--dev-node-id",
+        NODE_ID,
+        "--dev-ticket-keys",
+        keys,
+      ],
+      { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: dir } },
+    );
+    this.child.stderr.resume();
+    const lines = createInterface({ input: this.child.stdout });
+    this.port = new Promise<number>((resolve, reject) => {
+      lines.on("line", (line) => {
+        const message = JSON.parse(line) as { type: string; port?: number };
+        if (message.type === "ready" && message.port) resolve(message.port);
+      });
+      this.child.once("exit", (code) => {
+        reject(new Error(`node exited early (${code})`));
+      });
+    });
+  }
+
+  control(message: unknown): void {
+    this.child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
+  async stop(): Promise<void> {
+    if (this.child.exitCode !== null) return;
+    const exited = new Promise((resolve) => {
+      return this.child.once("exit", resolve);
+    });
+    this.child.stdin.end();
+    await exited;
+  }
+}
+
+function pipeToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
+  return new Response(stream).text();
+}
+
+if (!existsSync(binary)) {
+  throw new Error(
+    `okou-gateway binary not found at ${binary}; build it with cargo build -p okou-gateway or run from crates/`,
+  );
+}
+
+describe("Rust node ↔ TypeScript client", () => {
+  let node: NodeProcess;
+  let port: number;
+
+  beforeAll(async () => {
+    node = new NodeProcess();
+    port = await node.port;
+  });
+
+  afterAll(async () => {
+    await node.stop();
+  });
+
+  async function loopback(t = ticket()): Promise<NodeTunnelSession> {
+    return openLoopbackTunnel({
+      port,
+      ticket: t,
+      expectedNodeId: NODE_ID,
+      client,
+      signal: AbortSignal.timeout(5000),
+      connectTimeoutMs: 2000,
+    });
+  }
+
+  it("handshakes over loopback and reads /v1/meta", async () => {
+    const t = ticket();
+    const session = await loopback(t);
+    expect(session.welcome).toMatchObject({
+      version: 1,
+      nodeId: NODE_ID,
+      kind: "desktop",
+    });
+    const response = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+      ticket: t,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      nodeId: NODE_ID,
+      kind: "desktop",
+    });
+    session.close();
+  });
+
+  it.each([
+    ["expired", { iat: 1_000, exp: 2_000 }, "ticket_expired"],
+    ["wrong audience", { aud: randomUUID() }, "wrong_audience"],
+  ])("rejects a %s ticket", async (_name, overrides, code) => {
+    await expect(loopback(ticket(overrides))).rejects.toMatchObject({ code });
+  });
+
+  it("rejects a forged signature", async () => {
+    const forged = `${ticket().slice(0, -4)}AAAA`;
+    await expect(loopback(forged)).rejects.toBeInstanceOf(NodeTunnelError);
+  });
+
+  it("resets targets outside the ticket scope with policy_denied", async () => {
+    const t = ticket({ scope: ["svc:meta"] });
+    const session = await loopback(t);
+    await expect(session.openStream("svc:exec")).rejects.toMatchObject({
+      code: "policy_denied",
+    });
+    await expect(session.openStream("tcp://127.0.0.1:1")).rejects.toMatchObject(
+      {
+        code: "policy_denied",
+      },
+    );
+    session.close();
+  });
+
+  it("multiplexes streams and applies window backpressure to a tcp target", async () => {
+    let received = 0;
+    const target: { resume: (() => void) | null } = { resume: null };
+    const server = createServer((socket) => {
+      socket.pause();
+      target.resume = () => {
+        socket.on("data", (chunk: Buffer) => {
+          received += chunk.byteLength;
+        });
+        socket.resume();
+      };
+    });
+    await new Promise<void>((resolve) => {
+      return server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (typeof address !== "object" || address === null)
+      throw new Error("no port");
+
+    const t = ticket();
+    const session = await loopback(t);
+    const [tcp, meta] = await Promise.all([
+      session.openStream(`tcp://127.0.0.1:${address.port}`),
+      nodeTunnelFetch(session, "svc:meta", {
+        method: "GET",
+        path: "/v1/meta",
+        ticket: t,
+      }),
+    ]);
+    expect(meta.status).toBe(200);
+    await meta.text();
+
+    const writer = tcp.writable.getWriter();
+    let written = 0;
+    const total = 12 * 1024 * 1024;
+    const write = (async () => {
+      const chunk = new Uint8Array(256 * 1024);
+      while (written < total) {
+        await writer.write(chunk);
+        written += chunk.byteLength;
+      }
+    })();
+    await new Promise((resolve) => {
+      return setTimeout(resolve, 500);
+    });
+    // The target is not reading, so the writer stalls once windows and the
+    // socket buffers fill instead of buffering everything in memory.
+    expect(written).toBeLessThan(total);
+    target.resume?.();
+    await write;
+    await writer.close();
+    await expect
+      .poll(
+        () => {
+          return received;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(total);
+    session.close();
+    server.close();
+  });
+
+  it("runs a command and kills an argv command when the stream is cancelled", async () => {
+    const t = ticket();
+    const session = await loopback(t);
+    const echo = await openNodeExec(session, {
+      ticket: t,
+      argv: ["sh", "-c", "cat; echo done >&2"],
+    });
+    await echo.writeStdin(encoder.encode("hello"));
+    await echo.closeStdin();
+    expect(await readAll(echo.stdout)).toBe("hello");
+    expect(await readAll(echo.stderr)).toBe("done\n");
+    await expect(echo.exit).resolves.toStrictEqual({
+      code: 0,
+      signal: null,
+      timedOut: false,
+    });
+
+    const marker = join(mkdtempSync(join(tmpdir(), "okou-exec-")), "pid");
+    const sleeper = await openNodeExec(session, {
+      ticket: t,
+      argv: ["sh", "-c", `echo $$ > ${marker}; exec sleep 60`],
+    });
+    await expect
+      .poll(() => {
+        return existsSync(marker) && readFileSync(marker, "utf8").trim() !== "";
+      })
+      .toBe(true);
+    const pid = Number(readFileSync(marker, "utf8").trim());
+    sleeper.cancel();
+    await expect
+      .poll(
+        () => {
+          return processRuns(pid);
+        },
+        { timeout: 5000 },
+      )
+      .toBe(false);
+    session.close();
+  });
+
+  it("keeps a script running after a cancel until a signal stops it", async () => {
+    const t = ticket();
+    const session = await loopback(t);
+    let pid = 0;
+    const detached = await openNodeExec(session, {
+      ticket: t,
+      script: "exec sleep 60",
+      onStarted: (started) => {
+        pid = started.pid;
+      },
+    });
+    await expect
+      .poll(() => {
+        return pid;
+      })
+      .toBeGreaterThan(0);
+    detached.cancel();
+    await new Promise((resolve) => {
+      return setTimeout(resolve, 300);
+    });
+    expect(processRuns(pid)).toBe(true);
+    process.kill(-pid, "SIGKILL");
+    await expect
+      .poll(
+        () => {
+          return processRuns(pid);
+        },
+        { timeout: 5000 },
+      )
+      .toBe(false);
+
+    const stopped = await openNodeExec(session, {
+      ticket: t,
+      script: "sleep 60",
+    });
+    await stopped.signal("KILL");
+    await expect(stopped.exit).resolves.toMatchObject({
+      code: null,
+      signal: "KILL",
+    });
+
+    const truncations: unknown[] = [];
+    const long = await openNodeExec(session, {
+      ticket: t,
+      script: "head -c 5000 /dev/zero | tr '\\0' x",
+      maxTransferBytes: 100,
+      onTruncated: (truncated) => {
+        truncations.push(truncated);
+      },
+    });
+    expect(await readAll(long.stdout)).toBe("x".repeat(100));
+    await expect(long.exit).resolves.toMatchObject({
+      code: 0,
+      stdoutBytes: 5000,
+      stderrBytes: 0,
+    });
+    expect(truncations).toStrictEqual([
+      { stream: "stdout", bytesSent: 100, path: expect.any(String) },
+    ]);
+    session.close();
+  });
+
+  it("re-authenticates a session with a fresh ticket", async () => {
+    const session = await loopback();
+    await session.reauth(ticket({ exp: Math.floor(Date.now() / 1000) + 600 }));
+    expect(session.welcome.ticketExp).toBeGreaterThan(Date.now() / 1000 + 500);
+    session.close();
+  });
+
+  it("resumes a relay session after the client relay connection drops", async () => {
+    const relay = new TestRelay();
+    await new Promise<void>((resolve) => {
+      return relay.server.once("listening", resolve);
+    });
+    const pipeId = pipeToken();
+    const grant = {
+      relayUrl: relay.url,
+      pipeId,
+      sub: "org_1:user_1",
+      port: 43_127,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      clientSig: pipeToken(),
+    };
+    node.control({
+      type: "pipeWake",
+      payload: {
+        pipeId,
+        sub: grant.sub,
+        port: grant.port,
+        exp: grant.exp,
+        hostSig: pipeToken(),
+        mode: "tunnel",
+        relayUrl: relay.url,
+      },
+    });
+    const link = await RelayLink.open(
+      buildRelayClientUrl(grant),
+      AbortSignal.timeout(10_000),
+      {
+        pairTimeoutMs: 10_000,
+      },
+    );
+    const t = ticket();
+    const session = await startTunnelSession(link, {
+      ticket: t,
+      client,
+      expectedNodeId: NODE_ID,
+      signal: AbortSignal.timeout(10_000),
+    });
+    const before = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+      ticket: t,
+    });
+    expect(before.status).toBe(200);
+    await before.text();
+
+    // Drop the client relay socket while a request is in flight.
+    const during = nodeTunnelFetch(session, "svc:fs", {
+      method: "GET",
+      path: `/v1/fs/list?path=${encodeURIComponent(tmpdir())}`,
+      ticket: t,
+    });
+    link.dropConnectionForTest();
+    const response = await during;
+    expect(response.status).toBe(200);
+    await response.text();
+    session.close();
+    relay.close();
+  });
+
+  it("opens a relay tunnel through openRelayTunnel", async () => {
+    const relay = new TestRelay();
+    await new Promise<void>((resolve) => {
+      return relay.server.once("listening", resolve);
+    });
+    const pipeId = pipeToken();
+    const exp = Math.floor(Date.now() / 1000) + 300;
+    node.control({
+      type: "pipeWake",
+      payload: {
+        pipeId,
+        sub: "org_1:user_1",
+        port: 43_127,
+        exp,
+        hostSig: pipeToken(),
+        mode: "tunnel",
+        relayUrl: relay.url,
+      },
+    });
+    const t = ticket();
+    const session = await openRelayTunnel({
+      grant: {
+        relayUrl: relay.url,
+        pipeId,
+        sub: "org_1:user_1",
+        port: 43_127,
+        exp,
+        clientSig: pipeToken(),
+      },
+      ticket: t,
+      expectedNodeId: NODE_ID,
+      client,
+      signal: AbortSignal.timeout(10_000),
+    });
+    const meta = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+      ticket: t,
+    });
+    expect(await meta.json()).toMatchObject({ nodeId: NODE_ID });
+    session.close();
+    relay.close();
+  });
+
+  it("drains on GOAWAY: new streams are refused", async () => {
+    const session = await loopback();
+    node.control({ type: "goaway", reason: "upgrade" });
+    await expect
+      .poll(async () => {
+        try {
+          const stream = await session.openStream("svc:meta");
+          stream.reset("cancelled", "probe");
+          return "open";
+        } catch (error) {
+          return error instanceof NodeTunnelError ? error.code : "other";
+        }
+      })
+      .toBe("going_away");
+    session.close();
+  });
+});
