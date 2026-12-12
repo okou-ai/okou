@@ -25,20 +25,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-internal val ChatTitleHorizontalPadding = 8.dp
-internal val ChatTitleVerticalPadding = 4.dp
 private val ModelChevronSize = 16.dp
 
 @Composable
 internal fun Modifier.chatModelSelector(
-    model: ChatModelPickerState?,
+    model: ChatModelPickerState,
     onClick: () -> Unit,
 ): Modifier {
-    if (model == null) return padding(start = ChatTitleHorizontalPadding)
-    val shape = MaterialTheme.shapes.medium
+    val shape = MaterialTheme.shapes.small
     return sizeIn(minWidth = 48.dp, minHeight = 48.dp)
         .clip(shape)
         .workspaceSearchFocusOutline(shape)
@@ -49,7 +47,6 @@ internal fun Modifier.chatModelSelector(
             onClickLabel = stringResource(R.string.chat_options_model),
             onClick = onClick,
         )
-        .padding(horizontal = ChatTitleHorizontalPadding, vertical = ChatTitleVerticalPadding)
 }
 
 @Composable
@@ -63,6 +60,8 @@ internal fun ChatModelSubtitle(model: ChatModelPickerState?, project: String?) {
         return
     }
 
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer(cacheSize = 1)
     Layout(
         content = {
             ProjectName(project)
@@ -76,12 +75,12 @@ internal fun ChatModelSubtitle(model: ChatModelPickerState?, project: String?) {
     ) { (projectName, dot, modelName), constraints ->
         val separator = dot.measure(constraints)
         val available = constraints.maxWidth - separator.width
-        val chevron = if (model.enabled) ModelChevronSize.roundToPx() else 0
-        // Protect a share for a long project, but never strand unused space on either side.
+        // Keep the selected model whole until the project is down to its ellipsis.
         val reserved =
             minOf(
+                available,
                 projectName.maxIntrinsicWidth(constraints.maxHeight),
-                (available - chevron).coerceAtLeast(0) * 2 / 5,
+                measurer.measure("…", style).size.width,
             )
         val selection = modelName.measure(constraints.copy(maxWidth = available - reserved))
         val context = projectName.measure(constraints.copy(maxWidth = available - selection.width))

@@ -25,24 +25,26 @@ When the model is unknown or the only selectable model is the selected
 visible but disabled in `OnSurfaceVariant` without a chevron while the
 catalog is unavailable.
 
-Fit both names at natural width before truncating. Reserve the dot and
-chevron, then give the model 60% of the text width when both names are
-long. Give either name any space the other leaves unused. Ellipsize at
-the end only on overflow. Keep the heading and full accessible names.
+Show both names in full when they fit. Reserve the separator and any
+chevron. On overflow, ellipsize the Project at the end first. Shorten
+the model only when it cannot fit alongside the Project ellipsis or a
+narrower full Project name. Keep the heading and full accessible names.
 
-Use one model button around both lines, at least 48dp square. Wrap the
-longer line with 8dp horizontal and 4dp vertical padding inside the 12dp
-rounded ripple and keyboard focus outline. Keep the resting surface flat.
-Use the [shared app bar](../shared/layout-and-navigation.md#app-bars)
-geometry with the same 8dp edge inset as Home below 360dp. Keep the text
-start stable while the model loads and at 32/40dp in the respective
-two-pane layouts without Back. Exclude selection mode and For You.
+Use one model button around both lines, at least 48dp square. Keep the
+resting surface flat. Extend the ripple and keyboard focus outline 4dp
+around the text with 8dp corners. Use the existing side gaps in the
+[shared app bar](../shared/layout-and-navigation.md#app-bars) for that
+feedback. Preserve the text width and alignment as the model loads.
+With Back, start both lines at 64dp, or 60dp below 360dp where the edge
+inset follows Home at 8dp. Without Back, keep the 32/40dp text inset
+in the respective two-pane layouts. Exclude selection mode and For You.
 
 Check that “Okou Android” and “GPT 6.2 Sol” both fit at 360dp with Back
-and More. Try a long name on either side. Check light and dark resting,
-pressed and disabled states, then verify access at 320dp with 200% text,
-Queue and More. Pressing the padded area opens Model directly. Back,
-Queue and More retain independent targets.
+and More. Check a long Project with a model that needs most of the row.
+Check light and dark resting, pressed and disabled states, then verify
+access at 320dp with 200% text, with and without Queue beside More.
+Pressing the padded area opens Model directly. Back, Queue and More
+retain independent targets.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below

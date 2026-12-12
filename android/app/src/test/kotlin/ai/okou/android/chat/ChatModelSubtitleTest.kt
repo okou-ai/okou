@@ -52,7 +52,7 @@ class ChatModelSubtitleTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun shortNamesReturnSpaceInBothDirectionsAndThePaddedHeadingOpensThePicker() {
+    fun theSelectorExtendsAroundTheAlignedTextAndOpensFromThePadding() {
         var project by mutableStateOf("Okou Android")
         var model by mutableStateOf("GPT 6.2 Sol")
         var opened = false
@@ -65,10 +65,11 @@ class ChatModelSubtitleTest {
         val title = text("Chat").getUnclippedBoundsInRoot()
         val context = text(project).getUnclippedBoundsInRoot()
         val selection = text(model).getUnclippedBoundsInRoot()
-        assertEquals(8.dp, title.left - bounds.left)
+        assertEquals(64.dp, title.left)
+        assertEquals(4.dp, title.left - bounds.left)
         assertEquals(title.left, context.left)
         assertTrue(context.right < selection.left)
-        assertEquals(16.dp + 8.dp, bounds.right - selection.right)
+        assertEquals(16.dp + 4.dp, bounds.right - selection.right)
         assertTrue(title.top - bounds.top >= 4.dp && bounds.bottom - context.bottom >= 4.dp)
         assertTrue(bounds.height >= 48.dp)
         button.performTouchInput { click(Offset(2.dp.toPx(), centerY)) }
@@ -79,27 +80,33 @@ class ChatModelSubtitleTest {
         }
         checkText(project)
         checkText(model)
-        compose.runOnIdle {
-            project = "A longer project name than the available toolbar width"
-            model = "Okou"
-        }
+        compose.runOnIdle { project = "A longer project name than the available toolbar width" }
+        checkText(project, truncated = true)
+        checkText(model)
+        assertEquals(296.dp, text(model).getUnclippedBoundsInRoot().right + 16.dp)
+        compose.runOnIdle { model = "Okou" }
         checkText(project, truncated = true)
         checkText(model)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
-    fun enlargedNamesKeepTheirSemanticsAndLeaveRoomForBothActions() {
+    fun enlargedTextShortensTheProjectFirstAndKeepsTheActionsSeparate() {
         val project = "Okou Android"
         val model = "GPT 6.2 Sol"
+        var queueVisible by mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, 2f),
             ) {
-                Header(model, project, queue = true)
+                Header(model, project, queue = queueVisible)
             }
         }
 
+        assertEquals(60.dp, text("Chat").getUnclippedBoundsInRoot().left)
+        checkText(project, truncated = true)
+        checkText(model)
+        compose.runOnIdle { queueVisible = true }
         checkText(project, truncated = true)
         checkText(model, truncated = true)
         val selector = compose.onNodeWithTag("chat-model-selector")
@@ -121,6 +128,7 @@ class ChatModelSubtitleTest {
         var project by mutableStateOf<String?>("Okou Android")
         compose.setContent { Header(model, project, enabled = project == null) }
         val start = text("Chat").getUnclippedBoundsInRoot().left
+        assertEquals(64.dp, start)
         val button = compose.onNodeWithTag("chat-model-selector")
         button.assertDoesNotExist()
         checkText("Okou Android")
@@ -131,6 +139,16 @@ class ChatModelSubtitleTest {
         compose.runOnIdle { project = null }
         assertEquals(start, text("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
         text("Okou Android").assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutBackTheActionKeepsThePaneTextInset() {
+        var model by mutableStateOf<String?>(null)
+        compose.setContent { Header(model, "Okou Android", back = false) }
+        assertEquals(32.dp, text("Chat").getUnclippedBoundsInRoot().left)
+        compose.runOnIdle { model = "GPT 6.2 Sol" }
+        assertEquals(32.dp, text("Chat").getUnclippedBoundsInRoot().left)
+        assertEquals(32.dp, text("Okou Android").getUnclippedBoundsInRoot().left)
     }
 
     private fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
@@ -151,6 +169,7 @@ class ChatModelSubtitleTest {
         project: String?,
         queue: Boolean = false,
         enabled: Boolean = true,
+        back: Boolean = true,
         open: () -> Unit = {},
     ) {
         val model = label?.let {
@@ -173,9 +192,10 @@ class ChatModelSubtitleTest {
                         fontSize = 18.sp,
                         letterSpacing = 0.sp,
                     ),
-                titleModifier = Modifier.chatModelSelector(model, open),
+                titleActionModifier = model?.let { Modifier.chatModelSelector(it, open) },
                 subtitle = { ChatModelSubtitle(model, project) },
-                onBack = {},
+                onBack = if (back) ({}) else null,
+                noBackTitleStartInset = 32.dp,
                 horizontalInset = if (currentWindowSizeDp().width < 360) 8.dp else 12.dp,
                 actions = {
                     if (queue) ConversationQueueButton(2, {})
