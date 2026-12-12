@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   createConnection,
   createServer,
@@ -8,10 +8,8 @@ import {
 } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
-import { server } from "../../../mocks/server";
 import {
   buildSignedPipeUrl,
   connectDirectPipe,
@@ -169,28 +167,43 @@ function startRelay(): Promise<Relay> {
   });
 }
 
+// Keep Node's native socket before MSW starts. These tests already own a
+// real relay, so no cross-runtime MSW broadcast channel is needed.
+const NativeSocket = globalThis.WebSocket;
 let relay: Relay;
 let connection: PipeConnection | null = null;
 let directory: string;
+let hostDone: Promise<void> | undefined;
 const hostLog: string[] = [];
 
 beforeEach(async () => {
   relay = await startRelay();
-  // Pipes talk to the real relay double rather than an MSW mock.
-  server.use(
-    ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
-      return server.connect();
-    }),
+  const origin = relay.url;
+  vi.stubGlobal(
+    "WebSocket",
+    class extends NativeSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        if (new URL(url).origin !== origin)
+          throw new Error("Unexpected pipe relay");
+        super(url, protocols);
+      }
+    },
   );
   directory = await mkdtemp(join(tmpdir(), "okou-pipe-"));
   hostLog.length = 0;
 });
 
 afterEach(async () => {
-  connection?.close();
-  connection = null;
-  await relay.close();
-  await rm(directory, { recursive: true, force: true });
+  try {
+    connection?.close();
+    await hostDone;
+  } finally {
+    connection = null;
+    hostDone = undefined;
+    vi.unstubAllGlobals();
+    await relay.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 async function connectToInProcessHost(
@@ -202,12 +215,12 @@ async function connectToInProcessHost(
     clientUrl,
     async () => {
       const { log: _clientLog, ...hostOptions } = connectionOptions;
-      runPipeHost(
+      hostDone = runPipeHost(
         hostUrl,
         (message) => {
           hostLog.push(message);
         },
-        hostOptions,
+        { ...hostOptions, activityLogPath: join(directory, "activity.jsonl") },
       ).then(
         (reason) => {
           hostLog.push(`host closed: ${reason}`);
@@ -289,7 +302,13 @@ describe("okou pipe", () => {
     // Echo server standing in for a development server on the computer.
     const echo = await echoServer();
     const pipe = await connectToInProcessHost({ port: echo.port });
-    const forward = await serveForward(pipe, 0, echo.port, () => {});
+    const forward = await serveForward(
+      pipe,
+      0,
+      echo.port,
+      () => {},
+      "Preview the project",
+    );
     const localPort = (forward.address() as AddressInfo).port;
 
     // 10 MiB exceeds the 4 MiB stream and connection windows, so WINDOW
@@ -297,9 +316,22 @@ describe("okou pipe", () => {
     const payload = patterned(10 * 1024 * 1024);
     const received = await exchange(localPort, payload);
 
-    expect(received.equals(payload)).toBe(true);
     forward.close();
     echo.close();
+    expect(received.equals(payload)).toBe(true);
+    const activity = await readFile(join(directory, "activity.jsonl"), "utf8");
+    const records: unknown[] = activity
+      .trim()
+      .split("\n")
+      .map((line) => {
+        return JSON.parse(line);
+      });
+    expect(records.at(-1)).toMatchObject({
+      kind: "pipe",
+      status: "running",
+      reason: "Preview the project",
+      port: echo.port,
+    });
   });
 
   it("keeps streams intact while either side's relay connection drops", async () => {
@@ -514,9 +546,13 @@ describe("okou pipe", () => {
       async () => {
         retryAttempts += 1;
         if (!hostPromise) {
-          hostPromise = runPipeHost(hostUrl, (message) => {
-            hostLog.push(message);
-          });
+          hostPromise = runPipeHost(
+            hostUrl,
+            (message) => {
+              hostLog.push(message);
+            },
+            { activityLogPath: join(directory, "activity.jsonl") },
+          );
         }
       },
       {
