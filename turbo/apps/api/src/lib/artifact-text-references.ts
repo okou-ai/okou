@@ -10,7 +10,7 @@ export function artifactTextContentType(contentType: string): boolean {
 // A following path, query or fragment disambiguates punctuation in a URL
 // segment. The slash in a self-closing HTML tag is outside the attribute.
 function urlContinues(content: string, index: number) {
-  return /^[\p{L}\p{N}._~%+-]*(?:\/(?!>)|[?#&])/u.test(content.slice(index));
+  return /^[\p{L}\p{N}._~%+-]*'?(?:\/(?!>)|[?#&])/u.test(content.slice(index));
 }
 
 // A quote or unmatched closer can be part of a URL. Check the surrounding
@@ -29,10 +29,7 @@ function endsUrl(
   if (char === "'") {
     // Allow files('name',2), apostrophes and queries such as ?name='v2'&doc=...
     return (
-      before === "'" &&
-      parentheses === 0 &&
-      content[index - 1] !== "=" &&
-      !urlContinues(content, index + 1)
+      before === "'" && parentheses === 0 && !urlContinues(content, index + 1)
     );
   }
   if ((char === ")" && before !== "(") || (char === "]" && before !== "[")) {
@@ -41,81 +38,102 @@ function endsUrl(
   return true;
 }
 
-// Following a bare URL, [label](/path) starts a new link even if followed by
-// a question mark. A relative destination can also be a URL segment.
-function adjacentDestination(content: string, index: number, before: string) {
-  if (before === "(" || content[index + 1] !== "(") {
-    return undefined;
+// Check the destination after a balanced [label]. A question mark following
+// a link with an explicit target belongs to the surrounding sentence.
+function hasLinkDestination(content: string, index: number) {
+  if (content[index] !== "(") {
+    return false;
   }
-  return /^(?:\/|https?:\/\/)/iu.test(content.slice(index + 2))
-    ? "explicit"
-    : "relative";
+  const target = index + 1;
+  if (/^(?:\/|<|https?:\/\/)/iu.test(content.slice(target))) {
+    return true;
+  }
+
+  // A relative destination can be a URL segment such as files[1](v2)-draft/.
+  // Inspect at most one destination. Stop at the next '[' so lookaheads
+  // cannot repeatedly scan the same suffix.
+  const delimiters = /[\s[()]/gu;
+  delimiters.lastIndex = target;
+  let depth = 1;
+  for (const match of content.matchAll(delimiters)) {
+    if (match[0] === "(") {
+      depth++;
+    } else if (match[0] === ")") {
+      depth--;
+      if (depth === 0) {
+        return !urlContinues(content, match.index + 1);
+      }
+    } else {
+      break;
+    }
+  }
+  return true;
 }
 
 // Keep paired delimiters inside a URL (including IPv6 hosts), but leave
 // surrounding Markdown, CSS url() and quoted attributes outside the match.
-function absoluteUrlEnd(content: string, start: number, afterScheme: number) {
+function referenceEnd(
+  content: string,
+  start: number,
+  afterPrefix: number,
+  scan: { labelEnd: number },
+) {
   const before = content.charAt(start - 1);
-  const delimiters = /\\[\\()[\]']|[\s<>"'`()[\]]/gu;
-  delimiters.lastIndex = afterScheme;
+  const bare = start >= scan.labelEnd && !/[('"`<]/u.test(before);
+  const local = content[start] === "/";
+  const delimiters = local
+    ? /[\s<>"'`)[\]]/gu
+    : /\\[\\()[\]']|[\s<>"'`()[\]]/gu;
+  delimiters.lastIndex = afterPrefix;
   let parentheses = 0;
   let brackets = 0;
-  let bracketStart = 0;
   let labelStart: number | undefined;
   for (const match of content.matchAll(delimiters)) {
     const char = match[0];
-    if (char === "(") {
-      parentheses++;
-    } else if (char === "[") {
-      if (brackets === 0) {
-        bracketStart = match.index;
+    if (char === "[") {
+      if (bare && brackets === 0 && parentheses === 0) {
+        labelStart = match.index;
       }
       brackets++;
-    } else if (char === ")" && parentheses > 0) {
-      parentheses--;
-      if (parentheses === 0 && labelStart !== undefined) {
-        // A segment such as files[1](v2)-draft/... belongs to the same URL.
-        if (!urlContinues(content, match.index + 1)) {
+    } else if (char === "]" && brackets > 0) {
+      brackets--;
+      if (brackets === 0 && labelStart !== undefined) {
+        if (hasLinkDestination(content, match.index + 1)) {
+          // Links cannot nest. Still discover URLs in this label (e.g. an
+          // image source), but don't parse the same span as more link labels.
+          scan.labelEnd = match.index + 1;
           return labelStart;
         }
         labelStart = undefined;
       }
-    } else if (char === "]" && brackets > 0) {
-      brackets--;
-      const destination = adjacentDestination(content, match.index, before);
-      if (brackets !== 0 || !destination) {
-        continue;
-      }
-      // Look ahead at most one destination so nested links cannot rescan
-      // the entire suffix.
-      if (labelStart !== undefined) {
+    } else if (char === "(") {
+      parentheses++;
+    } else if (char === ")" && parentheses > 0) {
+      parentheses--;
+    } else if (local || endsUrl(content, match.index, before, parentheses)) {
+      // Whitespace can end a URL halfway through an adjacent [multiword label].
+      if (
+        labelStart !== undefined &&
+        /^[^[\]\r\n]*\]\(/u.test(content.slice(match.index))
+      ) {
+        scan.labelEnd = match.index;
         return labelStart;
       }
-      if (parentheses === 0) {
-        if (destination === "explicit") {
-          return bracketStart;
-        }
-        labelStart = bracketStart;
-      }
-    } else if (endsUrl(content, match.index, before, parentheses)) {
-      return labelStart ?? match.index;
+      return match.index;
     }
   }
-  return labelStart ?? content.length;
+  return content.length;
 }
 
 function* referenceMatches(content: string) {
-  const pattern =
-    /[Hh][Tt][Tt][Pp][Ss]?:\/\/|\/(?:artifacts|api)\/[^\s<>"'`)\]]+/gu;
+  const scan = { labelEnd: 0 };
+  const pattern = /[Hh][Tt][Tt][Pp][Ss]?:\/\/|\/(?:artifacts|api)\//gu;
   for (let hit = pattern.exec(content); hit; hit = pattern.exec(content)) {
-    if (!hit[0].startsWith("/")) {
-      const end = absoluteUrlEnd(content, hit.index, pattern.lastIndex);
-      if (end === pattern.lastIndex) {
-        continue;
-      }
-      pattern.lastIndex = end;
+    let end = referenceEnd(content, hit.index, pattern.lastIndex, scan);
+    if (end === pattern.lastIndex) {
+      continue;
     }
-    let end = pattern.lastIndex;
+    pattern.lastIndex = end;
     while (/[.,;!]/u.test(content.charAt(end - 1))) {
       end--;
     }

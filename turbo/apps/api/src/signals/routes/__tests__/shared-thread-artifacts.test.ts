@@ -1436,6 +1436,7 @@ describe("shared-thread-artifacts", () => {
         "https://example.org/O'Reilly/artifacts/ab12cd34ef.pdf",
         "https://example.org/search?name='v2'&doc=/artifacts/ab12cd34ef.pdf",
         "https://example.org/files('draft',2)/artifacts/ab12cd34ef.pdf",
+        '<a href="https://example.org/files[1](/artifacts/ab12cd34ef.pdf)">report</a>',
         `https://example.org/files[1](v2)-draft${path}`,
         `[report](https://example.org/v2\\)${path})`,
       ].join(" ");
@@ -1488,7 +1489,13 @@ describe("shared-thread-artifacts", () => {
       const external = `https://example.org/files(v2)${path}`;
       const msg = await sendVisibleMessage(
         member,
-        `${external}[first](${path})? [second](${fileB.url}), third ${fileA.url}. <link rel='prefetch' href='${fileA.url}'/>`,
+        [
+          `${external}[first](${path})? [second](${fileB.url}), third ${fileA.url}.`,
+          `<link rel='prefetch' href='${fileA.url}'/>`,
+          `${path}[View online](${external})`,
+          `${external}[![preview](https://example.org/preview.png)](${fileB.url})`,
+          `['https://example.org/?q=','${path}']`,
+        ].join(" "),
       );
       const created = await accept(
         shares.create({
@@ -1504,11 +1511,17 @@ describe("shared-thread-artifacts", () => {
       );
       const links =
         read.body.messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
-      expect(links).toHaveLength(4);
+      expect(links).toHaveLength(7);
       expect(links[0]).toBe(links[2]);
       expect(links[0]).not.toBe(links[1]);
       expect(read.body.messages[0]?.content).toBe(
-        `${external}[first](${links[0]})? [second](${links[1]}), third ${links[0]}. <link rel='prefetch' href='${links[0]}'/>`,
+        [
+          `${external}[first](${links[0]})? [second](${links[1]}), third ${links[0]}.`,
+          `<link rel='prefetch' href='${links[0]}'/>`,
+          `${links[0]}[View online](${external})`,
+          `${external}[![preview](https://example.org/preview.png)](${links[1]})`,
+          `['https://example.org/?q=','${links[0]}']`,
+        ].join(" "),
       );
 
       const resolvedA = await accept(
