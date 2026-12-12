@@ -429,16 +429,8 @@ jobs:
         run: |
           if [[ "$IOS_PARALLEL_APP_TESTS" == true ]]; then
             # Keep one shell across simulator startup and test execution.
-            IOS_STARTED_SIMULATOR_FILE=$(mktemp)
-            export IOS_STARTED_SIMULATOR_FILE
             bash ios/scripts/prepare-parallel-simulator.sh
             unset GH_TOKEN
-            # Use the validated device directly. Leave any pre-existing boot alone.
-            if [[ -s "$IOS_STARTED_SIMULATOR_FILE" ]]; then
-              simulator=$(<"$IOS_STARTED_SIMULATOR_FILE")
-              export IOS_TEST_DESTINATION="platform=iOS Simulator,id=$simulator"
-              trap 'xcrun simctl shutdown "$simulator"' EXIT
-            fi
             echo "iOS starting test-without-building"
             bash ios/scripts/ci-test.sh run
           else

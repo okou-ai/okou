@@ -122,7 +122,10 @@ final class AuthenticationHTTPFixture: Sendable {
     state.withLock { $0 = snapshot }
     try await clerk.refreshClient()
     try await clerk.refreshEnvironment()
-    await retire(clerk)
+    // A cancelled poll can otherwise resolve its token through the next
+    // shared Clerk instance. Drain the old runtime before replacing its proxy.
+    await Clerk.resetSharedInstanceForTesting()
+    configuredClerk = nil
     // Recreate the SDK with its real persisted session, as on a cold launch.
     let restoredOptions = Clerk.Options(
       telemetryEnabled: false,
@@ -253,16 +256,6 @@ final class AuthenticationHTTPFixture: Sendable {
     for task in pending { await task.value }
   }
 
-  // Retire the identity before cancelling its poll and token work. Only the durable
-  // cache writes need to finish before the next SDK instance reads the keychain.
-  @MainActor
-  private func retire(_ clerk: Clerk) async {
-    clerk.runtime.state.retire()
-    clerk.runtime.stop()
-    await SessionTokenFetcher.shared.reset()
-    await clerk.runtime.dependencies.cacheWrites.waitForPendingWrites()
-  }
-
   @MainActor
   func closeIdentity() async {
     guard let clerk = configuredClerk else { return }
@@ -284,7 +277,7 @@ final class AuthenticationHTTPFixture: Sendable {
     } catch {
       XCTFail("Cannot close the fixture's Clerk session: \(error)")
     }
-    await retire(clerk)
+    await Clerk.resetSharedInstanceForTesting()
   }
 
   private static var expired: ChatHTTPResponse {

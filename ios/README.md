@@ -400,10 +400,8 @@ and runs the standalone ChatDomain and ChatData suites. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
 results are required. The simulator runner can unpack verified products during
-startup. Both operations must succeed before tests start. When the job boots
-the configured device, it targets that UDID directly and shuts down only that
-simulator on exit. A failed-job rerun can rebuild the App on the simulator
-runner without waiting for the package job.
+startup. Both operations must succeed before tests start. A failed-job rerun
+can rebuild the App on the simulator runner without waiting for the package job.
 
 On PRs, native jobs and source preparation check out `ios/`, `.github/` and
 root files. Keep this selection in sync with native inputs. Merge groups retain
