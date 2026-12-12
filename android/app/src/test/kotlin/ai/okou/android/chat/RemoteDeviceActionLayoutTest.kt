@@ -27,8 +27,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -340,6 +342,46 @@ class RemoteDeviceActionLayoutTest {
         }
         compose.onNodeWithText("Action unavailable").assertIsDisplayed()
         failure.assertDoesNotExist()
+    }
+
+    @Test
+    fun historicalShellLinksExplainHowToRequestAccessWithoutOfferingAnAction() {
+        val path = "/computer-use/shell/authorize/$actionId"
+        val url = "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Continue"
+        val source =
+            """
+            $path
+
+            Previous request: [Old approval]($url)
+
+            | Request |
+            | --- |
+            | [Table approval]($url) |
+
+            `$path`
+            """
+                .trimIndent()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "shell-history",
+                    artifactTurnKey = "shell-history",
+                    links = ConversationLinkActions({ _, _ -> error("Unexpected link") }, null, {}),
+                    actionContext = ConversationActionContext(threadId),
+                )
+            }
+        }
+        compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
+        compose
+            .onAllNodesWithText("Ask Okou to request remote device access.", substring = true)
+            .assertCountEquals(2)
+        compose.onNodeWithText("Previous request: Old approval").assertIsDisplayed()
+        compose.onNodeWithText("Table approval").assertIsDisplayed()
+        compose.onNodeWithText(path).assertIsDisplayed()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
     @Test

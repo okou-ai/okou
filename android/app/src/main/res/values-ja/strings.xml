@@ -141,6 +141,7 @@
     <string name="conversation_action_unavailable_title">アクションを利用できません</string>
     <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
     <string name="chat_remote_access">リモートデバイスへのアクセス</string>
+    <string name="chat_remote_shell_unavailable">この Shell リンクは無効になりました。リモートデバイスへのアクセスを申請するよう Okou に依頼してください。</string>
     <string name="chat_remote_allow">1 時間許可する</string>
     <string name="chat_remote_checking">リクエストを確認中…</string>
     <string name="chat_remote_check_failed">リクエストを確認できませんでした。</string>

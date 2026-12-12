@@ -1262,7 +1262,14 @@ membership scope. If the grant result itself is uncertain, show
 that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
-Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
+For a trusted Desktop Shell authorization link in an old reply, show the
+read-only `Action unavailable` card. Explain that the link is no longer valid
+and ask the user to have Okou request remote device access. Keep the link
+inert in tables and anywhere a card cannot appear. Preserve custom labels
+in the share preview without appending the destination. Never open a
+browser, reuse the old follow-up or treat the authorization ID as a device ID.
+
+Show a short authorization card for Computer Use, SSH and VNC
 links. `Continue authorization` opens the existing authorization page with
 its original parameters using the
 [external link rule](../shared/layout-and-navigation.md#external-links).
@@ -1557,6 +1564,10 @@ again. Keep the original follow-up text when retrying the same input.
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
   A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Open a reply with a bare relative Shell authorization link and a labeled
+  absolute link with a follow-up. Check that both cards show remote device
+  guidance without controls. Verify that the table label stays plain text,
+  code remains literal and a nearby SSH link still offers `Continue authorization`.
 - Review a permission batch containing repeated pairs. Verify each pair is
   listed once in order. Add a malformed duplicate and verify the action
   becomes unavailable.
