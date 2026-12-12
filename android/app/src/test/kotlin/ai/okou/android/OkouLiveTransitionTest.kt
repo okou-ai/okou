@@ -246,7 +246,7 @@ internal class OkouLiveTransitionTest {
 
     @Test
     fun predictiveBackAtZeroProgressDoesNotBleedUnderlayThroughTransparentPage() {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
                 Box(Modifier.size(240.dp).background(Color.White).testTag("viewport")) {
@@ -601,7 +601,7 @@ internal class OkouLiveTransitionTest {
         showingDetail = false
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             scope = rememberCoroutineScope()
             MaterialTheme {
@@ -714,7 +714,7 @@ internal class OkouLiveTransitionTest {
                                 }
                             },
                         )[ChatComposerModel::class]
-                compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+                compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
                 compose.setContent {
                     MaterialTheme {
                         CompositionLocalProvider(
@@ -802,7 +802,7 @@ internal class OkouLiveTransitionTest {
 
                 override fun requestInputMode(inputMode: InputMode): Boolean = true
             }
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
@@ -1128,7 +1128,7 @@ internal class OkouLiveTransitionTest {
                 MailDraftModel(mailService, { false }, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
-            compose.runOnIdle { history.open(chat) }
+            compose.runOnUiThread { history.open(chat) }
             try {
                 renderUnderlay {
                     CompositionLocalProvider(LocalMailDrafts provides mailModel) {
@@ -1333,7 +1333,7 @@ internal class OkouLiveTransitionTest {
                             }
                         },
                     )[ForYouModel::class]
-            compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+            compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
             compose.setContent {
                 MaterialTheme {
                     CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
@@ -1669,7 +1669,7 @@ internal class OkouLiveTransitionTest {
                             ),
                         start = 0,
                     )
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             viewModels,
                             viewModelFactory {
@@ -1924,7 +1924,7 @@ internal class OkouLiveTransitionTest {
     }
 
     private fun renderUnderlay(underlay: @androidx.compose.runtime.Composable () -> Unit) {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
                 LivePageHost(
@@ -1952,7 +1952,7 @@ internal class OkouLiveTransitionTest {
     }
 
     private fun render() {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             LivePageHost(
                 showingDetail,

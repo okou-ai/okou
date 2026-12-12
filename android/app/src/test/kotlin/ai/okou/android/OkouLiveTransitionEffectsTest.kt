@@ -267,7 +267,7 @@ internal class OkouLiveTransitionEffectsTest {
     fun replacingEitherLivePageRetiresItsInProgressBackGesture() {
         var page by mutableIntStateOf(2)
         var parent by mutableIntStateOf(1)
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
                 LivePageHost(
@@ -308,7 +308,7 @@ internal class OkouLiveTransitionEffectsTest {
     fun replacingAConversationInTheSamePaneRetiresItsBackGesture() {
         var chat by mutableStateOf("first-chat")
         var showList by mutableStateOf(false)
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
                 WorkspaceTwoPaneLayout(
@@ -421,7 +421,7 @@ internal class OkouLiveTransitionEffectsTest {
     fun brieflyCoveringTheFallbackPageRetiresItsBackGesture() {
         var interactive by mutableStateOf(true)
         var detail by mutableStateOf(true)
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
                 LiveDestinationBackHandler(enabled = detail) { detail = false }
@@ -597,7 +597,7 @@ internal class OkouLiveTransitionEffectsTest {
         var resumedCount = 0
         var active = false
         try {
-            compose.runOnIdle { history.open(chat) }
+            compose.runOnUiThread { history.open(chat) }
             compose.setContent {
                 MaterialTheme {
                     ConversationRoute(
@@ -654,7 +654,7 @@ internal class OkouLiveTransitionEffectsTest {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(connected = false)
             val store = ViewModelStore()
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider.create(
                         store,
                         viewModelFactory {
@@ -674,13 +674,15 @@ internal class OkouLiveTransitionEffectsTest {
                 BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             var interactive by mutableStateOf(false)
             try {
-                compose.runOnIdle { model.activate(cardKey, bankingRequest) }
+                compose.runOnUiThread { model.activate(cardKey, bankingRequest) }
                 compose.waitUntil(5_000) {
-                    compose.runOnIdle { model.state.value.status != null }
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.state.value.status != null
                 }
-                compose.runOnIdle { model.startConnect(cardKey) }
+                compose.runOnUiThread { model.startConnect(cardKey) }
                 compose.waitUntil(5_000) {
-                    compose.runOnIdle { model.state.value.connectLaunch != null }
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.state.value.connectLaunch != null
                 }
 
                 compose.setContent {
@@ -763,7 +765,7 @@ internal class OkouLiveTransitionEffectsTest {
     @Test
     fun directConnectorDetailWithOwnVisibilityDoesNotClaimModelWhileInactive() {
         ConnectorApiFixture().use { fixture ->
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() }
             }
             val modelJob = model.viewModelScope.coroutineContext.job
@@ -885,7 +887,7 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     private fun renderUnderlay(underlay: @androidx.compose.runtime.Composable () -> Unit) {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
                 LivePageHost(

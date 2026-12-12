@@ -361,7 +361,7 @@ internal class WorkspaceSearchPredictiveBackTest {
         direction: LayoutDirection = LayoutDirection.Ltr,
         searchOwnsBack: Boolean = true,
     ) {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides direction,
