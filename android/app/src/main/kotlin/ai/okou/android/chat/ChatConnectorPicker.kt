@@ -500,6 +500,7 @@ internal fun ChatConnectorOptionsButton(
             ModelPickerContent(
                 choices = modelChoices,
                 selectedId = selectedId,
+                selectionKnown = modelPicker.selectionKnown,
                 effort = choice?.let { selection.effortFor(it) },
                 fast = selection.fast && choice?.fastMultiplier != null,
                 select = { id ->
@@ -636,7 +637,14 @@ internal fun ChatConnectorOptionsButton(
                 }
                 if (showModel || showConnectors) ChatOptionsHeading(R.string.chat_options_settings)
                 if (showModel) {
-                    val value = modelPicker?.label() ?: stringResource(R.string.settings_auto_model)
+                    val value =
+                        when {
+                            modelPicker?.selectionKnown == true -> modelPicker.label()
+                            catalog == null && modelState?.catalogUnavailable == true ->
+                                stringResource(R.string.chat_list_first_load_failed)
+                            // Reserve the supporting line while the draft or default is unknown.
+                            else -> ""
+                        }
                     ConnectorOptionRow(
                         stringResource(R.string.chat_options_model),
                         onClick = {

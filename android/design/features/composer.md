@@ -282,6 +282,12 @@ across filter and readback.
 For new chats use the member's model and advanced defaults. Carry explicit
 draft model overrides at creation.
 
+While the draft is restoring or its inherited model is unknown, hide the
+app bar selection and reserve the supporting line in Chat Options without
+showing a guessed name. If choices arrive first, allow selection with no
+radio button checked. A choice made here, including an explicit `Okou`,
+takes precedence when the member default arrives.
+
 The [app bar](conversation.md#transcript-and-app-bar) and Chat Options share
 the same selection. It describes the current chat setting, including pending
 edits. Keep the running task's own model notices separate. Tapping the app

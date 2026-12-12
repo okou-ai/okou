@@ -2881,7 +2881,8 @@ internal fun OkouApp(
     val barModel = modelPicker?.takeIf {
         useConversationTitleStyle &&
             workspaceReady &&
-            it.showInBar &&
+            it.visible &&
+            it.selectionKnown &&
             (newTarget != null || pendingNewChat == null)
     }
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium

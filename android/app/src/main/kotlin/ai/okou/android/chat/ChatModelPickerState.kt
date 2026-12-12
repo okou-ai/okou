@@ -32,11 +32,10 @@ internal class ChatModelPickerState(
     val enabled = visible && choices != null && (thread != null || draftEditable)
 
     // A cold preference store starts with an empty record. Don't announce Okou as a guess.
-    val showInBar =
-        visible &&
-            (thread != null ||
-                draft != null ||
-                draftReady && (selectedId != null || defaults.record?.lastRefreshMillis != null))
+    val selectionKnown =
+        thread != null ||
+            draft != null ||
+            draftReady && (selectedId != null || defaults.record?.lastRefreshMillis != null)
 
     @Composable
     fun label(): String =

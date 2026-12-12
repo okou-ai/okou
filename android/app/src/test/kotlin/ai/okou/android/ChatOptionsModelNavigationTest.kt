@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionModel
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -27,7 +30,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -36,6 +41,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
+class HeldModelDefaultApplication : DraftModelRootApplication() {
+    val defaultRequested = CountDownLatch(1)
+    val releaseDefault = CountDownLatch(1)
+
+    override fun onCreate() {
+        super.onCreate()
+        modelFixture.beforeCatalogReturn = {
+            defaultRequested.countDown()
+            releaseDefault.await()
+        }
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -43,6 +61,51 @@ import org.robolectric.shadows.ShadowDialog
     application = DraftModelRootApplication::class,
 )
 internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
+    @Test
+    @Config(application = HeldModelDefaultApplication::class)
+    fun unknownDefaultIsNotAutoAndAnExplicitAutoChoiceSurvivesTheLateDefault() {
+        val app = compose.activity.application as HeldModelDefaultApplication
+        cleanupApplication = app
+        app.contextGate.countDown()
+        try {
+            // The list reads the member default. Let New Chat load its choices independently.
+            awaitConversation { app.defaultRequested.count == 0L }
+            app.modelFixture.beforeCatalogReturn = null
+            compose.onNodeWithText("New chat").performClick()
+            compose.onNodeWithTag("message_input").assertIsDisplayed()
+            compose.onNodeWithTag("chat-options-button").performClick()
+            val row = hasTestTag("chat-options-model")
+            compose.waitUntilExactlyOneExists(row and isEnabled(), 8_000)
+            compose.onNodeWithTag("chat-model-selector").assertDoesNotExist()
+            compose.onNode(row and hasText("Okou")).assertDoesNotExist()
+            compose.onNode(row).performClick()
+            val picker = hasTestTag("model-picker")
+            compose.waitUntilExactlyOneExists(picker, 8_000)
+            val auto = compose.onNode(hasText("Okou") and hasAnyAncestor(picker))
+            auto.assertIsNotSelected().performClick().assertIsSelected()
+
+            val defaults = compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready).settings.defaultModel
+            }
+            app.releaseDefault.countDown()
+            awaitConversation {
+                defaults.state.value.record?.confirmed?.selectedModel == "gpt-test"
+            }
+            auto.assertIsSelected()
+            compose.onNode(hasContentDescription("Back") and hasAnyAncestor(picker)).performClick()
+            compose.onNode(row).assertTextContains("Okou")
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            compose
+                .onNode(hasTestTag("chat-model-selector") and hasContentDescription("Model, Okou"))
+                .assertIsDisplayed()
+        } finally {
+            app.releaseDefault.countDown()
+        }
+    }
+
     @Test
     fun newChatTitleOpensModelDirectlyAndRestoresTheDraftOnBack() {
         val app = compose.activity.application as DraftModelRootApplication

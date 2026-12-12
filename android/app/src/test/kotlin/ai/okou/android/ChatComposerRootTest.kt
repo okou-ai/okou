@@ -126,7 +126,7 @@ open class ComposerRootApplication : TestOkouApplication() {
     }
 }
 
-class DraftModelRootApplication : ComposerRootApplication() {
+open class DraftModelRootApplication : ComposerRootApplication() {
     internal lateinit var modelFixture: DefaultModelApiFixture
 
     override fun onCreate() {
