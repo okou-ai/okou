@@ -242,6 +242,40 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun workspaceAndSuggestionLimitsCountSupplementaryCharactersOnce() {
+        val path = "x".repeat(4095) + "🚀"
+        val skillPath = "s".repeat(2047) + "🚀"
+        val name = "a".repeat(119) + "🚀"
+        val rationale = "b".repeat(199) + "🚀"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"$skillPath","name":" $name ","scope":"personal"}"""
+        val feedback = """{"type":"feedback","quote":"Original","note":[$skill]}"""
+        val context = suggestionContextPart(title = name, rationale = rationale)
+        val valid = message(eventParts(file, context, feedback))
+        assertEquals("@$path\n$name\n$rationale\n/$name", valid.blocks.userSummaryText())
+        assertFalse(valid.hasIncompleteSharePreview())
+
+        for (part in
+            listOf(
+                file.replace(path, "${path}x"),
+                feedback.replace(skillPath, "${skillPath}x"),
+                feedback.replace(name, "${name}x"),
+            )) {
+            assertTrue(message(eventParts(part)).hasIncompleteSharePreview())
+        }
+        for (invalid in
+            listOf(
+                suggestionContextPart(title = "${name}x"),
+                suggestionContextPart(rationale = "${rationale}x"),
+            )) {
+            val quote = message(eventParts(invalid, feedback))
+            assertEquals("Original\n/$name", quote.blocks.userSummaryText())
+        }
+    }
+
+    @Test
     fun shareWarnsWhenAnArtifactLinkMayBeRewrittenInsideALiteralLabel() {
         val path = "Reports/artifacts/ab12cd34ef.pdf"
         val file =
@@ -331,6 +365,7 @@ class StructuredUserMessageTest {
         for (part in
             listOf(
                 file.replace(projectId, "bad-id"),
+                file.replace(projectId, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
                 file.replace("hidden", ""),
                 file.replace("\"file\"", "\"link\""),
                 skill.replace("\"review\"", "42"),

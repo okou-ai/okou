@@ -226,6 +226,9 @@ Treat a blank skill name as malformed. These prefixes are part of
 the shared text. Keep surrounding text and spacing in order, wrap long paths
 without ellipsis, and omit workspace IDs, skill paths, scopes and entry kinds.
 Use the same read-only labels in notes, share selection and both previews.
+Apply the public message limits in Unicode code points. A supplementary
+character counts once in a file or skill path, a trimmed skill name, a
+suggestion title or its rationale.
 
 Render `feedback` parts as structured quote groups inside the user bubble,
 grouping consecutive items that share the same source and forwarded-chat
@@ -273,6 +276,11 @@ for headings, quotes, borders, and fallback text inside the highlighted bubble.
 - Read a file, directory and skill alone, between text runs and inside quoted
   feedback. Verify the full `@path` and `/name` in order, even across line
   breaks. A malformed part leaves the adjacent text and a placeholder visible.
+- End a 4,096-character file path, a 2,048-character skill path and a
+  120-character skill name with an emoji. Check the labels at each limit
+  and the placeholder one code point over. Repeat with a 120-character
+  suggestion title and 200-character rationale. At the limit the shared
+  quote shows both. Over the limit it shows the original quote.
 
 ## Reading and live history
 

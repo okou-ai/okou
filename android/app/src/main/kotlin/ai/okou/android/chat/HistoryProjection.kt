@@ -617,6 +617,10 @@ private data class ParsedSuggestionContext(
     val rationaleSnapshot: String,
 )
 
+// The public schemas count Unicode code points. Most strings fit without a second pass.
+private fun String.hasAtMostCodePoints(limit: Int): Boolean =
+    length <= limit || codePointCount(0, length) <= limit
+
 private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {
     val objectPart = part as? JsonObject ?: return null
     if (
@@ -634,16 +638,16 @@ private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? 
         }
             as? JsonObject ?: return null
     if (parsed.keys != suggestionContextKeys) return null
-    val suggestionId =
-        parsed.stringField("suggestionId")?.takeIf { messageUuid.matches(it) } ?: return null
-    val draftId = parsed.stringField("draftId")
-    if (draftId == null || !messageUuid.matches(draftId)) return null
+    val suggestionId = parsed.stringField("suggestionId")?.takeIf(::isStrictUuid) ?: return null
+    if (!isStrictUuid(parsed.stringField("draftId"))) return null
     if (parsed.stringField("optionId") != "custom") return null
     val title =
-        parsed.stringField("titleSnapshot")?.takeIf { it.isNotEmpty() && it.length <= 120 }
-            ?: return null
+        parsed.stringField("titleSnapshot")?.takeIf {
+            it.isNotEmpty() && it.hasAtMostCodePoints(120)
+        } ?: return null
     val rationale =
-        parsed.stringField("rationaleSnapshot")?.takeIf { it.length <= 200 } ?: return null
+        parsed.stringField("rationaleSnapshot")?.takeIf { it.hasAtMostCodePoints(200) }
+            ?: return null
     if (parsed.stringField("contextVersion").isNullOrEmpty()) return null
     val attachmentIds = parsed["attachmentIds"] as? JsonArray ?: return null
     val hasInvalidAttachment = attachmentIds.any { element ->
@@ -755,32 +759,25 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
     }
 }
 
-private val messageUuid =
-    Regex(
-        "(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|" +
-            "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)",
-        RegexOption.IGNORE_CASE,
-    )
-
 private fun JsonObject.workspaceReference(): HistoryBlock {
     val workspaceId = stringField("workspaceId")
     val path = stringField("path")
     val name = stringField("name")?.trim(Char::isWebWhitespace)
     val label =
         when {
-            workspaceId == null || !messageUuid.matches(workspaceId) || path.isNullOrEmpty() -> null
+            !isStrictUuid(workspaceId) || path.isNullOrEmpty() -> null
             stringField("type") == "workspace_file" ->
                 if (
                     size == 4 &&
-                        path.length <= 4096 &&
+                        path.hasAtMostCodePoints(4096) &&
                         stringField("entryKind") in listOf("file", "directory")
                 )
                     "@$path"
                 else null
             size == 5 &&
-                path.length <= 2048 &&
+                path.hasAtMostCodePoints(2048) &&
                 !name.isNullOrEmpty() &&
-                name.length <= 120 &&
+                name.hasAtMostCodePoints(120) &&
                 stringField("scope") in listOf("workspace", "personal") -> "/$name"
             else -> null
         }
@@ -793,8 +790,7 @@ private fun JsonObject.artifactReference(): HistoryBlock {
     val title = stringField("titleSnapshot")
     return if (
         keys == setOf("type", "artifactId", "titleSnapshot") &&
-            id != null &&
-            messageUuid.matches(id) &&
+            isStrictUuid(id) &&
             !title.isNullOrEmpty()
     )
         inlineReference("titleSnapshot")
