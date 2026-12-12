@@ -8,13 +8,29 @@ export interface ModelProviderSubscriptionUsageCache {
     readonly startedAtMs: number;
     readonly expiresAtMs: number;
   };
-  // A completed read can change quota without advancing the snapshot's age.
+  // Distinguish a completed read from the previous snapshot on a failed refresh.
   readonly lastRead?: {
     readonly id: string;
     readonly hasUsage: boolean;
   };
-  // Credits can arrive without a usable quota snapshot.
-  readonly creditsCachedAtMs?: number;
+  // A usable quota read may omit one previously exhausted window.
+  readonly retainedExhaustion?: {
+    readonly period: "fiveHour" | "weekly";
+    readonly value: NonNullable<
+      NonNullable<ModelProviderResponse["subscriptionUsage"]>["fiveHour"]
+    >;
+    readonly cachedAtMs: number;
+  };
+  // Only values observed with the quota share its timestamp. Keep an
+  // independent reading out of fields that older readers date by the quota.
+  readonly separateBalance?: {
+    readonly value: NonNullable<ModelProviderResponse["subscriptionCredits"]>;
+    readonly cachedAtMs: number;
+  };
+  readonly separateResetCount?: {
+    readonly value: number;
+    readonly cachedAtMs: number;
+  };
   // The optional expiry lookup can predate a forced quota refresh.
   readonly resetCreditExpiryTrustedUntilMs?: number;
   readonly antigravityQuotaRetryAfterMs?: number;
