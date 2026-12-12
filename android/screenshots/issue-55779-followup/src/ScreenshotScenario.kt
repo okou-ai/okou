@@ -35,6 +35,7 @@ class ScreenshotScenario {
             capture("rejected", UserPreferencesTheme.LIGHT, "rejected.png")
             capture("revoked", UserPreferencesTheme.DARK, "revoked.png")
             capture("queued", UserPreferencesTheme.LIGHT, "queued.png")
+            device.executeShellCommand("wm size 1080x2688")
             captureBatches()
             device.executeShellCommand("wm density 480")
             device.executeShellCommand("wm size 1080x1392")
@@ -89,6 +90,8 @@ class ScreenshotScenario {
                 // Computed by the Web cardCallbackIds helper for this URL and each output event.
                 val first = "fbc6635a-eeaa-3f21-bcad-55c102e5db52"
                 val second = "321c464c-67d0-3465-a894-4d4c7433cd2a"
+                // Only the final response of each run is visible outside the work steps.
+                val nextRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
                 api.chats.setHistoryEvents(
                     CHAT_PERSONAL,
                     listOf(
@@ -104,12 +107,7 @@ class ScreenshotScenario {
                             22,
                             payload = """{"content":${JsonPrimitive(link)}}""",
                         ),
-                        historyEventWire(
-                            "output-2",
-                            23,
-                            payload = """{"content":${JsonPrimitive(link)}}""",
-                        ),
-                        historyEventWire("end", 27, type = "run.completed", payload = "null"),
+                        historyEventWire("end", 23, type = "run.completed", payload = "null"),
                         historyEventWire(
                             first,
                             30,
@@ -119,10 +117,31 @@ class ScreenshotScenario {
                                 """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Check meetings and mail"}]}}""",
                         ),
                         historyEventWire(
+                            "revoked",
+                            31,
                             type = "control.revoke",
                             payload = "null",
                             run = null,
                             revoke = first,
+                        ),
+                        historyEventWire(
+                            "input-2",
+                            32,
+                            type = "input.prompt",
+                            run = nextRun,
+                            payload =
+                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Check meetings and mail"}]}}""",
+                        ),
+                        historyEventWire(
+                            "output-2",
+                            34,
+                            run = nextRun,
+                            payload = """{"content":${JsonPrimitive(link)}}""",
+                        ),
+                        historyEventWire(
+                            type = "run.completed",
+                            payload = "null",
+                            run = nextRun,
                         ),
                     ),
                 )
