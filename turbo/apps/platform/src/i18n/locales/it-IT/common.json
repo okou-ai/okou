@@ -336,7 +336,6 @@
     "ended": "Esecuzione terminata",
     "instructions": "Istruzioni",
     "live": "In tempo reale",
-    "note": "L’utilizzo riflette l’ultimo input di Codex. Le percentuali si basano sui byte UTF-8 del testo visibile, escluse immagini e ragionamento nascosto.",
     "results": "Risultati degli strumenti",
     "retry": "Riprova",
     "title": "Contesto Codex",

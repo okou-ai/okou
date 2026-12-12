@@ -336,7 +336,6 @@
     "ended": "Exécution terminée",
     "instructions": "Instructions",
     "live": "En direct",
-    "note": "L’utilisation correspond à la dernière entrée de Codex. Les proportions reposent sur les octets UTF-8 du texte visible, hors images et raisonnement masqué.",
     "results": "Résultats des outils",
     "retry": "Réessayer",
     "title": "Contexte Codex",

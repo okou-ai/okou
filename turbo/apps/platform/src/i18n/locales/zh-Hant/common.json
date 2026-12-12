@@ -322,7 +322,6 @@
     "ended": "執行已結束",
     "instructions": "指令",
     "live": "即時更新中",
-    "note": "用量取自 Codex 最近一次輸入。占比依可見文字的 UTF-8 位元組計算，不含圖片與隱藏推理。",
     "results": "工具結果",
     "retry": "重試",
     "title": "Codex 上下文",

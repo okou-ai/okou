@@ -1,5 +1,5 @@
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { Button, cn } from "@okouai/ui";
+import { Button } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -63,15 +63,12 @@ export function AgentContextPanel({
         {running ? <div key={attempt} ref={mount} /> : null}
         <div
           role="status"
-          className="flex items-center gap-2 text-sm text-muted-foreground"
+          className={
+            running && phase === "live"
+              ? "sr-only"
+              : "mb-4 text-sm text-muted-foreground"
+          }
         >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 rounded-full bg-muted-foreground/50",
-              running && phase === "live" && "bg-chart-green",
-            )}
-          />
           {!running
             ? t(($) => {
                 return $.agentContext.ended;
@@ -79,28 +76,30 @@ export function AgentContextPanel({
             : status[phase]}
         </div>
         {running && phase === "unavailable" ? (
-          <Button className="mt-3" variant="outline" size="sm" onClick={retry}>
+          <Button className="mb-4" variant="outline" size="sm" onClick={retry}>
             {t(($) => {
               return $.agentContext.retry;
             })}
           </Button>
         ) : null}
         {snapshot ? (
-          <div className="mt-6 space-y-6 tabular-nums">
+          <div className="space-y-6 tabular-nums">
             <div className="space-y-2">
-              <div className="text-3xl font-medium tracking-tight">
-                {percent.format(snapshot.input / snapshot.window)}
-              </div>
-              <div className="text-sm text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.agentContext.tokens;
-                  },
-                  {
-                    input: format.format(snapshot.input),
-                    limit: format.format(snapshot.window),
-                  },
-                )}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <div className="text-3xl font-medium tracking-tight">
+                  {percent.format(snapshot.input / snapshot.window)}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  {t(
+                    ($) => {
+                      return $.agentContext.tokens;
+                    },
+                    {
+                      input: format.format(snapshot.input),
+                      limit: format.format(snapshot.window),
+                    },
+                  )}
+                </div>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-muted">
                 <div
@@ -164,7 +163,7 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   ] as const;
   return (
     <div className="space-y-4 border-t border-border/60 pt-5">
-      <h3 className="text-sm font-medium">
+      <h3 className="sr-only">
         {t(($) => {
           return $.agentContext.breakdown;
         })}
@@ -188,11 +187,6 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
           </div>
         );
       })}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        {t(($) => {
-          return $.agentContext.note;
-        })}
-      </p>
     </div>
   );
 }

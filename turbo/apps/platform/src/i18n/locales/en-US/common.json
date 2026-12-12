@@ -322,7 +322,6 @@
     "ended": "Run ended",
     "instructions": "Instructions",
     "live": "Live",
-    "note": "Usage reflects the latest Codex input. Shares are based on visible UTF-8 bytes and exclude images and hidden reasoning.",
     "results": "Tool results",
     "retry": "Retry",
     "title": "Codex context",

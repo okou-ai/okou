@@ -322,7 +322,6 @@
     "ended": "Proses selesai",
     "instructions": "Instruksi",
     "live": "Langsung",
-    "note": "Penggunaan mencerminkan input terakhir Codex. Persentase berdasarkan byte UTF-8 teks yang terlihat, tanpa gambar dan penalaran tersembunyi.",
     "results": "Hasil alat",
     "retry": "Coba lagi",
     "title": "Konteks Codex",

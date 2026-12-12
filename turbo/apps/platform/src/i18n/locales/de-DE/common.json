@@ -322,7 +322,6 @@
     "ended": "Lauf beendet",
     "instructions": "Anweisungen",
     "live": "Live",
-    "note": "Die Nutzung bezieht sich auf die letzte Codex-Eingabe. Die Anteile basieren auf sichtbaren UTF-8-Bytes ohne Bilder und interne Überlegungen.",
     "results": "Toolergebnisse",
     "retry": "Erneut versuchen",
     "title": "Codex-Kontext",
