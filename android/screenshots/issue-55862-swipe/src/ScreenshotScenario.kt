@@ -183,22 +183,41 @@ class ScreenshotScenario {
             val bounds =
                 checkNotNull(device.wait(Until.findObject(By.text(target)), 10000)) { target }
                     .visibleBounds
-            val y = bounds.centerY()
-            val x = device.displayWidth / 2
+            val rowY = bounds.centerY()
+            val centerX = device.displayWidth / 2
+            val finger =
+                MotionEvent.PointerProperties().apply {
+                    id = 0
+                    toolType = MotionEvent.TOOL_TYPE_FINGER
+                }
             val downTime = SystemClock.uptimeMillis()
-            fun touch(action: Int, dx: Int) {
+            fun touch(activity: ComponentActivity, action: Int, dx: Int) {
+                val point =
+                    MotionEvent.PointerCoords().apply {
+                        x = centerX + dx * density
+                        y = rowY.toFloat()
+                        pressure = 1f
+                        size = 1f
+                    }
                 val event =
                     MotionEvent.obtain(
                         downTime,
                         SystemClock.uptimeMillis(),
                         action,
-                        x + dx * density,
-                        y.toFloat(),
+                        1,
+                        arrayOf(finger),
+                        arrayOf(point),
+                        0,
+                        0,
+                        1f,
+                        1f,
+                        0,
+                        0,
+                        InputDevice.SOURCE_TOUCHSCREEN,
                         0,
                     )
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
                 try {
-                    instrumentation.sendPointerSync(event)
+                    check(activity.dispatchTouchEvent(event) || action == MotionEvent.ACTION_CANCEL)
                 } finally {
                     event.recycle()
                 }
@@ -207,16 +226,19 @@ class ScreenshotScenario {
             val expected =
                 (if (kotlin.math.abs(distance) >= 72) scheme.primary else scheme.secondaryContainer)
                     .toArgb()
-            touch(MotionEvent.ACTION_DOWN, 0)
             try {
-                touch(MotionEvent.ACTION_MOVE, distance)
-                val half = if (distance > 0) 0 until x else x until device.displayWidth
+                scenario.onActivity {
+                    touch(it, MotionEvent.ACTION_DOWN, 0)
+                    touch(it, MotionEvent.ACTION_MOVE, distance / 2)
+                    touch(it, MotionEvent.ACTION_MOVE, distance)
+                }
+                val half = if (distance > 0) 0 until centerX else centerX until device.displayWidth
                 val end = SystemClock.uptimeMillis() + 5000
                 while (true) {
                     val image = takeScreenshot()
                     val count =
                         try {
-                            half.count { image.getPixel(it, y) == expected }
+                            half.count { image.getPixel(it, rowY) == expected }
                         } finally {
                             image.recycle()
                         }
@@ -228,7 +250,7 @@ class ScreenshotScenario {
                 ScreenshotCapture.capture("failed-$name.png")
                 throw error
             } finally {
-                touch(MotionEvent.ACTION_CANCEL, distance)
+                scenario.onActivity { touch(it, MotionEvent.ACTION_CANCEL, distance) }
             }
         }
     }
