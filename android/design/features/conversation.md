@@ -284,7 +284,9 @@ Show matching local history immediately. After confirmed deletion or loss of acc
 withhold the old history and reading position even if local removal fails.
 Clear both as soon as the server acknowledges deletion, even while the list
 is refreshing. If deletion returns 404 or the response is lost, wait for
-the list to confirm the chat is gone. Start the next sync from the beginning.
+the list to confirm the chat is gone. A deletion event from another client
+or a later sync also clears the chat. A list snapshot can omit hidden chats,
+so its omission alone does not establish deletion. Start the next sync from the beginning.
 A late background result cannot undo a newer access decision, even when
 there are no new messages. A pending local save cannot override a later
 denial.
@@ -1991,6 +1993,10 @@ are reached through Find.
 - With 200 saved positions, revisit an older chat and save a position in
   another chat. Verify the revisited position survives and the least recently
   used one opens at latest. A rejected delete keeps its position.
+- Open a cached chat and delete it on another device. When the deletion
+  arrives, verify that both the open transcript and the saved position
+  disappear and remain absent after restart. A list refresh that merely
+  omits a hidden chat preserves its history and position.
 - Collapse an earlier reply containing an image artifact link in a table.
   Verify its card remains available. Show the same artifact in the latest
   reply's table and verify a duplicate earlier card does not appear.

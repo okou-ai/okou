@@ -494,6 +494,106 @@ internal abstract class ChatListModelTestFixture {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListModelTest : ChatListModelTestFixture() {
     @Test
+    fun aRemoteDeletionClearsTheOpenChatAndItsPosition() = runTest {
+        checkRemovalOnRefresh(localRequest = false)
+    }
+
+    @Test
+    fun theFeedCanConfirmADeletionBeforeTheRequestReturns() = runTest {
+        checkRemovalOnRefresh(localRequest = true)
+    }
+
+    private suspend fun TestScope.checkRemovalOnRefresh(localRequest: Boolean) {
+        var snapshot: ChatSnapshot? = null
+        var deletion: String? = null
+        val response = CompletableDeferred<Unit>()
+        val service =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(emptyList(), cursor, false)
+
+                override suspend fun chatSnapshot() = snapshot ?: super.chatSnapshot()
+
+                override suspend fun chatArchive(url: String) = ChatArchive(emptyList())
+
+                override suspend fun chatEvents(since: Long?) =
+                    when {
+                        since == null -> page()
+                        since == 17L && snapshot != null ->
+                            throw ApiFailure.Http(410, null, null, null)
+                        since < 19 -> page(listOfNotNull(deletion))
+                        else -> page(emptyList())
+                    }
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    deletion = chatEventWire(id = eventId, seq = 19, kind = "deleted")
+                    response.await()
+                }
+            }
+        val root = temporary.newFolder()
+        val disk = cache(root, StandardTestDispatcher(testScheduler))
+        val position = ConversationAnchor("event", 24f)
+        withCatchUpModel(service, chatCache = disk) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            model.cache.saveHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(HistoryEvent.decode(historyEventWire())),
+                    HistoryCursor(HISTORY_LAST_EVENT, 37),
+                ),
+                1234,
+            )
+            model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
+            model.cache.saveReadingAnchor(CHAT_IN_PROJECT, position)
+            model.history.open(model.uiState.value.threads.single())
+            assertNotNull(model.history.uiState.first { it.phase == HistoryPhase.Ready }.transcript)
+            assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
+
+            try {
+                if (localRequest) {
+                    assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+                    runCurrent()
+                    assertNotNull(deletion)
+                } else {
+                    // A snapshot omits hidden chats without revoking access.
+                    snapshot =
+                        ChatSnapshotVariant1(
+                            "https://fixture.test/archive",
+                            60,
+                            HISTORY_LAST_EVENT,
+                            18,
+                        )
+                    model.refreshList()
+                    advanceUntilIdle()
+                    assertTrue(model.uiState.value.threads.isEmpty())
+                    deletion = chatEventWire(id = CHAT_PROJECT, seq = 19, kind = "deleted")
+                }
+                assertNotNull(model.history.uiState.value.transcript)
+                assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
+                model.refreshList()
+                advanceUntilIdle()
+                assertTrue(model.uiState.value.threads.isEmpty())
+                assertNull(model.history.uiState.value.transcript)
+                assertNull(model.history.restoreReadingAnchor(CHAT_PERSONAL))
+            } finally {
+                response.complete(Unit)
+            }
+            advanceUntilIdle()
+        }
+        disk.close()
+        cache(root, StandardTestDispatcher(testScheduler))
+            .open(identity) { true }
+            .use {
+                assertNull(it.loadHistory(CHAT_PERSONAL))
+                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
+    }
+
+    @Test
     fun aFailedRenameAllowsANewSaveBeforeTheOriginalEventArrives() = runTest {
         val latest = CompletableDeferred<Unit>()
         val writes = mutableListOf<String>()

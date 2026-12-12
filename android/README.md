@@ -223,7 +223,10 @@ Selecting a chat does not reconfirm access.
 Confirmed deletion and thread-local 403/404 retire earlier requests and
 clear the timeline and reading position together. A successful DELETE takes
 effect before list readback. A DELETE that returns 404 or loses its response
-requires confirmation from the list. The cache blocks reads before queuing
+requires confirmation from the list. A new `deleted` event also clears
+history when another device deleted the chat or a local response was lost
+and the first readback was inconclusive. A snapshot alone can omit hidden
+chats. The cache blocks reads before queuing
 the delete. It records an empty file under `history-removals/` in private
 storage before the database transaction. The marker stays until the old
 position is cleared and Room has deleted or fully replaced the history.
