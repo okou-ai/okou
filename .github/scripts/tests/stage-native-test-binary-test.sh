@@ -16,10 +16,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-assert_ssh_exited() {
-  local case_dir=$1 initial current pid
+assert_exited() {
+  local case_dir=$1 role=$2 initial current pid
   local -a initial_fields current_fields
-  IFS= read -r initial < "$case_dir/ssh.stat"
+  IFS= read -r initial < "$case_dir/$role.stat"
   pid=${initial%% *}
   if IFS= read -r current 2>/dev/null < "/proc/$pid/stat"; then
     # Compare start times to identify the original process. A reaper may
@@ -30,9 +30,9 @@ assert_ssh_exited() {
       ${current_fields[0]} == Z || ${current_fields[0]} == X ]]; then
       return 0
     fi
-    echo "staging transfer $pid is still running (state=${current_fields[0]})" >&2
+    echo "staging $role $pid is still running (state=${current_fields[0]})" >&2
   elif [[ -d /proc/$pid ]]; then
-    echo "could not read the staging transfer's process state: $pid" >&2
+    echo "could not read the staging $role's process state: $pid" >&2
   else
     return 0
   fi
@@ -71,10 +71,10 @@ if [[ "$2" == *native-chunk* ]]; then
   stat -Lc %s "/proc/$$/fd/0" >> "$CASE_DIR/bytes"
 fi
 
-record_ssh_process() {
-  local stat
-  IFS= read -r stat < "/proc/$$/stat"
-  printf '%s\n' "$stat" > "$CASE_DIR/ssh.stat"
+record_process() {
+  local role=$1 pid=$2 stat
+  IFS= read -r stat < "/proc/$pid/stat"
+  printf '%s\n' "$stat" > "$CASE_DIR/$role.stat"
 }
 
 count=0
@@ -86,14 +86,15 @@ case "$SCENARIO" in
   exhausted) exit 255 ;;
   cancelled)
     trap 'exit 143' TERM
-    record_ssh_process
+    record_process transfer "$$"
+    record_process supervisor "$PPID"
     echo ready > "$CASE_DIR/ready"
     read -r _ < "$CASE_DIR/hold"
     ;;
   guarded-timeout)
     if [ "$count" -eq 1 ]; then
       trap 'exit 143' TERM
-      record_ssh_process
+      record_process transfer "$$"
       read -r _ < "$CASE_DIR/hold"
     fi
     ;;
@@ -286,7 +287,7 @@ if [ "$status" -ne 0 ]; then
 fi
 test "$(cat "$case_dir/count")" -eq 2
 cmp "$test_root/test binary" "$destination"
-assert_ssh_exited "$case_dir"
+assert_exited "$case_dir" transfer
 
 # Cancellation retires the external transfer rather than submitting again.
 case_dir="$test_root/cancelled"
@@ -313,5 +314,6 @@ if [ "$status" -ne 143 ]; then
   exit 1
 fi
 test "$(cat "$case_dir/count")" -eq 1
-assert_ssh_exited "$case_dir"
+assert_exited "$case_dir" transfer
+assert_exited "$case_dir" supervisor
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'

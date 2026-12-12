@@ -87,10 +87,17 @@ cleanup() {
   fi
   exit "$status"
 }
+
+cancel() {
+  # GNU timeout signals both this shell and its process group. A second
+  # delivery during EXIT could abort cleanup before it reaches the transfer.
+  trap '' INT TERM HUP
+  exit "$1"
+}
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+trap 'cancel 130' INT
+trap 'cancel 143' TERM
+trap 'cancel 129' HUP
 
 transfer() {
   local command=$1 input=$2 attempt status
