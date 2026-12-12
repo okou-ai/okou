@@ -220,7 +220,8 @@ internal fun ChatConnectorOptionsButton(
                 imeVisible,
                 directModel = directModel,
             )
-        focus.clearFocus()
+        // The modal has its own window. Keep keyboard focus on the direct opener underneath.
+        if (!directModel || editorFocused) focus.clearFocus()
         keyboard?.hide()
     }
     LaunchedEffect(openModelDirectly) {
@@ -355,7 +356,7 @@ internal fun ChatConnectorOptionsButton(
     fun close() {
         restoreConnectorPermissionFocus?.invoke()
         restoreEntry = null
-        restoreTrigger = !presentation.directModel
+        restoreTrigger = !presentation.directModel || !modelEnabled
         presentation =
             presentation.copy(
                 page = ComposerOptionsPage.Closed,

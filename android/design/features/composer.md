@@ -285,9 +285,11 @@ draft model overrides at creation.
 The [app bar](conversation.md#transcript-and-app-bar) and Chat Options share
 the same selection. It describes the current chat setting, including pending
 edits. Keep the running task's own model notices separate. Tapping the app
-bar selection opens Model directly. Back or dismissal returns directly to
-the editor, restoring the draft, selection and prior keyboard state. Verify
-that the nested Chat Options path still returns to its Model row, and that
+bar selection opens Model directly. Back or dismissal returns to the chat
+with the draft, selection and prior keyboard state intact. If the editor
+had focus, restore it. For keyboard activation from the app bar, keep focus
+on the model button or return it to `+` if that button disappears. Verify
+that the nested Chat Options path still returns to its Model row and that
 the app bar reflects draft overrides, switches and save rollback.
 
 In an existing chat, display changes to model, reasoning effort and fast

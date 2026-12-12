@@ -3,6 +3,7 @@ package ai.okou.android
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,9 +21,11 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -77,6 +80,46 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
         assertEquals(0, app.modelFixture.writes.size)
+    }
+
+    @Test
+    fun keyboardReturnsToTheModelButtonOrChatOptionsIfTheButtonDisappears() {
+        val app = compose.activity.application as DraftModelRootApplication
+        cleanupApplication = app
+        app.modelFixture.planRestricted = true
+        app.contextGate.countDown()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+            compose.onNodeWithText("New chat").performSemanticsAction(SemanticsActions.OnClick)
+            val trigger = hasTestTag("chat-model-selector")
+            val picker = hasTestTag("model-picker")
+            compose.waitUntilExactlyOneExists(trigger and isEnabled(), 8_000)
+            val button = compose.onNode(trigger)
+            fun openModel() {
+                button.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                compose.waitUntilExactlyOneExists(picker, 8_000)
+            }
+            fun closeModel() {
+                compose
+                    .onNode(hasContentDescription("Back") and hasAnyAncestor(picker))
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntilDoesNotExist(picker, 8_000)
+            }
+
+            button.performSemanticsAction(SemanticsActions.RequestFocus)
+            openModel()
+            closeModel()
+            openModel()
+            compose.onNodeWithText("Okou").performSemanticsAction(SemanticsActions.OnClick)
+            closeModel()
+            button.assertDoesNotExist()
+            compose.onNodeWithTag("chat-options-button").assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     @Test
