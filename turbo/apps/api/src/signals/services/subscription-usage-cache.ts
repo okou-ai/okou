@@ -14,6 +14,7 @@ type AccountRow = typeof modelProviderAccounts.$inferSelect;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
+  laterResets: modelProviderSubscriptionUsageSchema.optional(),
   retainedExhaustion: object({
     period: zEnum(["fiveHour", "weekly"]),
     value: modelProviderSubscriptionUsageWindowSchema,
@@ -219,8 +220,12 @@ function applyResetDeadlines(
     observedAtMs: number | undefined,
   ) {
     const update = updates[period];
+    const unchanged = {
+      value: value ?? null,
+      later: snapshot?.laterResets?.[period] ?? null,
+    };
     if (!update?.resetAt) {
-      return value ?? null;
+      return unchanged;
     }
     // A deadline can arrive before the first measurement of this window.
     if (
@@ -229,24 +234,33 @@ function applyResetDeadlines(
       !hasPercentage(value) ||
       durationChanged(value, update)
     ) {
-      return update;
+      return { value: update, later: null };
     }
     const reset = Date.parse(update.resetAt);
-    return reset >= observedAtMs && reset <= quotaDeadline(value, observedAtMs)
-      ? { ...value, resetAt: update.resetAt }
-      : value;
+    if (reset < observedAtMs) {
+      return unchanged;
+    }
+    // The old amount still expires on time. A new measurement without a
+    // reset can use the later deadline even after the old amount expires.
+    if (reset > quotaDeadline(value, observedAtMs)) {
+      return { value, later: update };
+    }
+    return { value: { ...value, resetAt: update.resetAt }, later: null };
   }
 
+  const fiveHour = updateWindow("fiveHour", prior?.fiveHour, cachedAtMs);
+  const weekly = updateWindow("weekly", prior?.weekly, cachedAtMs);
   const retained = snapshot?.retainedExhaustion;
   const exhaustion =
     retained &&
-    updateWindow(retained.period, retained.value, retained.cachedAtMs);
+    updateWindow(retained.period, retained.value, retained.cachedAtMs).value;
   return {
     ...snapshot,
-    subscriptionUsage: {
-      fiveHour: updateWindow("fiveHour", prior?.fiveHour, cachedAtMs),
-      weekly: updateWindow("weekly", prior?.weekly, cachedAtMs),
-    },
+    subscriptionUsage: { fiveHour: fiveHour.value, weekly: weekly.value },
+    laterResets:
+      fiveHour.later || weekly.later
+        ? { fiveHour: fiveHour.later, weekly: weekly.later }
+        : undefined,
     retainedExhaustion:
       retained && exhaustion?.remainingPercent === 0
         ? { ...retained, value: exhaustion }
@@ -285,13 +299,16 @@ function mergeUsage(
   if (!usage) {
     return null;
   }
-  const previous = prior?.subscriptionUsage;
   const fiveHour = observedWindow(
     usage.fiveHour,
-    previous?.fiveHour,
+    prior?.laterResets?.fiveHour ?? prior?.subscriptionUsage?.fiveHour,
     startedAtMs,
   );
-  const weekly = observedWindow(usage.weekly, previous?.weekly, startedAtMs);
+  const weekly = observedWindow(
+    usage.weekly,
+    prior?.laterResets?.weekly ?? prior?.subscriptionUsage?.weekly,
+    startedAtMs,
+  );
   const hasFiveHour = hasPercentage(fiveHour);
   const hasWeekly = hasPercentage(weekly);
   if (!hasFiveHour && !hasWeekly) {

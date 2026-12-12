@@ -435,6 +435,63 @@ describe("personal subscription controls", () => {
     },
   );
 
+  it.each(["before TTL", "at TTL", "before a known reset"] as const)(
+    "keeps a later reset for the next Claude measurement (%s)",
+    async (timing) => {
+      const start = Date.UTC(2030, 0, 1);
+      const knownReset = timing === "before a known reset";
+      const expiry = start + (knownReset ? 60_000 : 5 * 60_000);
+      const reset = expiry + 60_000;
+      const resetAt = new Date(reset).toISOString();
+      mockNow(start);
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({
+            five_hour: {
+              utilization: 100,
+              resets_at: knownReset ? new Date(expiry).toISOString() : null,
+            },
+          });
+        }
+        if (reads === 2) {
+          return HttpResponse.json({ five_hour: { resets_at: resetAt } });
+        }
+        return HttpResponse.json({
+          five_hour: { utilization: reads === 3 ? 50 : 10 },
+        });
+      });
+      const member = user();
+      await connectClaude(member);
+      const [initial] = await listSubscriptions(member);
+      expect(initial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      const forced = timing !== "at TTL";
+      mockNow(forced ? expiry - 1000 : expiry);
+      const [partial] = await listSubscriptions(member, forced);
+      expect(partial?.subscriptionNextResetAt).toBe(resetAt);
+      expect(partial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(
+        forced ? 0 : undefined,
+      );
+      mockNow(expiry + 1000);
+      const [measured] = await listSubscriptions(member);
+      expect(measured?.subscriptionUsage?.fiveHour).toMatchObject({
+        remainingPercent: 50,
+        resetAt,
+      });
+      mockNow(reset - 1);
+      const [cached] = await listSubscriptions(member);
+      expect(cached?.subscriptionUsage).toStrictEqual(
+        measured?.subscriptionUsage,
+      );
+      expect(reads).toBe(3);
+      mockNow(reset);
+      const [current] = await listSubscriptions(member);
+      expect(current?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(90);
+      expect(reads).toBe(4);
+    },
+  );
+
   it("updates Claude reset times without extending the original quota lifetime", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

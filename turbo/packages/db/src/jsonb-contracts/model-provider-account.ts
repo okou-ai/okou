@@ -13,6 +13,11 @@ export interface ModelProviderSubscriptionUsageCache {
     readonly id: string;
     readonly hasUsage: boolean;
   };
+  // A reset-only observation can outlive the reading it cannot extend.
+  // Keep it for the next measurement, separate from the older amount.
+  readonly laterResets?: NonNullable<
+    ModelProviderResponse["subscriptionUsage"]
+  >;
   // A usable quota read may omit one previously exhausted window.
   readonly retainedExhaustion?: {
     readonly period: "fiveHour" | "weekly";
