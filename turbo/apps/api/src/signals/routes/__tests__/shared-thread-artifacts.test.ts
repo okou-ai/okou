@@ -1417,6 +1417,54 @@ describe("shared-thread-artifacts", () => {
   );
 
   it(
+    "preserves external URLs without looking up or copying the files named in their paths",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { member, sendVisibleMessage } = await setupProMember();
+      const uploaded = await uploadPrivateFile(member, {
+        filename: "private.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("Unshared file"),
+      });
+      const path = new URL(uploaded.url).pathname;
+      const text = [
+        `HTTPS://example.org${path}`,
+        `[report](https://example.org/files(v2)${path})`,
+        "hTtP://example.org/artifacts/ab12cd34ef.pdf",
+        "https://example.org/files(v2(draft))/artifacts/ab12cd34ef.pdf",
+        "https://[2001:db8::1]/artifacts/ab12cd34ef.pdf",
+        "https://example.org/O'Reilly/artifacts/ab12cd34ef.pdf",
+      ].join(" ");
+      const msg = await sendVisibleMessage(member, text);
+      const beforeShare = context.mocks.s3.send.mock.calls.length;
+      const created = await accept(
+        shares.create({
+          headers: signIn(member),
+          params: { threadId: msg.threadId },
+          body: { eventIds: [msg.eventId] },
+        }),
+        [201],
+      );
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+      expect(read.body.messages[0]?.content).toBe(text);
+      expect(copyCommandsFromS3()).toHaveLength(0);
+      expect(
+        context.mocks.s3.send.mock.calls
+          .slice(beforeShare)
+          .filter(([command]) => {
+            return (
+              command instanceof GetObjectCommand &&
+              command.input.Key?.startsWith("artifact-references/")
+            );
+          }),
+      ).toHaveLength(0);
+    },
+  );
+
+  it(
     "shared-thread-artifacts-024 shares distinct files and reuses a reference for repeated links",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -1432,9 +1480,11 @@ describe("shared-thread-artifacts", () => {
         bytes: Buffer.from("Another dependency"),
       });
 
+      const path = new URL(fileA.url).pathname;
+      const external = `https://example.org/files(v2)${path}`;
       const msg = await sendVisibleMessage(
         member,
-        `First ${fileA.url}, second ${fileB.url}, third ${fileA.url}`,
+        `[external](${external})[first](${path}), second ${fileB.url}, third ${fileA.url}.`,
       );
       const created = await accept(
         shares.create({
@@ -1453,6 +1503,9 @@ describe("shared-thread-artifacts", () => {
       expect(links).toHaveLength(3);
       expect(links[0]).toBe(links[2]);
       expect(links[0]).not.toBe(links[1]);
+      expect(read.body.messages[0]?.content).toBe(
+        `[external](${external})[first](${links[0]}), second ${links[1]}, third ${links[0]}.`,
+      );
 
       const resolvedA = await accept(
         artifactRefs.resolve({
