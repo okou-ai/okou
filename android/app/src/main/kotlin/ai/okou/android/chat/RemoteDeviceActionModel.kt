@@ -170,10 +170,12 @@ internal constructor(
         val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
         recent.remove(request.key)
-        if (mutable.value.requestPhase(request) == Phase.Unavailable) return
+        val phase = mutable.value.requestPhase(request)
+        if (phase == Phase.Unavailable) return
         if (firstVisibleCard) invalidateDirectory()
         updateExpiry()
-        prepare(request)
+        // The directory owns the check when it confirms a previously uncertain grant.
+        if (phase != Phase.ApprovalUnconfirmed) prepare(request)
     }
 
     internal fun deactivate(request: RemoteDeviceRequest) {
@@ -299,6 +301,17 @@ internal constructor(
         }
     }
 
+    // The grant and the result of a local approval can arrive in either order.
+    // A pending directory refresh already checks all visible grants after its last read.
+    private fun checkConfirmedApproval(request: RemoteDeviceRequest) {
+        if (
+            !refreshReceipts &&
+                request in visible.keys &&
+                mutable.value.phase(request, clock.now()) == Phase.Allowed
+        )
+            checkReceipt(request)
+    }
+
     private fun publishDirectory(
         devices: Map<String, RemoteDeviceDirectoryDevicesItem>,
         status: DirectoryStatus,
@@ -321,7 +334,10 @@ internal constructor(
                 directoryStatus = status,
                 entries = if (resolved.isEmpty()) snapshot.entries else snapshot.entries + resolved,
             )
-        for (key in resolved.keys) pruneInactive(key)
+        for ((key, entry) in resolved) {
+            pruneInactive(key)
+            checkConfirmedApproval(entry.request)
+        }
         updateExpiry()
     }
 
@@ -450,6 +466,7 @@ internal constructor(
                     }
                 setPhase(request, phase)
                 reportSessionFailure(failure)
+                checkConfirmedApproval(request)
                 return@launch
             }
             if (prompt == null) {

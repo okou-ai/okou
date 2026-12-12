@@ -517,7 +517,11 @@ internal constructor(
                 } else entry.copy(member = actions.memberApproval(action))
             is Permissions ->
                 loadPermissions(action.items)?.let {
-                    entry.copy(permissions = it.withActiveGrants(clock.now()))
+                    val review = entry.copy(permissions = it.withActiveGrants(clock.now()))
+                    // A read can confirm the last group of a previously partial save.
+                    if (entry.request.prompt == null && !review.needsPolicyChange)
+                        review.copy(selectedDuration = null)
+                    else review
                 }
             else -> null
         }

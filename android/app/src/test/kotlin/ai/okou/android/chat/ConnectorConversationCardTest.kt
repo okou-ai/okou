@@ -719,6 +719,40 @@ class ConnectorConversationCardTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun aNewDecisionAllowsChoosingAnotherDurationAfterPartialSaveRecovery() {
+        val api = PermissionApi(failFirstSlackWrite = true)
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val block = batch.copy(request = batch.request.copy(prompt = null))
+        withPermissions(api) { service ->
+            renderConversation(service, send = { error("No callback") }, invalidations = changes) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 5_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t save the request."), 5_000)
+            compose.onNodeWithText("Access duration").assertIsNotEnabled()
+
+            api.setGrant("slack", "messages:read")
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 5_000)
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            api.setGrant("github", null)
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Allow") and isEnabled(), 5_000)
+            compose.onNodeWithText("Access duration").assertIsEnabled().performClick()
+            compose.onNodeWithText("7 days").performClick()
+            assertEquals(listOf("github:24h", "slack:24h"), api.writes.toList())
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Request saved"), 5_000)
+            assertEquals(listOf("github:24h", "slack:24h", "github:7d"), api.writes.toList())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun permissionReviewWithoutPromptShowsExpiryAndUpdatesInPlaceOnPolicyChange() {
         val apiFixture = PermissionApi()
         apiFixture.setGrant("github", "repo:read")

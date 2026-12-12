@@ -1258,7 +1258,10 @@ client. Check the original input receipt on a device change and when that
 input appears in the same chat. Whether the receipt or the grant arrives
 first, show `Follow-up sent` without requiring a tap. If the receipt check
 fails, show the check failure and withhold Continue until a successful
-check. Refresh alone never grants access or starts a follow-up.
+check. If the local approval result is uncertain, check the receipt when
+access is confirmed, including after reopening or when the grant arrives
+before the local approval returns. Keep the approval pending until it
+returns. Refresh alone never grants access or starts a follow-up.
 
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
@@ -1340,6 +1343,8 @@ return and reopening. At a timed grant's expiry, use the current default
 for that permission. If any decision no longer matches, restore `Review`
 and let the user choose a new duration for an allow request. Keep the other
 active grants. Only an explicit confirmation may save new decisions.
+If a partial save is later confirmed by a policy refresh, release its
+duration lock as well. A later revocation starts a new decision.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
