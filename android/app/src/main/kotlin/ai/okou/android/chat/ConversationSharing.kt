@@ -158,7 +158,7 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
             HistoryBlockKind.Feedback ->
                 if (block.feedback?.note?.needsPreviewWarning() == true) return true
             HistoryBlockKind.Reference -> {
-                if (!block.inlineReference || block.title == null) return true
+                if (block.inlineReference == null || block.title == null) return true
                 hasLabel = true
             }
             else -> Unit
@@ -174,9 +174,14 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
         when (block.kind) {
             HistoryBlockKind.Text -> text.append(block.text)
             HistoryBlockKind.Reference -> {
+                // Public titles have a space before the title and a closing bracket
+                // after it. Both terminate URLs. Workspace labels stay inline.
+                val bracketed = block.inlineReference == HistoryInlineReference.Title
+                if (bracketed) text.append(' ')
                 val start = text.length
                 text.append(block.title)
                 labels.set(start, text.length)
+                if (bracketed) text.append(']')
             }
             HistoryBlockKind.Attachment -> Unit
             else -> text.append('\n')

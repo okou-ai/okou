@@ -869,8 +869,10 @@ incomplete-preview warning. Check the full link in the joined text of each
 prompt and note, including paths split across parts and labels that become
 part of a link's query or fragment. For absolute links, check the normalized
 path and host. A separate link or an ordinary URL with an artifact path
-only in a query parameter needs no warning. Android cannot predict the
-server's rewrite.
+only in a query parameter needs no warning. The snapshot encloses chat,
+project, artifact and template titles in brackets. Check each such title
+separately so a URL in it cannot absorb the next workspace label. Keep the
+native titles unadorned. Android cannot predict the server's rewrite.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -942,6 +944,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   by the text `/ab12cd34ef.pdf`, both in a prompt and in a note. A file
   between the parts must not break the check in the prompt. Separate the
   mention from a complete link with a space and verify the warning clears.
+- Put a project named `https://example.org/docs` immediately before the same
+  artifact-shaped workspace path. Check for a warning in the prompt and in
+  a quoted note. A project named `Reports/artifacts` followed by a separate
+  skill named `review` must not create a link across the title boundary.
 - Put a skill immediately after an uploaded file URL ending in `#`. Check
   that `/review` remains visible with a warning, including in a quoted note.
   Repeat with a `/./` segment in the upload path and with a storage link

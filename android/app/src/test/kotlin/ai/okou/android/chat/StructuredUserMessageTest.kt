@@ -317,6 +317,22 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareKeepsBracketedTitlesSeparateFromWorkspaceLabelsWhenCheckingLinks() {
+        val project =
+            """{"type":"project","projectId":"$projectId","nameSnapshot":"https://example.org/docs"}"""
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts/ab12cd34ef.pdf","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"workspace"}"""
+        val partial = project.replace("https://example.org/docs", "Reports/artifacts")
+        for ((parts, warning) in listOf("$project,$file" to true, "$partial,$skill" to false)) {
+            assertEquals(warning, message(eventParts(parts)).hasIncompleteSharePreview())
+            val note = """{"type":"feedback","quote":"Quote","note":[$parts]}"""
+            assertEquals(warning, message(eventParts(note)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
     fun shareWarnsWhenTheSnapshotCanConsumeALabelAtTheEndOfAnUploadLink() {
         val upload = "https://api.example.test/api/web/file-url?file_id=$artifactId"
         val skill =
@@ -470,7 +486,11 @@ class StructuredUserMessageTest {
             fb.note.map { it.kind },
         )
         assertTrue(
-            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.inlineReference },
+            fb.note
+                .filter { it.kind == HistoryBlockKind.Reference }
+                .all {
+                    it.inlineReference == HistoryInlineReference.Title
+                },
         )
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",

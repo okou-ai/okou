@@ -26,6 +26,11 @@ enum class HistoryBlockKind {
     Error,
 }
 
+enum class HistoryInlineReference {
+    Title,
+    Workspace,
+}
+
 sealed interface HistoryFeedbackSource {
     data object Reply : HistoryFeedbackSource
 
@@ -76,7 +81,7 @@ data class HistoryBlock(
     val text: String,
     val title: String? = null,
     val attachment: ChatAttachmentReference? = null,
-    val inlineReference: Boolean = false,
+    val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     internal val annotatedFileId: String? = null,
 ) {
@@ -489,7 +494,7 @@ internal fun projectUserMessageBlocks(
 }
 
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
-    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference
+    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
 
 internal fun HistoryBlock.isAttachmentBlock(): Boolean {
     if (kind == HistoryBlockKind.Attachment) return true
@@ -782,7 +787,13 @@ private fun JsonObject.workspaceReference(): HistoryBlock {
             else -> null
         }
     return if (label == null) HistoryBlock(HistoryBlockKind.Unsupported, toString())
-    else HistoryBlock(HistoryBlockKind.Reference, toString(), label, inlineReference = true)
+    else
+        HistoryBlock(
+            HistoryBlockKind.Reference,
+            toString(),
+            label,
+            inlineReference = HistoryInlineReference.Workspace,
+        )
 }
 
 private fun JsonObject.artifactReference(): HistoryBlock {
@@ -803,7 +814,7 @@ private fun JsonObject.inlineReference(titleKey: String): HistoryBlock {
         HistoryBlockKind.Reference,
         toString(),
         title,
-        inlineReference = title != null,
+        inlineReference = title?.let { HistoryInlineReference.Title },
     )
 }
 
