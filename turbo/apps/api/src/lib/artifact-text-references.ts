@@ -10,29 +10,37 @@ export function artifactTextContentType(contentType: string): boolean {
 // Keep paired delimiters inside a URL (including IPv6 hosts), but leave
 // surrounding Markdown, CSS url() and quoted attributes outside the match.
 function absoluteUrlEnd(content: string, start: number, afterScheme: number) {
-  const delimiter = /[\s<>"'`()[\]]/gu;
-  delimiter.lastIndex = afterScheme;
+  const before = content[start - 1];
+  const delimiters = /[\s<>"'`()[\]]/gu;
+  delimiters.lastIndex = afterScheme;
   let parentheses = 0;
   let brackets = 0;
-  for (
-    let match = delimiter.exec(content);
-    match;
-    match = delimiter.exec(content)
-  ) {
+  let bracketStart = 0;
+  for (const match of content.matchAll(delimiters)) {
     const char = match[0];
+    const next = content.charAt(match.index + 1);
     if (char === "(") {
       parentheses++;
     } else if (char === "[") {
+      if (brackets === 0) {
+        bracketStart = match.index;
+      }
       brackets++;
     } else if (char === ")" && parentheses > 0) {
       parentheses--;
     } else if (char === "]" && brackets > 0) {
       brackets--;
+      // A bare URL can run directly into the next [label](destination).
+      if (brackets === 0 && next === "(" && before !== "(") {
+        return bracketStart;
+      }
     } else if (
-      (char === "'" || (char === ")" && content[start - 1] !== "(")) &&
-      /[\p{L}\p{N}/]/u.test(content.charAt(delimiter.lastIndex))
+      (char === "'" ||
+        (char === ")" && before !== "(") ||
+        (char === "]" && before !== "[")) &&
+      /[\p{L}\p{N}/?#&=_%+-]/u.test(next)
     ) {
-      // Apostrophes and even an unmatched ')' can be part of a path segment.
+      // These can also occur inside a path or query, e.g. ?name='v2'&doc=...
       continue;
     } else {
       return match.index;
@@ -44,13 +52,9 @@ function absoluteUrlEnd(content: string, start: number, afterScheme: number) {
 function* referenceMatches(content: string) {
   const pattern =
     /[Hh][Tt][Tt][Pp][Ss]?:\/\/|\/(?:artifacts|api)\/[^\s<>"'`)\]]+/gu;
-  for (
-    let match = pattern.exec(content);
-    match;
-    match = pattern.exec(content)
-  ) {
-    if (!match[0].startsWith("/")) {
-      const end = absoluteUrlEnd(content, match.index, pattern.lastIndex);
+  for (let hit = pattern.exec(content); hit; hit = pattern.exec(content)) {
+    if (!hit[0].startsWith("/")) {
+      const end = absoluteUrlEnd(content, hit.index, pattern.lastIndex);
       if (end === pattern.lastIndex) {
         continue;
       }
@@ -60,7 +64,7 @@ function* referenceMatches(content: string) {
     while (/[.,;!]/u.test(content.charAt(end - 1))) {
       end--;
     }
-    yield { index: match.index, value: content.slice(match.index, end) };
+    yield { index: hit.index, value: content.slice(hit.index, end) };
   }
 }
 
