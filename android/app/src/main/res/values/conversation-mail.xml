@@ -10,6 +10,26 @@
     <string name="mail_review_sending">Sending…</string>
     <string name="mail_review_sent">Sent</string>
     <string name="mail_review_bounced">Bounced</string>
+    <string name="mail_review_bounce_address_not_found">Address not found</string>
+    <string name="mail_review_bounce_domain_not_found">Domain not found</string>
+    <string name="mail_review_bounce_mailbox_full">Mailbox full</string>
+    <string name="mail_review_bounce_rejected">Rejected by the recipient’s server</string>
+    <string name="mail_review_bounce_sending_limit">Sending limit reached</string>
+    <string name="mail_review_bounce_undeliverable">Couldn’t be delivered</string>
+    <string name="mail_review_bounce_show_addresses">Show addresses</string>
+    <string name="mail_review_bounce_show_less">Show less</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d bounced</item>
+        <item quantity="other">%d bounced</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">%d recipient bounced</item>
+        <item quantity="other">All %d recipients bounced</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d more bounced address</item>
+        <item quantity="other">%d more bounced addresses</item>
+    </plurals>
     <string name="mail_review_deleted">Deleted</string>
     <string name="mail_review_unavailable">Email draft unavailable</string>
     <string name="mail_review_read_failed">Couldn’t load this draft.</string>

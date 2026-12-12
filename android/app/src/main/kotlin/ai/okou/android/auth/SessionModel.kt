@@ -1067,9 +1067,7 @@ class SessionModel(
                         store.workspaceModel {
                             MailDraftModel(
                                 service,
-                                readBatchSwitch = {
-                                    "mailBatchSend" in owner.featureSwitches().enabled
-                                },
+                                readEnabledSwitches = { owner.featureSwitches().enabled },
                                 onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
                                 authorization = authorization,
                                 providerMark = {

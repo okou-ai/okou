@@ -10,6 +10,26 @@
     <string name="mail_review_sending">Wird gesendet…</string>
     <string name="mail_review_sent">Gesendet</string>
     <string name="mail_review_bounced">Unzustellbar</string>
+    <string name="mail_review_bounce_address_not_found">Adresse nicht gefunden</string>
+    <string name="mail_review_bounce_domain_not_found">Domain nicht gefunden</string>
+    <string name="mail_review_bounce_mailbox_full">Postfach voll</string>
+    <string name="mail_review_bounce_rejected">Vom Server des Empfängers abgelehnt</string>
+    <string name="mail_review_bounce_sending_limit">Sendelimit erreicht</string>
+    <string name="mail_review_bounce_undeliverable">Nicht zustellbar</string>
+    <string name="mail_review_bounce_show_addresses">Adressen anzeigen</string>
+    <string name="mail_review_bounce_show_less">Weniger anzeigen</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d unzustellbar</item>
+        <item quantity="other">%d unzustellbar</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">%d Empfänger unzustellbar</item>
+        <item quantity="other">Alle %d Empfänger unzustellbar</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d weitere unzustellbare Adresse</item>
+        <item quantity="other">%d weitere unzustellbare Adressen</item>
+    </plurals>
     <string name="mail_review_deleted">Gelöscht</string>
     <string name="mail_review_unavailable">E-Mail-Entwurf nicht verfügbar</string>
     <string name="mail_review_read_failed">Dieser Entwurf konnte nicht geladen werden.</string>

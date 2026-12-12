@@ -712,7 +712,7 @@ internal fun ConversationFind(
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
     val mailModel = LocalMailDrafts.current
-    if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
+    if (mailModel != null && visit.hasBatchLinks) ObserveMailSwitches(mailModel)
     LaunchedEffect(visit, cacheDirectory, mailModel) {
         visit.search(
             cacheDirectory,

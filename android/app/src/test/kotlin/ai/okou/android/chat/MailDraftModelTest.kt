@@ -662,7 +662,7 @@ class MailDraftModelTest {
         fun newOwner(recovered: Map<String, MailDraftModel.PendingWrite>) =
             MailDraftModel(
                     this,
-                    { true },
+                    { listOf("mailBatchSend") },
                     { throw AssertionError(it) },
                     changes = changes,
                     recoveredWrites = recovered,

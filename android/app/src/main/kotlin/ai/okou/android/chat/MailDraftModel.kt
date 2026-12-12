@@ -32,7 +32,7 @@ private const val RecentBatchMissLimit = 64
 class MailDraftModel
 internal constructor(
     private val service: MailDraftService,
-    private val readBatchSwitch: suspend () -> Boolean,
+    private val readEnabledSwitches: suspend () -> List<String>,
     private val onSessionFailure: (ApiFailure) -> Unit,
     internal val authorization: ConnectorModel? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
@@ -94,7 +94,11 @@ internal constructor(
         val unavailable: Boolean = false,
     )
 
-    internal data class BatchSwitch(val enabled: Boolean? = null, val failed: Boolean = false)
+    internal data class Switches(
+        val batchEnabled: Boolean? = null,
+        val bounceEnabled: Boolean = false,
+        val failed: Boolean = false,
+    )
 
     internal data class Reconnect(
         val draftId: String,
@@ -109,13 +113,13 @@ internal constructor(
     internal val state = mutable.asStateFlow()
     private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
     internal val batches = batchEntries.asStateFlow()
-    private val batch = MutableStateFlow(BatchSwitch())
-    internal val batchSwitch = batch.asStateFlow()
+    private val mutableSwitches = MutableStateFlow(Switches())
+    internal val switches = mutableSwitches.asStateFlow()
     private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
     internal val findMailLinks =
-        combine(batch, batchMisses, batchEntries) { switch, misses, entries ->
+        combine(mutableSwitches, batchMisses, batchEntries) { switch, misses, entries ->
                 MailLinkPresentation(
-                    switch.enabled,
+                    switch.batchEnabled,
                     misses + entries.filterValues { it.unavailable }.keys,
                 )
             }
@@ -133,7 +137,7 @@ internal constructor(
     private val batchReads = mutableMapOf<String, Job>()
     private val pendingBatches = mutableSetOf<String>()
     private val unconfirmedWrites = recoveredWrites.toMutableMap()
-    private var batchObservers = 0
+    private var switchObservers = 0
     private var switchRead: Job? = null
     private var pendingSwitchRead = false
 
@@ -159,7 +163,7 @@ internal constructor(
         }
         viewModelScope.launch {
             changes.collect { change ->
-                if (change.resync && batchObservers > 0) refreshBatchSwitch()
+                if (change.resync && switchObservers > 0) refreshSwitches()
                 visibleBatches.keys.toList().forEach { id ->
                     val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
                     if (
@@ -246,56 +250,61 @@ internal constructor(
             }
         }
 
-    internal fun observeBatch() {
-        if (++batchObservers == 1) refreshBatchSwitch()
+    internal fun observeSwitches() {
+        if (++switchObservers == 1) refreshSwitches()
     }
 
-    internal fun stopObservingBatch() {
-        if (--batchObservers <= 0) {
-            batchObservers = 0
+    internal fun stopObservingSwitches() {
+        if (--switchObservers <= 0) {
+            switchObservers = 0
             pendingSwitchRead = false
             switchRead?.cancel()
             switchRead = null
         }
     }
 
-    internal fun retryBatchSwitch() {
-        if (batch.value.failed) refreshBatchSwitch()
+    internal fun retrySwitches() {
+        if (mutableSwitches.value.failed) refreshSwitches()
     }
 
     internal fun isBatchUnavailable(id: String): Boolean =
         id in batchMisses.value || batchEntries.value[id]?.unavailable == true
 
     internal fun reviewLink(url: String): MailReviewLink? =
-        mailReviewLink(url, batch.value.enabled != false)?.takeUnless {
+        mailReviewLink(url, mutableSwitches.value.batchEnabled != false)?.takeUnless {
             it is MailReviewLink.Batch && isBatchUnavailable(it.id)
         }
 
-    private fun refreshBatchSwitch() {
-        if (batchObservers <= 0) return
+    private fun refreshSwitches() {
+        if (switchObservers <= 0) return
         if (switchRead?.isActive == true) {
             pendingSwitchRead = true
             return
         }
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
-                batch.value = batch.value.copy(failed = false)
+                mutableSwitches.value = mutableSwitches.value.copy(failed = false)
                 try {
-                    val enabled = readWithBoundedRetry({ batchObservers > 0 }) { readBatchSwitch() }
+                    val enabled =
+                        readWithBoundedRetry({ switchObservers > 0 }) { readEnabledSwitches() }
                     currentCoroutineContext().ensureActive()
-                    batch.value = BatchSwitch(enabled)
+                    mutableSwitches.value =
+                        Switches(
+                            batchEnabled = "mailBatchSend" in enabled,
+                            bounceEnabled = "mailBounceStatus" in enabled,
+                        )
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    batch.value =
-                        if (error.isWorkspaceSessionFailure()) BatchSwitch(failed = true)
-                        else batch.value.copy(failed = true)
+                    mutableSwitches.value =
+                        if (error.isWorkspaceSessionFailure()) Switches(failed = true)
+                        else mutableSwitches.value.copy(failed = true)
                     report(error)
                 } finally {
                     if (switchRead === currentCoroutineContext()[Job]) {
                         switchRead = null
-                        if (pendingSwitchRead && batchObservers > 0) {
+                        if (pendingSwitchRead && switchObservers > 0) {
                             pendingSwitchRead = false
-                            refreshBatchSwitch()
+                            refreshSwitches()
                         }
                     }
                 }

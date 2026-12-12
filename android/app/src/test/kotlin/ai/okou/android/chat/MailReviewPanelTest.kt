@@ -7,6 +7,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
+import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
@@ -796,7 +797,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         try {
             content(fixture, inlineBatch = true)
             val link = compose.onNodeWithText("Read the inline batch here.")
-            compose.waitUntil(10_000) { fixture.model.batchSwitch.value.enabled == true }
+            compose.waitUntil(10_000) { fixture.model.switches.value.batchEnabled == true }
             link.performFirstLinkClick()
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
             compose.runOnIdle { batchRead.complete(Unit) }
@@ -830,11 +831,11 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val batchCard = hasTestTag("mail-review-card") and !hasClickAction()
             compose.onNode(batchCard).assertIsDisplayed()
             compose.runOnIdle {
-                assertNull(fixture.model.batchSwitch.value.enabled)
+                assertNull(fixture.model.switches.value.batchEnabled)
                 assertTrue(fixture.batchReads.isEmpty())
                 release.complete(Unit)
             }
-            compose.waitUntil(10_000) { fixture.model.batchSwitch.value.failed }
+            compose.waitUntil(10_000) { fixture.model.switches.value.failed }
 
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
@@ -1231,7 +1232,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
         val sent = mailDraft().copy(status = MailDraftStatus.SENT, gmailThreadId = "review-thread")
         val fixture = Fixture(batchEnabled = false, draft = sent)
         try {
-            content(fixture)
+            content(fixture, standalone = true)
             val card = hasTestTag("mail-review-card") and hasText(sent.subject)
             val detail = hasAnyAncestor(hasTestTag("mail-review-panel"))
             compose.waitUntilAtLeastOneExists(card and hasText("Sent"), 10_000)
@@ -1243,6 +1244,10 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
                 fixture.invalidateFirstDraft()
             }
             compose.waitUntilAtLeastOneExists(detail and hasText("Bounced"), 10_000)
+            compose
+                .onNodeWithText("recipient@example.com · Mailbox full")
+                .performScrollTo()
+                .assertIsDisplayed()
             compose.onNode(detail and hasText("Sent")).assertDoesNotExist()
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
@@ -1282,6 +1287,10 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             compose.waitUntilAtLeastOneExists(card and hasText("Bounced"), 10_000)
             compose.onNode(card and hasText("1 email") and hasText("Bounced")).assertIsDisplayed()
             compose.onNode(card and hasText("1 of 1 sent")).assertDoesNotExist()
+            openBatch()
+            val panel = hasAnyAncestor(hasTestTag("mail-review-panel"))
+            compose.onAllNodes(panel and hasText("Bounced")).assertCountEquals(1)
+            compose.onNode(panel and hasText("1 of 1 sent")).assertDoesNotExist()
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -1293,10 +1302,18 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             mailDraft(provider = MailDraftProvider.OUTLOOK)
                 .copy(
                     status = MailDraftStatus.SENT,
+                    cc = listOf("cc@example.com"),
+                    bcc = listOf("bcc@example.com"),
                     outlookWebLink = "https://outlook.office.com/mail/deeplink/read/2",
                 )
         val sibling = mailDraft("Quarterly follow-up").copy(status = MailDraftStatus.SENT)
-        val fixture = Fixture(batchEnabled = true, draft = sent)
+        val queued = mailDraft("Reminder").copy(status = MailDraftStatus.QUEUED)
+        val fixture =
+            Fixture(
+                batchEnabled = true,
+                draft = sent,
+                moreDrafts = mapOf("aa9b63e4-1b2c-41c3-8b45-3fc523c23115" to queued),
+            )
         val detailRefresh = CompletableDeferred<Unit>()
         try {
             fixture.setSecondDraft(sibling)
@@ -1306,31 +1323,177 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             val first = row and hasText(sent.subject)
             val second = row and hasText(sibling.subject)
             val detail = hasAnyAncestor(hasTestTag("mail-review-panel"))
-            compose.waitUntilAtLeastOneExists(card and hasText("2 of 3 sent"), 10_000)
+            compose.waitUntilAtLeastOneExists(card and hasText("2 of 4 sent"), 10_000)
             openBatch()
             compose.waitUntilAtLeastOneExists(second and hasText("Sent"), 10_000)
             compose.onNode(first and hasText("Sent")).assertIsDisplayed()
 
             compose.runOnIdle {
                 fixture.firstDraftReadGate = detailRefresh
-                fixture.setFirstDraft(sent.copy(bounces = listOf(mailBounce)))
+                fixture.setFirstDraft(
+                    sent.copy(
+                        bounces =
+                            listOf(
+                                mailBounce.copy(recipient = "cc@example.com"),
+                                mailBounce.copy(
+                                    recipient = "bcc@example.com",
+                                    reason = BounceReason.DOMAIN_NOT_FOUND,
+                                ),
+                            ),
+                    ),
+                )
                 fixture.invalidateFirstDraft()
             }
             compose.waitUntilAtLeastOneExists(first and hasText("Bounced"), 10_000)
+            compose.onNode(detail and hasText("1 bounced")).assertIsDisplayed()
+            compose.onNode(detail and hasText("1 queued")).assertIsDisplayed()
             compose.onNode(second and hasText("Sent")).assertIsDisplayed()
             compose.onNode(first and hasText("Bounced")).performClick()
             compose.onNode(detail and hasText("Bounced")).assertIsDisplayed()
+            compose.onNodeWithText("Mailbox full", substring = true).assertDoesNotExist()
+            detailRefresh.complete(Unit)
+            compose.waitUntilAtLeastOneExists(hasText("cc@example.com · Mailbox full"), 10_000)
+            compose
+                .onNodeWithText("bcc@example.com · Domain not found")
+                .performScrollTo()
+                .assertIsDisplayed()
             compose.onNodeWithText("Open in Outlook").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Send").assertDoesNotExist()
             compose.onNodeWithText("Delete").assertDoesNotExist()
-            detailRefresh.complete(Unit)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithContentDescription("Back").performClick()
             compose
-                .onNode(card and hasText("2 of 3 sent") and hasText("Bounced"))
+                .onNode(
+                    card and
+                        hasText("2 of 4 sent") and
+                        hasText("1 queued") and
+                        hasText("1 bounced"),
+                )
                 .assertIsDisplayed()
         } finally {
             detailRefresh.complete(Unit)
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun longPartialListExpandsAndCollapsesWithoutClaimingAllRecipientsFailed() {
+        val addresses =
+            listOf("one@example.com", "two@example.com", "three@example.com", "four@example.com")
+        val sent =
+            mailDraft()
+                .copy(
+                    status = MailDraftStatus.SENT,
+                    cc = addresses,
+                    bounces = addresses.map { mailBounce.copy(recipient = it) },
+                )
+        val fixture = Fixture(batchEnabled = false, draft = sent)
+        try {
+            content(fixture, keyboard = true, dark = true)
+            compose.waitUntilAtLeastOneExists(
+                hasTestTag("mail-review-card") and hasText("Bounced"),
+                10_000,
+            )
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose
+                .onNodeWithText("two@example.com · Mailbox full")
+                .performScrollTo()
+                .assertIsDisplayed()
+            val more = compose.onNodeWithText("2 more bounced addresses")
+            more
+                .performScrollTo()
+                .assertHeightIsAtLeast(48.dp)
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+            more.performKeyInput { pressKey(Key.Enter) }
+            val last = compose.onNodeWithText("four@example.com · Mailbox full")
+            last.performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Show less").performScrollTo().performClick()
+            last.assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun allRecipientsRequiresCompleteHeadersAndOnlySharesAnIdenticalReason() {
+        val addresses = listOf("a@example.com", "b@example.com", "c@example.com", "d@example.com")
+        val failures = addresses.map { mailBounce.copy(recipient = it) }
+        val missing =
+            mailDraft()
+                .copy(
+                    status = MailDraftStatus.SENT,
+                    detailAvailable = false,
+                    to = emptyList(),
+                    bounces = failures,
+                )
+        val sent =
+            missing.copy(
+                detailAvailable = true,
+                to = listOf("A@example.com"),
+                cc = addresses.subList(1, 3),
+                bcc = addresses.takeLast(1),
+            )
+        val fixture = Fixture(batchEnabled = false, draft = missing)
+        try {
+            content(fixture)
+            compose.waitUntilAtLeastOneExists(
+                hasTestTag("mail-review-card") and hasText("Bounced"),
+                10_000,
+            )
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("2 more bounced addresses").performScrollTo().assertIsDisplayed()
+            compose
+                .onNodeWithText("Email details are unavailable.")
+                .performScrollTo()
+                .assertIsDisplayed()
+            compose.runOnIdle { fixture.replaceFirstDraft(sent) }
+            compose.waitUntilAtLeastOneExists(
+                hasText("All 4 recipients bounced · Mailbox full"),
+                10_000,
+            )
+            compose.runOnIdle {
+                fixture.replaceFirstDraft(
+                    sent.copy(
+                        bounces =
+                            failures.dropLast(1) +
+                                failures.last().copy(reason = BounceReason.ADDRESS_NOT_FOUND),
+                    ),
+                )
+            }
+            compose.waitUntilAtLeastOneExists(hasText("All 4 recipients bounced"), 10_000)
+            compose.onNodeWithText("Show addresses").performScrollTo().performClick()
+            compose
+                .onNodeWithText("d@example.com · Address not found")
+                .performScrollTo()
+                .assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun disablingBounceDisplayHidesRecordedFailuresWithoutDisablingBatchReview() {
+        val sent = mailDraft().copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+        val fixture = Fixture(batchEnabled = true, draft = sent)
+        try {
+            fixture.setSecondDraft(sent.copy(subject = "Another"))
+            content(fixture)
+            val batch = hasTestTag("mail-review-card") and hasText("Release campaign")
+            compose.waitUntilAtLeastOneExists(batch and hasText("2 bounced"), 10_000)
+            compose.runOnIdle {
+                fixture.bounceEnabled = false
+                fixture.resync()
+            }
+            compose.waitUntilAtLeastOneExists(hasText(sent.subject) and hasText("Sent"), 10_000)
+            compose.onNode(batch and hasText("2 of 3 sent")).assertIsDisplayed()
+            compose.onNodeWithText("2 bounced").assertDoesNotExist()
+            openBatch()
+            val first = hasTestTag("mail-review-batch-row") and hasText(sent.subject)
+            compose.waitUntilAtLeastOneExists(first and hasText("Sent"), 10_000)
+            compose.onNode(first).performClick()
+            compose.onNodeWithText(sent.body).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Mailbox full", substring = true).assertDoesNotExist()
+        } finally {
             compose.runOnIdle { fixture.close() }
         }
     }
@@ -1350,10 +1513,11 @@ abstract class MailReviewPanelFixture {
         keyboard: Boolean = false,
         inlineBatch: Boolean = false,
         dark: Boolean = false,
+        standalone: Boolean = false,
     ) {
         compose.setContent {
             OkouTheme(dark = dark) {
-                val capability by fixture.model.batchSwitch.collectAsStateWithLifecycle()
+                val capability by fixture.model.switches.collectAsStateWithLifecycle()
                 var open by remember {
                     mutableStateOf<Triple<MailReviewLink, String, String>?>(null)
                 }
@@ -1370,7 +1534,9 @@ abstract class MailReviewPanelFixture {
                         if (fixture.showConversation)
                             HistoryMarkdown(
                                 source =
-                                    """
+                                    if (standalone) "/mail/drafts/$firstMailId"
+                                    else
+                                        """
                                 /mail/drafts/$firstMailId
 
                                 Read the [inline draft](/mail/drafts/$firstMailId) here.
@@ -1379,7 +1545,7 @@ abstract class MailReviewPanelFixture {
 
                                 ${if (inlineBatch) "Read the [inline batch](/mail/drafts/batch?batch=$mailBatchId) here." else "[Release campaign](/mail/drafts/batch?batch=$mailBatchId)"}
                             """
-                                        .trimIndent(),
+                                            .trimIndent(),
                                 style = MaterialTheme.typography.bodyLarge,
                                 artifacts = null,
                                 messageId = "reply-1",
@@ -1398,7 +1564,7 @@ abstract class MailReviewPanelFixture {
                                 actionContext =
                                     ConversationActionContext(
                                         "thread",
-                                        mail = MailLinkPresentation(capability.enabled),
+                                        mail = MailLinkPresentation(capability.batchEnabled),
                                     ),
                             )
                         open?.let { (review, focusKey, url) ->
@@ -1438,6 +1604,7 @@ abstract class MailReviewPanelFixture {
         private val precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
         private val singleMemberBatch: Boolean = false,
+        var bounceEnabled: Boolean = true,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val changes =
@@ -1471,7 +1638,10 @@ abstract class MailReviewPanelFixture {
                         switchReads++
                         switchGate?.await()
                         switchFailure?.let { throw it }
-                        batchEnabled
+                        buildList {
+                            if (batchEnabled) add("mailBatchSend")
+                            if (bounceEnabled) add("mailBounceStatus")
+                        }
                     },
                     { throw AssertionError(it) },
                     authorization,

@@ -236,7 +236,7 @@ internal fun HistoryMarkdown(
         if (
             mailModel != null && actionContext?.mail != null && source.contains(MailDraftBatchPath)
         ) {
-            ObserveMailBatchSwitch(mailModel)
+            ObserveMailSwitches(mailModel)
         }
         val inlineImages = artifacts?.images != null
         val showCards = artifacts != null && !compactReply

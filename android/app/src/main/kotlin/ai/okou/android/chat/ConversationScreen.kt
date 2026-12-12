@@ -173,11 +173,11 @@ internal fun ConversationRoute(
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val state = model.uiState.collectAsStateWithLifecycle().value
     val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
-    val mailBatchSwitch = mailModel?.batchSwitch?.collectAsStateWithLifecycle()?.value
+    val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
     val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
     val mailLinkPresentation =
-        remember(showMailCards, mailBatchSwitch?.enabled) {
-            if (showMailCards) MailLinkPresentation(mailBatchSwitch?.enabled) else null
+        remember(showMailCards, mailSwitches?.batchEnabled) {
+            if (showMailCards) MailLinkPresentation(mailSwitches?.batchEnabled) else null
         }
     var mailReview by
         remember(threadId, mailModel, overlayDismissEpoch) {
@@ -916,7 +916,7 @@ internal fun ConversationRoute(
                                     source,
                                     awaitBatchSwitch =
                                         review is MailReviewLink.Batch &&
-                                            mailModel?.batchSwitch?.value?.enabled == null,
+                                            mailModel?.switches?.value?.batchEnabled == null,
                                 )
                         } else onLink?.invoke(link, source)
                     },
@@ -1448,7 +1448,7 @@ internal fun ConversationRoute(
                 mailReview = null
                 mailLinkRestore = source.key
             }
-            val enabled = mailBatchSwitch?.enabled
+            val enabled = mailSwitches?.batchEnabled
             if (review is MailReviewLink.Batch && enabled == false) {
                 LaunchedEffect(visit) {
                     dismiss()
