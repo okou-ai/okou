@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.945.1](https://github.com/okou-ai/okou/compare/core-v8.945.0...core-v8.945.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.1
+
 ## [8.945.0](https://github.com/okou-ai/okou/compare/core-v8.944.3...core-v8.945.0) (2026-12-12)
 
 
