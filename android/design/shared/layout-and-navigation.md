@@ -166,8 +166,12 @@ keep their existing Back behavior on release.
 The primary workspace, its phone and expanded-code panes, and the Settings
 and direct tool destinations reveal the live source during predictive Back.
 Keep the revealed page out of input, keyboard navigation and accessibility.
-Only the current page can handle Back. Within secondary detail transitions,
-the preview is a visual snapshot. Use the themed background when its source has yet to be drawn, including
+Only the current page can handle Back. Show available content during the
+gesture, but wait until it commits to load a hosted presentation, prepare
+media, or fetch a mail batch for the revealed page.
+
+Within secondary detail transitions, the preview is a visual snapshot.
+Use the themed background when its source has yet to be drawn, including
 after reopening or following a deep link, or when window size, density,
 font scale, theme or language has changed. Use the same background for
 conversations, editors and previews whose live native views or redraw cost

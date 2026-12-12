@@ -17,6 +17,7 @@ import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -158,12 +159,9 @@ private fun observeMailBatch(
     id: String,
     reviewing: Boolean = false,
 ): BatchEntry? {
-    // A preview must not start a read. Once active, retain the batch through the exit animation.
-    var activated by remember(model, id, reviewing) { mutableStateOf(false) }
-    if (LocalDestinationInteractive.current || activated) {
+    if (rememberDestinationActivated(model, id, reviewing)) {
         DisposableEffect(model, id, reviewing) {
             model.activateBatch(id, reviewing)
-            activated = true
             onDispose { model.deactivateBatch(id) }
         }
     }

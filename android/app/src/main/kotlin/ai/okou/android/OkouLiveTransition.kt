@@ -25,8 +25,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -50,6 +52,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 
 internal val LocalDestinationInteractive = compositionLocalOf { true }
+
+/** Defer the first load during a Back preview, then keep the same resource through its exit. */
+@Composable
+internal fun rememberDestinationActivated(vararg keys: Any?): Boolean {
+    val interactive = LocalDestinationInteractive.current
+    var activated by remember(*keys) { mutableStateOf(interactive) }
+    if (interactive && !activated) SideEffect { activated = true }
+    return interactive || activated
+}
 
 @Composable
 internal fun LiveDestinationBackHandler(enabled: Boolean = true, onBack: () -> Unit) {

@@ -232,6 +232,40 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackDefersThePresentationLoadUntilCommit() {
+        val fixture = ArtifactApiFixture(app.fixture).apply { install() }
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.slides.title)
+        compose.onNodeWithText(fixture.slides.title).performClick()
+        compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
+
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        assertNull(websiteView())
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        val presentation =
+            compose.onNode(
+                hasTestTag("artifact_preview_surface") and
+                    hasAnyAncestor(hasContentDescription(fixture.slides.title)),
+                useUnmergedTree = true,
+            )
+        presentation.assertExists()
+        assertNull(websiteView())
+        back.cancel()
+        settings.assertIsDisplayed()
+        assertNull(websiteView())
+
+        back.assertShrinks(settings)
+        presentation.assertExists()
+        assertNull(websiteView())
+        back.commit()
+        compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackRevealsTheWideInlineArtifact() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()

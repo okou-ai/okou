@@ -17,6 +17,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
@@ -663,6 +664,8 @@ private fun HostedArtifactPreview(
         }
     }
     key(attempt) {
+        // A live destination can prepare adjacent slides, but a Back preview must not load URLs.
+        val canMountDocument = rememberDestinationActivated()
         val failure = attempt.failure
         val retryDelay =
             if (failure?.problem == ArtifactProblem.Temporary) {
@@ -674,7 +677,7 @@ private fun HostedArtifactPreview(
                 )
             } else null
         when {
-            failure == null -> {
+            failure == null && canMountDocument -> {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = {
@@ -730,7 +733,7 @@ private fun HostedArtifactPreview(
                     }
                 }
             }
-            else -> PreviewStatusText(failure.problem.previewLabel())
+            failure != null -> PreviewStatusText(failure.problem.previewLabel())
         }
         if (failure == null || retryDelay != null) {
             when {
