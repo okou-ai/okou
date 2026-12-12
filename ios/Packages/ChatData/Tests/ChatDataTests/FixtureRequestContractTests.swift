@@ -61,6 +61,64 @@ final class FixtureRequestContractTests: XCTestCase {
     XCTAssertEqual(observed.withLock { $0.count }, 3)
   }
 
+  func testRegisteredWireTypesAndNestedInputAreValidatedBeforeDispatch() async throws {
+    let observed = Mutex(0)
+    let rejected = Mutex(0)
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      handler: { request in
+        observed.withLock { $0 += 1 }
+        return ChatHTTPResponse(
+          body: try XCTUnwrap(String(bytes: chatRequestBody(request), encoding: .utf8)))
+      })
+    let path = "/api/workflows/recent/use"
+    let id = "53000000-0000-4000-8000-000000000019"
+    for body in [#"{"workflowIds":true}"#, #"{"workflowIds":[1]}"#, #"{"workflowIds":["wrong"]}"#] {
+      try await reject(fixture, method: "POST", path, body: Data(body.utf8))
+    }
+    try await reject(fixture, "/api/chat-threads/not-a-uuid")
+    try await reject(fixture, "/api/artifacts/catalog?limit=201")
+    try await reject(fixture, "/api/artifacts/catalog?limit=1.5")
+    try await reject(
+      fixture, method: "POST", "/api/voice-io/polish/segments", body: Data(#"{"segments":[]}"#.utf8)
+    )
+    XCTAssertEqual(rejected.withLock { $0 }, 7)
+    XCTAssertEqual(observed.withLock { $0 }, 0)
+    var valid = URLRequest(url: fixture.baseURL.appending(path: "api/workflows/recent/use"))
+    let body = Data(#"{"workflowIds":["\#(id)"]}"#.utf8)
+    valid.httpMethod = "POST"
+    valid.httpBody = body
+    let (echo, _) = try await fixture.session.data(for: valid)
+    XCTAssertEqual(echo, body)
+    XCTAssertEqual(observed.withLock { $0 }, 1)
+  }
+
+  func testListEventsUseTheSequenceInEachRowAndStopAtTheRequestedPage() throws {
+    let path = "/api/projects/events"
+    let entries = [#"{"seqId":3}"#, #"{"seqId":8}"#, #"{"seqId":14}"#]
+    struct Page: Decodable {
+      struct Event: Decodable { let seqId: Int }
+      let events: [Event]
+      let hasMore: Bool
+    }
+    func page(_ after: Int) throws -> Page {
+      let url = try XCTUnwrap(
+        URL(string: "https://fixture.invalid" + path + "?sinceSeqId=\(after)"))
+      let response = try listEventsResponse(
+        URLRequest(url: url), path: path, events: entries, pageSize: 1)
+      return try JSONDecoder().decode(Page.self, from: Data(response.body.utf8))
+    }
+    let middle = try page(3)
+    XCTAssertEqual(middle.events.map(\.seqId), [8])
+    XCTAssertTrue(middle.hasMore)
+    let tail = try page(8)
+    XCTAssertEqual(tail.events.map(\.seqId), [14])
+    XCTAssertFalse(tail.hasMore)
+    let exhausted = try page(14)
+    XCTAssertTrue(exhausted.events.isEmpty)
+    XCTAssertFalse(exhausted.hasMore)
+  }
+
   func testHistoryUsesSeededRowIdentityRequestedLimitAndLastDeliveredCursor() throws {
     let first = "50000000-0000-4000-8000-000000000011"
     let second = "50000000-0000-4000-8000-000000000022"

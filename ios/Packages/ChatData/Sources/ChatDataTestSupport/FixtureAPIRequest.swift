@@ -1,77 +1,36 @@
 import Foundation
 
-/// The API registry supplies the method and wire fields. Each fixture owns the values in its scenario.
 private struct FixtureOperation: Decodable, Sendable {
-  struct Shape: Decodable, Sendable {
-    var kind: String?
-    var required: Set<String>?
-    var optional: Set<String>?
-    var values: [String: Set<String>]?
-
-    func matches(_ value: Any) -> Bool {
-      if kind == "array" { return value is [Any] }
-      guard let fields = value as? [String: Any] else { return false }
-      let keys = Set(fields.keys)
-      let required = required ?? []
-      return required.isSubset(of: keys) && keys.isSubset(of: required.union(optional ?? []))
-        && (values ?? [:]).allSatisfy { name, allowed in
-          guard let field = fields[name] else { return true }
-          return (field as? String).map(allowed.contains) == true
-        }
-    }
-  }
-
   let method: String
   let path: String
-  let query: [Shape]?
-  let body: [Shape]?
+  let pathParams: Int?
+  let query: Int?
+  let body: Int?
+  let binary: Bool?
 
-  /// Match literal routes before parameter routes (e.g. GET /projects/events vs PATCH /projects/:id).
-  private struct Route: Sendable {
-    let parts: [Substring]
-    let literals: Int
-    let operations: [FixtureOperation]
-
-    func matches(_ actual: [Substring]) -> Bool {
-      parts.count == actual.count
-        && zip(parts, actual).allSatisfy {
-          $0 == $1 || ($0.first == ":" && !$1.isEmpty)
-        }
+  func validateURL(_ url: URL, parts: [Substring], rules: [FixtureRequestRule]) throws {
+    if let pathParams {
+      var fields: [String: String] = [:]
+      for (template, actual) in zip(path.split(separator: "/"), parts) where template.first == ":" {
+        guard let value = actual.removingPercentEncoding else { throw URLError(.unsupportedURL) }
+        fields[String(template.dropFirst())] = value
+      }
+      guard rules[pathParams].matches(fields, rules: rules, urlFields: true) else {
+        throw URLError(.unsupportedURL)
+      }
     }
-  }
-
-  private static let routesByRoot: [Substring: [Route]] = {
-    let url = Bundle.module.url(forResource: "ApiFixtureRoutes", withExtension: "json")!
-    let operations = try! JSONDecoder().decode([Self].self, from: Data(contentsOf: url))
-    let byPattern = Dictionary(grouping: operations) { operation in
-      operation.path.split(separator: "/").map { $0.first == ":" ? ":" : $0 }
-    }
-    let routes = byPattern.map { parts, operations in
-      Route(parts: parts, literals: parts.filter { $0 != ":" }.count, operations: operations)
-    }.sorted { $0.literals > $1.literals }
-    return Dictionary(grouping: routes) { $0.parts[1] }
-  }()
-
-  static func match(method: String?, parts: [Substring]) throws -> Self {
-    guard parts.count >= 2,
-      let route = routesByRoot[parts[1]]?.first(where: { $0.matches(parts) }),
-      let operation = route.operations.first(where: { $0.method == method })
-    else { throw URLError(.unsupportedURL) }
-    return operation
-  }
-
-  func validateQuery(_ items: [URLQueryItem]) throws {
     var fields: [String: String] = [:]
-    for item in items {
+    for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
       guard let value = item.value, fields.updateValue(value, forKey: item.name) == nil
       else { throw URLError(.unsupportedURL) }
     }
-    let matches = query?.contains { $0.matches(fields) } ?? fields.isEmpty
-    guard matches else { throw URLError(.unsupportedURL) }
+    guard query.map({ rules[$0].matches(fields, rules: rules, urlFields: true) }) ?? fields.isEmpty
+    else { throw URLError(.unsupportedURL) }
   }
 
-  func validateBody(of request: URLRequest) throws -> URLRequest {
-    if body?.first?.kind == "binary" { return request }
+  func validateBody(of request: URLRequest, rules: [FixtureRequestRule]) throws -> URLRequest {
+    // Multipart and signed transfer handlers own their bytes.
+    if binary == true { return request }
     let hasBody = request.httpBody != nil || request.httpBodyStream != nil
     let data = hasBody ? chatRequestBody(request) : Data()
     if let body {
@@ -79,33 +38,74 @@ private struct FixtureOperation: Decodable, Sendable {
       if data.isEmpty {
         value = [String: Any]()
       } else {
-        guard let json = try? JSONSerialization.jsonObject(with: data) else {
-          throw URLError(.unsupportedURL)
-        }
+        guard let json = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        else { throw URLError(.unsupportedURL) }
         value = json
       }
-      guard body.contains(where: { $0.matches(value) }) else { throw URLError(.unsupportedURL) }
+      guard rules[body].matches(value, rules: rules) else { throw URLError(.unsupportedURL) }
     } else if !data.isEmpty {
       throw URLError(.unsupportedURL)
     }
     guard request.httpBodyStream != nil else { return request }
-    // URLProtocol may deliver a one-shot body stream. A valid handler must see those same bytes.
+    // A successful handler must receive the same bytes from a one-shot URLProtocol body stream.
     var buffered = request
     buffered.httpBody = data
     return buffered
   }
 }
 
-/// Check every registered iOS API operation before any scenario can observe or mutate state.
-/// Signed downloads and other external fixture resources are routed by their own handlers.
+private struct FixtureRouteRegistry: Sendable {
+  private struct Manifest: Decodable {
+    let operations: [FixtureOperation]
+    let rules: [FixtureRequestRule]
+  }
+  private struct Route: Sendable {
+    let parts: [Substring]
+    let literals: Int
+    let operations: [FixtureOperation]
+
+    func matches(_ actual: [Substring]) -> Bool {
+      parts.count == actual.count
+        && zip(parts, actual).allSatisfy { $0 == $1 || ($0 == ":" && !$1.isEmpty) }
+    }
+  }
+
+  static let shared = FixtureRouteRegistry()
+  let rules: [FixtureRequestRule]
+  private let routesByRoot: [Substring: [Route]]
+
+  private init() {
+    let url = Bundle.module.url(forResource: "ApiFixtureRoutes", withExtension: "json")!
+    let manifest = try! JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
+    rules = manifest.rules
+    let byPattern = Dictionary(grouping: manifest.operations) { operation in
+      operation.path.split(separator: "/").map { $0.first == ":" ? ":" : $0 }
+    }
+    // A literal route such as /projects/events takes precedence over /projects/:id.
+    let sorted = byPattern.map { parts, operations in
+      Route(parts: parts, literals: parts.filter { $0 != ":" }.count, operations: operations)
+    }.sorted { $0.literals > $1.literals }
+    routesByRoot = Dictionary(grouping: sorted) { $0.parts[1] }
+  }
+
+  func match(method: String?, parts: [Substring]) throws -> FixtureOperation {
+    guard parts.count >= 2,
+      let route = routesByRoot[parts[1]]?.first(where: { $0.matches(parts) }),
+      let operation = route.operations.first(where: { $0.method == method })
+    else { throw URLError(.unsupportedURL) }
+    return operation
+  }
+}
+
+/// Validate the registered API request before a test scenario observes it or changes state.
 public func validatedFixtureAPIRequest(_ request: URLRequest) throws -> URLRequest {
   guard let url = request.url else { throw URLError(.unsupportedURL) }
   let path = url.path(percentEncoded: true)
   guard path.hasPrefix("/api/") else { return request }
   let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-  let operation = try FixtureOperation.match(method: request.httpMethod, parts: parts)
-  let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-  try operation.validateQuery(items)
+  let registry = FixtureRouteRegistry.shared
+  let operation = try registry.match(method: request.httpMethod, parts: parts)
+  try operation.validateURL(url, parts: parts, rules: registry.rules)
   switch operation.path {
   case "/api/chat-threads/events", "/api/projects/events":
     _ = try listEventsCursor(request, path: operation.path)
@@ -113,5 +113,5 @@ public func validatedFixtureAPIRequest(_ request: URLRequest) throws -> URLReque
     _ = try ChatEventRowsCursor(request, threadID: String(parts[2]))
   default: break
   }
-  return try operation.validateBody(of: request)
+  return try operation.validateBody(of: request, rules: registry.rules)
 }

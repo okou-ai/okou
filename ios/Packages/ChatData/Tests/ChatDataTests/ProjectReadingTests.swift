@@ -21,13 +21,14 @@ final class ProjectReadingTests: XCTestCase {
             {"chatThreads":[{"id":"\(thread)","title":"Planning","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-02T00:00:00Z","sortAt":"2026-11-02T00:00:00Z"}],"latestEventId":"30000000-0000-4000-8000-000000000011","latestSeqId":1}
             """)
       case "/api/chat-threads/events":
-        let leaving = leave.withLock { $0 }
-        let sequence = leaving ? 3 : 2
-        let membership = leaving ? "null" : "\"\(project)\""
-        return ChatHTTPResponse(
-          body: """
-            {"events":[{"id":"30000000-0000-4000-8000-00000000001\(sequence)","seqId":\(sequence),"kind":"project_updated","chatThreadId":"\(thread)","projectId":\(membership),"createdAt":"2026-11-02T01:00:00Z"}],"hasMore":false}
-            """)
+        func membership(_ sequence: Int, _ projectJSON: String) -> String {
+          """
+          {"id":"30000000-0000-4000-8000-00000000001\(sequence)","seqId":\(sequence),"kind":"project_updated","chatThreadId":"\(thread)","projectId":\(projectJSON),"createdAt":"2026-11-02T01:00:00Z"}
+          """
+        }
+        var events = [membership(2, try JSONEncoder().encodeString(project))]
+        if leave.withLock({ $0 }) { events.append(membership(3, "null")) }
+        return try listEventsResponse(request, path: "/api/chat-threads/events", events: events)
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
       default: throw URLError(.unsupportedURL)

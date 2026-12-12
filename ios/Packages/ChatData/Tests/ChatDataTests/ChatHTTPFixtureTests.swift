@@ -113,13 +113,15 @@ final class ChatHTTPFixtureTests: XCTestCase {
   func testReturnedClientKeepsItsExternalFixtureAliveForRequests() async throws {
     func makeClient() -> APIClient {
       ChatHTTPFixture { request in
-        XCTAssertEqual(request.url?.path, "/fixture-lifetime")
-        return ChatHTTPResponse(body: #"{"value":"Owned by the returned client"}"#)
+        guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
+          throw URLError(.unsupportedURL)
+        }
+        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
       }.client
     }
     let client = makeClient()
-    let result: [String: String] = try await client.request("/fixture-lifetime")
-    XCTAssertEqual(result, ["value": "Owned by the returned client"])
+    let result: [String: [String: String]] = try await client.request("/api/indicators")
+    XCTAssertEqual(result, ["threads": [:], "unreadAt": [:]])
   }
 
   func testUnknownOriginIsRejectedByTheFixtureWithoutDNSFallback() async throws {

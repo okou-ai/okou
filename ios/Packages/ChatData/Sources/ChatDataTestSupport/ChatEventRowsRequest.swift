@@ -16,6 +16,21 @@ public func listEventsCursor(_ request: URLRequest, path: String) throws -> Int 
   return sequence
 }
 
+/// Return list changes strictly beyond the requested sequence, even when the log is sparse.
+public func listEventsResponse(
+  _ request: URLRequest, path: String, events: [String], pageSize: Int = .max
+) throws -> ChatHTTPResponse {
+  struct Event: Decodable { let seqId: Int }
+  let after = try listEventsCursor(request, path: path)
+  let remaining = try events.filter { event in
+    try JSONDecoder().decode(Event.self, from: Data(event.utf8)).seqId > after
+  }
+  let page = remaining.prefix(pageSize)
+  return ChatHTTPResponse(
+    body:
+      #"{"events":[\#(page.joined(separator: ","))],"hasMore":\#(page.count < remaining.count)}"#)
+}
+
 struct ChatEventRowsCursor {
   let after: Int
   let limit: Int

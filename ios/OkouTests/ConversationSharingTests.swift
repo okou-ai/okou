@@ -135,13 +135,15 @@ final class ConversationSharingTests: XCTestCase {
   }
 
   func testNewShareIsReadyWithoutAVisibilityReadAndCannotChangeItsSelection() async throws {
+    let threadID = UUID().uuidString
+    let questionID = UUID().uuidString
     let fixture = ChatHTTPFixture { request in
       guard request.httpMethod == "POST",
-        request.url?.path == "/api/chat-threads/thread/shared-threads/visibility"
+        request.url?.path == "/api/chat-threads/\(threadID)/shared-threads/visibility"
       else { throw URLError(.unsupportedURL) }
       let body = try XCTUnwrap(
         JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-      XCTAssertEqual(body["eventIds"] as? [String], ["question"])
+      XCTAssertEqual(body["eventIds"] as? [String], [questionID])
       XCTAssertEqual(body["audience"] as? String, "organization")
       let id = try XCTUnwrap(body["id"] as? String)
       return ChatHTTPResponse(status: 201, body: "{\"id\":\"\(id)\"}")
@@ -149,11 +151,11 @@ final class ConversationSharingTests: XCTestCase {
     let history = try ChatEventProjection.history(
       rows: [
         ChatEvent(
-          id: "question", runId: "run", createdAt: .now, eventType: .inputPrompt,
+          id: questionID, runId: "run", createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Question")])))
       ])
     let sharing = ConversationSharing(
-      client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
+      client: fixture.client, threadID: threadID, webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
     defer { sharing.close() }
     sharing.start()
@@ -166,14 +168,16 @@ final class ConversationSharingTests: XCTestCase {
     XCTAssertNil(sharing.error)
     sharing.toggle(group)
     sharing.clear()
-    XCTAssertEqual(sharing.selectedIDs, ["question"])
+    XCTAssertEqual(sharing.selectedIDs, [questionID])
   }
 
   func testRetryRecoversACommittedShareWithoutCreatingAnotherLink() async throws {
+    let threadID = UUID().uuidString
+    let questionID = UUID().uuidString
     let shareID = Mutex<String?>(nil)
     let fixture = ChatHTTPFixture { request in
       if request.httpMethod == "POST",
-        request.url?.path == "/api/chat-threads/thread/shared-threads/visibility"
+        request.url?.path == "/api/chat-threads/\(threadID)/shared-threads/visibility"
       {
         let body = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
@@ -194,11 +198,11 @@ final class ConversationSharingTests: XCTestCase {
     let history = try ChatEventProjection.history(
       rows: [
         ChatEvent(
-          id: "question", runId: "run", createdAt: .now, eventType: .inputPrompt,
+          id: questionID, runId: "run", createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Question")])))
       ])
     let sharing = ConversationSharing(
-      client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
+      client: fixture.client, threadID: threadID, webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
     defer { sharing.close() }
     sharing.start()
@@ -212,10 +216,15 @@ final class ConversationSharingTests: XCTestCase {
   }
 
   func testQuickShareUsesTheWebContractAndIncludesThePrecedingPromptGroup() async throws {
+    let threadID = UUID().uuidString
+    let questionID = UUID().uuidString
+    let contextID = UUID().uuidString
+    let workID = UUID().uuidString
+    let answerID = UUID().uuidString
     let requests = Mutex<[URLRequest]>([])
     let fixture = ChatHTTPFixture { request in
       guard request.httpMethod == "POST",
-        request.url?.path == "/api/chat-threads/thread/shared-threads/visibility"
+        request.url?.path == "/api/chat-threads/\(threadID)/shared-threads/visibility"
       else { throw URLError(.unsupportedURL) }
       requests.withLock { $0.append(request) }
       return ChatHTTPResponse(status: 201, body: #"{"id":"share"}"#)
@@ -223,30 +232,30 @@ final class ConversationSharingTests: XCTestCase {
     let history = try ChatEventProjection.history(
       rows: [
         ChatEvent(
-          id: "question", runId: "run", createdAt: .now, eventType: .inputPrompt,
+          id: questionID, runId: "run", createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Question")]))),
         ChatEvent(
-          id: "context", runId: "run", createdAt: .now, eventType: .inputPrompt,
+          id: contextID, runId: "run", createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Context")]))),
         ChatEvent(
-          id: "work", runId: "run", createdAt: .now, eventType: .outputMessage,
+          id: workID, runId: "run", createdAt: .now, eventType: .outputMessage,
           payload: .init(content: "Working")),
         ChatEvent(
-          id: "answer", runId: "run", createdAt: .now, eventType: .outputMessage,
+          id: answerID, runId: "run", createdAt: .now, eventType: .outputMessage,
           payload: .init(content: "Answer"))
       ])
     let sharing = ConversationSharing(
-      client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
+      client: fixture.client, threadID: threadID, webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
     defer { sharing.close() }
-    _ = try await sharing.singleAnswerLink("answer", audience: .organization)
+    _ = try await sharing.singleAnswerLink(answerID, audience: .organization)
     let sent = requests.withLock { $0 }
     XCTAssertEqual(sent.count, 1)
     let request = try XCTUnwrap(sent.first)
-    XCTAssertEqual(request.url?.path, "/api/chat-threads/thread/shared-threads/visibility")
+    XCTAssertEqual(request.url?.path, "/api/chat-threads/\(threadID)/shared-threads/visibility")
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-    XCTAssertEqual(body["eventIds"] as? [String], ["question", "context", "answer"])
+    XCTAssertEqual(body["eventIds"] as? [String], [questionID, contextID, answerID])
     XCTAssertEqual(body["audience"] as? String, "organization")
   }
 

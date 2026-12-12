@@ -35,7 +35,11 @@ final class ChatClientTests: XCTestCase {
           status: 402, json: ["error": ["code": code, "message": message]])
       }
       do {
-        _ = try await fixture.client.data(path, method: "POST")
+        let body =
+          path == "/api/chat/events"
+          ? #"{"threadId":"\#(fixtureThread)","interruptsRunId":"\#(fixtureRun)"}"#
+          : #"{"segments":["Hello"]}"#
+        _ = try await fixture.client.data(path, method: "POST", body: Data(body.utf8))
         XCTFail("Expected the request to be rejected")
       } catch let error as APIClientError {
         XCTAssertEqual(error.serverCode, code)
@@ -88,10 +92,13 @@ final class ChatClientTests: XCTestCase {
             {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))],"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
             """)
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(
-          body: """
-            {"events":[\(threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Latest title")),\(threadEventJSON(seq: 12, kind: "deleted", thread: deletedThread)),\(threadEventJSON(seq: 13, kind: "created", thread: newThread))],"hasMore":false}
-            """)
+        return try listEventsResponse(
+          request, path: "/api/chat-threads/events",
+          events: [
+            threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Latest title"),
+            threadEventJSON(seq: 12, kind: "deleted", thread: deletedThread),
+            threadEventJSON(seq: 13, kind: "created", thread: newThread)
+          ])
       case "/api/indicators":
         return ChatHTTPResponse(
           body: "{\"unreadAt\":{},\"threads\":{\"\(fixtureThread)\":\"unread\"}}")
@@ -180,10 +187,9 @@ final class ChatClientTests: XCTestCase {
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(archivedThread)],\"latestSeqId\":10}")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(
-          body:
-            "{\"events\":[\(threadEventJSON(seq: 11, kind: "unarchived", thread: fixtureThread))],\"hasMore\":false}"
-        )
+        return try listEventsResponse(
+          request, path: "/api/chat-threads/events",
+          events: [threadEventJSON(seq: 11, kind: "unarchived", thread: fixtureThread)])
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       default: throw URLError(.unsupportedURL)
@@ -216,14 +222,11 @@ final class ChatClientTests: XCTestCase {
       case "/list-snapshot":
         return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
       case "/api/chat-threads/events":
-        if since == "10" {
-          return ChatHTTPResponse(
-            body:
-              "{\"events\":[\(threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Synced title"))],\"hasMore\":false}"
-          )
-        }
-        guard since == "11" else { throw URLError(.badServerResponse) }
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try listEventsResponse(
+          request, path: "/api/chat-threads/events",
+          events: [
+            threadEventJSON(seq: 11, kind: "renamed", thread: fixtureThread, title: "Synced title")
+          ])
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/chat-threads/\(fixtureThread)/event-snapshot":
@@ -300,16 +303,14 @@ final class ChatClientTests: XCTestCase {
             """)
       case "/api/chat-threads/events":
         let events =
-          current && chatQueryValue("sinceSeqId", in: request) == nil
+          current
           ? (1...101).map {
             $0 == 101
               ? threadEventJSON(seq: $0, kind: "deleted", thread: deletedThread)
               : threadEventJSON(
                 seq: $0, kind: "renamed", thread: fixtureThread, title: "Event \($0)")
-          }
-          : []
-        return ChatHTTPResponse(
-          body: "{\"events\":[\(events.joined(separator: ","))],\"hasMore\":false}")
+          } : []
+        return try listEventsResponse(request, path: "/api/chat-threads/events", events: events)
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
       default: throw URLError(.unsupportedURL)
