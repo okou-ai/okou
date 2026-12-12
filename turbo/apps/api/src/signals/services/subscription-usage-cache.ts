@@ -182,6 +182,19 @@ function resetOnly(window: UsageWindow) {
   return window?.resetAt && !hasPercentage(window) ? window : null;
 }
 
+// Codex can report different durations in the same primary/secondary slot.
+function durationChanged(
+  previous: NonNullable<UsageWindow>,
+  next: UsageWindow,
+) {
+  return (
+    previous.windowSeconds !== null &&
+    next !== null &&
+    next.windowSeconds !== null &&
+    previous.windowSeconds !== next.windowSeconds
+  );
+}
+
 // A reset without a percentage can shorten a previous reading, never
 // extend it. Keep deadlines even for windows that had no reading yet.
 function applyResetDeadlines(
@@ -189,7 +202,7 @@ function applyResetDeadlines(
   incoming: ModelProviderSubscriptionUsageCache["subscriptionUsage"],
 ) {
   const prior = snapshot?.subscriptionUsage;
-  if (!prior || cachedAtMs === undefined || !incoming) {
+  if (!incoming) {
     return snapshot;
   }
   const updates = {
@@ -200,37 +213,64 @@ function applyResetDeadlines(
     return snapshot;
   }
 
-  function limit(
+  function updateWindow(
     period: QuotaReading["period"],
-    value: NonNullable<UsageWindow>,
-    observedAtMs: number,
+    value: UsageWindow | undefined,
+    observedAtMs: number | undefined,
   ) {
-    const resetAt = updates[period]?.resetAt;
-    if (!resetAt) {
-      return value;
+    const update = updates[period];
+    if (!update?.resetAt) {
+      return value ?? null;
     }
-    const reset = Date.parse(resetAt);
+    // A deadline can arrive before the first measurement of this window.
+    if (
+      !value ||
+      observedAtMs === undefined ||
+      !hasPercentage(value) ||
+      durationChanged(value, update)
+    ) {
+      return update;
+    }
+    const reset = Date.parse(update.resetAt);
     return reset >= observedAtMs && reset <= quotaDeadline(value, observedAtMs)
-      ? { ...value, resetAt }
+      ? { ...value, resetAt: update.resetAt }
       : value;
   }
 
-  const retained = snapshot.retainedExhaustion;
+  const retained = snapshot?.retainedExhaustion;
+  const exhaustion =
+    retained &&
+    updateWindow(retained.period, retained.value, retained.cachedAtMs);
   return {
     ...snapshot,
     subscriptionUsage: {
-      fiveHour: prior.fiveHour
-        ? limit("fiveHour", prior.fiveHour, cachedAtMs)
-        : updates.fiveHour,
-      weekly: prior.weekly
-        ? limit("weekly", prior.weekly, cachedAtMs)
-        : updates.weekly,
+      fiveHour: updateWindow("fiveHour", prior?.fiveHour, cachedAtMs),
+      weekly: updateWindow("weekly", prior?.weekly, cachedAtMs),
     },
-    retainedExhaustion: retained && {
-      ...retained,
-      value: limit(retained.period, retained.value, retained.cachedAtMs),
-    },
+    retainedExhaustion:
+      retained && exhaustion?.remainingPercent === 0
+        ? { ...retained, value: exhaustion }
+        : undefined,
   };
+}
+
+// A partial read can omit a still-pending reset, even when reporting
+// a new percentage. Carry the deadline without copying an old amount.
+function observedWindow(
+  incoming: UsageWindow,
+  previous: UsageWindow | undefined,
+  startedAtMs: number,
+) {
+  if (incoming?.resetAt) {
+    return currentWindow(incoming, startedAtMs);
+  }
+  const known = currentWindow(previous, startedAtMs);
+  if (!known?.resetAt || durationChanged(known, incoming)) {
+    return incoming;
+  }
+  return incoming
+    ? { ...incoming, resetAt: known.resetAt }
+    : { ...known, usedPercent: null, remainingPercent: null };
 }
 
 function mergeUsage(
@@ -242,8 +282,16 @@ function mergeUsage(
   // the response omits it and the next request still sees that it is due.
   const { snapshot, startedAtMs } = observation;
   const usage = snapshot.subscriptionUsage;
-  const fiveHour = currentWindow(usage?.fiveHour, startedAtMs);
-  const weekly = currentWindow(usage?.weekly, startedAtMs);
+  if (!usage) {
+    return null;
+  }
+  const previous = prior?.subscriptionUsage;
+  const fiveHour = observedWindow(
+    usage.fiveHour,
+    previous?.fiveHour,
+    startedAtMs,
+  );
+  const weekly = observedWindow(usage.weekly, previous?.weekly, startedAtMs);
   const hasFiveHour = hasPercentage(fiveHour);
   const hasWeekly = hasPercentage(weekly);
   if (!hasFiveHour && !hasWeekly) {

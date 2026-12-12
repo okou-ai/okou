@@ -922,6 +922,59 @@ describe("DB-backed subscription usage cache", () => {
     expect(reads).toBe(2);
   });
 
+  it.each(["percentage", "reset"] as const)(
+    "keeps only the new Codex window's %s after a duration change",
+    async (field) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const nextReset = start / 1000 + 120;
+      const replacement =
+        field === "percentage" ? { used_percent: 10 } : { reset_at: nextReset };
+      let reads = 0;
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window:
+                reads === 1
+                  ? {
+                      used_percent: 100,
+                      limit_window_seconds: 3600,
+                      reset_at: start / 1000 + 60,
+                    }
+                  : { limit_window_seconds: 18_000, ...replacement },
+              secondary_window: {
+                used_percent: 30,
+                limit_window_seconds: 604_800,
+                reset_at: start / 1000 + 86_400,
+              },
+            },
+          });
+        }),
+      );
+      const initial = await firstProvider();
+      expect(initial?.subscriptionUsage?.fiveHour).toMatchObject({
+        windowSeconds: 3600,
+        remainingPercent: 0,
+      });
+      mockNow(start + 1000);
+      const updated = await firstSubscription(true);
+      mockNow(start + 60_000);
+      const cached = await firstProvider();
+      for (const row of [updated, cached]) {
+        expect(row?.subscriptionUsage?.fiveHour).toMatchObject({
+          windowSeconds: 18_000,
+          remainingPercent: field === "percentage" ? 90 : null,
+          resetAt:
+            field === "reset" ? new Date(nextReset * 1000).toISOString() : null,
+        });
+      }
+      expect(reads).toBe(2);
+    },
+  );
+
   it("uses the real reset time when two forced reads start in the same millisecond", async () => {
     const reset = Date.UTC(2030, 0, 1);
     mockNow(reset - 1);
