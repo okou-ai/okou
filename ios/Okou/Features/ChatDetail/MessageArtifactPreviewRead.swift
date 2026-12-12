@@ -33,6 +33,7 @@ final class MessageArtifactPreviewRead: Identifiable {
   let renewedHTMLSignature: Bool
   let store: CCState.Store
   let reads: MessageArtifactResources
+  let detail: MessageArtifactDetailRead
   private let service: ChatArtifacts
   private let markdown: MessageMarkdownCache
   private let uploadedFile: ChatAttachmentFile?
@@ -58,6 +59,7 @@ final class MessageArtifactPreviewRead: Identifiable {
     self.thumbnail = thumbnail
     self.renewedHTMLSignature = renewedHTMLSignature
     self.reads = reads
+    detail = reads.detail(artifact)
     self.service = service
     self.markdown = markdown
     self.webURL = webURL

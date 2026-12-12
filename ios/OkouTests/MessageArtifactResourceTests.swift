@@ -11,6 +11,26 @@ import XCTest
 
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
+  func testMemoryPressureRetainsOpenPreviewButReleasesUnusedCards() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let viewer = fixture.viewer
+    let first = fixture.artifact()
+    let other = fixture.artifact("image00002.png")
+    _ = try await viewer.card(first, thumbnail: false)
+    _ = try await viewer.card(first, thumbnail: false)
+    XCTAssertEqual(fixture.state.value.withLock { $0.references }, ["image00001.png"])
+    viewer.open(other)
+    let preview = try XCTUnwrap(viewer.preview)
+    let content = try await artifactPreviewTask(viewer).value
+    XCTAssertNotNil(content.file)
+    viewer.reads.reduceMemory()
+    XCTAssertEqual(viewer.preview?.id, preview.id)
+    XCTAssertEqual(viewer.reads.metadata(other).filename, "From detail.png")
+    _ = try await viewer.card(first, thumbnail: false)
+    XCTAssertEqual(
+      fixture.state.value.withLock { $0.references.filter { $0 == "image00001.png" }.count }, 2)
+  }
+
   func testClosingCancelsTheOriginalMetadataReadBeforeAnyContentAccess() async throws {
     let entered = expectation(description: "Metadata HTTP started")
     let cancelled = expectation(description: "Original metadata HTTP was cancelled")
@@ -27,6 +47,7 @@ final class MessageArtifactResourceTests: XCTestCase {
       _ = await pending.result
     }
     await fulfillment(of: [entered], timeout: 3)
+    fixture.viewer.reads.reduceMemory()
     fixture.viewer.close()
     await fulfillment(of: [cancelled], timeout: 3)
     gate.open()
