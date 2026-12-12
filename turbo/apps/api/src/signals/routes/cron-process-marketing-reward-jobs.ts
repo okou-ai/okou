@@ -3,7 +3,6 @@ import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
 import { captureMarketingInvitationAuthority$ } from "../services/marketing-invitation-observation.service";
 import { archiveLegacyRewardEvents$ } from "../services/get-started-task-facts.service";
-import { deliverMarketingRewardProjections$ } from "../services/marketing-reward-projection.service";
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
 
 const process$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -19,18 +18,10 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const rewardEvents = await set(archiveLegacyRewardEvents$, {}, workSignal);
   signal.throwIfAborted();
-  const rewardProjections = await set(
-    deliverMarketingRewardProjections$,
-    workSignal,
-  );
-  signal.throwIfAborted();
   return {
     status: 200 as const,
     body: {
-      processed:
-        invitationObservations.processed +
-        rewardEvents.processed +
-        rewardProjections,
+      processed: invitationObservations.processed + rewardEvents.processed,
     },
   };
 });

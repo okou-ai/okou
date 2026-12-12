@@ -1211,16 +1211,6 @@ export const clientContractImportManifest = [
     ],
   },
   {
-    module: "marketing-reward-notification",
-    contracts: ["marketingRewardNotificationContract"],
-    bindings: [],
-  },
-  {
-    module: "marketing-reward-settlement",
-    contracts: ["marketingRewardSettlementContract"],
-    bindings: [],
-  },
-  {
     module: "mcp-chat-search",
     contracts: ["mcpProjectChatSearchContract"],
     bindings: [],

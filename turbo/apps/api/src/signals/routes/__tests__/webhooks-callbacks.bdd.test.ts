@@ -83,7 +83,6 @@ import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
 const DAY_SECONDS = 86_400;
 const DAY_MS = DAY_SECONDS * 1000;
-const ATOM_GRANT_PRICE = "price_bdd_atom_grant";
 
 function stripeId(prefix: string): string {
   return `${prefix}_${randomUUID().slice(0, 12)}`;
@@ -2453,228 +2452,6 @@ describe("webhooks-callbacks.bdd", () => {
     });
   });
 
-  it("webhooks-callbacks.bdd-062 preserves an existing Team entitlement when a second legacy gift arrives", async () => {
-    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-    mockNow(startMs);
-    const startSec = Math.floor(startMs / 1000);
-    const member = bdd.user({ orgRole: "org:admin" });
-    const orgId = member.orgId;
-    if (!orgId) {
-      throw new Error("Expected member orgId");
-    }
-
-    await bdd.completeOnboarding(member);
-    webhooks.configureStripeBillingEnv();
-    mockEnv("ATOM_GRANT_PRICE", ATOM_GRANT_PRICE);
-    context.mocks.stripe.subscriptions.list.mockResolvedValue({
-      data: [],
-      has_more: false,
-    });
-
-    const end7Sec = startSec + 7 * DAY_SECONDS;
-    const end7Iso = new Date(end7Sec * 1000).toISOString();
-    await webhooks.postStripeEvent(
-      stripeEvent("invoice.paid", {
-        id: stripeId("in_atom_team_1"),
-        customer: null,
-        subtotal: 0,
-        metadata: {
-          purpose: "atom_grant",
-          orgId,
-          tier: "team",
-          duration: "7d",
-          atomGrantExpiresAt: end7Iso,
-        },
-        parent: null,
-        lines: {
-          has_more: false,
-          data: [
-            {
-              id: stripeId("il"),
-              price: { id: ATOM_GRANT_PRICE },
-              quantity: 1,
-              period: { start: startSec, end: end7Sec },
-            },
-          ],
-        },
-      }),
-      [200],
-    );
-
-    const afterFirst = await billing.readBillingStatus(member);
-    expect(afterFirst).toMatchObject({
-      tier: "team",
-      credits: 120_000,
-      hasSubscription: false,
-      currentPeriodEnd: end7Iso,
-      canBuyConcurrency: true,
-      canBuyCredits: true,
-      workflowWebhookAutomationAllowed: true,
-    });
-    expect(afterFirst.creditGrants).toStrictEqual([
-      expect.objectContaining({
-        source: "subscription_renewal",
-        amount: 120_000,
-        expiresAt: end7Iso,
-      }),
-    ]);
-    await expect(readVoiceQuota(member)).resolves.toMatchObject({
-      allowed: true,
-      limit: null,
-    });
-
-    const end14Sec = startSec + 14 * DAY_SECONDS;
-    const end14Iso = new Date(end14Sec * 1000).toISOString();
-    await webhooks.postStripeEvent(
-      stripeEvent("invoice.paid", {
-        id: stripeId("in_atom_team_2"),
-        customer: null,
-        subtotal: 0,
-        metadata: {
-          purpose: "atom_grant",
-          orgId,
-          tier: "team",
-          duration: "14d",
-          atomGrantExpiresAt: end14Iso,
-        },
-        parent: null,
-        lines: {
-          has_more: false,
-          data: [
-            {
-              id: stripeId("il"),
-              price: { id: ATOM_GRANT_PRICE },
-              quantity: 1,
-              period: { start: startSec, end: end14Sec },
-            },
-          ],
-        },
-      }),
-      [200],
-    );
-
-    await expect(billing.readBillingStatus(member)).resolves.toStrictEqual(
-      afterFirst,
-    );
-  });
-
-  it("webhooks-callbacks.bdd-063 expires Atom day-grant subscription credits at the Atom grant end", async () => {
-    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-    mockNow(startMs);
-    const startSec = Math.floor(startMs / 1000);
-    const periodEndUnix = startSec + 30 * DAY_SECONDS;
-    const grantEndUnix = startSec + 7 * DAY_SECONDS;
-    const grantEndIso = new Date(grantEndUnix * 1000).toISOString();
-    const member = bdd.user({ orgRole: "org:admin" });
-
-    webhooks.configureStripeBillingEnv();
-    await runs.grantProEntitlement(member, {
-      periodEndUnix,
-      cancelAtUnix: grantEndUnix,
-      subscriptionMetadata: {
-        source: "atom_entitlement",
-        duration: "7d",
-        atomGrantExpiresAt: grantEndIso,
-      },
-    });
-
-    const status = await billing.readBillingStatus(member);
-    expect(status.tier).toBe("pro");
-    expect(status.currentPeriodEnd).toBe(grantEndIso);
-    expect(status.creditGrants).toStrictEqual([
-      expect.objectContaining({
-        source: "subscription_renewal",
-        amount: 20_000,
-        expiresAt: grantEndIso,
-      }),
-    ]);
-  });
-
-  it("webhooks-callbacks.bdd-066 grants Atom organization credits once and rejects an untrusted grant price", async () => {
-    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-    mockNow(startMs);
-    const startSec = Math.floor(startMs / 1000);
-    const member = bdd.user({ orgRole: "org:admin" });
-    const orgId = member.orgId;
-    if (!orgId) {
-      throw new Error("Expected member orgId");
-    }
-
-    await bdd.completeOnboarding(member);
-    webhooks.configureStripeBillingEnv();
-    mockEnv("ATOM_GRANT_PRICE", ATOM_GRANT_PRICE);
-    const baseline = (await billing.readBillingStatus(member)).credits;
-
-    const expiry90Iso = new Date(startMs + 90 * DAY_MS).toISOString();
-    await webhooks.postStripeEvent(
-      stripeEvent("invoice.paid", {
-        id: stripeId("in_atom_credits"),
-        customer: null,
-        subtotal: 0,
-        metadata: {
-          purpose: "atom_grant",
-          grantType: "credits",
-          orgId,
-          creditsAmount: "2500",
-          creditsExpiresAt: expiry90Iso,
-        },
-        parent: null,
-        lines: {
-          has_more: false,
-          data: [
-            {
-              id: stripeId("il"),
-              price: { id: ATOM_GRANT_PRICE },
-              quantity: 1,
-              period: { start: startSec, end: startSec + 90 * DAY_SECONDS },
-            },
-          ],
-        },
-      }),
-      [200],
-    );
-    const afterTrusted = await billing.readBillingStatus(member);
-    expect(afterTrusted.credits).toBe(baseline + 2500);
-    expect(afterTrusted.creditGrants).toContainEqual(
-      expect.objectContaining({
-        source: "credit_purchase",
-        amount: 2500,
-        expiresAt: expiry90Iso,
-      }),
-    );
-
-    await webhooks.postStripeEvent(
-      stripeEvent("invoice.paid", {
-        id: stripeId("in_atom_untrusted"),
-        customer: null,
-        subtotal: 0,
-        metadata: {
-          purpose: "atom_grant",
-          grantType: "credits",
-          orgId,
-          creditsAmount: "9000",
-          creditsExpiresAt: expiry90Iso,
-        },
-        parent: null,
-        lines: {
-          has_more: false,
-          data: [
-            {
-              id: stripeId("il"),
-              price: { id: "price_untrusted_other" },
-              quantity: 1,
-              period: { start: startSec, end: startSec + 90 * DAY_SECONDS },
-            },
-          ],
-        },
-      }),
-      [200],
-    );
-    expect((await billing.readBillingStatus(member)).credits).toBe(
-      baseline + 2500,
-    );
-  });
-
   it("webhooks-callbacks.bdd-067 delivers member credits once without changing a purchased Pro plan", async () => {
     const startMs = Date.parse("2026-06-01T12:00:00.000Z");
     mockNow(startMs);
@@ -2686,7 +2463,7 @@ describe("webhooks-callbacks.bdd", () => {
     }
 
     webhooks.configureStripeBillingEnv();
-    mockEnv("ATOM_GRANT_PRICE", ATOM_GRANT_PRICE);
+    mockEnv("OKOU_PRICE_CREDIT_SINGLE", "price_registered_member_credit");
     const { customerId } = await runs.grantProEntitlement(member);
     const before = await billing.readBillingStatus(member);
 
@@ -2697,12 +2474,9 @@ describe("webhooks-callbacks.bdd", () => {
       customer: customerId,
       subtotal: 0,
       metadata: {
-        purpose: "atom_grant",
-        grantType: "usage_pack_credits",
-        source: "atom_usage_pack_credits",
+        type: "credit_purchase",
         orgId,
         userId: member.userId,
-        creditsAmount: "6000",
         creditsExpiresAt: end7Iso,
       },
       parent: null,
@@ -2711,8 +2485,8 @@ describe("webhooks-callbacks.bdd", () => {
         data: [
           {
             id: stripeId("il"),
-            price: { id: ATOM_GRANT_PRICE },
-            quantity: 1,
+            price: { id: "price_registered_member_credit" },
+            quantity: 6000,
             period: { start: startSec, end: end7Sec },
           },
         ],
@@ -2751,7 +2525,7 @@ describe("webhooks-callbacks.bdd", () => {
     }
     await bdd.completeOnboarding(member);
     webhooks.configureStripeBillingEnv();
-    mockEnv("ATOM_GRANT_PRICE", ATOM_GRANT_PRICE);
+    mockEnv("OKOU_PRICE_CREDIT_SINGLE", "price_registered_member_credit");
     const customerId = stripeId("cus_atom_free");
     context.mocks.stripe.customers.retrieve.mockResolvedValue({
       id: customerId,
@@ -2764,12 +2538,9 @@ describe("webhooks-callbacks.bdd", () => {
       customer: customerId,
       subtotal: 0,
       metadata: {
-        purpose: "atom_grant",
-        grantType: "usage_pack_credits",
-        source: "atom_usage_pack_credits",
+        type: "credit_purchase",
         orgId,
         userId: member.userId,
-        creditsAmount: "6000",
         creditsExpiresAt: end7Iso,
       },
       parent: null,
@@ -2778,8 +2549,8 @@ describe("webhooks-callbacks.bdd", () => {
         data: [
           {
             id: stripeId("il"),
-            price: { id: ATOM_GRANT_PRICE },
-            quantity: 1,
+            price: { id: "price_registered_member_credit" },
+            quantity: 6000,
             period: { start: startSec, end: startSec + 7 * DAY_SECONDS },
           },
         ],
@@ -2819,7 +2590,7 @@ describe("webhooks-callbacks.bdd", () => {
   it("pf-277 refuses a member grant whose Stripe customer belongs to another workspace", async () => {
     const w = await freeWorkspaceWithCustomer(`org_${randomUUID()}`);
 
-    await webhooks.postStripeEvent(w.grant, [500]);
+    await webhooks.postStripeEvent(w.grant, [200]);
 
     await expect(readUsagePackCredits(w.member)).resolves.toStrictEqual(
       w.credits,
@@ -2827,80 +2598,6 @@ describe("webhooks-callbacks.bdd", () => {
     await expect(billing.readBillingStatus(w.member)).resolves.toStrictEqual(
       w.before,
     );
-  });
-
-  it("webhooks-callbacks.bdd-068 publishes pro plan and member credits exactly once", async () => {
-    const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-    mockNow(startMs);
-    const startSec = Math.floor(startMs / 1000);
-    const member = bdd.user({ orgRole: "org:admin" });
-    const orgId = member.orgId;
-    if (!orgId) {
-      throw new Error("Expected member orgId");
-    }
-
-    await bdd.completeOnboarding(member);
-    webhooks.configureStripeBillingEnv();
-    mockEnv("ATOM_GRANT_PRICE", ATOM_GRANT_PRICE);
-    context.mocks.stripe.subscriptions.list.mockResolvedValue({
-      data: [],
-      has_more: false,
-    });
-
-    const end7Sec = startSec + 7 * DAY_SECONDS;
-    const end7Iso = new Date(end7Sec * 1000).toISOString();
-    const redeemEvent = stripeEvent("invoice.paid", {
-      id: stripeId("in_atom_redeem"),
-      customer: stripeId("cus_atom"),
-      subtotal: 0,
-      metadata: {
-        purpose: "atom_grant",
-        source: "atom_redeem_code",
-        planVersion: "usagePack",
-        orgId,
-        userId: member.userId,
-        tier: "pro",
-        duration: "7d",
-        atomGrantExpiresAt: end7Iso,
-        creditsAmount: "20000",
-        creditsExpiresAt: end7Iso,
-      },
-      parent: null,
-      lines: {
-        has_more: false,
-        data: [
-          {
-            id: stripeId("il"),
-            price: { id: ATOM_GRANT_PRICE },
-            quantity: 1,
-            period: { start: startSec, end: end7Sec },
-          },
-        ],
-      },
-    });
-
-    await webhooks.postStripeEvent(redeemEvent, [200]);
-    await webhooks.postStripeEvent(redeemEvent, [200]);
-
-    const status = await billing.readBillingStatus(member);
-    expect(status).toMatchObject({
-      tier: "pro",
-      credits: 0,
-      hasSubscription: false,
-      subscriptionStatus: "atom_grant",
-      currentPeriodEnd: end7Iso,
-      showUsagePack: true,
-    });
-
-    const usagePackCredits = await readUsagePackCredits(member);
-    expect(usagePackCredits.bonusCredits).toBe(20_000);
-    expect(usagePackCredits.creditGrants).toStrictEqual([
-      expect.objectContaining({
-        amount: 20_000,
-        remaining: 20_000,
-        expiresAt: end7Iso,
-      }),
-    ]);
   });
 
   it("webhooks-callbacks.bdd-006 bootstraps limited-free billing and model providers after Clerk org creation", async () => {

@@ -372,8 +372,6 @@ runs:
           done
           add_doppler_config AXIOM_USAGE_QUERY_TOKEN
           add_doppler_config BILLING_FEEDBACK_WEBHOOK_SECRET
-          add_secret MARKETING_REWARDS_SETTLEMENT_SECRET MARKETING_REWARDS_SETTLEMENT_SECRET
-          add_secret MARKETING_REWARDS_PROJECTION_SECRET MARKETING_REWARDS_PROJECTION_SECRET
           if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
             add_secret APNS_PRIVATE_KEY_BASE64 APNS_PRIVATE_KEY_BASE64
             add_var APNS_KEY_ID APNS_KEY_ID
@@ -525,7 +523,6 @@ runs:
         for suffix in "${okou_price_var_suffixes[@]}"; do
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
         done
-        add_var ATOM_GRANT_PRICE ATOM_GRANT_PRICE
         if [[ "$INPUT_APP" == "api" ]]; then
           for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
             add_var "$key" "$key"

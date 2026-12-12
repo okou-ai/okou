@@ -1,6 +1,4 @@
-import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import {
-  billingLegacyPlanInvoiceReferences,
   billingTaskInvoiceOffers,
   billingPlanGrantReceipts,
 } from "@okouai/db/schema/billing-invoice-grant";
@@ -21,15 +19,12 @@ import {
   type InvoiceGrantDetails,
   type MemberGrantInvoiceDetails,
   type OrgGrantInvoiceDetails,
-  type BundledMemberCredits,
   autoRechargeNeverExpiresAt,
   creditPurchaseExpiresAt,
   CREDIT_PURCHASE_EXPIRES_AT_METADATA_KEY,
   customerIdFromInvoice,
   invoiceLinePriceId,
 } from "./stripe-invoice-contract";
-import { createLegacyInvoiceReader } from "./legacy-invoice-grant";
-import { env } from "../../lib/env";
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
@@ -59,15 +54,9 @@ import {
   invoiceUsagePackCreditGrantSql,
   type InvoiceUsagePackCreditGrant,
 } from "./usage-pack-credit-grant-sql";
-import {
-  orgCreditInvoiceGrantSql,
-  pendingOrgCreditExpirationQuery,
-  requireNoPendingOrgCreditExpiration,
-} from "./org-credit-expiration";
 import { grantPurchasedOrgCredits$ } from "./org-credit-grant.service";
 import { grantPaidFriendReferralRewards$ } from "./friend-referrals.service";
 import { orgTierSchema } from "@okouai/api-contracts/contracts/orgs";
-import { expireOrgCredits$ } from "./org-credit-expiration.service";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgConcurrencyEntitlements } from "@okouai/db/schema/org-concurrency-entitlement";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
@@ -160,33 +149,6 @@ import {
 } from "./archived-billing-components";
 
 const L = logger("WebhookStripe");
-const historicalPlanSource = "stripe_atom_grant";
-const historicalPlanInvoiceField = "atomPlanInvoiceId";
-// Only this compatibility boundary knows the persisted fields, Price and wallet keys of pre-cutover invoices.
-const {
-  legacyDayGrantCreditExpiresAt,
-  readLegacyInvoiceGrant,
-  isLegacyGrantInvoice,
-  legacyGrantInvoiceLine,
-  removeExcludedLegacyGrantMetadata,
-  legacyTaskInvoiceMetadata,
-  legacyWorkspaceCreditInvoice,
-  legacyMemberInvoiceId,
-} = createLegacyInvoiceReader({
-  priceId: () => {
-    return env("ATOM_GRANT_PRICE") ?? null;
-  },
-  purpose: "atom_grant",
-  expiryKey: "atomGrantExpiresAt",
-  entitlementSource: "atom_entitlement",
-  redemptionSource: "atom_redeem_code",
-  memberCreditSource: "atom_usage_pack_credits",
-  workspaceCreditSource: "atom_workspace_reward",
-  taskIssuer: "marketing",
-  bundledCreditKey: "atom-redeem-usage-pack",
-  memberCreditKey: "atom-usage-pack",
-});
-
 type BillingDowngradeCheckoutTargetTier = "limited-free-1" | "pro";
 const CANCELED_SUBSCRIPTION_TARGET_TIER = "limited-free-1";
 
@@ -441,14 +403,6 @@ function subscriptionCreditExpiresAt(
   subscription: SubscriptionInput,
   periodEndDate: Date,
 ): Date {
-  const legacyExpiry = legacyDayGrantCreditExpiresAt(
-    subscription.metadata ?? {},
-    subscriptionCancelAt(subscription),
-  );
-  if (legacyExpiry) {
-    return legacyExpiry;
-  }
-
   if (subscription.status === "trialing") {
     return requiredSubscriptionTrialEnd(subscription);
   }
@@ -540,7 +494,6 @@ function survivingInvoiceGrantMetadata(
   if (metadata.purpose === "credit_purchase") {
     delete metadata.purpose;
   }
-  removeExcludedLegacyGrantMetadata(metadata, lines);
   return metadata;
 }
 
@@ -762,7 +715,6 @@ const grantInvoiceMemberCredits$ = command(
     args: {
       readonly invoiceId: string;
       readonly details: MemberGrantInvoiceDetails;
-      readonly legacy: boolean;
       readonly paidCents: number;
       readonly lineId?: string;
       readonly taskPayment?: TaskInvoicePayment | undefined;
@@ -782,14 +734,12 @@ const grantInvoiceMemberCredits$ = command(
         "Member credit invoice customer does not belong to the invoice workspace",
       );
     }
-    const purchased = !args.legacy && args.paidCents > 0;
+    const purchased = args.paidCents > 0;
     const grant: InvoiceUsagePackCreditGrant = {
       orgId: details.orgId,
       userId: details.userId,
       grantType: purchased ? "purchased" : "bonus",
-      idempotencyKey: args.legacy
-        ? legacyMemberInvoiceId(invoiceId, details.userId, false)
-        : `invoice:${invoiceId}`,
+      idempotencyKey: `invoice:${invoiceId}`,
       ...(purchased
         ? {
             refund: {
@@ -857,7 +807,7 @@ function planInvoiceMetadata(
     tier: details.tier,
     ...(details.customerId ? { stripeCustomerId: details.customerId } : {}),
     stripeSubscriptionId: null,
-    subscriptionStatus: details.legacy ? "atom_grant" : "invoice_grant",
+    subscriptionStatus: "invoice_grant",
     cancelAtPeriodEnd: details.grantExpiresAt !== null,
     onboardingPaymentPending: false,
     lastProcessedInvoiceId: invoice.id,
@@ -875,20 +825,18 @@ function planInvoiceEntitlementValues(
   invoice: InvoiceInput,
   details: PlanGrantInvoiceDetails,
 ) {
-  const grantLine = legacyGrantInvoiceLine(invoice) ?? invoice.lines.data[0];
+  const grantLine = invoice.lines.data[0];
   const periodStart = grantLine?.period.start;
   const sourceMetadata = retireMarketingMetadata({
     ...invoice.metadata,
-    ...(details.legacy
-      ? { [historicalPlanInvoiceField]: invoice.id }
-      : { invoiceId: invoice.id }),
+    invoiceId: invoice.id,
   });
   return {
     ...orgPlanEntitlementValues(
       {
         orgId: details.orgId,
         tier: details.tier,
-        source: details.legacy ? historicalPlanSource : "stripe_invoice_grant",
+        source: "stripe_invoice_grant",
         currentPeriodStart:
           typeof periodStart === "number" ? new Date(periodStart * 1000) : null,
         currentPeriodEnd: details.grantExpiresAt,
@@ -904,37 +852,6 @@ function planInvoiceEntitlementValues(
     stripeProductId: null,
     metadataHash: null,
   };
-}
-
-function bundledOrgCreditGrantSql(
-  invoiceId: string,
-  details: PlanGrantInvoiceDetails,
-) {
-  return orgCreditInvoiceGrantSql(
-    details.orgId,
-    {
-      source: "subscription_renewal",
-      stripeInvoiceId: invoiceId,
-      amount: details.credits,
-      expiresAt: details.creditExpiresAt,
-    },
-    nowDate(),
-  );
-}
-
-function bundledMemberCreditGrantSql(
-  invoiceId: string,
-  orgId: string,
-  member: BundledMemberCredits,
-) {
-  return invoiceUsagePackCreditGrantSql({
-    orgId,
-    userId: member.userId,
-    grantType: "bonus",
-    idempotencyKey: legacyMemberInvoiceId(invoiceId, member.userId, true),
-    amount: member.credits,
-    expiresAt: member.expiresAt,
-  });
 }
 
 type BillingTransaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -986,51 +903,6 @@ async function lockPlanGrantWallet(
   return wallet;
 }
 
-async function historicalPlanAlreadySettled(
-  tx: BillingTransaction,
-  invoiceId: string,
-  details: PlanGrantInvoiceDetails,
-) {
-  if (!details.legacy) {
-    return false;
-  }
-  const [reference] = await tx
-    .select({ id: billingLegacyPlanInvoiceReferences.invoiceId })
-    .from(billingLegacyPlanInvoiceReferences)
-    .where(
-      and(
-        eq(billingLegacyPlanInvoiceReferences.orgId, details.orgId),
-        eq(billingLegacyPlanInvoiceReferences.source, historicalPlanSource),
-        eq(
-          billingLegacyPlanInvoiceReferences.metadataKey,
-          historicalPlanInvoiceField,
-        ),
-        eq(billingLegacyPlanInvoiceReferences.invoiceId, invoiceId),
-      ),
-    );
-  if (reference) {
-    return true;
-  }
-  // An older worker may still have settled a bundle after the migration.
-  const priorBundle = details.memberUsagePack
-    ? await tx
-        .select({ id: usagePackCreditGrants.id })
-        .from(usagePackCreditGrants)
-        .where(
-          eq(
-            usagePackCreditGrants.idempotencyKey,
-            legacyMemberInvoiceId(
-              invoiceId,
-              details.memberUsagePack.userId,
-              true,
-            ),
-          ),
-        )
-        .limit(1)
-    : [];
-  return priorBundle.length > 0;
-}
-
 const publishPlanGrantInvoice$ = command(
   async (
     { set },
@@ -1061,25 +933,9 @@ const publishPlanGrantInvoice$ = command(
           status: "all",
         })
       : [];
-    const hasMainPlan = subscriptions.some((subscription) => {
-      if (isLiveMainSubscription(subscription)) {
-        return true;
-      }
-      // A historical plan-only gift may lack a wallet lot. A newer purchased
-      // subscription must still supersede that gift after it has been canceled.
-      return Boolean(
-        details.legacy &&
-        invoice.created &&
-        subscription.status === "canceled" &&
-        (subscription.created ?? 0) >= invoice.created &&
-        tierFromSubscription(subscription),
-      );
-    });
-    if (details.credits > 0) {
-      await set(expireOrgCredits$, details.orgId, signal);
-    }
+    const hasMainPlan = subscriptions.some(isLiveMainSubscription);
     signal.throwIfAborted();
-    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: plan invoice receipts, shared/member credit grants and plan publication must commit or roll back together; single-statement alternative: wallet arbitration precedes a fresh expiration check, and a later rejected member grant must roll back earlier financial writes.
+    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: the plan invoice receipt and entitlement publication must commit together; single-statement alternative: wallet arbitration precedes a fresh eligibility check.
     return await db.transaction(async (tx) => {
       const wallet = await lockPlanGrantWallet(tx, details);
       if (
@@ -1088,13 +944,7 @@ const publishPlanGrantInvoice$ = command(
       ) {
         return false;
       }
-      const alreadySettled = await historicalPlanAlreadySettled(
-        tx,
-        invoice.id,
-        details,
-      );
       const eligible =
-        !alreadySettled &&
         !hasMainPlan &&
         wallet.tier === "limited-free-1" &&
         (!wallet.planKey || wallet.planKey === "limited-free-1") &&
@@ -1107,24 +957,12 @@ const publishPlanGrantInvoice$ = command(
         .values({
           invoiceId: invoice.id,
           orgId: details.orgId,
-          applied: eligible || alreadySettled,
+          applied: eligible,
         })
         .onConflictDoNothing()
         .returning({ id: billingPlanGrantReceipts.invoiceId });
       if (!eligible || !receipt) {
         return false;
-      }
-      if (details.credits > 0) {
-        const [pending] = await tx
-          .select()
-          .from(pendingOrgCreditExpirationQuery(details.orgId, nowDate()));
-        requireNoPendingOrgCreditExpiration(details.orgId, pending);
-        const count = (
-          await tx.execute(bundledOrgCreditGrantSql(invoice.id, details))
-        ).rowCount;
-        if (count !== 1) {
-          return false;
-        }
       }
       await tx
         .update(orgMetadata)
@@ -1135,20 +973,6 @@ const publishPlanGrantInvoice$ = command(
         .insert(orgPlanEntitlements)
         .values(values)
         .onConflictDoUpdate({ target: orgPlanEntitlements.orgId, set: values });
-      if (details.memberUsagePack) {
-        const count = (
-          await tx.execute(
-            bundledMemberCreditGrantSql(
-              invoice.id,
-              details.orgId,
-              details.memberUsagePack,
-            ),
-          )
-        ).rowCount;
-        if (count !== 1) {
-          throw new Error("Bundled member credit invoice identity changed");
-        }
-      }
       signal.throwIfAborted();
       return true;
     });
@@ -1164,12 +988,7 @@ function taskInvoicePayment(
   if (!metadata) {
     return undefined;
   }
-  const identity = taskInvoiceIdentity(metadata);
-  const historical =
-    !identity && isLegacyGrantInvoice(invoice)
-      ? legacyTaskInvoiceMetadata(metadata)
-      : undefined;
-  const task = identity ?? historical;
+  const task = taskInvoiceIdentity(metadata);
   if (!task) {
     return undefined;
   }
@@ -1178,19 +997,14 @@ function taskInvoicePayment(
     details.orgId,
     userId,
     task.questKey,
-    historical?.rewardKey ??
-      metadata.taskCompletionKey ??
-      metadata.taskInstance ??
-      null,
+    metadata.taskCompletionKey ?? metadata.taskInstance ?? null,
   );
   return {
     completion,
     receipt: {
       // Older receipts keep their original claim or invoice identity. Advance
       // receipts reserve the completion ID while rewardKey still names the offer.
-      id:
-        historical?.id ??
-        (metadata.taskCompletionKey ? completion.id : crypto.randomUUID()),
+      id: metadata.taskCompletionKey ? completion.id : crypto.randomUUID(),
       invoiceId: invoice.id,
       rewardKey: task.rewardKey,
       sourceEventId: metadata.taskSourceEventId
@@ -1273,37 +1087,18 @@ const settleCreditGrant$ = command(
     { set },
     invoice: InvoiceInput,
     details: OrgGrantInvoiceDetails | MemberGrantInvoiceDetails,
-    legacy: boolean,
     signal: AbortSignal,
   ): Promise<PaidWebhookOutcome> => {
     if (details.kind === "credits") {
-      if (legacyWorkspaceCreditInvoice(invoice.metadata)) {
-        if (
-          !details.customerId ||
-          !(await set(bindStripeCustomerFromMetadata$, {
-            customerId: details.customerId,
-            expectedOrgId: details.orgId,
-            invoiceId: invoice.id,
-          }))
-        ) {
-          throw new Error(
-            "Workspace reward customer does not match the invoice",
-          );
-        }
-      }
       await set(
         grantPurchasedOrgCredits$,
         {
           orgId: details.orgId,
           source: invoice.metadata?.taskKey
             ? "invoice_task_reward"
-            : legacyWorkspaceCreditInvoice(invoice.metadata)
-              ? "get_started_reward"
-              : "credit_purchase",
+            : "credit_purchase",
           taskPayment: taskInvoicePayment(invoice, details),
-          expectedCustomerId: !legacy
-            ? (details.customerId ?? undefined)
-            : undefined,
+          expectedCustomerId: details.customerId ?? undefined,
           stripeInvoiceId: invoice.id,
           amount: details.credits,
           expiresAt: details.creditExpiresAt,
@@ -1315,7 +1110,6 @@ const settleCreditGrant$ = command(
         grantInvoiceMemberCredits$,
         {
           invoiceId: invoice.id,
-          legacy,
           paidCents: invoice.amount_paid,
           lineId: invoice.lines.data[0]?.id,
           details,
@@ -1347,32 +1141,26 @@ const handleInvoiceGrantPaid$ = command(
     invoice: InvoiceInput,
     signal: AbortSignal,
   ): Promise<PaidWebhookOutcome> => {
-    const legacy = isLegacyGrantInvoice(invoice);
     const registered =
       !subscriptionIdFromInvoice(invoice) &&
       invoice.lines.data.some((line) => {
         return invoiceGrantPrice(invoiceLinePriceId(line));
       });
-    if (!legacy && !registered) {
+    if (!registered) {
       return { handled: false, drainOrgId: null };
     }
 
-    const details = legacy
-      ? readLegacyInvoiceGrant(invoice)
-      : registeredInvoiceGrant(invoice);
+    const details = registeredInvoiceGrant(invoice);
     if (!details) {
       return { handled: true, drainOrgId: null };
     }
 
-    if (
-      !legacy &&
-      !(await set(invoiceGrantRecipientMatches$, invoice, details, signal))
-    ) {
+    if (!(await set(invoiceGrantRecipientMatches$, invoice, details, signal))) {
       return { handled: true, drainOrgId: null };
     }
 
     if (details.kind !== "plan") {
-      return await set(settleCreditGrant$, invoice, details, legacy, signal);
+      return await set(settleCreditGrant$, invoice, details, signal);
     }
     const applied = await set(
       publishPlanGrantInvoice$,
@@ -1389,8 +1177,6 @@ const handleInvoiceGrantPaid$ = command(
       tier: details.tier,
       grantExpiresAt: details.grantExpiresAt?.toISOString() ?? null,
       creditExpiresAt: details.creditExpiresAt.toISOString(),
-      memberUsagePackCredits: details.memberUsagePack?.credits ?? 0,
-      memberUsagePackUserId: details.memberUsagePack?.userId ?? null,
     });
     return { handled: true, drainOrgId: details.orgId };
   },
