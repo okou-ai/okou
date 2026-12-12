@@ -100,6 +100,23 @@ final class PermissionActionTests: XCTestCase {
     try assertContinuation(fixture.state.withLock { $0.requests }, grantWrites: 1)
   }
 
+  func testUpgradeDuringReadbackStopsTheWorkspaceWithoutReplayingTheGrant() async throws {
+    var initial = PermissionHTTPFixture.State()
+    initial.loseApplyResponseOnce = true
+    let fixture = PermissionHTTPFixture(initial: initial)
+    let workspace = fixture.http.workspace()
+    defer { await workspace.close().value }
+    let (conversation, card) = try await setup(fixture, didFail: workspace.reportWorkspaceFailure)
+    defer { conversation.close() }
+    fixture.state.withLock { $0.metadataStatus = 426 }
+    await card.confirm()
+    XCTAssertTrue(workspace.needsUpgrade)
+    XCTAssertNotNil(card.error)
+    XCTAssertEqual(
+      fixture.state.withLock { $0.requests.filter { $0.httpMethod != "GET" }.map(\.httpMethod) },
+      ["PUT"])
+  }
+
   func testLostGrantReceiptRequiresASeparateDecisionWhenAccessChanges() async throws {
     for revoke in [false, true] {
       var initial = PermissionHTTPFixture.State()
@@ -179,12 +196,14 @@ final class PermissionActionTests: XCTestCase {
   }
 
   private func setup(
-    _ fixture: PermissionHTTPFixture, action: String = "allow", callback: Bool = true
+    _ fixture: PermissionHTTPFixture, action: String = "allow", callback: Bool = true,
+    didFail: @escaping @MainActor (Error) -> Void = { _ in }
   ) async throws
     -> (ConversationStore, PermissionActionStore)
   {
     let descriptor = try descriptor(fixture, action: action, callback: callback)
-    let conversation = fixture.http.approvalConversation(threadID: PermissionHTTPFixture.threadID)
+    let conversation = fixture.http.approvalConversation(
+      threadID: PermissionHTTPFixture.threadID, didFail: didFail)
     await conversation.refresh()
     // Exercise the production permission scope without starting unrelated chat summary demand.
     conversation.permissionActions.activate(owner: UUID())

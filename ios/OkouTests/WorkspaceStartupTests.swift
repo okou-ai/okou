@@ -52,6 +52,41 @@ final class WorkspaceStartupTests: XCTestCase {
     XCTAssertNil(store.selectedThreadID)
   }
 
+  func testTokenUpgradeClosesWorkspaceBeforeAnotherRefresh() async throws {
+    let release = HTTPResponseGate()
+    let started = expectation(description: "Token request began")
+    let requests = Mutex<[String]>([])
+    let fixture = workspaceStoreFixture { request in
+      let path = request.url?.path ?? ""
+      requests.withLock { $0.append(path) }
+      switch path {
+      case "/api/realtime/token" where matchesChatRequest(request, method: "GET", path: path):
+        started.fulfill()
+        await release.wait()
+        return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade"}}"#)
+      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")
+      case "/api/chat-threads/events":
+        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+      case "/api/indicators": return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let store = fixture.workspace()
+    defer {
+      release.open()
+      await store.close().value
+    }
+    await store.start(userID: "user", workspaceID: "workspace")
+    await fulfillment(of: [started], timeout: 3)
+    XCTAssertFalse(store.needsUpgrade)
+    release.open()
+    try await waitForBusinessResult(watching: store) { store.needsUpgrade }
+    XCTAssertTrue(store.isClosed)
+    let before = requests.withLock { $0 }
+    await store.refresh()
+    XCTAssertEqual(requests.withLock { $0 }, before)
+  }
+
   func testStartupRestoresCachedProjectsBeforeNetworkAndPreservesArchiveVisibility() async throws {
     let cacheDirectory = CacheTestDirectory(owner: self)
     let archivedID = "40000000-0000-4000-8000-000000000004"
