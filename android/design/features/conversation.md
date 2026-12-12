@@ -210,8 +210,8 @@ In received and optimistically previewed user messages, keep adjacent plain text
 and valid inline references (`chat_thread`, `project`, `artifact`, `template`,
 `workspace_file`, `workspace_skill`)
 in one continuous selectable `bodyLarge` (16/24sp) `OnSurface` text paragraph,
-distinguishing inline reference titles with `Medium` weight. Show the
-title itself on the message surface, without an added `@` or token fill.
+distinguishing inline reference titles with `Medium` weight. For chats,
+projects, artifacts and templates, show the title without an added `@` or token fill.
 The [composer](composer.md#at-sign-mention-suggestions) highlights `@Title`
 while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
@@ -221,7 +221,8 @@ placeholders (unknown top-level parts such as `voice`, malformed parts, or
 degraded incomplete-file/legacy references).
 
 For workspace files and directories, show `@` followed by the full path.
-For skills, show `/` followed by the skill name. These prefixes are part of
+For skills, show `/` followed by the name trimmed as in the public snapshot.
+Treat a blank skill name as malformed. These prefixes are part of
 the shared text. Keep surrounding text and spacing in order, wrap long paths
 without ellipsis, and omit workspace IDs, skill paths, scopes and entry kinds.
 Use the same read-only labels in notes, share selection and both previews.
@@ -856,6 +857,13 @@ included attachments and eligible linked artifact files are copied for viewers.
 Other links stay links. Workspace mentions share paths and skill names as
 text alone. Keep internal context, run provenance and source identifiers out
 of the preview. Use the public quote content without private source labels.
+
+In selection and both previews, let the full trigger message wrap, including
+event subjects. Keep the compact single line in the transcript. When a
+workflow message has only attachments, show the summary the link includes
+above the filenames. This is the trigger brief when available, otherwise
+the workflow name. Keep the workflow name out of messages with public text.
+
 If a selected message or note has content Android cannot preview, retain its
 placeholder and show `The link may include content you can’t preview.` in the
 existing polite `bodyMedium` / `OnSurfaceVariant` status above Create link.
@@ -896,6 +904,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   URL. Verify the copy explanation, literal labels and Only me default. At
   320dp and 200% text in light and dark, check wrapping and scroll access,
   one accessible checkbox per message and no nested link actions.
+- Share a trigger with a long email subject. Check that its final words wrap
+  into view and the private source title stays hidden. With an attachment
+  and no public body or brief, check that the shared workflow name appears
+  above the filename.
 - Select a prompt with an unknown note or malformed reference next to readable
   text. Verify the warning before creation in both previews. Deselect it and
   verify the warning clears. Check that internal context alone adds neither

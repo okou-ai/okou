@@ -146,9 +146,19 @@ internal fun ConversationShareMessage(
                         mutedForeground = mutedForeground,
                         quoteBorderColor = quoteBorderColor,
                         trigger = message.trigger,
-                        showPrivateSources = false,
+                        forShare = true,
                     )
                 }
+            } else if (message.blocks.isNotEmpty()) {
+                // With only attachments and no brief, the public projection uses the workflow name.
+                val workflow = message.trigger?.origin as? HistoryTriggerOrigin.Workflow
+                workflow
+                    ?.name
+                    ?.trim(Char::isWebWhitespace)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let {
+                        Text(it, style = MaterialTheme.typography.bodyLarge, color = foreground)
+                    }
             }
             for (block in message.blocks) {
                 if (block.kind == HistoryBlockKind.Attachment) {

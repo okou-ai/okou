@@ -802,7 +802,7 @@ internal fun UserMessageBlocks(
     mutedForeground: Color,
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
-    showPrivateSources: Boolean = true,
+    forShare: Boolean = false,
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -829,7 +829,7 @@ internal fun UserMessageBlocks(
                 }
                 UserFeedbackGroup(
                     items = group,
-                    showPrivateSources = showPrivateSources,
+                    showPrivateSources = !forShare,
                     bodyStyle = style,
                     foreground = foreground,
                     mutedForeground = mutedForeground,
@@ -854,6 +854,7 @@ internal fun UserMessageBlocks(
                         trigger.template,
                         style,
                         foreground,
+                        wrap = forShare,
                     )
                 } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
                     Text(run.single().text, style = style, color = foreground)

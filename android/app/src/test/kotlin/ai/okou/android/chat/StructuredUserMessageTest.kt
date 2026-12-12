@@ -199,7 +199,7 @@ class StructuredUserMessageTest {
         val directory =
             """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/","entryKind":"directory"}"""
         val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":" review ","scope":"personal"}"""
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"\ufeff review ","scope":"personal"}"""
         for ((part, label) in
             listOf(file to "@Docs/计划 [v1].md", directory to "@Docs/", skill to "/review")) {
             val prompt = message(eventParts(part))
@@ -255,6 +255,7 @@ class StructuredUserMessageTest {
                 file.replace("\"file\"", "\"link\""),
                 skill.replace("\"review\"", "42"),
                 skill.replace("review", "  "),
+                skill.replace("review", "\uFEFF"),
                 skill.replace("\"workspace\"", "\"unknown\""),
                 """{"type":"future","secret":"hidden"}""",
             )) {

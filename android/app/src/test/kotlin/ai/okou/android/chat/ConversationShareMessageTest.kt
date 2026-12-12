@@ -1,8 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -411,6 +415,50 @@ class ConversationShareMessageTest {
         compose.runOnIdle { selected = false }
         row.assertIsOff()
         assertHierarchyAndColors(isDark = true, isSelected = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shareShowsTheEntireTriggerAndOnlyTheWorkflowNameUsedInTheSnapshot() {
+        fun trigger(name: String, body: String): HistoryMessage {
+            val payload =
+                """{"userMessage":{"version":1,"parts":[$body,{"type":"automation","workflowName":"$name"}]}}"""
+            val event =
+                HistoryEvent.decode(
+                    historyEventWire(HISTORY_RUN, 1, type = "input.automation", payload = payload),
+                )
+            val history =
+                projectHistory(
+                    HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, 1)),
+                )
+            return history.messages.single()
+        }
+        val subject =
+            """A new email arrived from team@example.test with subject "December planning and review for the launch of the new project - private budget"."""
+        val mail = trigger("Private source", """{"type":"text","text":${JsonPrimitive(subject)}}""")
+        val attachment =
+            trigger(
+                "Weekly report",
+                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
+            )
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    ConversationShareChoice(mail, selected = true, onClick = {})
+                    ConversationShareMessage(attachment)
+                }
+            }
+        }
+        val text = compose.onNodeWithText(subject, useUnmergedTree = true).assertIsDisplayed()
+        val layout = textLayout(text.assertHasNoClickAction())
+        assertTrue(layout.lineCount > 1)
+        assertFalse(layout.hasVisualOverflow)
+        compose
+            .onNodeWithText("Private source", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+        compose.onNodeWithText("Weekly report").assertIsDisplayed()
+        compose.onNodeWithText("brief.pdf").assertIsDisplayed()
     }
 
     @Test

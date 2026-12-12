@@ -742,7 +742,7 @@ private val messageUuid =
 private fun JsonObject.workspaceReference(): HistoryBlock {
     val workspaceId = stringField("workspaceId")
     val path = stringField("path")
-    val name = stringField("name")?.trim()
+    val name = stringField("name")?.trim(Char::isWebWhitespace)
     val label =
         when {
             workspaceId == null || !messageUuid.matches(workspaceId) || path.isNullOrEmpty() -> null
