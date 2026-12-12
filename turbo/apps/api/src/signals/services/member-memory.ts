@@ -3,6 +3,15 @@ export interface MemberMemoryOwner {
   readonly userId: string;
 }
 
+export interface MemoryPublication extends MemberMemoryOwner {
+  readonly runId: string;
+}
+
+export interface MemoryWarmSource extends MemoryPublication {
+  readonly runnerGroup: string;
+  readonly runnerHostname: string;
+}
+
 export function memberMemoryMergeVersions(
   capturedVersionId: string,
   headVersionId: string | null,

@@ -1,16 +1,22 @@
 import { gunzipSync } from "node:zlib";
 import {
+  type CommittedMemoryArchive,
   runWebhookContract,
   webhookMemoryArchiveContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
+import { env, optionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
 import {
@@ -70,8 +76,16 @@ async function archiveContents(url: string) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+function publishingGroup() {
+  const group = optionalEnv("RUNNER_DEFAULT_GROUP");
+  if (!group) {
+    throw new Error("Expected the publishing Runner group");
+  }
+  return group;
+}
+
 test(
-  "memory-publication-authorization-001 reads only the current committed Memory archive from the completed Run host",
+  "memory-publication-authorization-001 reads the current committed Memory on the host and warms peers once at completion",
   { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await account();
@@ -83,8 +97,75 @@ test(
     await owner.run(async () => {
       const prepared = await owner.prepare(run, [{ path: filename, content }]);
       await accept(storage.storageCommit(prepareCommit(run, prepared)), [200]);
+      const group = publishingGroup();
+      const [peer] = await Promise.all([
+        owner.api.registerDirectRunner(group, {
+          hostname: "peer-a.example.com",
+        }),
+        owner.api.registerDirectRunner(group, { hostname: "10.0.0.1" }),
+        owner.api.registerDirectRunner(`${group}-other`, {
+          hostname: "other-group.example.com",
+        }),
+        owner.api.registerDirectRunner(group, {
+          hostname: "draining.example.com",
+          heartbeat: { mode: "draining" },
+        }),
+        owner.api.registerDirectRunner(group, {
+          hostname: "inactive.example.com",
+          heartbeat: { ingressServiceActive: false },
+        }),
+      ]);
+      const requests: {
+        host: string;
+        path: string;
+        authorization: string | null;
+        generation: string | null;
+        archive: CommittedMemoryArchive;
+      }[] = [];
+      const peerRequest = createDeferredPromise<AbortSignal>(context.signal);
+      const releasePeer = createDeferredPromise<void>(context.signal);
+      server.use(
+        http.post(/\/control\/memory-warm$/, async ({ request }) => {
+          const url = new URL(request.url);
+          requests.push({
+            host: url.hostname,
+            path: url.pathname,
+            authorization: request.headers.get("authorization"),
+            generation: request.headers.get(
+              "x-okou-runner-heartbeat-generation",
+            ),
+            archive:
+              webhookMemoryArchiveContract.read.responses[200].shape.archive
+                .unwrap()
+                .strict()
+                .parse(await request.json()),
+          });
+          if (!peerRequest.settled()) {
+            peerRequest.resolve(request.signal);
+            await releasePeer.promise;
+          }
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
       const pending = await readPublished(run);
       expect(pending.body).toStrictEqual({});
+      await flushWaitUntilForTest();
+      expect(requests).toStrictEqual([]);
+      const controller = new AbortController();
+      const completed = await owner.completePublication(
+        run,
+        prepared.versionId,
+        {
+          signal: controller.signal,
+        },
+      );
+      expect(completed.body).toMatchObject({ status: "completed" });
+      const peerSignal = await peerRequest.promise;
+      expect(peerSignal.aborted).toBeFalsy();
+      controller.abort();
+      expect(peerSignal.aborted).toBeTruthy();
+      releasePeer.resolve();
+      await flushWaitUntilForTest();
       await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);
       const published = await readPublished(run);
@@ -99,6 +180,28 @@ test(
       if (!published.body.archive) {
         throw new Error("Expected the publication’s archive URL");
       }
+      await flushWaitUntilForTest();
+      expect(requests).toStrictEqual([
+        {
+          host: "peer-a.example.com",
+          path: `/runners/${peer.runnerId}/control/memory-warm`,
+          authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+          generation: String(peer.heartbeatGeneration),
+          archive: {
+            versionId: prepared.versionId,
+            archiveSize: expectedArchive.length,
+            archiveUrl: expect.any(String),
+          },
+        },
+      ]);
+
+      const [warm] = requests;
+      if (!warm) {
+        throw new Error("Expected a peer warm request");
+      }
+      await expect(
+        archiveContents(warm.archive.archiveUrl),
+      ).resolves.toStrictEqual(expectedArchive);
       await expect(
         archiveContents(published.body.archive.archiveUrl),
       ).resolves.toStrictEqual(expectedArchive);
@@ -106,13 +209,80 @@ test(
       const next = await owner.startExecution(
         "Write the revised deployment decision",
       );
+      // A second process on a host must not consume another peer slot.
+      await Promise.all(
+        [
+          "peer-b.example.com",
+          "peer-b.example.com",
+          "peer-c.example.com",
+          "peer-d.example.com",
+        ].map((hostname) => {
+          return owner.api.registerDirectRunner(group, { hostname });
+        }),
+      );
+      requests.length = 0;
       await owner.publish(next, [
         { path: filename, content: "The revised decision supersedes it." },
       ]);
       await flushWaitUntilForTest();
+      expect(requests).toHaveLength(2);
+      expect(
+        new Set(
+          requests.map(({ host }) => {
+            return host;
+          }),
+        ).size,
+      ).toBe(2);
     });
     const previous = await readPublished(run);
     expect(previous.body).toStrictEqual({});
+  },
+);
+
+test(
+  "skips peer warming for unchanged Memory, unpublished outputs and failed Runs",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await account();
+    await owner.run(async () => {
+      const unchanged = await owner.startExecution("Read the release notes");
+      await owner.api.registerDirectRunner(publishingGroup(), {
+        hostname: "peer.example.com",
+      });
+      const requests: string[] = [];
+      server.use(
+        http.post(/\/control\/memory-warm$/, ({ request }) => {
+          requests.push(request.url);
+          return new HttpResponse(null, { status: 202 });
+        }),
+      );
+      await owner.completePublication(unchanged, unchanged.memory.versionId);
+
+      const draft = await owner.startExecution("Draft a release note");
+      const prepared = await owner.prepare(draft, [
+        { path: "notes.md", content: "Not committed" },
+      ]);
+      await owner.completePublication(draft, prepared.versionId);
+
+      const failed = await owner.startExecution("Save notes before exiting");
+      const revision = await owner.prepare(failed, [
+        { path: "notes.md", content: "Saved before failure" },
+      ]);
+      await accept(
+        storage.storageCommit(prepareCommit(failed, revision)),
+        [200],
+      );
+      const completion = await owner.completePublication(
+        failed,
+        revision.versionId,
+        {
+          error: "Run failed after writing Memory",
+        },
+      );
+      expect(completion.body).toMatchObject({ status: "failed" });
+      await flushWaitUntilForTest();
+      expect(requests).toStrictEqual([]);
+    });
   },
 );
 

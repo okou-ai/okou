@@ -4,6 +4,7 @@ import {
   runStatusSchema,
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
+import { MEMORY_ARTIFACT_NAME } from "@okouai/core/storage-names";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -17,7 +18,10 @@ import {
   uuid,
   type infer as zInfer,
 } from "zod";
-import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 import {
   copyWorkflowTaskFact,
   workflowRewardCompletedEventInsert,
@@ -52,6 +56,7 @@ const completionRunColumns = Object.freeze({
   selectedModel: activeAgentRuns.selectedModel,
   modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
   modelRuntimeModel: activeAgentRuns.modelRuntimeModel,
+  runnerGroup: activeAgentRuns.runnerGroup,
   runnerHostname: activeAgentRuns.runnerHostname,
   runnerId: activeAgentRuns.runnerId,
   runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
@@ -234,6 +239,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       .limit(1),
   );
   const output = input.body.completion;
+  const memoryOutput = output?.storageOutputs?.find((item) => {
+    return item.name === MEMORY_ARTIFACT_NAME;
+  });
   const terminalStatus =
     input.body.exitCode === 0 && output !== undefined ? "completed" : "failed";
   const cleanup = terminalCleanup();
@@ -268,6 +276,13 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     ],
     from: locked,
     fields: {
+      runnerGroup: locked.runnerGroup,
+      // An unchanged writeback returns its mount version. Only use this
+      // comparison to skip work, never as proof of publication.
+      memoryChanged: (memoryOutput
+        ? sql`NOT (${locked.storageMounts} @> ${JSON.stringify([{ name: memoryOutput.name, version: memoryOutput.version }])}::jsonb)`
+        : sql`false`
+      ).mapWith(pgBooleanDecoder),
       workflowCompletionEventId:
         sql`(SELECT id FROM completion_workflow_source)`.mapWith(
           zodDriverValueDecoder(uuid().nullable()),

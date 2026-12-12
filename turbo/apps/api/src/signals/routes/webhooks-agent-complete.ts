@@ -14,6 +14,7 @@ import {
   type CompleteSideEffectsInput,
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
+import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
 import { createTerminalChatCallback } from "../services/terminal-chat-callback.service";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import {
@@ -106,6 +107,11 @@ const completeAgentRunRoute$ = command(
       result.sideEffects.firstTerminalTransition &&
       result.sideEffects.status === "completed"
     ) {
+      if (result.memoryWarmSource) {
+        waitUntil(
+          set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
+        );
+      }
       const telemetrySignal = AbortSignal.any([
         signal,
         AbortSignal.timeout(5000),
