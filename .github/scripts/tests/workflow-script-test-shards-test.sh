@@ -239,14 +239,23 @@ parallel_output="$(
   || fail "parallel shard runner must emit timing notice for second-test.sh"
 
 queued_marker="${TEST_ROOT}/queued-ran"
+parallel_log="${TEST_ROOT}/parallel-failure.log"
 cat > "${parallel_dir}/first-test.sh" <<'SCRIPT'
 #!/usr/bin/env bash
 exit 29
 SCRIPT
 cat > "${parallel_dir}/second-test.sh" <<'SCRIPT'
 #!/usr/bin/env bash
-sleep 0.1
-exit 0
+set -euo pipefail
+# The runner prints the group only after reading the completed worker's status.
+until grep -Fxq '::group::first-test.sh' "$PARALLEL_LOG"; do
+  if ((SECONDS >= 10)); then
+    echo 'timed out waiting for the runner to report first-test.sh' >&2
+    exit 1
+  fi
+  sleep 0.01
+done
+echo 'second observed first completion'
 SCRIPT
 cat > "${parallel_dir}/third-test.sh" <<SCRIPT
 #!/usr/bin/env bash
@@ -258,17 +267,28 @@ cat > "$parallel_manifest" <<'MANIFEST'
 1 third-test.sh
 MANIFEST
 
+fail_parallel() {
+  cat "$parallel_log" >&2
+  fail "$1"
+}
+
 status=0
-WORKFLOW_SCRIPT_TESTS_DIR="$parallel_dir" \
-  WORKFLOW_SCRIPT_TEST_MANIFEST="$parallel_manifest" \
-  WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
-  WORKFLOW_SCRIPT_TEST_JOBS=2 \
-  "$RUNNER" 1 >/dev/null 2>&1 || status=$?
+(
+  export PARALLEL_LOG="$parallel_log"
+  WORKFLOW_SCRIPT_TESTS_DIR="$parallel_dir" \
+    WORKFLOW_SCRIPT_TEST_MANIFEST="$parallel_manifest" \
+    WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
+    WORKFLOW_SCRIPT_TEST_JOBS=2 \
+    "$RUNNER" 1 >"$parallel_log" 2>&1
+) || status=$?
+# The first failure status can mask a timeout in the second worker.
+grep -Fxq 'second observed first completion' "$parallel_log" \
+  || fail_parallel "second worker did not observe the first completion (runner status ${status})"
 if [[ "$status" -ne 29 ]]; then
-  fail "parallel shard runner must propagate exact failure exit status, got ${status}"
+  fail_parallel "parallel shard runner must propagate exact failure exit status, got ${status}"
 fi
 if [[ -e "$queued_marker" ]]; then
-  fail "parallel shard runner must not start queued tests after an earlier failure"
+  fail_parallel "parallel shard runner must not start queued tests after an earlier failure"
 fi
 
 # Verify SIGTERM cancellation promptly retires active child test processes
