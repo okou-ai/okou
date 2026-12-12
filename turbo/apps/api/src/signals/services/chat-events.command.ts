@@ -853,8 +853,7 @@ const resolveIncomingAttachmentObject$ = command(
   async (
     { get, set },
     args: {
-      readonly userId: string;
-      readonly orgId: string;
+      readonly context: AgentRunContextSignals;
       readonly file: AttachmentLookup["file"];
       readonly row: AttachmentRecord | undefined;
       readonly counts: ReturnType<typeof attachmentResolutionCounts>;
@@ -863,18 +862,26 @@ const resolveIncomingAttachmentObject$ = command(
     signal: AbortSignal,
   ): Promise<AttachmentObject> => {
     signal.throwIfAborted();
-    const { row, file, counts } = args;
-    if (row?.storageKey?.startsWith("private-artifacts/")) {
-      const owned = privateArtifactFromRow(row);
-      if (
-        !owned ||
-        owned.userId !== args.userId ||
-        owned.orgId !== args.orgId
-      ) {
-        throw new Error(`User-message attachment not found: ${file.fileId}`);
-      }
-      const record = { id: row.id, storageKey: row.storageKey };
-      const completedSize = completedPrivateAttachmentSize(row);
+    const { context, row, file, counts } = args;
+    const owned = privateArtifactFromRow(row);
+    if (
+      row?.storageKey?.startsWith("private-artifacts/") &&
+      (!owned ||
+        owned.userId !== context.userId ||
+        owned.orgId !== context.orgId)
+    ) {
+      throw new Error(`User-message attachment not found: ${file.fileId}`);
+    }
+
+    const completedSize = owned ? completedPrivateAttachmentSize(owned) : null;
+    if (completedSize === null) {
+      // Without a spare client, prefetch can wait until publication. Capture
+      // packages before object I/O and leave cached failures to the Run consumer.
+      await settle(get(context.executionPackageSources$));
+      signal.throwIfAborted();
+    }
+    if (owned) {
+      const record = { id: owned.id, storageKey: owned.storageKey };
       if (completedSize !== null) {
         counts.completedPrivate += 1;
         return {
@@ -908,7 +915,7 @@ const resolveIncomingAttachmentObject$ = command(
     const object = await set(
       resolvedArtifactObject$,
       {
-        userId: args.userId,
+        userId: context.userId,
         id: file.fileId,
         filenameHint: file.filenameSnapshot,
         reads: args.publicReads,
@@ -931,8 +938,7 @@ const resolveIncomingAttachFileMetadata$ = command(
   async (
     { set },
     args: {
-      readonly userId: string;
-      readonly orgId: string;
+      readonly context: AgentRunContextSignals;
       readonly attachmentRecords: IncomingAttachmentRecords | undefined;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
@@ -961,8 +967,8 @@ const resolveIncomingAttachFileMetadata$ = command(
         const key = owned?.storageKey?.startsWith("private-artifacts/")
           ? `private:${owned.id}`
           : JSON.stringify([
-              args.userId,
-              args.orgId,
+              args.context.userId,
+              args.context.orgId,
               file.fileId,
               file.filenameSnapshot,
             ]);
@@ -985,8 +991,7 @@ const resolveIncomingAttachFileMetadata$ = command(
             return await set(
               resolveIncomingAttachmentObject$,
               {
-                userId: args.userId,
-                orgId: args.orgId,
+                context: args.context,
                 file: lookup.file,
                 row: rows.get(lookup.file.fileId.toLowerCase()),
                 counts,
@@ -2368,7 +2373,7 @@ const publishEnqueuedNormalSend$ = command(
 const readNormalSendAttachments$ = command(
   (
     { get, set },
-    args: Pick<NormalSendArgs, "userId" | "orgId" | "enqueueTiming"> & {
+    args: Pick<NormalSendArgs, "enqueueTiming"> & {
       readonly context: AgentRunContextSignals;
     },
     prefetch:
@@ -2394,8 +2399,7 @@ const readNormalSendAttachments$ = command(
         return set(
           resolveIncomingAttachFileMetadata$,
           {
-            userId: args.userId,
-            orgId: args.orgId,
+            context: args.context,
             enqueueTiming: args.enqueueTiming,
             attachmentRecords: prefetch?.records,
           },
@@ -2738,8 +2742,6 @@ const startNormalSendAttachmentPreparation$ = command(
     const result = set(
       readNormalSendAttachments$,
       {
-        orgId: args.auth.orgId,
-        userId: args.auth.userId,
         context: args.context,
         enqueueTiming: args.enqueueTiming,
       },
@@ -3237,8 +3239,6 @@ const prepareNormalSendPublicationInput$ = command(
             set(
               readNormalSendAttachments$,
               {
-                orgId: request.orgId,
-                userId: request.userId,
                 enqueueTiming: request.enqueueTiming,
                 context: authorized.context,
               },
