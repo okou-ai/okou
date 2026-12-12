@@ -110,6 +110,7 @@ final class ChatSidebarStore {
   private let selectFilter: Command<Bool, ChatListFilter>
   private let didChangeFilter: @MainActor () -> Void
   private let retire: Command<Void, Void>
+  let filterValue: Computed<ChatListFilter>
   let contents: Computed<ChatListContents>
   let presentation: Computed<ChatSidebarPresentation>
   let hasUnreadThreads: Computed<Bool>
@@ -121,6 +122,7 @@ final class ChatSidebarStore {
     self.didChangeFilter = didChangeFilter
     stateStore = store
     let selection = selection
+    filterValue = Computed { get in try get(selection) }
     let lifetime = lifetime
     selectFilter = Command { context, value in
       guard try context.get(lifetime), try context.get(selection) != value else { return false }

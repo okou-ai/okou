@@ -26,6 +26,14 @@ final class ChatForkTests: XCTestCase {
           range: (message.text as NSString).range(of: "selected 🌷 passage")))
       workspace.startFork(selection, from: source)
       let fork = try XCTUnwrap(workspace.fork)
+      let presentation = workspace.navigationActions.forkValue
+      XCTAssertTrue(try workspace.graph.get(presentation) === fork)
+      let sheet = try workspace.graph.watch(presentation) {
+        if workspace.fork == nil {
+          XCTAssertEqual(workspace.threadFeedback?.actionTitle, "Open")
+        }
+      }
+      defer { try! sheet.cancel() }
       XCTAssertNotNil(fork.composer.voice)
       let note = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
       fork.composer.editBlock(note.id, text: "Explain the risks")
@@ -39,6 +47,7 @@ final class ChatForkTests: XCTestCase {
       let accepted = await fork.send()
       XCTAssertTrue(accepted)
       XCTAssertNil(workspace.fork)
+      XCTAssertNil(try workspace.graph.get(presentation))
       XCTAssertEqual(workspace.selectedThreadID, source.thread.id)
       XCTAssertEqual(source.draft, "Keep the current chat draft")
       XCTAssertEqual(workspace.newChatDraft, "Keep the next chat draft")

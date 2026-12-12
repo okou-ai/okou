@@ -1,3 +1,4 @@
+import CCStateSwiftUI
 import Foundation
 import SwiftUI
 
@@ -38,7 +39,15 @@ extension EnvironmentValues {
 
 struct ChatLinkNavigation: ViewModifier {
   let store: WorkspaceStore
-  var didOpen: () -> Void = {}
+  let didOpen: () -> Void
+  @ResolvedValue private var linkError: String??
+
+  init(store: WorkspaceStore, didOpen: @escaping () -> Void) {
+    self.store = store
+    self.didOpen = didOpen
+    _linkError = ResolvedValue(store.navigationActions.linkErrorValue)
+  }
+
   @State private var request: Request?
 
   private struct Request: Equatable {
@@ -47,7 +56,9 @@ struct ChatLinkNavigation: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content
+    let message = linkError ?? store.chatLinkError
+    return
+      content
       .environment(\.openChatSource) { destination in
         request = Request(destination: destination)
       }
@@ -67,12 +78,12 @@ struct ChatLinkNavigation: ViewModifier {
       .alert(
         "Unable to open chat",
         isPresented: Binding(
-          get: { store.chatLinkError != nil },
+          get: { message != nil },
           set: { if !$0 { store.dismissChatLinkError() } })
       ) {
         Button("OK") { store.dismissChatLinkError() }
       } message: {
-        Text(store.chatLinkError ?? "")
+        Text(message ?? "")
       }
   }
 }

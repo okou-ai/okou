@@ -4,6 +4,38 @@ import ChatData
 import ClerkKit
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var accountWorkspaces: [WorkspacePresentation]?
+}
+
+/// Preserve the app root's identity while Clerk establishes or replaces its session.
+struct AccountMembershipRoot: View {
+  let lifecycle: AppLifecycle
+  private static let signedOut = CCState.Store()
+  private static let empty = Computed<[WorkspacePresentation]?> { _ in nil }
+
+  var body: some View {
+    let resources = lifecycle.authentication.currentMemberships
+    StoreProvider(resources?.store ?? Self.signedOut) {
+      AccountMembershipReader(lifecycle: lifecycle, signal: resources?.confirmedValue ?? Self.empty)
+    }
+  }
+}
+
+private struct AccountMembershipReader: View {
+  let lifecycle: AppLifecycle
+  @ResolvedValue private var confirmed: [WorkspacePresentation]??
+
+  init(lifecycle: AppLifecycle, signal: Computed<[WorkspacePresentation]?>) {
+    self.lifecycle = lifecycle
+    _confirmed = ResolvedValue(signal)
+  }
+
+  var body: some View {
+    AppRootView(lifecycle: lifecycle, memberships: confirmed ?? nil)
+  }
+}
+
 struct SignInView: View {
   let authentication: AuthenticationService
   let webURL: URL
@@ -68,7 +100,7 @@ private struct WorkspaceSignInView: View {
   let authentication: AuthenticationService
 
   var body: some View {
-    if let resources = authentication.membershipResources {
+    if let resources = authentication.currentMemberships {
       StoreProvider(resources.store) {
         WorkspaceSignInContent(
           authentication: authentication, setup: resources.setup, scopeID: resources.scopeID,
@@ -85,6 +117,8 @@ private struct WorkspaceSignInContent: View {
   let authentication: AuthenticationService
   let setup: FirstWorkspaceSetup
   private let scopeID: String
+  @Environment(\.accountWorkspaces) private var confirmed
+  private var workspaces: [WorkspacePresentation] { confirmed ?? [] }
   @LoadableValue private var memberships: Loadable<[WorkspacePresentation]>
   @State private var actionError: String?
   @State private var confirmsSignOut = false
@@ -116,9 +150,9 @@ private struct WorkspaceSignInContent: View {
       Text("Continue with one of your workspaces.")
         .font(.okou(.subheadline))
         .foregroundStyle(OkouColor.mutedForeground)
-      if memberships.state == .loading && authentication.workspaces.isEmpty {
+      if memberships.state == .loading && workspaces.isEmpty {
         OkouLoadingRow("Loading workspaces…")
-      } else if authentication.workspaces.isEmpty && setup.invitations.isEmpty
+      } else if workspaces.isEmpty && setup.invitations.isEmpty
         && memberships.error == nil && authentication.errorMessage == nil
       {
         VStack(alignment: .leading, spacing: OkouSpace.lg) {
@@ -144,7 +178,7 @@ private struct WorkspaceSignInContent: View {
             .buttonStyle(OkouProviderButtonStyle())
             .disabled(setup.acceptingInvitation || authentication.isSwitchingWorkspace)
           }
-          ForEach(authentication.workspaces) { workspace in
+          ForEach(workspaces) { workspace in
             Button {
               Task {
                 do {
