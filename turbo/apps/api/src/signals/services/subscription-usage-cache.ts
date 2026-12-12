@@ -220,16 +220,21 @@ function creditReadings(
     Date.parse(expiry) > nowMs
       ? { expiry, deadline }
       : undefined;
-  // The public contract distinguishes an unavailable balance from a
-  // provider that does not report balances.
-  const unavailableBalance =
-    snapshot?.subscriptionCredits !== undefined || snapshot?.separateBalance
-      ? null
-      : undefined;
-  return { balance, count, detail, unavailableBalance };
+  return { balance, count, detail };
 }
 
 type CreditReadings = ReturnType<typeof creditReadings>;
+
+// A cold or failed read still belongs to a provider with known capabilities.
+// Clients use null for an unavailable balance and omission for no support.
+function subscriptionCredits(
+  provider: ModelProviderResponse,
+  balance?: CreditReadings["balance"],
+) {
+  return provider.type === "codex-oauth-token"
+    ? (balance?.value ?? null)
+    : undefined;
+}
 
 function mergeBalance(
   current: CreditReadings["balance"],
@@ -250,6 +255,7 @@ function mergeBalance(
 }
 
 function mergeCredits(
+  provider: ModelProviderResponse,
   current: CreditReadings,
   previous: CreditReadings,
   quotaAtMs: number | undefined,
@@ -259,10 +265,10 @@ function mergeCredits(
   const detail =
     count?.value === 0 ? undefined : (current.detail ?? previous.detail);
   return {
-    subscriptionCredits:
-      balance && balance.cachedAtMs === quotaAtMs
-        ? balance.value
-        : current.unavailableBalance,
+    subscriptionCredits: subscriptionCredits(
+      provider,
+      balance?.cachedAtMs === quotaAtMs ? balance : undefined,
+    ),
     separateBalance: balance?.cachedAtMs !== quotaAtMs ? balance : undefined,
     subscriptionResetCredits:
       count?.cachedAtMs === quotaAtMs ? count?.value : undefined,
@@ -297,6 +303,7 @@ export function subscriptionReadResult(args: SubscriptionRead) {
   const credits =
     observed &&
     mergeCredits(
+      provider,
       creditReadings(observed, args.observedAt?.getTime(), nowMs),
       creditReadings(prior, previousMs, nowMs),
       cachedAt?.getTime(),
@@ -349,6 +356,7 @@ export function subscriptionResponse(
     return {
       ...provider,
       ...subscriptionResetFields(provider, nowMs),
+      subscriptionCredits: subscriptionCredits(provider),
       subscriptionUsageCachedAt: null,
     };
   }
@@ -364,7 +372,7 @@ export function subscriptionResponse(
       quotaReading(snapshot, "fiveHour", cachedAtMs, nowMs, hasUsage),
       quotaReading(snapshot, "weekly", cachedAtMs, nowMs, hasUsage),
     ),
-    subscriptionCredits: credits.balance?.value ?? credits.unavailableBalance,
+    subscriptionCredits: subscriptionCredits(provider, credits.balance),
     subscriptionResetCredits: credits.count?.value,
     subscriptionResetCreditsNextExpiresAt: credits.detail?.expiry ?? null,
   };

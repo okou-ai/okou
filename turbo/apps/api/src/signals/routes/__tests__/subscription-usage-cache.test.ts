@@ -14,7 +14,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createDeferredPromise } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
@@ -198,6 +198,12 @@ describe("DB-backed subscription usage cache", () => {
       ]),
     );
 
+    expect(
+      first.body.subscriptions.find((account) => {
+        return account.id === claudeId;
+      }),
+    ).not.toHaveProperty("subscriptionCredits");
+
     // 2. Within 5 minutes (even after reset-credit expiry passes), cache hits
     //    without calling upstream and drops the expired reset-credit date.
     codexUsedPercent = 80;
@@ -376,6 +382,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(codexUsageCalls).toBe(callsAfterConnect + 1);
     expect(failed.body.subscriptions[0]).toMatchObject({
       id: codexId,
+      subscriptionCredits: null,
       subscriptionUsageCachedAt: null,
     });
 
@@ -607,6 +614,55 @@ describe("DB-backed subscription usage cache", () => {
       expect(requests).toStrictEqual([first, second]);
     },
   );
+
+  it("reports unavailable Codex credits while the first read is pending and preserves a published zero", async () => {
+    const id = await connectCodexAccount(
+      createBddApi(context).user(),
+      randomUUID(),
+    );
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    let calls = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", async () => {
+        calls += 1;
+        if (calls === 1) {
+          entered.resolve();
+          await release.promise;
+        }
+        return HttpResponse.json({
+          credits: { unlimited: false, balance: "0" },
+          rate_limit: {
+            primary_window: { used_percent: 25, limit_window_seconds: 18_000 },
+          },
+        });
+      }),
+    );
+
+    const first = firstSubscription();
+    await entered.promise;
+    const joined = await settleIncludingAbort(
+      accept(
+        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
+        [200],
+      ),
+    );
+    release.resolve();
+    const published = await first;
+    if (!joined.ok) {
+      throw joined.error;
+    }
+    expect(joined.value.body).toMatchObject({
+      id,
+      subscriptionCredits: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    const zero = { balance: 0, unlimited: false };
+    expect(published?.subscriptionCredits).toStrictEqual(zero);
+    expect((await firstProvider())?.subscriptionCredits).toStrictEqual(zero);
+    expect(calls).toBe(1);
+  });
 
   it("rejects a read that completes after credit consumption even when the cache was empty", async () => {
     const actor = createBddApi(context).user();
@@ -1401,6 +1457,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(during401.body.subscriptions[0]).toMatchObject({
       id: codexId,
       needsReconnect: false,
+      subscriptionCredits: null,
       subscriptionUsageCachedAt: null,
     });
 
@@ -1423,6 +1480,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(terminal.body.subscriptions[0]).toMatchObject({
       id: codexId,
       needsReconnect: true,
+      subscriptionCredits: null,
       lastRefreshErrorCode: "refresh_token_reused",
     });
   });
