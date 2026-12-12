@@ -437,6 +437,28 @@ test("Fail closed on permission load and save errors", async () => {
   expect(screen.queryByText(followUp)).not.toBeInTheDocument();
 });
 
+test("A saved grant for a permission removed from the catalog cannot be confirmed", async () => {
+  mockGrantServer([
+    {
+      connectorSlug: RECORDS,
+      permission: "records.archive",
+      action: "allow",
+      expiresAt: null,
+    },
+  ]);
+  mockConnectorPermissions(RECORDS, "Records Service", ["records.read"]);
+
+  await openPermissionChat([
+    permissionLink({ connectorSlug: RECORDS, permission: "records.archive" }),
+  ]);
+
+  const card = await findCard("Allow records.archive");
+  await expect(
+    within(card).findByText("Unknown permission"),
+  ).resolves.toBeInTheDocument();
+  expect(cardButton(card, "Confirm")).toBeUndefined();
+});
+
 test("Reflect current connector permission decisions", async () => {
   const server = mockGrantServer([
     {

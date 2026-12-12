@@ -449,6 +449,39 @@ test("Review full scopes grouped by connector and apply the selected duration to
   );
 });
 
+test("The same permission name on two connectors still needs a separate grant for each", async () => {
+  mockSavedGrants([
+    {
+      connectorSlug: CALENDAR,
+      permission: "items:read",
+      action: "allow",
+      expiresAt: null,
+    },
+  ]);
+  mockServiceMetadata(undefined, {
+    [CALENDAR]: ["items:read"],
+    [REPORTS]: ["items:read"],
+  });
+
+  const card = await openBatchCard(
+    batchLink([
+      { connectorSlug: CALENDAR, permission: "items:read" },
+      { connectorSlug: REPORTS, permission: "items:read" },
+    ]),
+  );
+
+  await expect(
+    within(card).findByText("1 permission to allow"),
+  ).resolves.toBeInTheDocument();
+  const review = await openReview(card);
+  const calendar = await serviceGroup(review, "Calendar Service");
+  const reports = await serviceGroup(review, "Reports Service");
+  expect(within(calendar).getByText("Already allowed")).toBeInTheDocument();
+  expect(
+    within(reports).queryByText("Already allowed"),
+  ).not.toBeInTheDocument();
+});
+
 test("Approve only missing scopes without reapplying or extending active grants", async () => {
   // Both active grants end in 30 minutes; a reapplied one would be extended.
   const writes = mockSavedGrants([
