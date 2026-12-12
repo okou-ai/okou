@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 interface ConversationShareService {
     suspend fun createConversationShare(
@@ -183,10 +184,14 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
     }
     return snapshotLink.findAll(text).any { match ->
         if (match.range.none { labels[it] }) return@any false
-        val link = match.value
-        "/artifacts/" in link ||
-            ApiHeaders.CHAT_UPLOADED_FILE_PATH in link ||
-            link.contains(".r2.cloudflarestorage.com/", ignoreCase = true)
+        // The API accepts hostless artifact paths but resolves uploads and storage
+        // URLs by normalized pathname and hostname, never by query contents.
+        val link = match.value.trimEnd('.', ',', ';', '!')
+        if (link.startsWith('/')) return@any link.startsWith("/artifacts/")
+        val url = link.toHttpUrlOrNull() ?: return@any false
+        url.encodedPath.startsWith("/artifacts/") ||
+            url.encodedPath == ApiHeaders.CHAT_UPLOADED_FILE_PATH ||
+            url.host.endsWith(".r2.cloudflarestorage.com")
     }
 }
 

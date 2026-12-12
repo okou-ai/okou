@@ -867,8 +867,10 @@ in the shared text. Other links stay links. If a possible artifact link
 overlaps a literal reference label, keep the label intact and show the
 incomplete-preview warning. Check the full link in the joined text of each
 prompt and note, including paths split across parts and labels that become
-part of a link's query or fragment. A separate link in ordinary text needs
-no warning. Android cannot predict the server's rewrite.
+part of a link's query or fragment. For absolute links, check the normalized
+path and host. A separate link or an ordinary URL with an artifact path
+only in a query parameter needs no warning. Android cannot predict the
+server's rewrite.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -942,8 +944,9 @@ created with the [shared compact panel transition](../shared/components.md#motio
   mention from a complete link with a space and verify the warning clears.
 - Put a skill immediately after an uploaded file URL ending in `#`. Check
   that `/review` remains visible with a warning, including in a quoted note.
-  End the URL with a space or closing parenthesis before the skill and
-  verify that the warning clears.
+  Repeat with a `/./` segment in the upload path and with a storage link
+  that specifies port 443. Verify that the warning clears after a space or
+  closing parenthesis, and for an ordinary link ending in `?next=/artifacts/info#`.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable

@@ -323,7 +323,13 @@ class StructuredUserMessageTest {
             """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"personal"}"""
         val file =
             """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
-        for (prefix in listOf("$upload#", "$upload&filename=")) {
+        for (prefix in
+            listOf(
+                "$upload#",
+                "$upload&filename=",
+                upload.replace("/web/", "/web/./") + "#",
+                "https://account.r2.cloudflarestorage.com:443/bucket/private-artifacts/$artifactId/brief.pdf?name=",
+            )) {
             val text = """{"type":"text","text":"$prefix"}"""
             val prompt = message(eventParts(text, file, skill))
             assertEquals("$prefix/review\nbrief.pdf", prompt.blocks.userSummaryText())
@@ -331,7 +337,14 @@ class StructuredUserMessageTest {
             val note = """{"type":"feedback","quote":"Quote","note":[$text,$skill]}"""
             assertTrue(message(eventParts(note)).hasIncompleteSharePreview())
         }
-        for (prefix in listOf("$upload ", "$upload\u00a0", "($upload)", "https://example.org")) {
+        for (prefix in
+            listOf(
+                "$upload ",
+                "$upload\u00a0",
+                "($upload)",
+                "https://example.org",
+                "https://example.org/browse?next=/artifacts/info#",
+            )) {
             val text = """{"type":"text","text":"$prefix"}"""
             assertFalse(message(eventParts(text, skill)).hasIncompleteSharePreview())
         }
