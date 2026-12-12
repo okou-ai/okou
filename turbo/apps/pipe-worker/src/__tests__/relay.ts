@@ -48,10 +48,13 @@ function observe(socket: WebSocket) {
       socket.addEventListener("message", (event: MessageEvent) => {
         controller.enqueue(event.data);
       });
-      socket.addEventListener("close", () => {
+      function closeStream() {
         controller.close();
-      });
+      }
+      socket.addEventListener("close", closeStream);
       socket.addEventListener("error", () => {
+        // An abnormal WebSocket close can fire error followed by close.
+        socket.removeEventListener("close", closeStream);
         controller.error(new Error("Pipe WebSocket failed"));
       });
     },

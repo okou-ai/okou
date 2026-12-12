@@ -30,7 +30,7 @@ export function serveNode(link: TunnelLink, node: NodeRegistration): void {
   let control: Channel | undefined;
   let access: Admission | null = null;
   const handshake = setTimeout(() => {
-    return link.close("Hello timed out");
+    return link.close("Hello timed out", "abort");
   }, 10000);
   const clearHandshake = () => {
     clearTimeout(handshake);
@@ -74,7 +74,8 @@ export function serveNode(link: TunnelLink, node: NodeRegistration): void {
       limits: { maxStreams: MAX_STREAMS },
     });
     for (;;) {
-      const request = await channel.readHeader();
+      const request = await channel.readControl();
+      if (!request) return;
       const next =
         request.type === "reauth" && typeof request.ticket === "string"
           ? node.authorize(request.ticket)
@@ -140,7 +141,7 @@ export function serveNode(link: TunnelLink, node: NodeRegistration): void {
           return link.close("Control ended");
         },
         () => {
-          return link.close("Control failed");
+          return link.close("Control failed", "abort");
         },
       );
       return;
