@@ -346,7 +346,15 @@ internal constructor(
                             }
                         }
                     }
-                if (mutable.value.entries[id]?.phase == Phase.Reading) put(id, loaded)
+                // History can acknowledge the queue while this status read is in flight.
+                val phase = mutable.value.entries[id]?.phase
+                if (
+                    phase == Phase.Reading ||
+                        phase == Phase.Sent &&
+                            (loaded.phase == Phase.FollowupRejected ||
+                                loaded.phase == Phase.FollowupRevoked)
+                )
+                    put(id, loaded)
             } catch (error: ApiFailure) {
                 if (mutable.value.entries[id]?.phase != Phase.Reading) return@launch
                 put(
@@ -377,7 +385,7 @@ internal constructor(
 
     private suspend fun followupPhase(id: String, request: ConnectorConversationRequest): Phase? {
         if (request.prompt == null) return null
-        return historyReceipt(id, request) ?: continuation.receipt(request.threadId, id)?.phase()
+        return continuation.receipt(request.threadId, id)?.phase()
     }
 
     private fun FollowupDelivery.phase() =
@@ -462,7 +470,8 @@ internal constructor(
                 }
                 put(id, updated)
                 if (
-                    navigationEpoch != authorizationNavigationEpoch ||
+                    mutable.value.entries[id]?.phase != Phase.Ready ||
+                        navigationEpoch != authorizationNavigationEpoch ||
                         mutable.value.authorizing != null
                 )
                     return@launch

@@ -36,16 +36,17 @@ internal class ChatActionContinuation(
         data class Failed(val failure: ApiFailure) : Submission
     }
 
-    fun recorded(threadId: String, actionId: String): FollowupDelivery? {
-        val state = history?.value ?: return null
-        if (state.thread?.id != threadId) return null
-        return state.transcript?.inputReceipts?.get(actionId)
-    }
+    private fun transcript(threadId: String) =
+        history?.value?.takeIf { it.thread?.id == threadId }?.transcript
+
+    fun recorded(threadId: String, actionId: String): FollowupDelivery? =
+        transcript(threadId)?.inputReceipts?.get(actionId)
 
     suspend fun receipt(threadId: String, actionId: String): FollowupDelivery? {
         // Only a queued input can still acquire a different disposition.
-        val known = recorded(threadId, actionId)
-        if (known == FollowupDelivery.Rejected || known == FollowupDelivery.Revoked) return known
+        val transcript = transcript(threadId)
+        val known = transcript?.inputReceipts?.get(actionId)
+        if (known != null && transcript.hasSettledInput(actionId)) return known
         val observation =
             try {
                 composer.observeInput(threadId, actionId)

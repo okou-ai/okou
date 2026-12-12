@@ -1501,6 +1501,10 @@ Show native connect and reconnect [conversation action
 cards](#conversation-action-cards) for builtin connectors. A connect card can
 continue with the healthy default account shown on the card.
 Show `Connected` without a Continue action when the request has no follow-up.
+If a queued input appears before or during the card's status check, show it
+as sent until a final rejection or revocation arrives. A matching receipt
+during the account check settles the request without opening a connect or
+reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in

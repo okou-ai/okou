@@ -799,6 +799,8 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                     HistoryExecution.Idle,
                     0,
                     persistedIds = setOf(eventId),
+                    pendingInputIds =
+                        if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
                     inputReceipts = outcome?.let { mapOf(eventId to it) }.orEmpty(),
                 ),
         )

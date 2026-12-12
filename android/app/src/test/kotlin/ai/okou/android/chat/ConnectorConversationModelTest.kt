@@ -1010,6 +1010,95 @@ class ConnectorConversationModelTest {
         MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
     @Test
+    fun queuedInputDuringConnectorReadDoesNotHideTheFinalReceipt() =
+        checkQueuedConnectorReceipt(alreadyQueued = false)
+
+    @Test
+    fun cachedQueuedConnectorInputDoesNotHideTheFinalReceipt() =
+        checkQueuedConnectorReceipt(alreadyQueued = true)
+
+    private fun checkQueuedConnectorReceipt(alreadyQueued: Boolean) = runTest {
+        ConnectorApiFixture().use { fixture ->
+            val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+            val id = "30000000-0000-4000-8000-000000000018"
+            val request =
+                ConnectorConversationRequest(
+                    chat.id,
+                    "Continue",
+                    ConnectorConversationAction.Authorize("gmail", null),
+                )
+            val history = MutableStateFlow(ConversationUiState(thread = chat))
+            val status = CompletableDeferred<TextDisposition>()
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, status.await())
+                }
+            withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                val queued =
+                    HistoryEvent.decode(
+                        historyEventWire(
+                            id = id,
+                            seq = 1,
+                            thread = chat.id,
+                            type = "input.prompt",
+                            run = null,
+                            payload =
+                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Continue"}]}}""",
+                        ),
+                    )
+                if (alreadyQueued) history.value = withHistory(chat, queued)
+                model.activate(id, request)
+                runCurrent()
+                if (!alreadyQueued) history.value = withHistory(chat, queued)
+                runCurrent()
+                assertEquals(Phase.Sent, model.state.value.entries[id]?.phase)
+                status.complete(TextDisposition.Revoked)
+                runCurrent()
+                assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                model.deactivate(id)
+                model.activate(id, request)
+                runCurrent()
+                assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+            }
+        }
+    }
+
+    @Test
+    fun receiptDuringConnectorAccountReadPreventsOpeningAuthorization() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                val id = "30000000-0000-4000-8000-000000000019"
+                val request =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun observeInput(threadId: String, eventId: String) =
+                            InputObservation(threadId, eventId, null)
+                    }
+                withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                    model.activate(id, request)
+                    val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                    val revoked = withHistory(chat, revokedInput(chat.id, id))
+                    fixture.onAccountListReply = { history.value = revoked }
+                    model.openAuthorization(id, ready.entries.getValue(id).account)
+                    // Scroll the card offscreen so only completion of the account read can
+                    // publish the receipt. An explicit action outlives the card collector.
+                    model.deactivate(id)
+                    model.state.first { it.entries[id]?.phase == Phase.FollowupRevoked }
+                    assertEquals(null, model.state.value.authorizing)
+                    assertEquals(0, fixture.manualRequests.get())
+                }
+            }
+        }
+
+    @Test
     fun connectorPreflightFinishingAfterNavigationDoesNotOpenTheOldSheet() =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->
