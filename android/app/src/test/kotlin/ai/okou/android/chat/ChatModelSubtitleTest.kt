@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
@@ -175,7 +176,7 @@ class ChatModelSubtitleTest {
                 titleModifier = Modifier.chatModelSelector(model, open),
                 subtitle = { ChatModelSubtitle(model, project) },
                 onBack = {},
-                horizontalInset = if (queue) 8.dp else 12.dp,
+                horizontalInset = if (currentWindowSizeDp().width < 360) 8.dp else 12.dp,
                 actions = {
                     if (queue) ConversationQueueButton(2, {})
                     IconButton({}, Modifier.testTag("more")) {}
