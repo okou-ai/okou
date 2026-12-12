@@ -7,6 +7,7 @@ import { apiStartTime$, authorization$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
+import { dispatchRunCallbacks$ } from "../services/agent-run-callback.service";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
@@ -15,7 +16,6 @@ import {
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
 import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
-import { createTerminalChatCallback } from "../services/terminal-chat-callback.service";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import {
   getSandboxAuthForRun,
@@ -71,7 +71,6 @@ const completeRequest$ = computed(async (get) => {
   return {
     ...bodyResult,
     authorizedCompletion$: createAuthorizedCompletion(bodyResult.data.runId),
-    terminalChatCallback: createTerminalChatCallback(bodyResult.data.runId),
   };
 });
 
@@ -121,9 +120,11 @@ const completeAgentRunRoute$ = command(
       // acknowledged so the runner does not resend it.
       const chatCallback = await settle(
         set(
-          bodyResult.terminalChatCallback.dispatch$,
+          dispatchRunCallbacks$,
           {
+            runId: body.runId,
             status: result.sideEffects.status,
+            settleWorkflowAutomation: false,
             ...(result.sideEffects.runSnapshot
               ? { runSnapshot: result.sideEffects.runSnapshot }
               : {}),
