@@ -2099,19 +2099,26 @@ const executeNormalSendPublication$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const preloaded = args.admitPrefetch.claimForPublication();
+    const remainingReads = args.admitPrefetch.claimForPublication();
     let admitPrefetchStartedOnAcquire = false;
-    const onAcquire = preloaded
-      ? undefined
-      : () => {
-          if (admitPrefetchStartedOnAcquire || signal.aborted) {
-            return;
-          }
-          admitPrefetchStartedOnAcquire = true;
-          args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
-          set(preloadAgentRunContext$, args.context, signal);
-        };
-    if (preloaded) {
+    const onAcquire =
+      remainingReads === 0
+        ? undefined
+        : () => {
+            if (admitPrefetchStartedOnAcquire || signal.aborted) {
+              return;
+            }
+            // Publication owns its client now. Without enough spares, let the
+            // pick preload after it has checked the queue and capacity.
+            if (availableIdleDbConnections() < remainingReads) {
+              args.enqueueTiming?.setPublicationAdmitPrefetchStart("deferred");
+              return;
+            }
+            admitPrefetchStartedOnAcquire = true;
+            args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
+            set(preloadAgentRunContext$, args.context, signal);
+          };
+    if (remainingReads === 0) {
       args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
     }
     const executePublication = async () => {
@@ -2629,7 +2636,8 @@ const startNormalSendRevocation$ = command(
 );
 
 interface NormalSendAdmitPrefetch {
-  readonly claimForPublication: () => boolean;
+  /** Stop early prefetch and return the number of reads still to start. */
+  readonly claimForPublication: () => number;
 }
 
 interface NormalSendBootstrap {
@@ -2798,26 +2806,24 @@ const startSpareIdleAdmitPrefetches$ = command(
       hasRequestTemplates,
       mandatoryEnqueueReads,
     } = args;
-    let templateStarted = !hasRequestTemplates;
-    let catalogStarted = false;
-    let allPreloaded = false;
+    // The catalog and execution packages share one environment query.
+    // Selected templates use one independent query.
+    let remainingReads = hasRequestTemplates ? 2 : 1;
     let publicationStarted = false;
 
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
     let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
-    if (!templateStarted && initialSpare >= 1) {
+    if (hasRequestTemplates && initialSpare >= 1) {
       waitUntil(settle(get(context.requestTemplateSources$)));
-      templateStarted = true;
+      remainingReads -= 1;
       initialSpare -= 1;
     }
-    if (existingThread === undefined && initialSpare >= 1) {
+    if (existingThread === undefined && initialSpare >= remainingReads) {
       set(preloadAgentRunContext$, context, signal);
-      catalogStarted = true;
-      templateStarted = true;
-      allPreloaded = true;
+      remainingReads = 0;
     }
-    if (!allPreloaded) {
+    if (remainingReads > 0) {
       waitUntil(
         settle(
           (async () => {
@@ -2825,22 +2831,19 @@ const startSpareIdleAdmitPrefetches$ = command(
               ? Boolean(await existingThread)
               : Boolean(await get(context.modelFacts$));
             signal.throwIfAborted();
-            if (!snapshotReady || allPreloaded || publicationStarted) {
+            if (!snapshotReady || publicationStarted) {
               return;
             }
             // Reserve one idle client for sequential pre-publication reads and
             // appendNormalSendInput$.
             const spare = availableIdleDbConnections() - 1;
-            const neededForPreload =
-              (catalogStarted ? 0 : 1) + (templateStarted ? 0 : 1);
-            if (spare >= neededForPreload) {
+            if (spare >= remainingReads) {
               set(preloadAgentRunContext$, context, signal);
-              catalogStarted = true;
-              templateStarted = true;
-              allPreloaded = true;
-            } else if (!catalogStarted && spare >= 1) {
-              catalogStarted = true;
+              remainingReads = 0;
+            } else if (spare >= 1) {
+              // Both reads remain. Start only the shared environment.
               waitUntil(settle(get(context.catalog$)));
+              remainingReads -= 1;
             }
           })(),
         ),
@@ -2849,7 +2852,7 @@ const startSpareIdleAdmitPrefetches$ = command(
     return {
       claimForPublication() {
         publicationStarted = true;
-        return allPreloaded;
+        return remainingReads;
       },
     };
   },

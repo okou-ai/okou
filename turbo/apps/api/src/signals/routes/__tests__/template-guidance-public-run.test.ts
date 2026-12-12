@@ -186,6 +186,7 @@ async function guideFixtures(engine: Engine, deckFormat?: "pptx" | "html") {
   }
 
   return {
+    owner,
     actor,
     store,
     model,
@@ -424,6 +425,30 @@ test(
     ).resolves.toBeUndefined();
   },
 );
+
+test("a queued follow-up resolves its selected template when the thread becomes available", async () => {
+  const scene = await guideFixtures("claude-code");
+  function guidance(palette: string) {
+    return tarGz([
+      { path: "SKILL.md", content: "# Release guidance" },
+      { path: "design-system.md", content: palette },
+    ]);
+  }
+  const id = await scene.publish("custom", guidance("Use blue headings."));
+  const waiting = await scene.owner.queueChatRun(scene.actor, {
+    model: scene.model,
+    prompt: "Prepare slides with the selected template",
+    template: formatSelection("custom", id),
+  });
+
+  await scene.replace(id, guidance("Use green headings."));
+  const { runId } = await waiting.launch();
+  const execution = await scene.owner.executionInput(runId);
+  expect(namesAndGuidance(archived(scene.store, execution))).toStrictEqual({
+    "SKILL.md": "# Release guidance",
+    "design-system.md": "Use green headings.",
+  });
+});
 
 test(
   "user-template-publish-018 replaces a package when the retained files have identical bytes",
