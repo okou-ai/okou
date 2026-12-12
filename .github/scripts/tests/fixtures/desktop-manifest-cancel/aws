@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Avoid three AWS CLI cold starts before the timed cancellation test's upload."""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+parser = argparse.ArgumentParser(allow_abbrev=False)
+parser.add_argument("service", choices=["s3api"])
+parser.add_argument("operation", choices=["get-object", "put-object"])
+parser.add_argument("outfile", type=Path, nargs="?")
+parser.add_argument("--endpoint-url", required=True)
+parser.add_argument("--bucket", required=True)
+parser.add_argument("--key", required=True)
+parser.add_argument("--body", type=Path)
+parser.add_argument("--if-none-match")
+args, _ = parser.parse_known_intermixed_args()
+
+if args.operation == "put-object" and not args.key.startswith(
+    "desktop-updates/okou/publications/"
+):
+    # Replace this shim so the publisher owns the real AWS CLI PID and socket.
+    os.environ["PATH"] = os.environ["PATH"].split(os.pathsep, 1)[1]
+    os.execvp("aws", ["aws", *sys.argv[1:]])
+
+url = f"{args.endpoint_url}/{args.bucket}/{args.key}"
+if args.operation == "put-object":
+    request = Request(
+        url,
+        method="PUT",
+        data=args.body.read_bytes(),
+        headers={"If-None-Match": args.if_none_match},
+    )
+else:
+    request = Request(url)
+
+with urlopen(request) as response:
+    if args.operation == "get-object":
+        args.outfile.write_bytes(response.read())
+    print(json.dumps({"ETag": response.headers["ETag"]}))
