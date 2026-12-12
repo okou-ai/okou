@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.122.0...guest-agent-v0.123.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
 ## [0.122.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.4...guest-agent-v0.122.0) (2026-12-12)
 
 

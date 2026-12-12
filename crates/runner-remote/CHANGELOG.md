@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.10...runner-remote-v0.36.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
 ## [0.35.10](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.9...runner-remote-v0.35.10) (2026-12-12)
 
 ## [0.35.9](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.8...runner-remote-v0.35.9) (2026-12-11)

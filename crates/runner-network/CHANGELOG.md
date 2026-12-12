@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/okou-ai/okou/compare/runner-network-v0.10.5...runner-network-v0.11.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
 ## [0.10.5](https://github.com/okou-ai/okou/compare/runner-network-v0.10.4...runner-network-v0.10.5) (2026-12-12)
 
 

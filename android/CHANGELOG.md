@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.0](https://github.com/okou-ai/okou/compare/android-v0.132.2...android-v0.133.0) (2026-12-12)
+
+
+### Features
+
+* **android:** fade in reply credit usage without a skeleton ([#55864](https://github.com/okou-ai/okou/issues/55864)) ([9f480f0](https://github.com/okou-ai/okou/commit/9f480f026cbb1b2296c03dbb602629c3df4671f2))
+
+
+### Bug Fixes
+
+* **android:** clarify the chat header and fit project and model names ([#55889](https://github.com/okou-ai/okou/issues/55889)) ([d1045e7](https://github.com/okou-ai/okou/commit/d1045e7642ff5e94f1b7e021f70a9e7e30e03deb))
+* **android:** distinguish the running pulse from unread chats ([#55906](https://github.com/okou-ai/okou/issues/55906)) ([812e63b](https://github.com/okou-ai/okou/commit/812e63b9400eb5a7efca9e4ce51152b154000364))
+* **android:** refresh cached reply credits on return after realtime resync ([#55915](https://github.com/okou-ai/okou/issues/55915)) ([01ba198](https://github.com/okou-ai/okou/commit/01ba198cb84f1ffd069d946571be4f217082f0e8))
+* **chat:** deduplicate card follow-ups across web and android and preserve delivery outcomes ([#55806](https://github.com/okou-ai/okou/issues/55806)) ([9ea0dde](https://github.com/okou-ai/okou/commit/9ea0dded305a147df9bbb5b7e913d63d97cc5692))
+
 ## [0.132.2](https://github.com/okou-ai/okou/compare/android-v0.132.1...android-v0.132.2) (2026-12-12)
 
 

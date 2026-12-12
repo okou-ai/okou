@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.93.2](https://github.com/okou-ai/okou/compare/ios-v0.93.1...ios-v0.93.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ios:** drain chat refreshes independently of workspace resources ([#55900](https://github.com/okou-ai/okou/issues/55900)) ([944b516](https://github.com/okou-ai/okou/commit/944b516ddc06d8ad2922646142692ed2f9cea688))
+* **ios:** enforce workspace upgrades and publish chat selection atomically ([#55897](https://github.com/okou-ai/okou/issues/55897)) ([72a69cd](https://github.com/okou-ai/okou/commit/72a69cd10420527af8345d297ae5f166620c7dd1))
+
+
+### Refactoring
+
+* **ios:** scope account and chat action state to ccstate ([#55905](https://github.com/okou-ai/okou/issues/55905)) ([41ff4f0](https://github.com/okou-ai/okou/commit/41ff4f022a6c86f4e7d6827ea907715533e71a80))
+
+
+### Performance Improvements
+
+* **ios:** bound artifact reads and release idle covers on memory pressure ([#55903](https://github.com/okou-ai/okou/issues/55903)) ([580bd21](https://github.com/okou-ai/okou/commit/580bd21e79dfd61e3aa8281207d5c95a2c7862a9))
+* **ios:** share durable message identities across live output reads ([#55898](https://github.com/okou-ai/okou/issues/55898)) ([f36fb47](https://github.com/okou-ai/okou/commit/f36fb47b464a37d54d72fd12072d18a080d31da9))
+
 ## [0.93.1](https://github.com/okou-ai/okou/compare/ios-v0.93.0...ios-v0.93.1) (2026-12-12)
 
 
