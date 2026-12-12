@@ -1133,6 +1133,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         orgRole: "org:member",
       });
       await addPersonalClaudeProvider(newMember);
+      await setFeatureSwitches(newMember, {
+        [FeatureSwitchKey.OkouDebug]: true,
+      });
 
       const first = await setup.launchChatRun(
         {
