@@ -3,7 +3,8 @@ import XCTest
 
 @testable import OkouCore
 
-private final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
+/// Stands in for the `okou-gateway node` child process; shared with `HostLifecycleTests`.
+final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   private let lock = NSLock()
   private var lines: [JSONValue] = []
   private var inputClosed = false
@@ -47,7 +48,7 @@ private final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   var didCloseInput: Bool { lock.withLock { inputClosed } }
 }
 
-private final class NodeLaunchRecorder: @unchecked Sendable {
+final class NodeLaunchRecorder: @unchecked Sendable {
   private let lock = NSLock()
   private var launched: [FakeNodeProcess] = []
   private let readyPort: Int?

@@ -349,7 +349,10 @@ public actor HostRuntime {
   private func stopRuntime() async {
     acceptingCommands = false
     state.status = "stopping"
-    await executor.terminateActivePipes()
+    // Stop the node first: GOAWAY refuses new streams, and the sessions it
+    // drains close as `shutdown` rather than `access_revoked`, so clients see
+    // a stopping host instead of a revoked device.
+    await executor.node.stop()
     await publish()
     await stopNotifications()
     if connection == nil {
@@ -375,7 +378,6 @@ public actor HostRuntime {
     skillWatcher?.stop()
     skillWatcher = nil
     watchedSkillPaths = []
-    await executor.node.stop()
     lastAdvertisedState = nil
     pendingStateRefresh = false
     heartbeatDiagnostics.finish(outcome: .stopped)

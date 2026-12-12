@@ -41,6 +41,8 @@ private actor NotificationBoundary: CommandNotifications {
     return stream.stream
   }
   func accessChanged() { continuation?.yield(.accessChanged) }
+  func accessRevoked() { continuation?.yield(.accessRevoked) }
+  func pipeWake(_ payload: JSONValue) { continuation?.yield(.pipeWake(payload)) }
   func unavailable() { continuation?.yield(.unavailable("Notification connection unavailable", code: 80003)) }
   func reconnect() { continuation?.yield(.ready) }
   func renew() async throws -> JSONValue {
@@ -105,6 +107,47 @@ private func notificationTestRuntime(
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.0",
     notifications: notifications, enableRemoteAccessSync: enableRemoteAccessSync,
     tokenProvider: tokenProvider, onChange: onChange)
+}
+
+/// Keeps the host lifecycle and `NodeProcessManager` real; only the node child
+/// process (`NodeLaunchRecorder`) and HTTP are replaced.
+private func nodeTestRuntime(
+  session: URLSession, notifications: NotificationBoundary, recorder: NodeLaunchRecorder
+) -> HostRuntime {
+  let node = NodeProcessManager(
+    launcher: { onOutputLine, onExit in
+      recorder.launch(onOutputLine: onOutputLine, onExit: onExit)
+    },
+    restartPolicy: NodeRestartPolicy(
+      initialDelay: .milliseconds(10), maximumDelay: .milliseconds(40), stableUptime: .seconds(60)))
+  return HostRuntime(
+    api: APIClient(
+      baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
+    executor: CommandExecutor(node: node),
+    installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
+    notifications: notifications, tokenProvider: { _ in "clerk-session" }, onChange: { _ in })
+}
+
+/// Node stdin writes have no completion signal, so poll the fake node's input.
+private func waitForNode(
+  _ description: String, timeout: Duration = .seconds(3), _ condition: () -> Bool
+) async {
+  var waited: Duration = .zero
+  while !condition() {
+    guard waited < timeout else {
+      XCTFail("Timed out waiting for \(description)")
+      return
+    }
+    try? await Task.sleep(for: .milliseconds(10))
+    waited += .milliseconds(10)
+  }
+}
+
+private final class RecordedBody: @unchecked Sendable {
+  private let lock = NSLock()
+  private var body: JSONValue?
+  func record(_ value: JSONValue) { lock.withLock { body = value } }
+  var value: JSONValue? { lock.withLock { body } }
 }
 
 private final class HTTPBoundary: @unchecked Sendable {
@@ -1339,6 +1382,138 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(updated.accessAllowed)
     await fulfillment(of: [updatedLoaded], timeout: 3)
     await runtime.stop()
+  }
+
+  func testHostAdvertisesTheReadyNodeAndItsNewPortAfterARestart() async throws {
+    let withdrawn = expectation(description: "The exited node's tunnel is withdrawn")
+    let readvertised = expectation(description: "The restarted node's port is advertised")
+    let transitions = StateTransitions()
+    let registration = RecordedBody()
+    let restartedState = RecordedBody()
+    let tunnel = JSONValue.string(NodeProcessManager.nodeTunnelCapability)
+    // The node reports readiness only when the test emits its `ready` line.
+    let recorder = NodeLaunchRecorder(readyPort: nil)
+    let session = notificationTestSession()
+    // Registered first so it runs after the runtime stop below, even when an
+    // assertion throws before the test reaches its own stop.
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      // The body stream can be read only once.
+      let body = connection.body
+      let advertisesTunnel = body["supportedCapabilities"].array?.contains(tunnel) == true
+      if path.hasSuffix("/register") {
+        registration.record(body)
+        connection.reply(registeredHostResponse(presence: true))
+      } else if path.hasSuffix("/state") {
+        if body["localPort"] == .null && !advertisesTunnel {
+          transitions.notify("withdrawn", expectation: withdrawn)
+        } else if body["localPort"].number == 50_123 && advertisesTunnel {
+          restartedState.record(body)
+          transitions.notify("readvertised", expectation: readvertised)
+        }
+        connection.reply(heartbeatResponse(pending: false))
+      } else if path.hasSuffix("/connection-events") || path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected host request: \(path)")
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, notifications: NotificationBoundary(), recorder: recorder)
+    addTeardownBlock { await runtime.stop() }
+
+    let starting = Task { await runtime.start() }
+    await waitForNode("the node launch") { recorder.processes.count == 1 }
+    let first = recorder.processes[0]
+    first.ready(port: 43_127)
+    await starting.value
+
+    // Registration carries the ready node's loopback endpoint and tunnel capability.
+    let registered = try XCTUnwrap(registration.value)
+    let localToken = try XCTUnwrap(first.messages.first?["localToken"].string)
+    XCTAssertEqual(registered["localPort"].number, 43_127)
+    XCTAssertEqual(registered["localToken"].string, localToken)
+    XCTAssertEqual(
+      registered["supportedCapabilities"],
+      .strings([
+        NodeProcessManager.directoriesPipeCapability, NodeProcessManager.pipeDirectCapability,
+        NodeProcessManager.nodeTunnelCapability,
+      ]))
+    // Tunnel clients compare `welcome.nodeId` with the registered host ID.
+    XCTAssertEqual(first.messages.last?["type"].string, "configure")
+    XCTAssertEqual(
+      first.messages.last?["hostId"].string, "00000000-0000-0000-0000-000000000001")
+
+    // While the node is down the host stops advertising its tunnel.
+    first.crash()
+    await fulfillment(of: [withdrawn], timeout: 3)
+    await waitForNode("the node restart") { recorder.processes.count == 2 }
+    // The preferred port was taken, so the restarted node bound another one.
+    recorder.processes[1].ready(port: 50_123)
+    await fulfillment(of: [readvertised], timeout: 3)
+    let restarted = try XCTUnwrap(restartedState.value)
+    XCTAssertEqual(restarted["localToken"].string, localToken)
+
+    await runtime.stop()
+  }
+
+  func testHostForwardsTunnelControlToTheNodeAndDrainsItBeforeRetiringTheHost() async throws {
+    let attached = expectation(description: "Notification stream is ready for events")
+    let retired = expectation(description: "The host connection is stopped")
+    let drainedBeforeRetirement = CompletionFlag()
+    let recorder = NodeLaunchRecorder()
+    let session = notificationTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse(presence: true))
+      } else if path.hasSuffix("/state") {
+        connection.reply(heartbeatResponse(pending: false))
+      } else if path.hasSuffix("/connection-events") {
+        connection.reply(.object([:]))
+      } else if path.hasSuffix("/stop") {
+        if recorder.processes.first?.didCloseInput == true { drainedBeforeRetirement.finish() }
+        retired.fulfill()
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected host request: \(path)")
+        connection.reply(.object([:]))
+      }
+    }
+    let notifications = NotificationBoundary(onStart: { attached.fulfill() })
+    let runtime = nodeTestRuntime(
+      session: session, notifications: notifications, recorder: recorder)
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    await fulfillment(of: [attached], timeout: 3)
+    let node = try XCTUnwrap(recorder.processes.first)
+
+    // The API publishes a relay grant; the node validates it and dials the relay.
+    let wake: JSONValue = .object([
+      "pipeId": .string(String(repeating: "p", count: 43)), "sub": .string("org_test:user_test"),
+      "port": .number(1), "exp": .number(1_767_225_600), "hostSig": .string("host-signature"),
+      "mode": .string("tunnel"), "relayUrl": .string("wss://pipe.okou.site"),
+    ])
+    await notifications.pipeWake(wake)
+    await waitForNode("the forwarded tunnel wake") { node.messageTypes.contains("pipeWake") }
+    XCTAssertEqual(node.messages.last, .object(["type": .string("pipeWake"), "payload": wake]))
+
+    await notifications.accessRevoked()
+    await waitForNode("the forwarded revocation") { node.messageTypes.last == "accessRevoked" }
+
+    // Stopping sends only GOAWAY, so the node's sessions close as `shutdown`.
+    let beforeStop = node.messages.count
+    await runtime.stop()
+    await fulfillment(of: [retired], timeout: 3)
+    XCTAssertEqual(
+      Array(node.messages.dropFirst(beforeStop)),
+      [.object(["type": .string("goaway"), "reason": .string("shutdown")])])
+    XCTAssertTrue(node.didCloseInput)
+    XCTAssertTrue(
+      drainedBeforeRetirement.value, "The node must drain before the host connection is retired")
   }
 
 }
