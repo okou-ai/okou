@@ -1,7 +1,9 @@
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { command, computed, type Computed } from "ccstate";
-import { eq } from "drizzle-orm";
+import { eq, exists, isNotNull, or, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
 import { db$ } from "../external/db";
 
 export interface OrgPlanCapabilities {
@@ -85,6 +87,35 @@ export function orgPlanCapabilitiesFromRow<
   };
 }
 
+// Bootstrap publishes both rows atomically. A separate metadata query after
+// an entitlement miss could see a later snapshot and report a broken workspace.
+function hasPlanOrMetadata(orgId: string) {
+  return or(
+    isNotNull(orgPlanEntitlements.orgId),
+    exists(
+      new QueryBuilder()
+        .select({ orgId: orgMetadata.orgId })
+        .from(orgMetadata)
+        .where(eq(orgMetadata.orgId, orgId)),
+    ),
+  );
+}
+
+function resolveOrgPlan(
+  row:
+    | { plan: SelectResultFields<typeof ORG_PLAN_CAPABILITY_SELECTION> | null }
+    | undefined,
+  orgId: string,
+): OrgPlanCapabilities | null {
+  if (!row) {
+    return null;
+  }
+  if (!row.plan) {
+    throw new Error(`Missing org plan entitlement for ${orgId}`);
+  }
+  return orgPlanCapabilitiesFromRow(row.plan, orgId);
+}
+
 export function orgPlanCapabilities(
   orgIdSource: string | Computed<string>,
 ): Computed<Promise<OrgPlanCapabilities | null>> {
@@ -92,23 +123,12 @@ export function orgPlanCapabilities(
     const orgId =
       typeof orgIdSource === "string" ? orgIdSource : get(orgIdSource);
     const db = get(db$);
-    const [capabilities] = await db
-      .select(ORG_PLAN_CAPABILITY_SELECTION)
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    if (!capabilities) {
-      const [org] = await db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      if (!org) {
-        return null;
-      }
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-    return orgPlanCapabilitiesFromRow(capabilities, orgId);
+    const [row] = await db
+      .select({ plan: ORG_PLAN_CAPABILITY_SELECTION })
+      .from(sql`(SELECT 1) AS workspace`)
+      .leftJoin(orgPlanEntitlements, eq(orgPlanEntitlements.orgId, orgId))
+      .where(hasPlanOrMetadata(orgId));
+    return resolveOrgPlan(row, orgId);
   });
 }
 
@@ -120,23 +140,11 @@ export const loadOrgPlanCapabilities$ = command(
   ): Promise<OrgPlanCapabilities | null> => {
     const db = get(db$);
     const [row] = await db
-      .select(ORG_PLAN_CAPABILITY_SELECTION)
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
+      .select({ plan: ORG_PLAN_CAPABILITY_SELECTION })
+      .from(sql`(SELECT 1) AS workspace`)
+      .leftJoin(orgPlanEntitlements, eq(orgPlanEntitlements.orgId, orgId))
+      .where(hasPlanOrMetadata(orgId));
     abortSignal?.throwIfAborted();
-    if (row) {
-      return orgPlanCapabilitiesFromRow(row, orgId);
-    }
-    const [org] = await db
-      .select({ id: orgMetadata.orgId })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, orgId))
-      .limit(1);
-    abortSignal?.throwIfAborted();
-    if (org) {
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-    return null;
+    return resolveOrgPlan(row, orgId);
   },
 );

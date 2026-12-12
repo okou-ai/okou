@@ -1,3 +1,5 @@
+import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -41,13 +43,20 @@ import {
 } from "./remote-device-directory.tsx";
 
 function ComposerDeviceRow({
+  threadId,
   device,
   time,
 }: {
+  readonly threadId?: string;
   readonly device: RemoteDeviceDirectoryItem;
   readonly time: number;
 }) {
   const { t } = useTranslation();
+  const open = useSet(openThreadDesktop$);
+  const enabled = useLastResolved(desktopEnabled$);
+  const desktop = device.connections.find((c) => {
+    return c.kind === "desktop";
+  });
   const kinds = [
     ...new Set(
       device.connections.map(({ kind }) => {
@@ -89,6 +98,32 @@ function ComposerDeviceRow({
               })}
         </span>
       </div>
+      {enabled && desktop && deviceAccessAllowed(device, time) && (
+        <PopoverClose
+          className="col-start-2 row-start-2 justify-self-start text-xs font-medium text-primary hover:underline"
+          nativeButton={Boolean(threadId)}
+          render={
+            threadId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  open(threadId, desktop.id, device.displayName);
+                }}
+              />
+            ) : (
+              <a
+                href={desktopHref(desktop.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+            )
+          }
+        >
+          {t(($) => {
+            return $.remoteDesktop.view;
+          })}
+        </PopoverClose>
+      )}
       <RemoteDevicePolicyControl
         device={device}
         enabled={deviceAccessAllowed(device, time)}
@@ -98,12 +133,14 @@ function ComposerDeviceRow({
 }
 
 function ComposerDeviceList({
+  threadId,
   devices,
   failed,
   time,
   search,
   onSearchChange,
 }: {
+  readonly threadId?: string;
   readonly devices: readonly RemoteDeviceDirectoryItem[] | undefined;
   readonly failed: boolean;
   readonly time: number;
@@ -159,6 +196,7 @@ function ComposerDeviceList({
               return (
                 <ComposerDeviceRow
                   key={device.id}
+                  threadId={threadId}
                   device={device}
                   time={time}
                 />
@@ -384,6 +422,7 @@ export function ComposerRemoteDevicesMenu({
             }}
           />
           <ComposerDeviceList
+            threadId={signals.threadId}
             devices={devices}
             failed={load.state === "hasError"}
             time={time}

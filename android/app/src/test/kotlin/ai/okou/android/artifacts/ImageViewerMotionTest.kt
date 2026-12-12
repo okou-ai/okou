@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.rememberSystemAnimationScale
 import android.os.Looper
@@ -8,19 +9,35 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +57,56 @@ class ImageViewerMotionTest {
         }
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(cachedMotion))
 
+    private fun assertLoading(label: String, visible: Boolean) {
+        compose
+            .onNodeWithContentDescription(label)
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+        // Only the container should speak. The visual label is in the unmerged tree.
+        compose.onNodeWithText(label).assertDoesNotExist()
+        val text = compose.onNodeWithText(label, useUnmergedTree = true)
+        if (visible) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            // String semantics rebuild the paragraph at the maximum allowed width.
+            // Compare each centered line's actual span with the visible node instead.
+            val layout = layouts.single()
+            val bounds = text.fetchSemanticsNode().boundsInRoot
+            assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+            assertEquals("$label was clipped", layout.size.height.toFloat(), bounds.height, 1f)
+            for (line in 0 until layout.lineCount) {
+                assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+                val width = layout.getLineRight(line) - layout.getLineLeft(line)
+                assertTrue("$label needs $width px in $bounds", width <= bounds.width + 1f)
+            }
+        } else {
+            text.assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun startupLabelsFitLargeTextWithMotionDisabled() {
+        val video = mutableStateOf(false)
+        val scale = mutableFloatStateOf(0f)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalPlatformAnimationScale provides scale,
+                LocalDensity provides Density(1f, fontScale = 2f),
+            ) {
+                val viewport = Modifier.size(320.dp, 300.dp)
+                if (video.value) ArtifactVideoStartupPlaceholder(true, viewport)
+                else ArtifactImageStartupPlaceholder(true, viewport)
+            }
+        }
+        assertLoading("Loading image…", visible = true)
+        compose.runOnIdle { video.value = true }
+        assertLoading("Loading video…", visible = true)
+    }
+
     @Test
     fun reopeningTheViewerReadsTheSystemMotionSettingForItsSkeleton() {
         val resolver = RuntimeEnvironment.getApplication().contentResolver
@@ -50,7 +117,7 @@ class ImageViewerMotionTest {
         val skeleton = compose.onNodeWithTag("artifact_image_loading_skeleton")
         fun sampleColor() =
             skeleton.captureToImage().toPixelMap().let {
-                it[it.width / 2, it.height / 2]
+                it[it.width / 2, 4]
             }
         compose.mainClock.autoAdvance = false
         try {
@@ -73,6 +140,7 @@ class ImageViewerMotionTest {
                 }
             }
             compose.mainClock.advanceTimeBy(352)
+            assertLoading("Loading image…", visible = false)
             val firstShade = sampleColor()
             compose.mainClock.advanceTimeBy(600)
             assertNotEquals(firstShade, sampleColor())
@@ -83,6 +151,7 @@ class ImageViewerMotionTest {
             Settings.Global.putFloat(resolver, setting, 0f)
             compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = true } }
             compose.mainClock.advanceTimeBy(352)
+            assertLoading("Loading image…", visible = true)
             repeat(2) {
                 assertEquals(colors.surfaceContainerHigh, sampleColor())
                 compose.mainClock.advanceTimeBy(800)
@@ -103,7 +172,7 @@ class ImageViewerMotionTest {
         val skeleton = compose.onNodeWithTag("artifact_video_loading_skeleton")
         fun sampleColor() =
             skeleton.captureToImage().toPixelMap().let {
-                it[it.width / 2, it.height / 2]
+                it[it.width / 2, 4]
             }
         compose.mainClock.autoAdvance = false
         try {
@@ -127,9 +196,13 @@ class ImageViewerMotionTest {
             assertEquals(colors.surfaceContainerHigh, sampleColor())
             compose.mainClock.advanceTimeBy(800)
             assertEquals(colors.surfaceContainerHigh, sampleColor())
+            val label = "Loading video…"
+            compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription(label).assertDoesNotExist()
 
             compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
             compose.mainClock.advanceTimeBy(352)
+            assertLoading(label, visible = false)
             val firstShade = sampleColor()
             compose.mainClock.advanceTimeBy(600)
             assertNotEquals(firstShade, sampleColor())
@@ -137,10 +210,19 @@ class ImageViewerMotionTest {
             Settings.Global.putFloat(resolver, setting, 0f)
             compose.runOnIdle { shadowOf(Looper.getMainLooper()).idle() }
             compose.mainClock.advanceTimeByFrame()
+            assertLoading(label, visible = true)
             repeat(2) {
                 assertEquals(colors.surfaceContainerHigh, sampleColor())
                 compose.mainClock.advanceTimeBy(800)
             }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = false } }
+            compose.mainClock.advanceTimeByFrame()
+            skeleton.assertIsDisplayed()
+            compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription(label).assertDoesNotExist()
+            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
+            compose.mainClock.advanceTimeBy(352)
+            assertLoading(label, visible = true)
         } finally {
             Settings.Global.putString(resolver, setting, saved)
             compose.mainClock.autoAdvance = true

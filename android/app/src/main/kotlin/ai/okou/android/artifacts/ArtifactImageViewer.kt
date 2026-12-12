@@ -65,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -771,21 +772,30 @@ internal fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
             }
             Modifier.graphicsLayer { alpha = opacity }
         }
-    val accessibility =
-        if (announce) {
-            val label = stringResource(loadingLabel)
-            Modifier.semantics {
-                contentDescription = label
-                liveRegion = LiveRegionMode.Polite
-            }
-        } else Modifier
-    Spacer(
-        Modifier.size(width, width / ratio)
+    val label = if (announce) stringResource(loadingLabel) else null
+    Box(
+        Modifier.sizeIn(minWidth = width, minHeight = width / ratio, maxWidth = 260.dp)
             .then(fade)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-            .then(accessibility)
-            .testTag(tag),
-    )
+            .testTag(tag)
+            .clearAndSetSemantics {
+                if (label != null) {
+                    contentDescription = label
+                    liveRegion = LiveRegionMode.Polite
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (animationScale == 0f && label != null) {
+            Text(
+                label,
+                Modifier.padding(8.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
 }
 
 @Composable

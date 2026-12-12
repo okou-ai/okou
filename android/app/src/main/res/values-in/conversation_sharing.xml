@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Hanya pesan terpilih yang dibagikan. Pesan baru tidak akan ditambahkan.</string>
+    <string name="conversation_share_snapshot_hint">Hanya pesan terpilih yang dibagikan. Pesan baru tidak akan ditambahkan. Referensi ruang kerja menampilkan jalur dan nama keahlian sebagai teks. Pembaca mendapat salinan lampiran dan file artefak yang dapat disalin dari tautan di bagian teks mana pun. Tautan lain tetap berupa tautan.</string>
+    <string name="conversation_share_incomplete">Tautan mungkin menyertakan konten yang tidak terlihat di pratinjau.</string>
     <string name="conversation_share_title">Bagikan percakapan</string>
     <string name="conversation_share_all">Pilih semua</string>
     <string name="conversation_share_clear">Hapus semua pilihan</string>

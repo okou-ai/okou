@@ -51,6 +51,19 @@ export const nodeTunnelContract: ClientDescriptor<
       503: true,
     },
   },
+  openDesktop: {
+    method: "POST",
+    path: "/api/node-tunnel/desktop",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   createPipe: {
     method: "POST",
     path: "/api/node-tunnel/pipes",

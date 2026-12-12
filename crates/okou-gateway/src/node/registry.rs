@@ -2,7 +2,7 @@
 //! Sandbox publishers register their own exact targets in the TS node host.
 
 use crate::node::frame::ClientInfo;
-use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_TCP, TicketClaims};
+use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_TCP, SCOPE_VNC, TicketClaims};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target {
@@ -22,6 +22,10 @@ const CATALOG: &[Registration] = &[
     },
     Registration {
         scope: SCOPE_FS,
+        browser: true,
+    },
+    Registration {
+        scope: SCOPE_VNC,
         browser: true,
     },
     Registration {
@@ -65,6 +69,11 @@ pub(super) fn target_policy(
     if !claims.allows(scope) {
         return Err(format!("Ticket scope does not allow {scope}"));
     }
+    if scope == SCOPE_VNC
+        && (client.kind != "web" || claims.loopback_only || claims.scope.len() != 1)
+    {
+        return Err("Remote desktop requires a dedicated browser ticket".into());
+    }
     if client.kind == "web" && !registration.browser {
         return Err("Browser clients cannot open this target".to_string());
     }
@@ -84,6 +93,6 @@ mod tests {
         assert_eq!(parse_target("tcp://127.0.0.1:0"), None);
         assert_eq!(parse_target("tcp://10.0.0.1:22"), None);
         assert_eq!(parse_target("tcp://localhost:22"), None);
-        assert_eq!(parse_target("svc:vnc"), None);
+        assert_eq!(parse_target("svc:vnc"), Some(Target::Service(SCOPE_VNC)));
     }
 }

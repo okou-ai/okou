@@ -1,3 +1,8 @@
+import {
+  desktopEnabled$,
+  standaloneDesktopId$,
+} from "../../signals/remote-desktop.ts";
+import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { privateNetworkSettingsEnabled$ } from "../../signals/private-network-settings.ts";
 import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
 import { PrivateNetworkDialog } from "./private-network-dialog.tsx";
@@ -1228,9 +1233,14 @@ function RemoteAccessDialogs() {
 }
 
 export function ConnectorsPage() {
+  const desktopEnabled = useLastResolved(desktopEnabled$);
+  const desktopId = useGet(standaloneDesktopId$);
   const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
+  if (desktopEnabled && desktopId) {
+    return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
+  }
   return (
     <>
       <ConnectorsDirectoryPage

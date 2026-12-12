@@ -11,6 +11,7 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct PipeWakeRequest {
     pub pipe_id: String,
     pub host_url: String,
+    pub(crate) desktop: Option<crate::node::desktop::Pairing>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -24,6 +25,7 @@ struct RawPipeWakePayload {
     mode: String,
     #[serde(default)]
     relay_url: Option<String>,
+    desktop: Option<crate::node::desktop::Pairing>,
 }
 
 fn is_valid_pipe_token(value: &str) -> bool {
@@ -101,6 +103,7 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
     Ok(PipeWakeRequest {
         pipe_id: raw.pipe_id,
         host_url: url.to_string(),
+        desktop: raw.desktop,
     })
 }
 pub(crate) async fn dial_relay(

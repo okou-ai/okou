@@ -44,6 +44,7 @@
     <string name="chat_swipe_unread">未讀</string>
     <string name="chat_swipe_archive">歸檔</string>
     <string name="chat_swipe_restore">恢復</string>
+    <string name="chat_swipe_new_chat">新對話</string>
     <string name="chat_row_action_pending">正在更新聊天…</string>
     <string name="chat_row_action_rejected">未能完成聊天變更。</string>
     <string name="chat_rename">重新命名聊天</string>

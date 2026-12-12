@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.8.0...okou-gateway-v1.9.0) (2026-12-12)
+
+
+### Features
+
+* open approved remote desktops in the chat sidebar ([#55881](https://github.com/okou-ai/okou/issues/55881)) ([c1660b9](https://github.com/okou-ai/okou/commit/c1660b91e70afb02bcc3618c3cc0a81cf0de43e6))
+
 ## [1.8.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.7.1...okou-gateway-v1.8.0) (2026-12-12)
 
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.132.1](https://github.com/okou-ai/okou/compare/android-v0.132.0...android-v0.132.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **android:** align chat and project swipe actions with list rows ([#55869](https://github.com/okou-ai/okou/issues/55869)) ([9efef17](https://github.com/okou-ai/okou/commit/9efef17150d1e4a81efd88b84b1c28632eacb581))
+* **android:** keep the running dot readable throughout the pulse ([#55858](https://github.com/okou-ai/okou/issues/55858)) ([6d00eb2](https://github.com/okou-ai/okou/commit/6d00eb24af43ceceaa38a543ec6a4af6d780ef6c))
+* **android:** match workspace references and file disclosures in share previews ([#55788](https://github.com/okou-ai/okou/issues/55788)) ([019f451](https://github.com/okou-ai/okou/commit/019f4511794b3919aa5a85a3eb69307ebeb7c4e0))
+* **android:** show active media loading labels when animations are disabled ([#55860](https://github.com/okou-ai/okou/issues/55860)) ([4aa67fa](https://github.com/okou-ai/okou/commit/4aa67fabaaad9386cd6d8ceb37436566f74d82aa))
+
+## [0.132.0](https://github.com/okou-ai/okou/compare/android-v0.131.2...android-v0.132.0) (2026-12-12)
+
+
+### Features
+
+* **android:** fork a chat from a specific assistant reply ([#55794](https://github.com/okou-ai/okou/issues/55794)) ([bb31905](https://github.com/okou-ai/okou/commit/bb319052bac152415e276530e7ca31f3dd55d092))
+* **android:** show recipient bounce details and bounced email counts in mail review ([#55797](https://github.com/okou-ai/okou/issues/55797)) ([5a2ab20](https://github.com/okou-ai/okou/commit/5a2ab20a3eb12135a0028714baec3d0cab23d479))
+* **android:** show the selected model in new and existing chat app bars ([#55786](https://github.com/okou-ai/okou/issues/55786)) ([87ef507](https://github.com/okou-ai/okou/commit/87ef507307fb573e95532d3520deacc89b53706b))
+
+
+### Bug Fixes
+
+* **android:** avoid rollback claims for unconfirmed changes ([#55819](https://github.com/okou-ai/okou/issues/55819)) ([4c399a8](https://github.com/okou-ai/okou/commit/4c399a8a8e87ab4d5720b6e14cb72a1312109071))
+* **android:** refresh saved permissions and reconcile remote device receipts ([#55796](https://github.com/okou-ai/okou/issues/55796)) ([4b3eba0](https://github.com/okou-ai/okou/commit/4b3eba02f067d5ab6146f745e1959db78e4fe9ed))
+* **api:** reject stale artifact visibility updates ([#55838](https://github.com/okou-ai/okou/issues/55838)) ([1297b2a](https://github.com/okou-ai/okou/commit/1297b2a519a69b9671d4dc4dae7295c96424fe83))
+
+
+### Documentation
+
+* **android:** clarify layout review criteria across window and font sizes ([#55774](https://github.com/okou-ai/okou/issues/55774)) ([e1e64cb](https://github.com/okou-ai/okou/commit/e1e64cbe8f8fe86dbeeffc2873e9f1c97449a3e0))
+
 ## [0.131.2](https://github.com/okou-ai/okou/compare/android-v0.131.1...android-v0.131.2) (2026-12-12)
 
 

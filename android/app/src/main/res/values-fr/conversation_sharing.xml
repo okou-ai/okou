@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Seuls les messages sélectionnés sont partagés. Les nouveaux messages ne seront pas ajoutés.</string>
+    <string name="conversation_share_snapshot_hint">Seuls les messages sélectionnés sont partagés. Les nouveaux messages ne seront pas ajoutés. Les mentions de l’espace de travail affichent les chemins et les noms des compétences sous forme de texte. Le partage inclut une copie des pièces jointes et des fichiers d’artefacts copiables liés où que ce soit dans le texte. Les autres liens sont conservés.</string>
+    <string name="conversation_share_incomplete">Le lien peut inclure du contenu absent de cet aperçu.</string>
     <string name="conversation_share_title">Partager la conversation</string>
     <string name="conversation_share_all">Tout sélectionner</string>
     <string name="conversation_share_clear">Tout désélectionner</string>

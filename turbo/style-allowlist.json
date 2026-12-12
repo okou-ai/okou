@@ -603,6 +603,16 @@
   ],
   "classDependencies": [
     {
+      "file": "apps/platform/src/views/okou-page/remote-desktop.tsx",
+      "token": "ph-no-capture",
+      "count": 2,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker on the credentials form and remote framebuffer to exclude both subtrees from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
       "file": "apps/platform/src/views/components/markdown-frame.tsx",
       "token": "wmde-markdown",
       "count": 1,

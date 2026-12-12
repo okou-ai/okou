@@ -139,6 +139,7 @@ internal class ConnectorApiFixture(
     @Volatile var renameReplyGate: CountDownLatch? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
+    val oauthStartRequests = AtomicInteger()
     @Volatile var failOauthCompletion = false
     val nextOauthCompletionRetryAfter = AtomicReference<Long?>()
     @Volatile var oauthCompletion: String? = null
@@ -804,6 +805,7 @@ internal class ConnectorApiFixture(
             request.method == "POST" &&
                 (path == "/api/connectors/gmail/oauth/start" ||
                     path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start") -> {
+                oauthStartRequests.incrementAndGet()
                 val requestBody = body(request)
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val reconnect = path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start"

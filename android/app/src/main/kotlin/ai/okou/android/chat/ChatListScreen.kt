@@ -123,8 +123,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 
 private val ChatListContentInset = 16.dp
-private val ChatListLeadingIconSize = 18.dp
-private val ChatListLeadingIconGap = 8.dp
+internal val ChatListLeadingIconSize = 18.dp
+internal val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
 private val projectPlacement = tween<IntOffset>(OkouMotion.Medium1, easing = OkouMotion.Standard)
 private val projectChildFade = tween<Float>(OkouMotion.Medium1, easing = OkouMotion.Standard)
@@ -1338,7 +1338,7 @@ private fun ProjectRow(
         startAction = Unit.takeIf { newChat != null && !menuOpen && !deleteDialogOpen },
         endAction = null,
         performAction = { newChat?.invoke() },
-        label = { R.string.composer_new },
+        label = { R.string.chat_swipe_new_chat },
         icon = { R.drawable.ic_edit_square },
         modifier = modifier,
     ) { swipeModifier ->

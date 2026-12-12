@@ -1,3 +1,4 @@
+import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
@@ -531,6 +532,25 @@ function ThreadMailBatchPanel({
   return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
+function ThreadDesktopPanel({
+  thread,
+  target,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly target: Extract<ThreadSidebarTarget, { type: "desktop" }>;
+}) {
+  const close = useSet(thread.sidebar.close$);
+  return (
+    <RemoteDesktop
+      connectionId={target.connectionId}
+      name={target.name}
+      signals={target.signals}
+      onClose={close}
+      popout
+    />
+  );
+}
+
 function ThreadBrowserSessionPanel({
   thread,
 }: {
@@ -596,6 +616,15 @@ export function ThreadSidebarSlot({
           key={target.signals.batchId}
           thread={thread}
           signals={target.signals}
+        />
+      );
+    }
+    case "desktop": {
+      return (
+        <ThreadDesktopPanel
+          key={target.connectionId}
+          thread={thread}
+          target={target}
         />
       );
     }

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,6 +25,7 @@ internal const val STATIC_RUNNING_FRAME = -1L
 private const val WAVE_ROWS = 12
 private const val ROW_DELAY_NANOS = 200_000_000L
 private const val CYCLE_NANOS = WAVE_ROWS * ROW_DELAY_NANOS
+private val initialRingRadius = 6.dp
 private val rippleEasing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
 @Composable
@@ -66,7 +68,12 @@ internal fun DrawScope.drawRunningWave(color: Color, frameNanos: Long, row: Int)
     val stroke = Stroke(1.dp.toPx())
     if (frameNanos == STATIC_RUNNING_FRAME) {
         drawCircle(color, radius = 3.dp.toPx())
-        drawCircle(color, radius = 6.dp.toPx() - stroke.width / 2f, alpha = 0.75f, style = stroke)
+        drawCircle(
+            color,
+            radius = initialRingRadius.toPx() - stroke.width / 2f,
+            alpha = 0.75f,
+            style = stroke,
+        )
         return
     }
     val phase = runningWavePhase(frameNanos, row)
@@ -74,11 +81,7 @@ internal fun DrawScope.drawRunningWave(color: Color, frameNanos: Long, row: Int)
     val centerProgress = if (phase < peak) phase / peak else (1f - phase) / (1f - peak)
     // Smoothstep avoids the cubic Bézier solver's failures near the segment endpoints.
     val centerAmount = centerProgress * centerProgress * (3f - 2f * centerProgress)
-    drawCircle(
-        color,
-        radius = 4.5.dp.toPx() * (0.64f + 0.24f * centerAmount),
-        alpha = 0.34f + 0.18f * centerAmount,
-    )
+    drawCircle(color, radius = 4.5.dp.toPx() * (0.64f + 0.24f * centerAmount))
     val rippleStart = 0.45f
     if (phase < rippleStart) return
     val rippleProgress =
@@ -89,7 +92,7 @@ internal fun DrawScope.drawRunningWave(color: Color, frameNanos: Long, row: Int)
         else 0.34f * (1f - rippleProgress)
     drawCircle(
         color,
-        radius = 5.5.dp.toPx() * (0.8f + 0.76f * rippleProgress) - stroke.width / 2f,
+        radius = lerp(initialRingRadius, 8.58.dp, rippleProgress).toPx() - stroke.width / 2f,
         alpha = rippleAlpha,
         style = stroke,
     )

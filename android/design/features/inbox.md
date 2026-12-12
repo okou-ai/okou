@@ -105,12 +105,14 @@ text and state contrast on resting, selected and pressed colors.
 
 ### Running pulse
 
-Use a `Primary` center dot and 1dp outline on a 2.4s common clock, offset
-adjacent rows by 200ms and repeat the phase every 12 rows. The center goes
-from about 6 to 8dp and back, with opacity 34–52%. Intensify over 1248ms,
-then fall for 1152ms, using `p²(3−2p)` for both. Fade the ring in from
-1080ms to 1248ms to 34% alpha. Then expand its outer diameter from about
-9dp to 17dp while fading to zero. Use `(0, 0, 0.58, 1)` for the ring fade
+Use a solid `Primary` center dot and a 1dp `Primary` ring. Leave at least
+1dp of the row visible between them so the center maintains at least 3:1
+contrast throughout the pulse. Use a shared 2.4s clock, offset adjacent
+rows by 200ms and repeat the phase every 12 rows. Grow the dot from about
+6 to 8dp over 1248ms, then shrink it over 1152ms, using `p²(3−2p)` for
+both. Fade the ring in from 1080ms to 1248ms to 34% alpha. Then expand
+its outer diameter from 12dp to about 17dp while fading to zero.
+Use `(0, 0, 0.58, 1)` for the ring fade
 and expansion. Play while the app is in foreground and the mark in view.
 Scrolling and refresh keep the clock and row geometry. Reduced motion uses
 a solid 6dp dot and 12dp static ring at 75% opacity with the same 1dp stroke.
@@ -144,9 +146,19 @@ the remaining distance to the 112dp reveal limit. A 72dp drag reveals about
 66dp and a 112dp drag reveals about 86dp. Both sides follow the same curve
 when dragging out or back.
 
-Use the selected theme pair before the threshold. From either outer edge
-use a 12dp inset, an 18dp action icon, a 6dp gap and `labelMedium` (12/16sp,
-weight 500) text, all clipped to their visible portions. A swipe is ready when the finger's
+Use the selected theme pair before the threshold. For chats and Projects,
+align the action with a chat row that has a draft icon. Center the group
+vertically with the same ListItem inset (16dp for touch), 18dp icon, 8dp
+gap and regular `bodyLarge` title (16/24sp, weight 400). At the end edge,
+place the icon after the label so it stays nearest the outer edge. Keep
+the text in its normal reading order.
+
+Anchor the icon and single-line label to that edge throughout the drag.
+Use short, natural translations and clip the group at the moving row edge,
+even through a letter. Never hide or swap the label based on available
+width. Keep the full action names in the menu.
+
+A swipe is ready when the finger's
 horizontal displacement is at least 72dp and at least 1.5 times its vertical
 displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use
@@ -538,6 +550,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
+- Check the running dot on ordinary and selected rows in every light and
+  dark palette, including hover and press feedback. Measure at least 3:1
+  against the adjacent row at the smallest size, peak and during the ring
+  fade. With reduced motion, verify the dot and ring stay still and apart.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
@@ -554,6 +570,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
+- Compare a chat swipe on each side and a Project swipe with a resting
+  draft row. Verify the icon and label alignment before the ready animation.
+  At 320dp width and 200% text size, drag out and back with a long translation.
+  Check that the outer icon stays in place and the label reveals continuously
+  in both LTR and RTL.
 - Swipe an expanded and a collapsed Project header with an existing workspace
   draft. Verify only the header moves, the editor opens once with that Project
   as the default destination, and the draft and expansion survive Back.

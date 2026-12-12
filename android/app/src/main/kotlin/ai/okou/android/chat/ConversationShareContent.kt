@@ -124,6 +124,7 @@ internal fun ConversationShareMessage(
     message: HistoryMessage,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    sharedNames: Map<String, String> = emptyMap(),
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -148,12 +149,23 @@ internal fun ConversationShareMessage(
                         mutedForeground = mutedForeground,
                         quoteBorderColor = quoteBorderColor,
                         trigger = message.trigger,
+                        forShare = true,
                     )
                 }
+            } else if (message.blocks.isNotEmpty()) {
+                // With only attachments and no brief, the public projection uses the workflow name.
+                val workflow = message.trigger?.origin as? HistoryTriggerOrigin.Workflow
+                workflow
+                    ?.name
+                    ?.trim(Char::isWebWhitespace)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let {
+                        Text(it, style = MaterialTheme.typography.bodyLarge, color = foreground)
+                    }
             }
             for (block in message.blocks) {
                 if (block.kind == HistoryBlockKind.Attachment) {
-                    block.title?.takeIf(String::isNotBlank)?.let { title ->
+                    block.sharedFilename(sharedNames)?.takeIf(String::isNotBlank)?.let { title ->
                         Text(
                             title,
                             style = MaterialTheme.typography.bodyMedium,
@@ -310,6 +322,17 @@ internal fun ConversationShareSheet(
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
+    val selected =
+        remember(state.rows, state.selected) {
+            state.rows.filter { it.message.id in state.selected }
+        }
+    val previewWarning =
+        remember(panel, selected) {
+            R.string.conversation_share_incomplete.takeIf {
+                panel == ConversationSharePanel.Review &&
+                    selected.any { row -> row.message.hasIncompleteSharePreview() }
+            }
+        }
     val inputMode = LocalInputModeManager.current
     val panelFocus = remember { FocusRequester() }
     val busy = state.progress != null
@@ -340,6 +363,7 @@ internal fun ConversationShareSheet(
         when (panel) {
             ConversationSharePanel.Review ->
                 buildList {
+                    add(R.string.conversation_share_incomplete)
                     add(R.string.conversation_share_too_large)
                     add(R.string.conversation_share_failed)
                     add(R.string.conversation_share_unconfirmed)
@@ -402,7 +426,7 @@ internal fun ConversationShareSheet(
             ShareLinkPanelActions(
                 action = label,
                 actionLabels = actionLabels,
-                status = state.problem?.label() ?: linkNotice?.message,
+                status = state.problem?.label() ?: linkNotice?.message ?: previewWarning,
                 statusLabels = statusLabels,
                 statusIsError =
                     if (state.problem != null)
@@ -428,10 +452,7 @@ internal fun ConversationShareSheet(
         when (panel) {
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
-                val selected =
-                    remember(state.rows, state.selected) {
-                        state.rows.filter { it.message.id in state.selected }
-                    }
+                val sharedNames = remember(selected) { selected.sharedAttachmentNames() }
                 // The opening focus belongs to Preview even when the scope rows scroll away.
                 ShareAudienceOptions(
                     state.audience,
@@ -459,6 +480,7 @@ internal fun ConversationShareSheet(
                                     row.message,
                                     Modifier.fillMaxWidth()
                                         .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
+                                    sharedNames = sharedNames,
                                 )
                             }
                             HorizontalDivider()

@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
 import {
@@ -293,7 +294,6 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const auth = get(organizationAuthContext$);
   const access = await set(resolveNodeAccess$, body.data.connectionId, signal);
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -304,48 +304,121 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return deviceAccessRequired;
   }
 
-  const grant = createPipeGrant({
+  return set(wakePipe$, access, undefined, signal);
+});
+
+const desktopBody$ = bodyResultOf(nodeTunnelContract.openDesktop);
+
+const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(desktopBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const access = await set(resolveNodeAccess$, body.data.connectionId, signal);
+  signal.throwIfAborted();
+  if (access.status === "denied") {
+    return access.response;
+  }
+  if (access.status !== "allowed") {
+    return deviceAccessRequired;
+  }
+
+  const auth = get(organizationAuthContext$);
+  const ticketId = randomUUID();
+  const pairingKey = randomBytes(32).toString("base64url");
+  const ticket = signNodeTicket({
+    nodeId: access.hostId,
     orgId: auth.orgId,
     userId: auth.userId,
-    maxTtlSeconds: access.browser
-      ? Math.min(
-          BROWSER_PIPE_MAX_TTL_SECONDS,
-          access.maxTtlSeconds ?? BROWSER_PIPE_MAX_TTL_SECONDS,
-        )
-      : access.maxTtlSeconds,
+    scope: ["svc:vnc"],
+    ticketId,
+    maxTtlSeconds: access.maxTtlSeconds,
+    loopbackOnly: false,
   });
-  const relayUrl = pipeRelayUrl();
-  await publishComputerUsePipeWake(
-    {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      hostId: access.hostId,
-      connectionGeneration: access.connectionGeneration,
-    },
-    {
-      pipeId: grant.pipeId,
-      sub: grant.sub,
-      port: grant.port,
-      exp: grant.exp,
-      hostSig: grant.hostSig,
-      mode: "tunnel",
-      relayUrl,
-    },
-  );
+  const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
   signal.throwIfAborted();
+  if (pipe.status !== 200) {
+    return pipe;
+  }
   return {
     status: 200 as const,
     body: {
-      mode: "tunnel" as const,
-      pipeId: grant.pipeId,
-      sub: grant.sub,
-      port: grant.port,
-      exp: grant.exp,
-      clientSig: grant.clientSig,
-      relayUrl,
+      authorization: {
+        ...ticket,
+        nodeId: access.hostId,
+        localPort: access.localPort,
+      },
+      grant: pipe.body,
+      pairingKey,
     },
   };
 });
+
+const wakePipe$ = command(
+  async (
+    { get },
+    access: Extract<NodeAccess, { status: "allowed" }>,
+    desktop: { ticketId: string; pairingKey: string } | undefined,
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    const grant = createPipeGrant({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      maxTtlSeconds: access.browser
+        ? Math.min(
+            BROWSER_PIPE_MAX_TTL_SECONDS,
+            access.maxTtlSeconds ?? BROWSER_PIPE_MAX_TTL_SECONDS,
+          )
+        : access.maxTtlSeconds,
+    });
+    const relayUrl = pipeRelayUrl();
+    const published = await publishComputerUsePipeWake(
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        hostId: access.hostId,
+        connectionGeneration: access.connectionGeneration,
+      },
+      {
+        pipeId: grant.pipeId,
+        sub: grant.sub,
+        port: grant.port,
+        exp: grant.exp,
+        hostSig: grant.hostSig,
+        ...(desktop ? { desktop } : {}),
+        mode: "tunnel",
+        relayUrl,
+      },
+    );
+    signal.throwIfAborted();
+    if (desktop && !published) {
+      return {
+        status: 503 as const,
+        body: {
+          error: {
+            code: "DESKTOP_WAKE_FAILED",
+            message: "Could not notify the desktop node",
+          },
+        },
+      };
+    }
+    return {
+      status: 200 as const,
+      body: {
+        mode: "tunnel" as const,
+        pipeId: grant.pipeId,
+        sub: grant.sub,
+        port: grant.port,
+        exp: grant.exp,
+        clientSig: grant.clientSig,
+        relayUrl,
+      },
+    };
+  },
+);
 
 // Browser sessions and agent tokens share these routes. The required
 // capability applies only to agent tokens, so the CLI keeps the same
@@ -363,6 +436,17 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   {
     route: nodeTunnelContract.createTicket,
     handler: authRoute(nodeTunnelAuth, createTicketInner$),
+  },
+  {
+    route: nodeTunnelContract.openDesktop,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      openDesktopInner$,
+    ),
   },
   {
     route: nodeTunnelContract.createPipe,

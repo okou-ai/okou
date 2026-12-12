@@ -388,6 +388,8 @@ export interface ComputerUsePipeWakePayload {
   readonly exp: number;
   readonly hostSig: string;
   readonly mode: "tunnel";
+  /** Delivered only to this generation of the host, never to pipe-worker. */
+  readonly desktop?: { readonly ticketId: string; readonly pairingKey: string };
   readonly relayUrl: string;
 }
 

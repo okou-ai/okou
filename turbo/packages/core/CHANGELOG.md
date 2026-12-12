@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.948.0](https://github.com/okou-ai/okou/compare/core-v8.947.1...core-v8.948.0) (2026-12-12)
+
+
+### Features
+
+* open approved remote desktops in the chat sidebar ([#55881](https://github.com/okou-ai/okou/issues/55881)) ([c1660b9](https://github.com/okou-ai/okou/commit/c1660b91e70afb02bcc3618c3cc0a81cf0de43e6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.23.0
+
+## [8.947.1](https://github.com/okou-ai/okou/compare/core-v8.947.0...core-v8.947.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* restrict sandbox nodes to outbound registration ([#55839](https://github.com/okou-ai/okou/issues/55839)) ([7e9ed87](https://github.com/okou-ai/okou/commit/7e9ed875174708db3fb29499ea0940a7fc58f808))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.22.1
+
 ## [8.947.0](https://github.com/okou-ai/okou/compare/core-v8.946.0...core-v8.947.0) (2026-12-12)
 
 

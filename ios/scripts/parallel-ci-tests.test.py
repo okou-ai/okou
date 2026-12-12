@@ -310,8 +310,16 @@ class ProductTests(unittest.TestCase):
         self.dst = self.base / "consumer"
         self.root = self.src / "okou-ios-ci"
         products = self.root / "DerivedData/Build/Products"
-        binary = products / "Debug-iphonesimulator/Okou.app/Okou"
+        debug = products / "Debug-iphonesimulator"
+        binary = debug / "Okou.app/Okou"
         binary.parent.mkdir(parents=True)
+        (debug / "Library.o").write_bytes(b"link input")
+        (debug / "Library.swiftmodule").mkdir()
+        (debug / "Library.swiftmodule/arm64.swiftmodule").write_bytes(b"compiler data")
+        (binary.parent / "Library.o").write_bytes(b"bundled asset")
+        module = debug / "Library.framework/Modules/Library.swiftmodule"
+        module.mkdir(parents=True)
+        (module / "arm64.swiftmodule").write_bytes(b"framework content")
         binary.write_bytes(b"test executable")
         binary.chmod(0o755)
         (binary.parent / "alias").symlink_to("Okou")
@@ -362,6 +370,17 @@ class ProductTests(unittest.TestCase):
         alias = products / "Debug-iphonesimulator/Okou.app/alias"
         self.assertTrue(alias.is_symlink())
         self.assertTrue(os.access(alias, os.X_OK))
+
+    def test_leaves_link_inputs_on_producer_and_preserves_bundle_contents(self):
+        self.command("unpack", self.dst, check=True)
+        relative = Path("DerivedData/Build/Products/Debug-iphonesimulator")
+        debug = self.dst / "okou-ios-ci" / relative
+        for item in ("Library.o", "Library.swiftmodule/arm64.swiftmodule"):
+            self.assertTrue((self.root / relative / item).is_file())
+            self.assertFalse((debug / item).exists())
+        self.assertEqual((debug / "Okou.app/Library.o").read_bytes(), b"bundled asset")
+        module = debug / "Library.framework/Modules/Library.swiftmodule"
+        self.assertEqual((module / "arm64.swiftmodule").read_bytes(), b"framework content")
 
     def test_rejects_corrupt_compressed_products(self):
         (self.dst / "ios-native-products/products.tar.zst").write_bytes(b"invalid zstd")

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Nur ausgewählte Nachrichten werden geteilt. Neue Nachrichten werden nicht hinzugefügt.</string>
+    <string name="conversation_share_snapshot_hint">Nur ausgewählte Nachrichten werden geteilt. Neue kommen nicht hinzu. Verweise auf den Arbeitsbereich zeigen Pfade und Skill-Namen als Text. Wer den Link öffnet, sieht Kopien der Anhänge und aller im Text verlinkten Artefaktdateien, die kopiert werden können. Andere Links bleiben Links.</string>
+    <string name="conversation_share_incomplete">Der Link kann Inhalte enthalten, die in der Vorschau fehlen.</string>
     <string name="conversation_share_title">Unterhaltung teilen</string>
     <string name="conversation_share_all">Alle auswählen</string>
     <string name="conversation_share_clear">Auswahl aufheben</string>

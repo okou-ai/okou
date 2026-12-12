@@ -260,6 +260,9 @@ pub async fn run_gateway(
                                          {
                                             continue;
                                         };
+                                        if let Some(pairing) = req.desktop {
+                                            node.desktops.register(pairing);
+                                        }
                                             let pipes_ref = direct_pipes.clone();
                                             let node_ref = node.clone();
                                             let pipe_id = req.pipe_id.clone();

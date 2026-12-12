@@ -1,0 +1,190 @@
+import { createHmac, randomBytes } from "node:crypto";
+import { ReadableStream } from "node:stream/web";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { expect, type TestContext } from "vitest";
+
+type Role = "client" | "host";
+
+export function pipeId() {
+  return Buffer.from(randomBytes(32)).toString("base64url");
+}
+
+// Model the external grant issuer at the v4 tunnel protocol boundary.
+export function grant(ttlSeconds = 3600, id = pipeId()) {
+  const key = Buffer.from(randomBytes(32));
+  const subject = "org_example:user_alice";
+  const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
+  function url(
+    role: Role,
+    overrides: { subject?: string; expires?: number; id?: string } = {},
+  ) {
+    const targetId = overrides.id ?? id;
+    const sub = overrides.subject ?? subject;
+    const exp = String(overrides.expires ?? expires);
+    const port = "1";
+    const sig = createHmac("sha256", key)
+      .update(`v4:tunnel:${targetId}:${sub}:${role}:${port}:${exp}`)
+      .digest("base64url");
+    const target = new URL(`https://pipe.example/v1/pipes/${targetId}`);
+    target.search = new URLSearchParams({
+      mode: "tunnel",
+      role,
+      sub,
+      port,
+      exp,
+      sig,
+    }).toString();
+    return target;
+  }
+  return { id, expires, secret: key.toString("hex"), url };
+}
+
+function observe(socket: WebSocket) {
+  socket.binaryType = "arraybuffer";
+  const messages = new ReadableStream<unknown>({
+    start(controller) {
+      socket.addEventListener("message", (event: MessageEvent) => {
+        controller.enqueue(event.data);
+      });
+      socket.addEventListener("close", () => {
+        controller.close();
+      });
+      socket.addEventListener("error", () => {
+        controller.error(new Error("Pipe WebSocket failed"));
+      });
+    },
+  }).getReader();
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    socket.addEventListener("close", ({ code, reason }) => {
+      resolve({ code, reason });
+    });
+  });
+  async function next() {
+    const frame = await messages.read();
+    if (frame.done) throw new Error("Pipe closed before the expected message");
+    return frame.value;
+  }
+  async function control(): Promise<unknown> {
+    const data = await next();
+    if (typeof data !== "string")
+      throw new Error("Expected a text control frame");
+    return JSON.parse(data);
+  }
+  return { socket, next, control, closed };
+}
+
+// Miniflare runs workerd in a separate process. In this case only, move
+// its wall clock to a specified instant when the platform receives an alarm
+// for that instant. workerd still owns delivery, cancellation and storage.
+function workerSource(advanceTo?: number) {
+  const dist = fileURLToPath(new URL("../../dist/", import.meta.url).href);
+  const path = join(dist, "index.js");
+  if (advanceTo === undefined) return { scriptPath: path, modules: true };
+  return {
+    modules: [
+      {
+        type: "ESModule" as const,
+        path: join(dist, "clock.mjs"),
+        contents: `
+          import { PipeRendezvous as Relay } from "./index.js";
+          export { default } from "./index.js";
+          export class PipeRendezvous extends Relay {
+            constructor(state, env) {
+              super(state, env);
+              const storage = state.storage;
+              const schedule = storage.setAlarm.bind(storage);
+              storage.setAlarm = (time, options) => {
+                if (Number(time) !== ${advanceTo}) return schedule(time, options);
+                const now = Date.now();
+                Date.now = () => Number(time);
+                return schedule(now, options);
+              };
+            }
+          }
+        `,
+      },
+      { type: "ESModule" as const, path },
+    ],
+  };
+}
+
+export async function setupRelay(
+  context: TestContext,
+  options: {
+    ticket?: ReturnType<typeof grant>;
+    advanceTo?: number;
+    secret?: string | null;
+    onLog?: (message: string) => void;
+  } = {},
+) {
+  const ticket = options.ticket ?? grant();
+  const secret = options.secret === undefined ? ticket.secret : options.secret;
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "pipe-relay-test",
+      host: "127.0.0.1",
+      ...workerSource(options.advanceTo),
+      compatibilityDate: "2026-09-03",
+      telemetry: { enabled: false },
+      cf: false,
+      bindings: secret === null ? {} : { PIPE_SIGNING_SECRET: secret },
+      durableObjects: {
+        PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+      },
+      handleStructuredLogs(log) {
+        options.onLog?.(log.message);
+      },
+    }),
+  );
+  const sockets = new Set<WebSocket>();
+  context.onTestFinished(async () => {
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN) socket.close();
+    }
+    await runtime.dispose();
+  });
+  const origin = await runtime.ready;
+  async function connect(url: URL) {
+    const endpoint = new URL(origin.href);
+    endpoint.pathname = url.pathname;
+    endpoint.search = url.search;
+    const socket = new WebSocket(endpoint.href);
+    sockets.add(socket);
+    const peer = observe(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener(
+        "open",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+      socket.addEventListener(
+        "error",
+        () => {
+          reject(new Error("Pipe upgrade failed"));
+        },
+        { once: true },
+      );
+    });
+    return peer;
+  }
+  async function pair(id = ticket.id) {
+    const [client, host] = await Promise.all([
+      connect(ticket.url("client", { id })),
+      connect(ticket.url("host", { id })),
+    ]);
+    expect(await client.control()).toEqual({ type: "paired" });
+    expect(await host.control()).toEqual({ type: "paired" });
+    return { client, host };
+  }
+  async function request(url: URL, upgrade = true) {
+    const response = await runtime.dispatchFetch(url.href, {
+      headers: upgrade ? { Upgrade: "websocket" } : {},
+    });
+    return { status: response.status, body: await response.text() };
+  }
+  return { ticket, request, connect, pair };
+}
