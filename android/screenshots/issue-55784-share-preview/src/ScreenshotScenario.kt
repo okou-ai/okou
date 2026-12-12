@@ -168,6 +168,9 @@ class ScreenshotScenario {
             if (narrow) {
                 device.executeShellCommand("wm size 320x800")
                 device.executeShellCommand("wm density 160")
+            } else if (name == "conversation") {
+                // Fit the full prompt above the answer in the initial transcript viewport.
+                device.executeShellCommand("wm size 1080x2220")
             }
             val requestedFontScale = if (narrow) 2f else 1f
             device.executeShellCommand("settings put system font_scale $requestedFontScale")
