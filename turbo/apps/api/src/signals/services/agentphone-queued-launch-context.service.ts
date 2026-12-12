@@ -177,7 +177,7 @@ export function createAgentPhoneLaunchContext(args: AgentPhoneLaunchSource) {
   });
 }
 
-function agentphoneDeliveryFromContext(
+export function agentphoneDeliveryFromContext(
   context: NonNullable<AgentPhoneThreadContext>,
 ) {
   return agentphoneDeliveryTargetSchema.parse({
