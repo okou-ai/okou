@@ -1719,6 +1719,20 @@ class CleanupTests(unittest.TestCase):
             args[0] for args in map(json.loads, lines) if self.stripe_unit.name in args
         ]
 
+    def stripe_progress(self):
+        # Report only fixture milestones, never command arguments or worker output.
+        host = self.stripe_host
+        ssh = host / "stripe-ssh.log"
+        calls = ssh.read_text().splitlines() if ssh.exists() else []
+        commands = self.stripe_unit_mutations()
+        operations = ("show", "stop", "disable", "reset-failed", "start", "is-active")
+        last = next((op for op in reversed(commands) if op in operations), "none")
+        return (
+            f"submits={calls.count('submit')}, observations={calls.count('observe')}, "
+            f"worker_log_created={(host / 'stripe-worker.log').exists()}, "
+            f"last_listener_command={last}"
+        )
+
     def test_stripe_preview_rejects_live_credentials_before_contacting_host(self):
         self.stripe_fixture()
         for key_type in ("sk", "rk"):
@@ -1843,15 +1857,35 @@ class CleanupTests(unittest.TestCase):
                 time.sleep(0.02)
             self.assertFalse(removed.exists())
             with self.stripe_controller() as process:
-                try:
-                    output, errors = process.communicate(
-                        timeout=deadline - time.monotonic()
-                    )
-                except subprocess.TimeoutExpired:
-                    self.fail("Stripe controller timed out confirming deployment")
-                self.assertEqual(process.returncode, 0, output + errors)
                 deployment = host / "var/lib/vm0-runner/stripe/pr-42/.deployment"
-                self.assertTrue(deployment.is_file(), str(deployment))
+                while process.poll() is None and not deployment.is_file():
+                    if time.monotonic() >= deadline:
+                        self.fail(
+                            f"Stripe deployment not published before the reload "
+                            f"deadline: {self.stripe_progress()}"
+                        )
+                    time.sleep(0.02)
+                if not deployment.is_file():
+                    self.fail(
+                        f"Stripe controller exited with {process.returncode} before "
+                        f"publication: {self.stripe_progress()}"
+                    )
+
+                # Publication follows reload and listener readiness. Cleanup can
+                # resume while the controller polls for the matching receipt.
+                gate.close()
+                try:
+                    process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    self.fail(
+                        f"Stripe controller timed out confirming published "
+                        f"deployment: {self.stripe_progress()}"
+                    )
+                if process.returncode:
+                    self.fail(
+                        f"Stripe controller exited with {process.returncode} after "
+                        f"publication: {self.stripe_progress()}"
+                    )
 
         result, payload = cleanup.result()
         self.assertEqual(result.returncode, 0, result.stderr)
