@@ -928,6 +928,10 @@ only in a query parameter needs no warning. The snapshot encloses chat,
 project, artifact and template titles in brackets. Check each such title
 separately so a URL in it cannot absorb the next workspace label. Keep the
 native titles unadorned. Android cannot predict the server's rewrite.
+In a title, recognize HTTP and HTTPS in any letter case. Keep paired
+parentheses, brackets and apostrophes inside external URLs. An artifact
+path in such a URL does not warrant a warning. A separate managed link
+still does, even when its Markdown label immediately follows the URL.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -1008,6 +1012,12 @@ created with the [shared compact panel transition](../shared/components.md#motio
   Repeat with a `/./` segment in the upload path and with a storage link
   that specifies port 443. Verify that the warning clears after a space or
   closing parenthesis, and for an ordinary link ending in `?next=/artifacts/info#`.
+- In a prompt and a feedback note, use a project title containing an
+  upload URL starting with `HTTPS://`. Verify the warning appears.
+  Replace it with `https://example.org/docs(v2)/artifacts/ab12cd34ef.pdf`
+  or `HTTPS://example.org/browse?next=/artifacts/info#` and verify the
+  warning clears. Append `[report](/artifacts/ab12cd34ef.pdf)` to the
+  external URL and verify the warning returns.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable
