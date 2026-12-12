@@ -141,10 +141,11 @@ final class MessageArtifactPreviewRead: Identifiable {
     images.map(reads.metadata).filter { $0.kind == .image }
   }
 
-  /// A stack can page past a loading or unavailable original. An ordinary result waits for
-  /// authorization and resource resolution before offering its neighboring images.
+  /// Keep the pager mounted while the next original loads. A transcript only has an
+  /// ordered set of pages after its first authorized read has resolved the sources.
   var pendingImageStack: Content? {
-    guard group == .imageStack, artifact.kind == .image else { return nil }
+    guard let group, artifact.kind == .image else { return nil }
+    if case .transcript(_, let sources) = group, !sources.isEmpty { return nil }
     return Content(artifact: artifact, images: knownImages)
   }
 
