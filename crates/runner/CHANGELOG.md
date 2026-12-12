@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.265.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.17...runner-rs-v0.265.18) (2026-12-12)
+
+
+### Bug Fixes
+
+* **connectors:** match firewall permissions on the raw request path ([#55833](https://github.com/okou-ai/okou/issues/55833)) ([3474edb](https://github.com/okou-ai/okou/commit/3474edb11fe72ecb2e3e0eb6f4a9edb8d7581639))
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.265.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.16...runner-rs-v0.265.17) (2026-12-12)
 
 ### Release Dependencies

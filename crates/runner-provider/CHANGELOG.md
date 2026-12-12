@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.12...runner-provider-v0.27.13) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
 ## [0.27.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.11...runner-provider-v0.27.12) (2026-12-11)
 
 ## [0.27.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.10...runner-provider-v0.27.11) (2026-12-11)
