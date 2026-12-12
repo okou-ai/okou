@@ -255,6 +255,9 @@ class ScreenshotScenario {
             }
             narrow(2f)
             panel("organization", "viewer") {
+                nav.await(text("Workspace members and invited people"))
+                nav.await(text("Save"))
+                capture("workspace-large.png")
                 nav.scrollToEnd(scroll)
                 nav.await(text("Editor"))
                 nav.await(text("Save"))
