@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
@@ -21,16 +22,23 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,19 +92,67 @@ class ChatRowSwipeTest {
         row.performTouchInput { down(center) }
         for (sign in listOf(1, -1)) {
             val fromLeft = sign > 0
-            row.performTouchInput { moveTo(center + Offset(sign * 44.dp.toPx(), 0f)) }
-            val partial = labelPixels(fromLeft, 36, 44)
+            // A 50dp drag exposes 49dp, including the first 7dp of the label by the icon.
+            row.performTouchInput { moveTo(center + Offset(sign * 50.dp.toPx(), 0f)) }
+            assertEquals(0, labelPixels(fromLeft, 0, 16))
+            assertTrue(labelPixels(fromLeft, 16, 34) > 0)
+            assertEquals(0, labelPixels(fromLeft, 34, 42))
+            val partial = labelPixels(fromLeft, 42, 49)
             assertTrue(partial > 0)
-            assertEquals(0, labelPixels(fromLeft, 44, 112))
+            assertEquals(0, labelPixels(fromLeft, 49, 112))
             row.performTouchInput { moveTo(center + Offset(sign * 60.dp.toPx(), 0f)) }
-            assertTrue(labelPixels(fromLeft, 36, 57) > partial)
+            assertTrue(labelPixels(fromLeft, 42, 57) > partial)
             assertEquals(0, labelPixels(fromLeft, 57, 112))
-            row.performTouchInput { moveTo(center + Offset(sign * 44.dp.toPx(), 0f)) }
-            assertEquals(partial, labelPixels(fromLeft, 36, 44))
+            row.performTouchInput { moveTo(center + Offset(sign * 50.dp.toPx(), 0f)) }
+            assertEquals(partial, labelPixels(fromLeft, 42, 49))
         }
         row.performTouchInput { cancel() }
         assertEquals(0, labelPixels(fromLeft = false, start = 36, end = 112))
         assertTrue(actions.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w320dp-h640dp-mdpi")
+    fun oversizedEndLabelKeepsTheChatTitleStyleAndOuterIconSpaceInBothDirections() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides direction.value,
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+                ) {
+                    Box(Modifier.width(128.dp).testTag("swipe")) {
+                        ChatRowSwipe(null, ChatRowAction.Archive, {}) {
+                            Box(it.fillMaxWidth().height(80.dp))
+                        }
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("swipe")
+        val label = compose.onNodeWithText("Archivieren", useUnmergedTree = true)
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { direction.value = layout }
+            val ltr = layout == LayoutDirection.Ltr
+            row.performTouchInput {
+                down(center)
+                moveTo(center + Offset(if (ltr) -60.dp.toPx() else 60.dp.toPx(), 0f))
+            }
+            val bounds = row.getUnclippedBoundsInRoot()
+            val text = label.getUnclippedBoundsInRoot()
+            assertTrue(text.width > bounds.width)
+            assertEquals(42.dp, if (ltr) bounds.right - text.right else text.left - bounds.left)
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            val style = layouts.single().layoutInput.style
+            assertEquals(OkouTypography.bodyLarge.fontSize, style.fontSize)
+            assertEquals(OkouTypography.bodyLarge.lineHeight, style.lineHeight)
+            assertEquals(OkouTypography.bodyLarge.fontWeight, style.fontWeight)
+            compose.onNodeWithText("Archivieren").assertDoesNotExist()
+            row.performTouchInput { cancel() }
+        }
     }
 
     @Test

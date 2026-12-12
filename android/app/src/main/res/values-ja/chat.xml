@@ -44,6 +44,7 @@
     <string name="chat_swipe_unread">未読</string>
     <string name="chat_swipe_archive">アーカイブ</string>
     <string name="chat_swipe_restore">復元</string>
+    <string name="chat_swipe_new_chat">新規チャット</string>
     <string name="chat_row_action_pending">チャットを更新しています…</string>
     <string name="chat_row_action_rejected">チャットの変更を完了できませんでした。</string>
     <string name="chat_rename">チャットの名前を変更する</string>
