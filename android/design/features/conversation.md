@@ -930,6 +930,10 @@ link. For absolute links, check the normalized path and host. An R2 storage
 host warrants a warning with or without an explicit port, including port
 zero. An ordinary URL with an artifact path only in a query parameter
 needs no warning.
+In a title, recognize HTTP and HTTPS in any letter case. Keep paired
+parentheses, brackets and apostrophes inside external URLs. An artifact
+path in such a URL does not warrant a warning. A separate managed link
+still does, even when its Markdown label immediately follows the URL.
 
 Keep internal context, run provenance and source identifiers out of the
 preview. Use the public quote content without private source labels. Check
@@ -1010,6 +1014,12 @@ created with the [shared compact panel transition](../shared/components.md#motio
   or `:0`. An unrelated host with port zero, an ordinary title URL ending
   in `?next=/artifacts/info#` or a project named `Reports/artifacts` followed
   by a skill must stay clear.
+- In a prompt and a feedback note, use a project title containing an
+  upload URL starting with `HTTPS://`. Verify the warning appears.
+  Replace it with `https://example.org/docs(v2)/artifacts/ab12cd34ef.pdf`
+  or `HTTPS://example.org/browse?next=/artifacts/info#` and verify the
+  warning clears. Append `[report](/artifacts/ab12cd34ef.pdf)` to the
+  external URL and verify the warning returns.
 - With an attachment between a suggestion and its quote, compare the
   preview to the shared suggestion title, rationale and note.
 - Select a prompt with an unknown note or malformed reference next to readable
