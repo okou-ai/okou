@@ -464,6 +464,14 @@ test(
     onTestFinished(() => {
       clearMockNow();
     });
+    // Compaction deletes expired rows across every tenant.
+    const compactApi = (
+      await setupApp({
+        context,
+        routes: cronCompactUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronCompactUsageEventsContract);
     const bdd = createBddApi(context);
     const runs = createRunsApi(context);
     const chatCallbacks = createChatCallbacksApi(context);
@@ -677,20 +685,31 @@ test(
     // 4. Reporting massive model token usage on the proactive run settles at 0 credits
     const balanceBeforeProactive = (await runs.readBillingStatus(actor))
       .credits;
+    const categories = [
+      "tokens.output",
+      "tokens.input.fast",
+      "tokens.output.fast",
+      "tokens.cache_read.fast",
+      "tokens.cache_creation.fast",
+      "tokens.input.long_context.fast",
+      "tokens.output.long_context.fast",
+      "tokens.cache_read.long_context.fast",
+      "tokens.cache_creation.long_context.fast",
+    ];
     await accept(
       telemetryApi.usageEvent({
         headers: { authorization: `Bearer ${claimed.sandboxToken}` },
         body: {
           runId: claimed.runId,
-          events: [
-            {
-              kind: "model",
+          events: categories.map((category) => {
+            return {
+              kind: "model" as const,
               provider: "gpt-6-astra",
-              category: "tokens.output",
+              category,
               quantity: 500_000,
               idempotencyKey: randomUUID(),
-            },
-          ],
+            };
+          }),
         },
       }),
       [200],
@@ -713,6 +732,19 @@ test(
 
     expect((await runs.readBillingStatus(actor)).credits).toBe(
       balanceBeforeProactive,
+    );
+
+    // The zero-price fallback also preserves the balance but loses usage at compaction.
+    mockNow(Date.parse("2020-01-06T07:00:00Z"));
+    const compacted = await accept(
+      compactApi.compact({
+        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+      }),
+      [200],
+    );
+    expect(compacted.body.billingErrorRowsDeleted).toBe(0);
+    expect(compacted.body.hourlyRowsInserted).toBeGreaterThanOrEqual(
+      categories.length,
     );
   },
 );

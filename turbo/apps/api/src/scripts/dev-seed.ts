@@ -324,14 +324,17 @@ export const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
   ...usageGroup(
     "model",
     "@preset/okou-proactive",
-    withLongContextPricing(
-      [
-        ["tokens.input", 0, 1_000_000],
-        ["tokens.output", 0, 1_000_000],
-        ["tokens.cache_read", 0, 1_000_000],
-        ["tokens.cache_creation", 0, 1_000_000],
-      ],
-      1,
+    withFastPricing(
+      withLongContextPricing(
+        [
+          ["tokens.input", 0, 1_000_000],
+          ["tokens.output", 0, 1_000_000],
+          ["tokens.cache_read", 0, 1_000_000],
+          ["tokens.cache_creation", 0, 1_000_000],
+        ],
+        1,
+        1,
+      ),
       1,
     ),
   ),
