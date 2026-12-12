@@ -245,7 +245,7 @@ class ChatActionContinuationTest {
                     } else respond(request)
                 }
                 assertEquals(
-                    if (status == 401) FollowupDelivery.Unconfirmed else FollowupDelivery.Rejected,
+                    if (status == 401) FollowupDelivery.Unconfirmed else FollowupDelivery.Refused,
                     ChatActionContinuation(api.service).sendIfAllowed(
                         CHAT_PERSONAL,
                         BANK_ACCOUNT,

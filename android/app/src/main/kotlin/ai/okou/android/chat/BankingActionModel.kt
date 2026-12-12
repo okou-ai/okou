@@ -65,17 +65,19 @@ internal enum class BankingContinuation {
     Ready,
     Sending,
     Unconfirmed,
+    Refused,
     Rejected,
     Revoked,
     Sent;
 
     val settled
-        get() = this == Sent || this == Rejected || this == Revoked
+        get() = this == Sent || this == Refused || this == Rejected || this == Revoked
 }
 
 private fun FollowupDelivery.bankingPhase() =
     when (this) {
         FollowupDelivery.Sent -> BankingContinuation.Sent
+        FollowupDelivery.Refused -> BankingContinuation.Refused
         FollowupDelivery.Rejected -> BankingContinuation.Rejected
         FollowupDelivery.Revoked -> BankingContinuation.Revoked
         FollowupDelivery.Unconfirmed -> BankingContinuation.Unconfirmed

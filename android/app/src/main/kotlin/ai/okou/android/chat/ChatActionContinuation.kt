@@ -17,6 +17,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class FollowupDelivery {
     Sent,
+    // A refused POST stops retries but does not prove an input was recorded.
+    Refused,
     Rejected,
     Revoked,
     Unconfirmed,
@@ -178,7 +180,7 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
             val unauthorized = failure is ApiFailure.Http && failure.status == 401
             if (!unauthorized && failure.definitivelyRejectedWrite()) {
                 return if (failure.isTransientApiFailure()) Submission.Failed(failure)
-                else Submission.Settled(FollowupDelivery.Rejected)
+                else Submission.Settled(FollowupDelivery.Refused)
             }
             // The status read can renew a credential rejected by the write.
             receipt(threadId, actionId)?.let {

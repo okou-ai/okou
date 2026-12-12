@@ -75,6 +75,7 @@ internal constructor(
         Continuing,
         FollowupUnconfirmed,
         Applied,
+        FollowupRefused,
         FollowupRejected,
         FollowupRevoked,
         Sent,
@@ -158,6 +159,7 @@ internal constructor(
                 Phase.ApplyFailed,
                 Phase.FollowupUnconfirmed,
                 Phase.Applied,
+                Phase.FollowupRefused,
                 Phase.FollowupRejected,
                 Phase.FollowupRevoked,
                 Phase.Sent -> put(id, entry)
@@ -287,6 +289,7 @@ internal constructor(
                 if (request.action !is MemberApproval && request.action !is Permissions) return
             Phase.Applied,
             Phase.Unavailable -> if (request.action !is Permissions) return
+            Phase.FollowupRefused,
             Phase.FollowupRejected,
             Phase.FollowupRevoked,
             Phase.Sent -> return
@@ -380,6 +383,7 @@ internal constructor(
     private fun FollowupDelivery.phase() =
         when (this) {
             FollowupDelivery.Sent -> Phase.Sent
+            FollowupDelivery.Refused -> Phase.FollowupRefused
             FollowupDelivery.Rejected -> Phase.FollowupRejected
             FollowupDelivery.Revoked -> Phase.FollowupRevoked
             FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
@@ -807,6 +811,7 @@ internal constructor(
                 Phase.ApplyFailed,
                 Phase.FollowupUnconfirmed -> return
                 Phase.Applied,
+                Phase.FollowupRefused,
                 Phase.FollowupRejected,
                 Phase.FollowupRevoked,
                 Phase.Sent,

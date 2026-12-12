@@ -115,9 +115,11 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
             entry.followup == BrowserFollowup.NeedsProof ->
                 R.string.browser_input_followup_unconfirmed
+            entry.followup == BrowserFollowup.Refused ->
+                followupStatus(entry.followupEventId, refused = true)
             entry.followup == BrowserFollowup.Rejected -> R.string.chat_followup_rejected
             entry.followup == BrowserFollowup.Revoked -> R.string.chat_followup_revoked
-            entry.followup == BrowserFollowup.Sent -> sentFollowupStatus(entry.followupEventId)
+            entry.followup == BrowserFollowup.Sent -> followupStatus(entry.followupEventId)
             else ->
                 when (entry.action?.state) {
                     ActionState.SUCCEEDED -> R.string.browser_input_succeeded

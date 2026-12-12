@@ -200,8 +200,13 @@ internal fun BankingStatusNote(
             state.failed -> R.string.banking_read_failed to false
             continuation == BankingContinuation.Rejected -> R.string.chat_followup_rejected to true
             continuation == BankingContinuation.Revoked -> R.string.chat_followup_revoked to true
-            continuation == BankingContinuation.Sent -> {
-                val status = sentFollowupStatus(key.clientEventId)
+            continuation == BankingContinuation.Sent ||
+                continuation == BankingContinuation.Refused -> {
+                val status =
+                    followupStatus(
+                        key.clientEventId,
+                        refused = continuation == BankingContinuation.Refused,
+                    )
                 status to (status != R.string.chat_remote_followup_sent)
             }
             state.pendingConnection -> R.string.banking_pending to false

@@ -60,7 +60,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 else R.string.chat_remote_allowed
             Phase.Continuing -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
-            Phase.Continued -> sentFollowupStatus(request.actionId)
+            Phase.Continued -> followupStatus(request.actionId)
+            Phase.FollowupRefused -> followupStatus(request.actionId, refused = true)
             Phase.FollowupRejected -> R.string.chat_followup_rejected
             Phase.FollowupRevoked -> R.string.chat_followup_revoked
             Phase.Cancelled -> R.string.chat_remote_cancelled

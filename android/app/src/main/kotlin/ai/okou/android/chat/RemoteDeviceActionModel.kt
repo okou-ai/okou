@@ -63,6 +63,7 @@ internal constructor(
         Allowed,
         Continuing,
         FollowupUnconfirmed,
+        FollowupRefused,
         FollowupRejected,
         FollowupRevoked,
         Continued,
@@ -126,6 +127,7 @@ internal constructor(
                 Phase.Continuing -> entry.copy(phase = Phase.FollowupUnconfirmed)
                 Phase.ApprovalUnconfirmed,
                 Phase.FollowupUnconfirmed,
+                Phase.FollowupRefused,
                 Phase.FollowupRejected,
                 Phase.FollowupRevoked,
                 Phase.Continued,
@@ -526,6 +528,7 @@ internal constructor(
     private fun FollowupDelivery.phase() =
         when (this) {
             FollowupDelivery.Sent -> Phase.Continued
+            FollowupDelivery.Refused -> Phase.FollowupRefused
             FollowupDelivery.Rejected -> Phase.FollowupRejected
             FollowupDelivery.Revoked -> Phase.FollowupRevoked
             FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
@@ -553,6 +556,7 @@ internal constructor(
                     return
                 }
                 Phase.Allowed,
+                Phase.FollowupRefused,
                 Phase.FollowupRejected,
                 Phase.FollowupRevoked,
                 Phase.Continued,

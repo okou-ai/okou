@@ -63,7 +63,9 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             status == HandoffStatus.Approved -> R.string.handoff_wallet_approved
             status == HandoffStatus.Continued && request is ConversationHandoff.Spend ->
                 R.string.handoff_wallet_spend_continued
-            status == HandoffStatus.Continued -> sentFollowupStatus(entry.consentId)
+            status == HandoffStatus.Continued -> followupStatus(entry.consentId)
+            status == HandoffStatus.FollowupRefused ->
+                followupStatus(entry.consentId, refused = true)
             status == HandoffStatus.FollowupRejected -> R.string.chat_followup_rejected
             status == HandoffStatus.FollowupRevoked -> R.string.chat_followup_revoked
             status == HandoffStatus.Expired -> R.string.handoff_wallet_expired

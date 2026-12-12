@@ -54,6 +54,7 @@ internal enum class BrowserActionWrite(val settled: ActionState) {
 internal enum class BrowserFollowup {
     Ready,
     NeedsProof,
+    Refused,
     Rejected,
     Revoked,
     Sent,
@@ -528,8 +529,15 @@ internal constructor(
     ): BrowserActionWrite? {
         val previous = current(request)
         val write = previous?.pendingWrite
-        val settleFollowup =
-            action.state == ActionState.SUCCEEDED || action.state == ActionState.CANCELLED
+        val callback = action.callback()
+        // The delivery flag only proves an input exists. A queued input can still change,
+        // but rechecking a final receipt would turn it back into an uncertain send.
+        val finalReceipt =
+            callback != null &&
+                previous?.followupEventId == callback.clientEventId &&
+                (previous.followup == BrowserFollowup.Rejected ||
+                    previous.followup == BrowserFollowup.Revoked)
+        val checkDelivery = callback != null && action.callbackDelivered == true && !finalReceipt
         update(request) {
             it.copy(
                 action = action,
@@ -542,14 +550,13 @@ internal constructor(
                     },
                 followup =
                     when {
-                        !settleFollowup -> BrowserFollowup.Ready
-                        action.callbackDelivered == true -> BrowserFollowup.NeedsProof
+                        callback == null -> BrowserFollowup.Ready
+                        checkDelivery -> BrowserFollowup.NeedsProof
                         else -> it.followup
                     },
             )
         }
-        if (settleFollowup && action.callbackDelivered == true) {
-            // The action flag only proves an input exists, not how it was disposed.
+        if (checkDelivery) {
             checkFollowup(
                 request,
                 action,
@@ -712,6 +719,7 @@ internal constructor(
         val phase =
             when (result) {
                 FollowupDelivery.Sent -> BrowserFollowup.Sent
+                FollowupDelivery.Refused -> BrowserFollowup.Refused
                 FollowupDelivery.Rejected -> BrowserFollowup.Rejected
                 FollowupDelivery.Revoked -> BrowserFollowup.Revoked
                 FollowupDelivery.Unconfirmed -> BrowserFollowup.NeedsProof

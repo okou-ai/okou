@@ -1150,10 +1150,13 @@ Keep the confirmed access state and ignore optimistic messages.
 If the receipt arrives while a permission batch is being applied, keep the
 acknowledged changes and skip any remaining writes for that request.
 A definitive refusal of the send itself also shows `Follow-up rejected`.
-Keep the confirmed grant and stop automatic sends. If a workspace credential
-expired, check the receipt with an authorized read and resend at most once
-when missing and still allowed. Keep transient failures on the existing
-backoff and recheck prerequisites before retrying.
+Keep the confirmed grant and stop automatic sends. If another client later
+records that same input, show its persisted status without repeating the
+grant or the send. An older queued input cannot override a recorded
+rejection or revocation. If a workspace credential expired, check the
+receipt with an authorized read and resend at most once when missing and
+still allowed. Keep transient failures on the existing backoff and recheck
+prerequisites before retrying.
 Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
 unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
 write failures or rejections and for actionable account or authorization errors.
@@ -1668,15 +1671,23 @@ request before allowing another action. Show Applying while the website is
 processing the request and distinguish applied, cancelled, changed, uncertain,
 expired and unavailable outcomes. Refresh visible requests on return to the
 foreground and on remote changes. A settled request with a missing follow-up
-can continue the conversation using the original event identity.
+can continue the conversation using the original event identity. Keep a confirmed
+rejection or revocation for that input on foreground and remote refreshes.
+The delivery flag alone cannot turn either outcome into a sent or unconfirmed
+follow-up. A queued input can still be rejected or revoked later. If a local
+send was refused before any input was recorded, check a newly reported
+input from another client without sending again.
 
 Acceptance: exercise pending, failed reads, validation rejection and refresh,
 applying, success, cancel, changed target, uncertain delivery and expired
-links. Check keyboard focus return, all field types, secure entry, and
-keep/replace/clear through the system picker. Check that an empty required
-field is quiet until Apply and that the selected color remains recognizable
-against light and dark fills. Verify light and dark appearance, 320dp at
-200% font scale, and compact height with footer feedback and actions reachable.
+links. After a queued follow-up is revoked, return to the foreground with the
+receipt service unavailable. Verify the card still shows `Follow-up revoked`
+without Continue or Check status. Check keyboard focus return, all field types,
+secure entry, and keep/replace/clear through the system picker. Check that
+an empty required field is quiet until Apply and that the selected color
+remains recognizable against light and dark fills. Verify light and dark
+appearance, 320dp at 200% font scale, and compact height with footer
+feedback and actions reachable.
 
 ### MCP form elicitation requests
 

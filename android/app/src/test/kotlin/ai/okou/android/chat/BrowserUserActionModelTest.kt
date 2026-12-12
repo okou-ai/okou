@@ -395,27 +395,89 @@ class BrowserUserActionModelTest {
         }
     }
 
+    private suspend fun BrowserUserActionFixture.submitFromAnotherClient() {
+        val ids = response.callbackIds.success
+        ChatActionContinuation(composer.service)
+            .sendOnce(
+                request.threadId,
+                ids.clientEventId,
+                request.callbackPrompt,
+                ids.chatThreadSortEventId,
+            )
+    }
+
     @Test
     fun recordedRevocationTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
+        checkFinalReceipt("revoked", BrowserFollowup.Revoked)
+    }
+
+    @Test
+    fun recordedRejectionTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
+        checkFinalReceipt("rejected", BrowserFollowup.Rejected)
+    }
+
+    private suspend fun TestScope.checkFinalReceipt(
+        disposition: String,
+        expected: BrowserFollowup,
+    ) {
         val accepted = mutableListOf<String>()
         withModel(onAccepted = { accepted += it }) { api, model, _ ->
-            val ids = api.response.callbackIds.success
-            ChatActionContinuation(api.composer.service)
-                .sendOnce(
-                    request.threadId,
-                    ids.clientEventId,
-                    request.callbackPrompt,
-                    ids.chatThreadSortEventId,
-                )
-            api.composer.inputDisposition = "revoked"
+            api.submitFromAnotherClient()
             api.response =
                 api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
             model.pause(request)
             model.resume(request)
-            assertFalse(model.settled { it.followup == BrowserFollowup.Revoked }.canContinue)
+            assertEquals(BrowserFollowup.Sent, model.settled { true }.followup)
+
+            api.composer.inputDisposition = disposition
+            model.pause(request)
+            model.resume(request)
+            val recorded = model.settled { true }
+            assertEquals(expected, recorded.followup)
+            assertFalse(recorded.canContinue)
+
+            val handler = api.composer.chats.commandResponse
+            api.composer.chats.commandResponse = { call ->
+                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
+                    MockResponse().setResponseCode(503)
+                else handler(call)
+            }
+            model.pause(request)
+            model.resume(request)
+            val refreshed = model.settled { true }
+            assertEquals(expected, refreshed.followup)
+            assertNull(refreshed.problem)
+            assertFalse(refreshed.showsCheck)
+            assertTrue(model.recoverEntries().isEmpty())
             model.continueRequest(request)
             assertEquals(1, api.composer.requests.count { it.method == "POST" })
             assertTrue(accepted.isEmpty())
+        }
+    }
+
+    @Test
+    fun newReceiptAfterLocalRefusalUpdatesTheCardWithoutResending() = runTest {
+        withModel(initialState = ActionState.SUCCEEDED) { api, model, _ ->
+            api.composer.rejectSend = true
+            model.continueRequest(request)
+            assertEquals(BrowserFollowup.Refused, model.settled { true }.followup)
+            assertTrue(api.composer.inputs.isEmpty())
+            model.pause(request)
+            model.resume(request)
+            assertFalse(model.settled { true }.canContinue)
+            assertEquals(1, api.composer.requests.count { it.method == "POST" })
+
+            // Another client submits the same input, which is then revoked.
+            api.composer.rejectSend = false
+            api.submitFromAnotherClient()
+            api.composer.inputDisposition = "revoked"
+            api.response = api.response.copy(callbackDelivered = true)
+            model.pause(request)
+            model.resume(request)
+            val refreshed = model.settled { true }
+            assertEquals(BrowserFollowup.Revoked, refreshed.followup)
+            assertFalse(refreshed.canContinue)
+            assertEquals(2, api.composer.requests.count { it.method == "POST" })
         }
     }
 

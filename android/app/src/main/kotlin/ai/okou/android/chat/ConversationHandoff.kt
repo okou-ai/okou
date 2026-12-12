@@ -37,6 +37,7 @@ internal enum class HandoffStatus {
     Pending,
     Authorized,
     Approved,
+    FollowupRefused,
     FollowupRejected,
     FollowupRevoked,
     Continued,
@@ -46,12 +47,17 @@ internal enum class HandoffStatus {
     Unavailable;
 
     val settled
-        get() = this == Continued || this == FollowupRejected || this == FollowupRevoked
+        get() =
+            this == Continued ||
+                this == FollowupRefused ||
+                this == FollowupRejected ||
+                this == FollowupRevoked
 }
 
 private fun FollowupDelivery.consentStatus() =
     when (this) {
         FollowupDelivery.Sent -> HandoffStatus.Continued
+        FollowupDelivery.Refused -> HandoffStatus.FollowupRefused
         FollowupDelivery.Rejected -> HandoffStatus.FollowupRejected
         FollowupDelivery.Revoked -> HandoffStatus.FollowupRevoked
         FollowupDelivery.Unconfirmed,

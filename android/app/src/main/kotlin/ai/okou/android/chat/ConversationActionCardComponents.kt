@@ -29,14 +29,15 @@ internal val LocalConversationCardModelsPending = compositionLocalOf { false }
 internal val LocalConversationInputReceipts =
     compositionLocalOf<Map<String, FollowupDelivery>> { emptyMap() }
 
-/** A send acknowledgement can precede the final disposition of the queued input. */
+/** A recorded input can supersede a local refusal or a queue acknowledgement. */
 @Composable
 @StringRes
-internal fun sentFollowupStatus(eventId: String?): Int =
+internal fun followupStatus(eventId: String?, refused: Boolean = false): Int =
     when (LocalConversationInputReceipts.current[eventId]) {
         FollowupDelivery.Rejected -> R.string.chat_followup_rejected
         FollowupDelivery.Revoked -> R.string.chat_followup_revoked
-        else -> R.string.chat_remote_followup_sent
+        FollowupDelivery.Sent -> R.string.chat_remote_followup_sent
+        else -> if (refused) R.string.chat_followup_rejected else R.string.chat_remote_followup_sent
     }
 
 @Composable

@@ -888,7 +888,12 @@ class ConnectorConversationModelTest {
         }
 
     @Test
-    fun historyReceiptSettlesMemberFollowupDuringBackoff() =
+    fun historyReceiptSettlesMemberFollowupDuringBackoff() = checkMemberReceipt(refused = false)
+
+    @Test
+    fun historyReceiptAfterMemberFollowupRefusalKeepsTheGrant() = checkMemberReceipt(refused = true)
+
+    private fun checkMemberReceipt(refused: Boolean) =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->
                 val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
@@ -921,6 +926,7 @@ class ConnectorConversationModelTest {
 
                         override suspend fun sendInput(request: SendRequestVariant1): Nothing {
                             sentInputs += request.clientEventId
+                            if (refused) throw ApiFailure.Http(403, null, null, null)
                             throw ApiFailure.Http(503, null, null, retryAfterSeconds = 30)
                         }
                     }
@@ -958,9 +964,14 @@ class ConnectorConversationModelTest {
                             .getValue(requestId)
                     assertEquals(Phase.Ready, review.phase)
                     model.confirmPolicy(requestId, review)
-                    checkedAfterSend.await()
+                    if (refused) {
+                        model.state.first { it.entries[requestId]?.phase == Phase.FollowupRefused }
+                    } else checkedAfterSend.await()
                     val submitted = model.state.value.entries.getValue(requestId)
-                    assertEquals(Phase.Continuing, submitted.phase)
+                    assertEquals(
+                        if (refused) Phase.FollowupRefused else Phase.Continuing,
+                        submitted.phase,
+                    )
                     assertEquals(true, submitted.member?.enabled)
                     assertEquals(listOf(requestId), sentInputs)
 

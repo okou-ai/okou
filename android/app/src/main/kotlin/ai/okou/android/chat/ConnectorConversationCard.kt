@@ -147,7 +147,12 @@ internal fun ConnectorConversationCard(
                     if (
                         !member.enabled &&
                             phase !in
-                                setOf(Phase.Sent, Phase.FollowupRejected, Phase.FollowupRevoked)
+                                setOf(
+                                    Phase.Sent,
+                                    Phase.FollowupRefused,
+                                    Phase.FollowupRejected,
+                                    Phase.FollowupRevoked,
+                                )
                     ) {
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
                     }
@@ -205,6 +210,7 @@ internal fun ConnectorConversationCard(
                 Phase.Continuing -> R.string.chat_connector_sending
                 Phase.FollowupUnconfirmed -> R.string.chat_connector_followup_failed
                 Phase.Sent -> R.string.chat_remote_followup_sent
+                Phase.FollowupRefused,
                 Phase.FollowupRejected -> R.string.chat_followup_rejected
                 Phase.FollowupRevoked -> R.string.chat_followup_revoked
                 else -> null
@@ -214,6 +220,7 @@ internal fun ConnectorConversationCard(
                 stringResource(it),
                 error =
                     phase == Phase.ApplyFailed ||
+                        phase == Phase.FollowupRefused ||
                         phase == Phase.FollowupRejected ||
                         phase == Phase.FollowupRevoked,
                 announced = true,
@@ -283,6 +290,7 @@ internal fun ConnectorConversationCard(
                 setOf(
                     Phase.Applied,
                     Phase.Sent,
+                    Phase.FollowupRefused,
                     Phase.FollowupRejected,
                     Phase.FollowupRevoked,
                     Phase.ReadFailed,

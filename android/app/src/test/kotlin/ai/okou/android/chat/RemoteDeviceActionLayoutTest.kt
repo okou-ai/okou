@@ -134,6 +134,15 @@ class RemoteDeviceActionLayoutTest {
 
     @Test
     fun existingAccessOffersContinueAndSendsTheOriginalInput() {
+        checkExistingAccess(refused = false)
+    }
+
+    @Test
+    fun laterReceiptReplacesLocalRefusalWithoutResending() {
+        checkExistingAccess(refused = true)
+    }
+
+    private fun checkExistingAccess(refused: Boolean) {
         val sent = mutableListOf<SendRequestVariant1>()
         val composer =
             object : ChatComposerService by TestChatComposerService() {
@@ -142,6 +151,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
                     sent += request
+                    if (refused) throw ApiFailure.Http(403, null, null, null)
                     return AcceptedInput(threadId)
                 }
             }
@@ -182,8 +192,12 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
         compose.onNodeWithText("Continue").performClick()
-        compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
-        compose.runOnIdle { receipts.value = mapOf(deviceId to FollowupDelivery.Rejected) }
+        val initial = if (refused) "Follow-up rejected" else "Follow-up sent"
+        compose.onNodeWithText(initial).assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
+        compose.runOnIdle { receipts.value = mapOf(deviceId to FollowupDelivery.Revoked) }
+        compose.onNodeWithText(initial).assertIsDisplayed()
+        compose.runOnIdle { receipts.value = mapOf(actionId to FollowupDelivery.Sent) }
         compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
         compose.runOnIdle { receipts.value = mapOf(actionId to FollowupDelivery.Rejected) }
         compose.onNodeWithText("Follow-up rejected").assertIsDisplayed()
