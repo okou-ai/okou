@@ -162,7 +162,6 @@ describe("okou remote pipe over the node tunnel", () => {
       echo.listen(0, "127.0.0.1", resolve);
     });
     const remotePort = (echo.address() as AddressInfo).port;
-    const localPort = await allocateFreePort();
     const opens: unknown[] = [];
     const node = startFakeNode(opens);
     await new Promise<void>((resolve) => {
@@ -189,6 +188,9 @@ describe("okou remote pipe over the node tunnel", () => {
       }),
     );
 
+    // Pick the local port last: a port freed earlier could go to the fake
+    // node's own listener, and the command would then fail with EADDRINUSE.
+    const localPort = await allocateFreePort();
     const command = createRemoteCommand().parseAsync([
       "node",
       "okou",
