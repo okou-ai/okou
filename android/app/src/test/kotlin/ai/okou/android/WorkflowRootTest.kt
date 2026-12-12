@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -94,7 +95,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
-class WorkflowRootApplication : TestOkouApplication() {
+open class WorkflowRootApplication : TestOkouApplication() {
     internal lateinit var fixture: WorkflowApiFixture
     internal lateinit var connectorFixture: ConnectorApiFixture
     val gate = CountDownLatch(1)
@@ -111,6 +112,29 @@ class WorkflowRootApplication : TestOkouApplication() {
         journalStore =
             ComposerJournalStore(this, noBackupFilesDir.resolve("workflow-${UUID.randomUUID()}"))
         super.onCreate()
+    }
+}
+
+private const val WorkflowTriggerId = "a2251dc3-8888-4888-8888-888888888888"
+private const val WorkflowTriggerTag = "trigger_source_$WorkflowTriggerId"
+
+class WorkflowTriggerRootApplication : WorkflowRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        // Seed before MainActivity can warm Personal chat past the trigger's sequence.
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    WorkflowTriggerId,
+                    1,
+                    type = "input.automation",
+                    payload = payload,
+                ),
+            ),
+        )
     }
 }
 
@@ -212,6 +236,29 @@ internal abstract class WorkflowRootTestFixture {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         }
+
+    protected fun waitForWorkflowTrigger(clickable: Boolean = false): SemanticsNodeInteraction {
+        val tag = hasTestTag(WorkflowTriggerTag)
+        val source = if (clickable) tag and hasClickAction() else tag
+        try {
+            compose.waitUntilExactlyOneExists(source, 10_000)
+        } catch (error: ComposeTimeoutException) {
+            val history = compose.runOnUiThread {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                session.uiState.value.ready?.chats?.history?.uiState?.value
+            }
+            val hasTrigger = history?.transcript?.persistedIds?.contains(WorkflowTriggerId)
+            throw AssertionError(
+                "Waiting for $WorkflowTriggerTag in $CHAT_PERSONAL, thread=${history?.thread?.id}, " +
+                    "phase=${history?.phase}, source=${history?.source}, " +
+                    "networkSeq=${history?.confirmation?.cursor?.seqId}, " +
+                    "cachedSeq=${history?.cachedConfirmation?.cursor?.seqId}, " +
+                    "triggerInHistory=$hasTrigger",
+                error,
+            )
+        }
+        return compose.onNode(source)
+    }
 
     // Wait for the directory row's async automation rules and connection status to settle.
     protected fun waitForSettledReleaseRow() {
@@ -542,25 +589,13 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w412dp-h840dp",
-    application = WorkflowRootApplication::class,
+    application = WorkflowTriggerRootApplication::class,
 )
 internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
-
-    private fun installWorkflowTrigger(): String {
-        val id = "a2251dc3-8888-4888-8888-888888888888"
-        val payload =
-            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
-        app.fixture.chats.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
-        )
-        return "trigger_source_$id"
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun catalogDenialMakesTheVisibleWorkflowTriggerStaticDuringSearch() {
-        val tag = installWorkflowTrigger()
         val chats = app.fixture.chats
         val respond = chats.commandResponse
         val gate = app.gate
@@ -574,26 +609,24 @@ internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
         }
         waitFor("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
-        waitForTag(tag)
+        waitForWorkflowTrigger()
         compose.onNodeWithTag("workspace_search_entry").performClick()
         compose.onNodeWithTag("chat_search_query").performTextInput("Personal")
         compose.waitUntil(10_000) { requested.get() }
-        compose.onNode(hasTestTag(tag) and hasClickAction()).assertIsDisplayed()
+        compose.onNode(hasTestTag(WorkflowTriggerTag) and hasClickAction()).assertIsDisplayed()
 
         gate.countDown()
-        val staticSource = hasTestTag(tag) and !hasClickAction()
+        val staticSource = hasTestTag(WorkflowTriggerTag) and !hasClickAction()
         compose.waitUntilExactlyOneExists(staticSource, 10_000)
         compose.onNode(staticSource).assertIsDisplayed()
     }
 
     @Test
     fun triggerSourceOpensAutomationDetailsAndReturnsFocusToTheSource() = withHardwareKeyboard {
-        val tag = installWorkflowTrigger()
         app.gate.countDown()
         waitFor("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
-        waitForTag(tag)
-        val source = compose.onNodeWithTag(tag)
+        val source = waitForWorkflowTrigger()
         val position = source.getUnclippedBoundsInRoot()
         source.pressEnter()
         waitForTag("workflow_detail_title")
@@ -603,7 +636,7 @@ internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
         waitForTag("workflow_detail_title")
         compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
         back()
-        compose.waitUntilExactlyOneExists(hasTestTag(tag) and isFocused(), 10_000)
+        compose.waitUntilExactlyOneExists(hasTestTag(WorkflowTriggerTag) and isFocused(), 10_000)
         assertEquals(position, source.getUnclippedBoundsInRoot())
         compose.onNodeWithText("Scheduled run started.").assertIsDisplayed()
     }
@@ -611,26 +644,24 @@ internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun triggerSourceReturnsToTheConversationWithWorkspaceSearchStillOpen() = withHardwareKeyboard {
-        val tag = installWorkflowTrigger()
         app.gate.countDown()
         waitFor("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
-        waitForTag(tag)
+        val source = waitForWorkflowTrigger()
         compose.onNodeWithTag("workspace_search_entry").performClick()
         compose.onNodeWithTag("chat_search_query").performTextInput("Personal")
-        compose.onNodeWithTag(tag).pressEnter()
+        source.pressEnter()
         waitForTag("workflow_detail_title")
         compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
 
         back()
 
         compose.onNodeWithTag("chat_search_query").assertTextContains("Personal")
-        compose.waitUntilExactlyOneExists(hasTestTag(tag) and isFocused(), 10_000)
+        compose.waitUntilExactlyOneExists(hasTestTag(WorkflowTriggerTag) and isFocused(), 10_000)
     }
 
     @Test
     fun triggerCanOpenAWorkflowCreatedSinceTheCatalogWasRead() {
-        val tag = installWorkflowTrigger()
         app.fixture.releaseInCatalog = false
         app.gate.countDown()
         openWorkflowsHub()
@@ -640,9 +671,7 @@ internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
         app.fixture.releaseInCatalog = true
         waitFor("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
-        val source = hasTestTag(tag) and hasClickAction()
-        compose.waitUntilExactlyOneExists(source, 10_000)
-        compose.onNode(source).performClick()
+        waitForWorkflowTrigger(clickable = true).performClick()
         waitForTag("workflow_detail_title")
         compose.onNodeWithTag("workflow_detail_title").assertTextContains("Release checklist")
         compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
@@ -2695,7 +2724,10 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    @Config(
+        qualifiers = "en-rUS-w1180dp-h800dp",
+        application = WorkflowTriggerRootApplication::class,
+    )
     fun returningFromAWorkflowDraftRestoresItsOriginalArtifactBrowse() {
         val fixture = openWorkflowDraftFromArtifactSource()
         openArtifactFromWorkspaceSearch("launch site", fixture.site.title)
@@ -2716,7 +2748,10 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    @Config(
+        qualifiers = "en-rUS-w1180dp-h800dp",
+        application = WorkflowTriggerRootApplication::class,
+    )
     fun openingAnotherArtifactSourceKeepsItsOwnPreviewReturn() {
         val fixture = openWorkflowDraftFromArtifactSource()
         openArtifactFromWorkspaceSearch("launch site", fixture.site.title)
@@ -2732,20 +2767,11 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
     private fun openWorkflowDraftFromArtifactSource(): ArtifactApiFixture {
         val fixture = ArtifactApiFixture(app.fixture.chats).apply { install() }
-        val id = "a2251dc3-8888-4888-8888-888888888888"
-        val payload =
-            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
-        app.fixture.chats.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
-        )
         app.gate.countDown()
         openArtifactFromWorkspaceSearch("launch summary", fixture.summary.title)
         waitForTag("artifact_source_conversation")
         compose.onNodeWithTag("artifact_source_conversation").performClick()
-        val trigger = "trigger_source_$id"
-        waitForTag(trigger)
-        compose.onNodeWithTag(trigger).performClick()
+        waitForWorkflowTrigger().performClick()
         val use = hasTestTag("workflow_use") and isEnabled()
         compose.waitUntilExactlyOneExists(use, 10_000)
         compose.onNode(use).performClick()

@@ -63,6 +63,7 @@ import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
 import ai.okou.android.chat.MailReviewCard
 import ai.okou.android.chat.MailReviewLink
+import ai.okou.android.chat.ObserveMailSwitches
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.WorkflowTriggerKind
@@ -937,7 +938,7 @@ internal class OkouLiveTransitionTest {
         val viewModels = ViewModelStore()
         try {
             val mailModel =
-                MailDraftModel(service, { false }, { throw AssertionError(it) }).also {
+                MailDraftModel(service, { emptyList() }, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
             val block =
@@ -1133,7 +1134,7 @@ internal class OkouLiveTransitionTest {
         val readVisit = mutableStateOf<ai.okou.android.chat.ConversationReadSession?>(null)
         try {
             val mailModel =
-                MailDraftModel(mailService, { false }, { throw AssertionError(it) }).also {
+                MailDraftModel(mailService, { emptyList() }, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
             compose.runOnUiThread { history.open(chat) }
@@ -1791,11 +1792,14 @@ internal class OkouLiveTransitionTest {
             }
         val viewModels = ViewModelStore()
         try {
+            val enabled = listOf("mailBatchSend", "mailBounceStatus")
             val mailModel =
-                MailDraftModel(service, { true }, { throw AssertionError(it) }).also {
+                MailDraftModel(service, { enabled }, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
-            mailModel.observeBatch()
+            // A previous visit confirmed batches. Bounce visibility requires a fresh check.
+            mailModel.mountSwitches()
+            mailModel.observeSwitches()
             val block =
                 ConversationActionBlock.Mail(
                     originalUrl = "https://okou.ai/mail/batches/$batchId",
@@ -1803,6 +1807,7 @@ internal class OkouLiveTransitionTest {
                 )
             renderUnderlay {
                 CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                    ObserveMailSwitches(mailModel)
                     MailReviewCard(
                         block = block,
                         focusKey = "mail-batch-$batchId",
@@ -1811,10 +1816,17 @@ internal class OkouLiveTransitionTest {
                     )
                 }
             }
-            compose.waitUntil(5_000) { mailModel.batchSwitch.value.enabled == true }
+            compose.waitUntil(5_000) { mailModel.switches.value.batchEnabled == true }
+            compose.runOnIdle {
+                mailModel.stopObservingSwitches()
+                mailModel.unmountSwitches()
+            }
 
             drag()
-            compose.runOnIdle { assertTrue("Underlay must not fetch mail batch", reads.isEmpty()) }
+            compose.runOnIdle {
+                assertFalse(mailModel.switches.value.bounceEnabled)
+                assertTrue("Underlay must not fetch mail batch", reads.isEmpty())
+            }
             compose.runOnIdle { input.backCancelled() }
             compose.runOnIdle { assertTrue(reads.isEmpty()) }
 
@@ -1824,7 +1836,10 @@ internal class OkouLiveTransitionTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasText("Launch batch")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.runOnIdle { assertEquals(listOf(batchId), reads) }
+            compose.runOnIdle {
+                assertTrue(mailModel.switches.value.bounceEnabled)
+                assertEquals(listOf(batchId), reads)
+            }
 
             compose.mainClock.autoAdvance = false
             try {
@@ -1834,6 +1849,7 @@ internal class OkouLiveTransitionTest {
                 compose.mainClock.advanceTimeBy(80)
                 compose.waitForIdle()
                 compose.runOnIdle {
+                    assertTrue(mailModel.switches.value.bounceEnabled)
                     assertNotNull(
                         "Exiting batch card should keep cached batch until disposed",
                         mailModel.batches.value[batchId]?.batch,
@@ -1842,7 +1858,10 @@ internal class OkouLiveTransitionTest {
 
                 compose.mainClock.advanceTimeBy(300)
                 compose.waitForIdle()
-                compose.runOnIdle { assertNull(mailModel.batches.value[batchId]) }
+                compose.runOnIdle {
+                    assertNull(mailModel.batches.value[batchId])
+                    assertFalse(mailModel.switches.value.bounceEnabled)
+                }
             } finally {
                 compose.mainClock.autoAdvance = true
             }

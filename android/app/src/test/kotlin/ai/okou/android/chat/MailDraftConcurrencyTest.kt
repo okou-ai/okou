@@ -61,9 +61,10 @@ class MailDraftConcurrencyTest {
                     ) = error("Unexpected download")
                 }
             val model =
-                MailDraftModel(service, { true }, { throw AssertionError(it) }).also {
-                    store.put("mail", it)
-                }
+                MailDraftModel(service, { listOf("mailBatchSend") }, { throw AssertionError(it) })
+                    .also {
+                        store.put("mail", it)
+                    }
 
             model.activate(failingIds)
             runCurrent()
@@ -110,15 +111,15 @@ class MailDraftConcurrencyTest {
             val model =
                 MailDraftModel(
                         service,
-                        readBatchSwitch = {
+                        readEnabledSwitches = {
                             switchReads++
                             when (switchReads) {
                                 1 -> throw ApiFailure.Network(IOException("Transient offline"))
                                 2 -> {
                                     holdSecondRead.await()
-                                    false
+                                    emptyList()
                                 }
-                                else -> true
+                                else -> listOf("mailBatchSend", "mailBounceStatus")
                             }
                         },
                         onSessionFailure = { throw AssertionError(it) },
@@ -126,12 +127,12 @@ class MailDraftConcurrencyTest {
                     )
                     .also { store.put("mail", it) }
 
-            model.observeBatch()
+            model.observeSwitches()
             // First attempt fails transiently; virtual time advances to the bounded retry, which
             // suspends on holdSecondRead.
             runCurrent()
             assertEquals(1, switchReads)
-            assertNull(model.batchSwitch.value.enabled)
+            assertNull(model.switches.value.batchEnabled)
 
             // Resync arrives while the retry is in flight after advancing into attempt 2.
             testScheduler.advanceTimeBy(10_000)
@@ -143,7 +144,8 @@ class MailDraftConcurrencyTest {
             advanceUntilIdle()
 
             assertEquals(3, switchReads)
-            assertEquals(true, model.batchSwitch.value.enabled)
+            assertEquals(true, model.switches.value.batchEnabled)
+            assertTrue(model.switches.value.bounceEnabled)
         } finally {
             store.clear()
             Dispatchers.resetMain()
@@ -192,9 +194,10 @@ class MailDraftConcurrencyTest {
                     ) = error("Unexpected download")
                 }
             val model =
-                MailDraftModel(service, { true }, { sessionFailures += it }).also {
-                    store.put("mail", it)
-                }
+                MailDraftModel(service, { listOf("mailBatchSend") }, { sessionFailures += it })
+                    .also {
+                        store.put("mail", it)
+                    }
 
             model.activate(listOf(firstMailId, secondMailId))
             runCurrent()
@@ -253,9 +256,10 @@ class MailDraftConcurrencyTest {
                     }
                 }
             val model =
-                MailDraftModel(service, { true }, { sessionFailures += it }).also {
-                    store.put("mail", it)
-                }
+                MailDraftModel(service, { listOf("mailBatchSend") }, { sessionFailures += it })
+                    .also {
+                        store.put("mail", it)
+                    }
 
             assertTrue(
                 runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()
