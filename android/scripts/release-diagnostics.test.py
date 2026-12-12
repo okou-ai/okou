@@ -297,21 +297,24 @@ else:
         start = "12-12 11:22:25.750  2376  2390 I TestRunner: started: launch(NativeTest)\n"
         failure = "12-12 11:22:39.148  2376  2390 E TestRunner: failed: launch(NativeTest)\n"
         blocked = startup + dialog + start + failure
-        for outcome, logcat, status in (
-            ("blocked", blocked, 7),
-            ("healthy", start + recovered, 0),
-            ("app-anr", blocked.replace("com.android.systemui", "ai.okou.android.debug"), 7),
-            ("assertion", start + failure, 7),
-            ("unfocused", startup + start + failure, 7),
-            ("other-reason", blocked.replace("failed to complete startup", "Input dispatching timed out"), 7),
-            ("recovered", startup + dialog + start + recovered + failure, 7),
-            ("late", start + startup + dialog + failure, 7),
-            ("timeout", "FATAL EXCEPTION: fixture obfuscated stack\n", 124),
-            ("cancel", "FATAL EXCEPTION: fixture obfuscated stack\n", 143),
+        for outcome, streams, status in (
+            ("blocked", [blocked], 7),
+            ("reconnect", [blocked, ""], 7),
+            ("separate-boots", [startup + dialog, start + failure], 7),
+            ("healthy", [start + recovered], 0),
+            ("app-anr", [blocked.replace("com.android.systemui", "ai.okou.android.debug")], 7),
+            ("assertion", [start + failure], 7),
+            ("unfocused", [startup + start + failure], 7),
+            ("other-reason", [blocked.replace("failed to complete startup", "Input dispatching timed out")], 7),
+            ("recovered", [startup + dialog + start + recovered + failure], 7),
+            ("late", [start + startup + dialog + failure], 7),
+            ("timeout", ["FATAL EXCEPTION: fixture obfuscated stack\n"], 124),
+            ("cancel", ["FATAL EXCEPTION: fixture obfuscated stack\n"], 143),
         ):
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                (root / "logcat").write_text(logcat)
+                for index, contents in enumerate(streams):
+                    (root / f"logcat-{index}").write_text(contents)
                 logs = root / "logs"
                 logs.mkdir()
                 # The screenshot runner can reuse the output directory.
@@ -334,7 +337,11 @@ else:
         (root / 'reader-stopped').touch()
         sys.exit(0)
     signal.signal(signal.SIGTERM, stop)
-    print((root / 'logcat').read_text(), end='', flush=True)
+    stream, *remaining = sorted(root.glob('logcat-*'))
+    print(stream.read_text(), end='', flush=True)
+    if remaining:
+        stream.unlink()
+        sys.exit(0)
     (root / 'reader-ready').touch()
     while True:
         time.sleep(0.1)
@@ -370,9 +377,10 @@ while True:
                         runner.send_signal(signal.SIGTERM)
                     stdout, stderr = runner.communicate(timeout=15)
                     self.assertEqual(runner.returncode, status, (stdout, stderr))
-                    self.assertEqual((logs / "emulator-5554.log").read_text(), blocked + logcat)
-                    self.assertEqual(stderr.count(b"::error"), int(outcome == "blocked"), stderr)
-                    if outcome == "blocked":
+                    self.assertEqual((logs / "emulator-5554.log").read_text(), blocked + "".join(streams))
+                    expect_error = outcome in ("blocked", "reconnect")
+                    self.assertEqual(stderr.count(b"::error"), int(expect_error), stderr)
+                    if expect_error:
                         self.assertIn(b"System UI", stderr)
                         self.assertIn(b"emulator-5554.log", stderr)
                     self.assertTrue((root / "reader-stopped").exists())

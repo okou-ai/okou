@@ -476,8 +476,9 @@ attempt suffix on reruns.
 
 On a failed run, `scripts/run-native-tests.py` reports an infrastructure error
 if logcat shows a System UI startup ANR whose dialog held input focus from
-before the first test through a test failure. The runner leaves the dialog,
-test results and exit status intact. Check the emulator log and failure
+before the first test through a test failure. The runner checks each logcat
+connection separately and reports at most once per emulator. It leaves the
+dialog, test results and exit status intact. Check the emulator log and failure
 captures alongside the original assertions. An incomplete log can omit the
 diagnosis.
 

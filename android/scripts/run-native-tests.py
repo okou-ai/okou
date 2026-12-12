@@ -22,10 +22,11 @@ import time
 EVENT = re.compile(r"^\d\d-\d\d [\d:.]+\s+\d+\s+\d+ [IE] (am_anr|input_focus|TestRunner)\s*: (.*)")
 
 
-def system_ui_blocked_tests(log):
+def system_ui_blocked_tests(log, remaining):
     startup_anr = focused = started = False
-    for line in log:
-        event = EVENT.match(line)
+    while remaining > 0 and (line := log.readline(remaining)):
+        remaining -= len(line)
+        event = EVENT.match(line.decode("utf-8", errors="replace"))
         if not event:
             continue
         tag, message = event.groups()
@@ -48,18 +49,23 @@ def system_ui_blocked_tests(log):
     return False
 
 
-def report_device_failure(serial, path, start):
+def report_device_failure(serial, path, starts):
     try:
-        with open(path, encoding="utf-8", errors="replace") as log:
-            # Inspect only the latest connection. Earlier boots remain in the artifact.
-            log.seek(start)
-            if system_ui_blocked_tests(log):
-                print(
-                    "::error title=Android infrastructure failure::System UI failed to start "
-                    f"on {serial}. Its ANR dialog held focus from before tests through a "
-                    f"test failure. See {serial}.log and the original test report.",
-                    file=sys.stderr,
-                )
+        with open(path, "rb") as log:
+            # A reconnect can replay a boot or return no data during teardown.
+            # Require all evidence in one stream and report it only once.
+            end = log.seek(0, os.SEEK_END)
+            for start in reversed(starts):
+                log.seek(start)
+                if system_ui_blocked_tests(log, end - start):
+                    print(
+                        "::error title=Android infrastructure failure::System UI failed to start "
+                        f"on {serial}. Its ANR dialog held focus from before tests through a "
+                        f"test failure. See {serial}.log and the original test report.",
+                        file=sys.stderr,
+                    )
+                    return
+                end = start
     except OSError as error:
         print(f"Could not inspect {serial} logcat: {error}", file=sys.stderr)
 
@@ -92,6 +98,7 @@ def run(output, command, timeout=900):
 
     previous = {sig: signal.signal(sig, cancel) for sig in (signal.SIGINT, signal.SIGTERM)}
     readers = {}
+    log_starts = {}
     child = None
     deadline = time.monotonic() + timeout
     try:
@@ -117,7 +124,7 @@ def run(output, command, timeout=900):
                             # Keep earlier evidence when its logcat stream ends.
                             stream = (output / f"{serial}.log").open("ab")
                             try:
-                                start = stream.tell()
+                                log_starts.setdefault(serial, []).append(stream.tell())
                                 reader = subprocess.Popen(
                                     [adb, "-s", serial, "logcat", "-b", "all", "-v", "threadtime"],
                                     stdout=stream, stderr=diagnostics, start_new_session=True,
@@ -125,7 +132,7 @@ def run(output, command, timeout=900):
                             except BaseException:
                                 stream.close()
                                 raise
-                            readers[serial] = (reader, stream, start)
+                            readers[serial] = (reader, stream)
                 # Polling device availability is independent of test synchronization.
                 try:
                     child.wait(timeout=1)
@@ -135,15 +142,15 @@ def run(output, command, timeout=900):
     finally:
         if child is not None:
             stop(child)
-        for reader, stream, _ in readers.values():
+        for reader, stream in readers.values():
             stop(reader)
             stream.close()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 
     if not cancelled and child.returncode > 0:
-        for serial, (_, stream, start) in readers.items():
-            report_device_failure(serial, stream.name, start)
+        for serial, (_, stream) in readers.items():
+            report_device_failure(serial, stream.name, log_starts[serial])
     return cancelled or (child.returncode if child.returncode >= 0 else 128 - child.returncode)
 
 
