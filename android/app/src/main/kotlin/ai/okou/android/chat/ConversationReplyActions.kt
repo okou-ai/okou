@@ -58,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -263,6 +264,8 @@ internal fun ConversationReplyActions(
                     if (onFork() && restore) returnFocus = ReplyPanel.Fork
                 }
             }
+            val usageTextStyle =
+                MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
                 val label = stringResource(R.string.conversation_credit_usage)
                 val total = formatRunCredits(credits)
@@ -307,22 +310,15 @@ internal fun ConversationReplyActions(
                             null,
                             Modifier.size(ButtonDefaults.ExtraSmallIconSize),
                         )
-                        Text(
-                            total,
-                            style =
-                                MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                        )
+                        Text(total, style = usageTextStyle)
                     }
                 }
             } else if (usageRunId != null) {
-                // An empty result releases the width. Keep the other actions centered at the
-                // same height, matching the button's separate padding and content rounding.
-                val lineHeight =
-                    with(LocalDensity.current) {
-                        MaterialTheme.typography.bodySmall.lineHeight.toDp()
-                    }
+                // Compose scales line height relative to the font size at large font scales.
+                // Measure a digit and round the padding separately, as the button does.
+                val measurer = rememberTextMeasurer(cacheSize = 1)
+                val digit = measurer.measure("0", usageTextStyle, maxLines = 1)
+                val lineHeight = with(LocalDensity.current) { digit.size.height.toDp() }
                 Spacer(
                     Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
                         .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
