@@ -320,11 +320,12 @@
     "calls": "工具调用",
     "connecting": "正在连接…",
     "ended": "运行已结束",
+    "inputTokens": "{{input}} tokens",
     "instructions": "指令",
     "live": "实时更新中",
     "results": "工具返回",
     "retry": "重试",
-    "title": "Codex 上下文",
+    "title": "上下文",
     "tokens": "{{input}} / {{limit}} tokens",
     "unavailable": "暂时无法查看实时上下文",
     "user": "用户消息"

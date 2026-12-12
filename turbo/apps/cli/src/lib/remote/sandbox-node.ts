@@ -12,7 +12,6 @@ import {
 } from "@okouai/core/node-tunnel/host";
 import { RelayLink, type TunnelLink } from "@okouai/core/node-tunnel/links";
 import { offerSandbox, releaseSandbox } from "../api/domains/node-tunnel";
-import { contextService } from "./agent-context";
 import { bridge } from "./tunnel-forward";
 
 declare const __CLI_VERSION__: string;
@@ -121,7 +120,7 @@ function loopback(port: number, log: (message: string) => void): NodeService {
 }
 
 export interface SandboxPublication {
-  readonly context?: { home: string; thread: string };
+  readonly context?: NodeService;
   readonly ports: readonly number[];
   readonly agentPort?: number;
   readonly log: (message: string) => void;
@@ -143,10 +142,7 @@ export async function publishSandbox(
   if (options.context) {
     if (services.size)
       throw new Error("Context requires an isolated publisher");
-    services.set(
-      "svc:agent",
-      contextService(options.context.home, options.context.thread),
-    );
+    services.set("svc:agent", options.context);
   }
   if (!services.size)
     throw new Error(

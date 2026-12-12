@@ -320,11 +320,12 @@
     "calls": "ツール呼び出し",
     "connecting": "接続中…",
     "ended": "実行終了",
+    "inputTokens": "{{input}} トークン",
     "instructions": "指示",
     "live": "リアルタイム更新中",
     "results": "ツールの結果",
     "retry": "再試行",
-    "title": "Codex のコンテキスト",
+    "title": "コンテキスト",
     "tokens": "{{input}} / {{limit}} トークン",
     "unavailable": "リアルタイムのコンテキストを取得できません",
     "user": "ユーザーメッセージ"

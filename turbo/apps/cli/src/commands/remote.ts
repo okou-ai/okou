@@ -15,6 +15,7 @@ import {
 } from "../lib/remote/job";
 import { getPlatformOrigin } from "../lib/platform-url";
 import { runRemoteDaemonProcess } from "../lib/remote/daemon";
+import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import { openCliTunnel, type CliTunnel } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
@@ -604,26 +605,55 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
       ),
     );
 
+  remote.command("publish-acp-context", { hidden: true }).action(
+    withErrorHandler(async () => {
+      if (!canPublishSandbox())
+        throw new Error("Sandbox publication is disabled");
+      const controller = new AbortController();
+      const context = acpContextService(
+        process.stdin,
+        () => {
+          return controller.abort();
+        },
+        controller.signal,
+      );
+      await publishSandbox(
+        {
+          ports: [],
+          context,
+          log: console.error,
+          ready: () => {
+            return undefined;
+          },
+        },
+        controller.signal,
+      );
+    }),
+  );
+
   remote
     .command("publish-context", { hidden: true })
     .argument("<home>")
     .argument("<thread>")
+    .option("--claude", "Read a Claude Code session")
     .action(
-      withErrorHandler(async (home: string, thread: string) => {
-        if (!canPublishSandbox())
-          throw new Error("Sandbox publication is disabled");
-        await publishSandbox(
-          {
-            context: { home, thread: uuid().parse(thread) },
-            ports: [],
-            log: console.error,
-            ready: () => {
-              return undefined;
+      withErrorHandler(
+        async (home: string, thread: string, options: { claude?: boolean }) => {
+          if (!canPublishSandbox())
+            throw new Error("Sandbox publication is disabled");
+          await publishSandbox(
+            {
+              context: contextService(home, thread, options.claude),
+              ports: [],
+              log: console.error,
+              ready: () => {
+                return undefined;
+              },
             },
-          },
-          new AbortController().signal,
-        );
-      }),
+            new AbortController().signal,
+          );
+        },
+      ),
     );
 
   remote

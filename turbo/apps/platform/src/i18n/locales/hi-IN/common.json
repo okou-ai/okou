@@ -320,11 +320,12 @@
     "calls": "टूल कॉल",
     "connecting": "कनेक्ट हो रहा है…",
     "ended": "रन समाप्त",
+    "inputTokens": "{{input}} टोकन",
     "instructions": "निर्देश",
     "live": "लाइव",
     "results": "टूल के परिणाम",
     "retry": "फिर कोशिश करें",
-    "title": "Codex संदर्भ",
+    "title": "संदर्भ",
     "tokens": "{{input}} / {{limit}} टोकन",
     "unavailable": "लाइव संदर्भ उपलब्ध नहीं है",
     "user": "उपयोगकर्ता के संदेश"

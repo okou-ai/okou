@@ -96,7 +96,7 @@ export const nodeTunnelContract = initContract().router({
       }),
       ...sandboxErrors,
     },
-    summary: "Claim a one-use Codex context stream for your running Sandbox",
+    summary: "Claim a one-use agent context stream for your running Sandbox",
   },
   offerSandbox: {
     method: "POST",

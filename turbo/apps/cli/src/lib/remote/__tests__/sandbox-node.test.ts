@@ -18,6 +18,15 @@ import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import { listen } from "../../../commands/__tests__/forwarding";
 import { deferred } from "../../../test-fixtures/ably-realtime";
 import { testContext } from "../../../test/cli-context";
+import { PassThrough } from "node:stream";
+import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
+import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
+import type { NodeService } from "@okouai/core/node-tunnel/host";
+import {
+  contextService,
+  piContextService,
+  acpContextService,
+} from "../agent-context";
 import { publishSandbox } from "../sandbox-node";
 
 const cli = testContext();
@@ -219,11 +228,52 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
   await Promise.all([webTunnel.closed, agentTunnel.closed]);
 });
 
+async function withContextStream(
+  context: NodeService,
+  check: (read: () => Promise<unknown>) => Promise<void>,
+) {
+  const controller = new AbortController();
+  const { relay, openTestPeer } = await setupRelay(controller);
+  const ready = deferred<void>();
+  const publishing = publishSandbox(
+    {
+      ports: [],
+      context,
+      log: console.error,
+      ready: () => {
+        return ready.resolve();
+      },
+    },
+    controller.signal,
+  );
+  try {
+    await Promise.race([ready.promise, publishing]);
+    const tunnel = await openTestPeer("svc:agent");
+    const stream = await tunnel.openStream("svc:agent");
+    const reader = stream.readable.getReader();
+    const read = async () => {
+      let data = "";
+      while (!data.includes("\n")) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("Stream closed");
+        data += new TextDecoder().decode(value);
+      }
+      return contextSnapshotSchema.parse(JSON.parse(data));
+    };
+    await check(read);
+    tunnel.close();
+    await tunnel.closed;
+  } finally {
+    controller.abort();
+    for (const socket of relay.clients) socket.terminate();
+    relay.close();
+    await publishing;
+  }
+}
+
 it("streams only the selected Codex thread's last input and resets text shares after compaction", async ({
   onTestFinished,
 }) => {
-  const controller = new AbortController();
-  const { relay, openTestPeer } = await setupRelay(controller);
   const home = await mkdtemp(join(tmpdir(), "agent-context-"));
   const folder = join(home, "sessions", "2026", "12", "11");
   await mkdir(folder, { recursive: true });
@@ -253,58 +303,165 @@ it("streams only the selected Codex thread's last input and resets text shares a
     join(folder, `rollout-other-${randomUUID()}.jsonl`),
     usage(123),
   );
-  const ready = deferred<void>();
-  const publishing = publishSandbox(
-    {
-      ports: [],
-      context: { home, thread },
-      log: console.error,
-      ready: () => {
-        return ready.resolve();
-      },
+  onTestFinished(() => {
+    return rm(home, { recursive: true, force: true });
+  });
+  await withContextStream(contextService(home, thread), async (read) => {
+    expect(await read()).toEqual({
+      runtime: "codex",
+      input: 100,
+      window: 258400,
+      bytes: { instructions: 0, assistant: 0, user: 0, calls: 0, results: 7 },
+    });
+    await appendFile(
+      path,
+      row("compacted", {
+        replacement_history: [
+          { type: "message", role: "user", content: [{ text: "新" }] },
+        ],
+      }) + usage(30),
+    );
+    expect(await read()).toEqual({
+      runtime: "codex",
+      input: 30,
+      window: 258400,
+      bytes: { instructions: 0, assistant: 0, user: 3, calls: 0, results: 0 },
+    });
+  });
+});
+
+it("streams the Claude parent session, counts cache reads and writes once, and discards pre-compaction messages", async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(join(tmpdir(), "claude-context-"));
+  onTestFinished(() => {
+    return rm(home, { recursive: true, force: true });
+  });
+  const folder = join(
+    home,
+    "projects",
+    CANONICAL_WORKING_DIR.replaceAll("/", "-"),
+  );
+  await mkdir(folder, { recursive: true });
+  const thread = randomUUID();
+  const path = join(folder, thread + ".jsonl");
+  const line = (value: unknown) => {
+    return JSON.stringify(value) + "\n";
+  };
+  const message = { role: "user", content: "hello" };
+  const answer = {
+    role: "assistant",
+    content: [{ type: "text", text: "新" }],
+    usage: {
+      input_tokens: 47,
+      cache_creation_input_tokens: 31,
+      cache_read_input_tokens: 220,
+    },
+  };
+  await writeFile(
+    path,
+    line({
+      type: "api-request-shape",
+      shape: { system: [{ type: "text", text: "sys" }] },
+    }) +
+      line({ type: "api-request-blob", message }) +
+      line({ type: "user", message }) +
+      line({ type: "assistant", message: answer }) +
+      line({
+        type: "assistant",
+        isSidechain: true,
+        message: { ...answer, usage: { input_tokens: 999 } },
+      }),
+  );
+  await withContextStream(contextService(home, thread, true), async (read) => {
+    expect(await read()).toEqual({
+      runtime: "claude-code",
+      input: 298,
+      window: null,
+      bytes: { instructions: 3, user: 5, assistant: 3, calls: 0, results: 0 },
+    });
+    await appendFile(
+      path,
+      line({ type: "system", subtype: "compact_boundary" }) +
+        line({ type: "user", message: { role: "user", content: "sum" } }),
+    );
+    expect(await read()).toEqual({
+      runtime: "claude-code",
+      input: null,
+      window: null,
+      bytes: { instructions: 3, user: 3, assistant: 0, calls: 0, results: 0 },
+    });
+  });
+});
+
+it("uses the Pi SDK projection and clears stale usage while compaction settles", async () => {
+  let compact = false;
+  const service = piContextService(() => {
+    return {
+      tokens: compact ? null : 511,
+      contextWindow: 1000,
+      systemPrompt: "sys",
+      messages: compact
+        ? [{ role: "compactionSummary", summary: "short" }]
+        : [
+            { role: "user", content: "u" },
+            {
+              role: "assistant",
+              content: [
+                { type: "thinking", thinking: "hidden" },
+                { type: "toolCall", arguments: { x: 1 } },
+              ],
+            },
+            {
+              role: "toolResult",
+              content: [
+                { type: "text", text: "ok" },
+                { type: "image", data: "ignored" },
+              ],
+            },
+          ],
+    };
+  });
+  await withContextStream(service, async (read) => {
+    expect(await read()).toEqual({
+      runtime: "pi",
+      input: 511,
+      window: 1000,
+      bytes: { instructions: 3, user: 1, assistant: 0, calls: 7, results: 2 },
+    });
+    compact = true;
+    expect(await read()).toEqual({
+      runtime: "pi",
+      input: null,
+      window: 1000,
+      bytes: { instructions: 8, user: 0, assistant: 0, calls: 0, results: 0 },
+    });
+  });
+});
+
+it("passes the most recent ACP window through the relay and stops on malformed frames", async () => {
+  const input = new PassThrough();
+  const controller = new AbortController();
+  const service = acpContextService(
+    input,
+    () => {
+      return controller.abort();
     },
     controller.signal,
   );
-  onTestFinished(async () => {
-    controller.abort();
-    for (const socket of relay.clients) socket.terminate();
-    relay.close();
-    await publishing;
-    await rm(home, { recursive: true, force: true });
-  });
-  await Promise.race([ready.promise, publishing]);
-  const tunnel = await openTestPeer("svc:agent");
-  const stream = await tunnel.openStream("svc:agent");
-  const reader = stream.readable.getReader();
-  const read = async () => {
-    let data = "";
-    while (!data.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error("Stream closed");
-      data += new TextDecoder().decode(value);
-    }
-    return JSON.parse(data) as unknown;
+  const frame = {
+    runtime: "antigravity",
+    input: 31,
+    window: 4096,
+    bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
   };
-  expect(await read()).toEqual({
-    input: 100,
-    window: 258400,
-    bytes: { instructions: 0, assistant: 0, user: 0, calls: 0, results: 7 },
+  input.write(JSON.stringify(frame) + "\n");
+  await withContextStream(service, async (read) => {
+    expect(await read()).toEqual(frame);
+    input.write(JSON.stringify({ ...frame, input: 20 }) + "\n");
+    expect(await read()).toEqual({ ...frame, input: 20 });
   });
-  await appendFile(
-    path,
-    row("compacted", {
-      replacement_history: [
-        { type: "message", role: "user", content: [{ text: "新" }] },
-      ],
-    }) + usage(30),
-  );
-  expect(await read()).toEqual({
-    input: 30,
-    window: 258400,
-    bytes: { instructions: 0, assistant: 0, user: 3, calls: 0, results: 0 },
-  });
-  tunnel.close();
-  await tunnel.closed;
-  controller.abort();
-  await publishing;
+  input.write(JSON.stringify({ ...frame, content: "private" }) + "\n");
+  expect(controller.signal.aborted).toBe(true);
+  input.destroy();
 });

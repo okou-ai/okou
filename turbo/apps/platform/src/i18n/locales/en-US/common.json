@@ -320,11 +320,12 @@
     "calls": "Tool calls",
     "connecting": "Connecting…",
     "ended": "Run ended",
+    "inputTokens": "{{input}} tokens",
     "instructions": "Instructions",
     "live": "Live",
     "results": "Tool results",
     "retry": "Retry",
-    "title": "Codex context",
+    "title": "Context",
     "tokens": "{{input}} / {{limit}} tokens",
     "unavailable": "Live context unavailable",
     "user": "User messages"

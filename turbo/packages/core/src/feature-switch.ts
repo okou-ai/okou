@@ -96,7 +96,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.LiveAgentContext]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show live Codex context size and text composition in the chat sidebar. Requires Sandbox nodes.",
+      "Show live agent context size and text composition in the chat sidebar. Requires Sandbox nodes.",
     enabled: false,
   },
   [FeatureSwitchKey.SandboxNode]: {

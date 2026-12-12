@@ -388,8 +388,16 @@ async fn run_codex_app_server(
             turn_id: turn_id.clone(),
         });
         // The publisher belongs to this turn, including cancellation and early returns.
-        let _context_publisher =
-            start_context_publisher(runtime, workload_containment, &thread_identity.canonical_id);
+        let _context_publisher = super::live_context::start(
+            runtime,
+            workload_containment,
+            &[
+                "publish-context",
+                runtime.codex_home(),
+                &thread_identity.canonical_id,
+            ],
+            std::process::Stdio::null(),
+        );
         let mut active_input_open = true;
         let mut turn_started_observed = false;
         notification_state.allow_historical_usage = can_replay_historical_usage;
@@ -560,30 +568,6 @@ async fn run_codex_app_server(
         NativeRunOutput::CodexAppServer { stderr },
         || ingestor.failure_diagnostic(),
     )
-}
-
-fn start_context_publisher(
-    runtime: &CliRuntimeConfig<'_>,
-    containment: Option<&crate::workload_containment::WorkloadContainment>,
-    thread_id: &str,
-) -> Option<tokio::process::Child> {
-    if user_env_value(runtime.user_env, "OKOU_LIVE_AGENT_CONTEXT") != "1" {
-        return None;
-    }
-    let mut cmd = tokio::process::Command::new(guest_contracts::okou_cli::OKOU_CLI_LAUNCHER_PATH);
-    let values = super::child_env::values_for_runtime(runtime);
-    super::child_env::apply_values_to_tokio_command(&mut cmd, &values);
-    cmd.args(["remote", "publish-context", runtime.codex_home(), thread_id])
-        .current_dir(paths::CANONICAL_WORKING_DIR)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true);
-    // A missing or older CLI must never prevent the Codex turn from running.
-    if let Some(containment) = containment {
-        containment.configure_command(&mut cmd).ok()?;
-    }
-    cmd.spawn().ok()
 }
 
 fn codex_app_server_config(

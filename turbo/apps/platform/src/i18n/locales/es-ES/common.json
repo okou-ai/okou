@@ -334,11 +334,12 @@
     "calls": "Llamadas a herramientas",
     "connecting": "Conectando…",
     "ended": "Ejecución finalizada",
+    "inputTokens": "{{input}} tokens",
     "instructions": "Instrucciones",
     "live": "En vivo",
     "results": "Resultados de herramientas",
     "retry": "Reintentar",
-    "title": "Contexto de Codex",
+    "title": "Contexto",
     "tokens": "{{input}} / {{limit}} tokens",
     "unavailable": "Contexto en vivo no disponible",
     "user": "Mensajes del usuario"

@@ -320,11 +320,12 @@
     "calls": "工具呼叫",
     "connecting": "正在連線…",
     "ended": "執行已結束",
+    "inputTokens": "{{input}} tokens",
     "instructions": "指令",
     "live": "即時更新中",
     "results": "工具結果",
     "retry": "重試",
-    "title": "Codex 上下文",
+    "title": "上下文",
     "tokens": "{{input}} / {{limit}} tokens",
     "unavailable": "暫時無法查看即時上下文",
     "user": "使用者訊息"

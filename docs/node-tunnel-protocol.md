@@ -366,22 +366,35 @@ Manual publications receive only a host grant. Neither browser sessions nor
 personal API tokens can connect to a registered loopback port, including
 `--agent-port`, even for the Run owner.
 
-### Read-only Codex context
+### Read-only agent context
 
-With both `sandboxNode` and `liveAgentContext` enabled, the guest starts a
-turn-scoped publisher on Codex runs. It owns the single Sandbox lease instead
-of a manual publication. The exact offer marker `svc:agent:context` identifies
+With both `sandboxNode` and `liveAgentContext` enabled, a turn-scoped
+publisher owns the single Sandbox lease for the Run. Manual publication
+cannot run concurrently. The exact offer marker `svc:agent:context` identifies
 the built-in producer. It opens no port. A session-only
 `POST /api/node-tunnel/sandbox/context` claims that offer once after checking
 Run ownership, assignment, generation and lease. Its `svc:agent` ticket uses
 a separate audience bound to the Run, publisher and pipe. The relay expires
 after five minutes. Reconnection requires another authorized claim.
 
-Each newline-delimited JSON frame contains only the last reported input token
-count, context window and visible UTF-8 byte counts by category. The browser
-validates the frame as untrusted Sandbox data. The relay can observe these
-counts. No raw messages, tool payloads or session files are needed by the
-browser. The guest stops the publisher when the Codex turn ends.
+Each newline-delimited JSON frame carries the runtime name, token usage
+(`input`), window size (`window`) and visible UTF-8 byte counts by category
+(`bytes`). Unknown token values are null. The browser validates these frames
+as untrusted Sandbox data. The relay can observe the counts. The publisher
+sends no messages, tool payloads or session files and stops with the turn.
+
+- Codex reports last input tokens and model window from the thread rollout.
+  Replacement history resets the text counts after compaction.
+- Pi supplies an SDK estimate and window alongside its active messages.
+  Usage can be unknown after compaction.
+- Claude Code adds input, cache reads and cache writes from the latest
+  assistant usage. The live transcript lacks a window size, so the panel
+  omits the percentage.
+- Antigravity reports ACP `usage_update.used` and `size`. Text counts cover
+  only visible events in this Run, excluding any restored session history.
+
+Category percentages measure shares of visible text bytes, independently
+of the runtime's token usage. They exclude hidden reasoning and images.
 
 ### Check registration inside a Sandbox
 

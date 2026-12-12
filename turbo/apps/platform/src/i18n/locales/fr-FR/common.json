@@ -334,11 +334,12 @@
     "calls": "Appels d’outils",
     "connecting": "Connexion…",
     "ended": "Exécution terminée",
+    "inputTokens": "{{input}} jetons",
     "instructions": "Instructions",
     "live": "En direct",
     "results": "Résultats des outils",
     "retry": "Réessayer",
-    "title": "Contexte Codex",
+    "title": "Contexte",
     "tokens": "{{input}} / {{limit}} jetons",
     "unavailable": "Contexte en direct indisponible",
     "user": "Messages utilisateur"

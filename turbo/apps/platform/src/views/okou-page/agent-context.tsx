@@ -10,6 +10,57 @@ import {
 } from "../../signals/locale-formatters.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 
+const runtimeNames = {
+  codex: "Codex",
+  pi: "Pi",
+  "claude-code": "Claude Code",
+  antigravity: "Antigravity",
+} as const;
+
+function ContextUsage({ snapshot }: { snapshot: ContextSnapshot }) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
+  const percent = useGet(percentFormat$);
+  const { input, window: limit, runtime } = snapshot;
+  const amount = input === null ? "—" : format.format(input);
+  const ratio = limit && input !== null ? input / limit : null;
+  const estimate = runtime === "pi" && input !== null ? "≈" : "";
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div className="text-3xl font-medium tracking-tight">
+          {ratio === null
+            ? t(
+                ($) => {
+                  return $.agentContext.inputTokens;
+                },
+                { input: amount },
+              )
+            : estimate + percent.format(ratio)}
+        </div>
+        {limit && input !== null ? (
+          <div className="text-sm text-muted-foreground">
+            {t(
+              ($) => {
+                return $.agentContext.tokens;
+              },
+              { input: estimate + amount, limit: format.format(limit) },
+            )}
+          </div>
+        ) : null}
+      </div>
+      {ratio === null ? null : (
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full rounded-full bg-primary transition-[width]"
+            style={{ width: Math.min(100, 100 * ratio) + "%" }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AgentContextPanel({
   thread,
   signals,
@@ -18,8 +69,7 @@ export function AgentContextPanel({
   signals: ReturnType<typeof createAgentContext>;
 }) {
   const { t } = useTranslation();
-  const format = useGet(numberFormat$);
-  const percent = useGet(percentFormat$);
+
   const snapshot = useGet(signals.snapshot$);
   const phase = useGet(signals.phase$);
   const running = useGet(thread.liveRunId$) === signals.runId;
@@ -30,6 +80,7 @@ export function AgentContextPanel({
   const title = t(($) => {
     return $.agentContext.title;
   });
+  const runtime = snapshot ? runtimeNames[snapshot.runtime ?? "codex"] : null;
   const status = {
     live: t(($) => {
       return $.agentContext.live;
@@ -47,7 +98,9 @@ export function AgentContextPanel({
       className="flex h-full min-h-0 w-full flex-col bg-background"
     >
       <header className="flex min-h-14 items-center gap-2 border-b border-border/60 px-4">
-        <h2 className="flex-1 text-sm font-medium">{title}</h2>
+        <h2 className="flex-1 text-sm font-medium">
+          {runtime ? `${title} · ${runtime}` : title}
+        </h2>
         <Button
           variant="quiet"
           size="icon-sm"
@@ -84,34 +137,7 @@ export function AgentContextPanel({
         ) : null}
         {snapshot ? (
           <div className="space-y-6 tabular-nums">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <div className="text-3xl font-medium tracking-tight">
-                  {percent.format(snapshot.input / snapshot.window)}
-                </div>
-                <div className="text-sm text-muted-foreground">
-                  {t(
-                    ($) => {
-                      return $.agentContext.tokens;
-                    },
-                    {
-                      input: format.format(snapshot.input),
-                      limit: format.format(snapshot.window),
-                    },
-                  )}
-                </div>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width]"
-                  style={{
-                    width:
-                      Math.min(100, (100 * snapshot.input) / snapshot.window) +
-                      "%",
-                  }}
-                />
-              </div>
-            </div>
+            <ContextUsage snapshot={snapshot} />
             <ContextBreakdown snapshot={snapshot} />
           </div>
         ) : null}
@@ -169,6 +195,9 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
         })}
       </h3>
       {categories.map(([key, label]) => {
+        if (!snapshot.bytes[key]) {
+          return null;
+        }
         const share = snapshot.bytes[key] / total;
         return (
           <div key={key} className="space-y-1.5">

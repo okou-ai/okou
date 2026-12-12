@@ -161,8 +161,8 @@ test("the active work chevron opens context for that run independently of step h
     [run],
   );
   const pane = transcript(await screen.findByText("Checking totals"));
-  click(await findEnabledButton("Codex context", pane));
-  const panel = await screen.findByRole("region", { name: "Codex context" });
+  click(await findEnabledButton("Context", pane));
+  const panel = await screen.findByRole("region", { name: "Context" });
   await expect(
     within(panel).findByText("Live context unavailable"),
   ).resolves.toBeVisible();
