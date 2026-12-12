@@ -114,7 +114,9 @@ mode to the app and system bars.
   `OnSurfaceVariant` label, with the label identifying the action.
 - Use the page background under content and reading-edge fades. Use `OnSurface`
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
-  for unread, running, update-available, upload, and loading indicators. Use
+  for unread, running, update-available, upload, and loading indicators.
+  The [chat running pulse](../features/inbox.md#running-pulse) uses
+  `Secondary` to distinguish it from the solid `Primary` unread dot. Use
   `Error` for actionable account or authorization errors, field or upload
   failure, unavailable originals, confirmed email delivery failure (`Bounced`),
   system incompatibility, and installation error. Run failure and temporary

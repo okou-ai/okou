@@ -93,7 +93,7 @@ current two-pane chat independently of its placement or state.
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Leading           | Project folder and draft `edit_note` are 18dp in supporting color, 8dp from the title. Without a draft, start title at the normal inset. Project expansion chevron is 16dp with 6dp gap to the name.                                                      |
 | Project children  | Indent the start by 24dp with a 1dp decorative `OutlineVariant` line. Use the same end alignment as chats outside a Project.                                                                                                                              |
-| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid theme dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                                   |
+| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid `Primary` dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                               |
 | Chat state        | At most one symbol, in priority order muted, running, unread. A running chat hides any unread indicator until the next eligible server result. A draft icon may coexist with any end state. Queue-only delivery keeps the ordinary muted or unread state. |
 | Muting            | Exclude a muted chat from Unread and bulk read, and omit its read toggle shortcut. Runs continue. Unmute marks the latest message at that time as read, with subsequent messages following the ordinary rule.                                             |
 | Collapsed Project | Count unmuted unread and running children within the current filter and announce nonzero counts. Show unread first, then running, otherwise an empty slot.                                                                                                |
@@ -105,17 +105,23 @@ text and state contrast on resting, selected and pressed colors.
 
 ### Running pulse
 
-Use a solid `Primary` center dot and a 1dp `Primary` ring. Leave at least
-1dp of the row visible between them so the center maintains at least 3:1
-contrast throughout the pulse. Use a shared 2.4s clock, offset adjacent
-rows by 200ms and repeat the phase every 12 rows. Grow the dot from about
-6 to 8dp over 1248ms, then shrink it over 1152ms, using `p²(3−2p)` for
-both. Fade the ring in from 1080ms to 1248ms to 34% alpha. Then expand
-its outer diameter from 12dp to about 17dp while fading to zero.
-Use `(0, 0, 0.58, 1)` for the ring fade
-and expansion. Play while the app is in foreground and the mark in view.
-Scrolling and refresh keep the clock and row geometry. Reduced motion uses
-a solid 6dp dot and 12dp static ring at 75% opacity with the same 1dp stroke.
+Use `Secondary` for the opaque center dot and the surrounding ring. Keep
+at least 1dp of background visible between them and maintain at least 3:1
+center contrast throughout the pulse. The ring is strongest when the
+center matches the size of the unread dot.
+
+- Over 1248ms, grow the center diameter from 4 to 8dp. Grow the 2dp ring's
+  outer diameter from 10 to 14dp with the center and raise its opacity
+  from zero to 80%.
+- Over 1152ms, shrink the center to 4dp and fade the ring to zero while
+  expanding its outer diameter to 16dp. Use `(0, 0, 0.58, 1)` easing for
+  this outward expansion. All other changes use `p²(3−2p)` within each phase.
+
+Use a shared 2.4s clock, offset adjacent rows by 200ms and repeat the
+phase every 12 rows. Play while the app is in foreground and the mark
+in view. Scrolling and refresh keep the clock and row geometry. Reduced
+motion uses a solid 6dp dot and a static 12dp ring with a 1dp stroke
+at 75% opacity.
 
 ### Row gestures and menu
 
@@ -550,6 +556,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
+- Compare adjacent running and unread chats. Check that the ring is visible
+  as the running dot approaches 8dp, stays separate at the peak and expands
+  within the slot as the dot shrinks. Verify the same pulse on a collapsed
+  Project with only running chats and on the active conversation row.
 - Check the running dot on ordinary and selected rows in every light and
   dark palette, including hover and press feedback. Measure at least 3:1
   against the adjacent row at the smallest size, peak and during the ring
