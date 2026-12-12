@@ -53,96 +53,95 @@ final class WorkspaceStoreTests: XCTestCase {
   }
 
   func testRetryReconcilesPersistedInputIncludingRevokedInputWithoutResending() async throws {
+    try await reconcileInput(revoked: false)
+    try await reconcileInput(revoked: true)
+  }
+
+  private func reconcileInput(revoked: Bool) async throws {
     struct SentInput: Decodable, Sendable {
       let clientEventId: String
       let prompt: String
     }
-    for revoked in [false, true] {
-      let sentInputs = Mutex<[SentInput]>([])
-      let fixture = workspaceStoreFixture { request in
-        switch request.url?.path {
-        case "/api/chat-threads/snapshot":
-          return threadSnapshot(title: "Existing chat")
-        case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-        case "/api/indicators":
-          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-        case "/api/chat-threads/\(storeThreadID)/connector-selections"
-        where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: "{\"selections\":[],\"selectedConnections\":[]}")
-        case "/api/chat-threads/\(storeThreadID)/metadata":
-          return ChatHTTPResponse(
-            body: """
-              {"id":"\(storeThreadID)","title":"Existing chat","selectedModel":"gpt-5.6-sol","computerUseHostId":null,"cloudBrowserEnabled":false}
-              """)
-        case "/api/chat/events":
-          guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
-          let input = try JSONDecoder().decode(SentInput.self, from: chatRequestBody(request))
-          sentInputs.withLock { $0.append(input) }
-          // The server accepted this identity, but the response never reaches the client.
-          throw URLError(.networkConnectionLost)
-        case "/api/chat-threads/\(storeThreadID)/event-snapshot":
-          return ChatHTTPResponse(
-            status: 404,
-            body:
-              "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-          )
-        case "/api/chat-threads/\(storeThreadID)/event-rows":
-          guard let input = sentInputs.withLock({ $0.first }) else {
-            throw URLError(.badServerResponse)
-          }
-          var rows = [
-            historyEvent(
-              sequence: 1, type: "input.prompt",
-              payload: """
-                {"userMessage":{"version":1,"parts":[{"type":"text","text":"\(input.prompt)"}]}}
-                """,
-              id: input.clientEventId, runID: revoked ? nil : storeRunID)
-          ]
-          if revoked {
-            rows.append(
-              historyEvent(
-                sequence: 2, type: "control.revoke", runID: nil,
-                revokesEventID: input.clientEventId))
-          } else {
-            rows.append(
-              historyEvent(
-                sequence: 2, type: "output.message", payload: "{\"content\":\"Received\"}"))
-            rows.append(historyEvent(sequence: 3, type: "run.completed"))
-          }
-          return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
-        case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
-        default: throw URLError(.unsupportedURL)
+    let sentInputs = Mutex<[SentInput]>([])
+    let fixture = workspaceStoreFixture { request in
+      switch request.url?.path {
+      case "/api/chat-threads/snapshot":
+        return threadSnapshot(title: "Existing chat")
+      case "/api/chat-threads/events":
+        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+      case "/api/indicators":
+        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+      case "/api/chat-threads/\(storeThreadID)/connector-selections"
+      where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"selections\":[],\"selectedConnections\":[]}")
+      case "/api/chat-threads/\(storeThreadID)/metadata":
+        return ChatHTTPResponse(
+          body: """
+            {"id":"\(storeThreadID)","title":"Existing chat","selectedModel":"gpt-5.6-sol","computerUseHostId":null,"cloudBrowserEnabled":false}
+            """)
+      case "/api/chat/events":
+        guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
+        let input = try JSONDecoder().decode(SentInput.self, from: chatRequestBody(request))
+        sentInputs.withLock { $0.append(input) }
+        // The server accepted this identity, but the response never reaches the client.
+        throw URLError(.networkConnectionLost)
+      case "/api/chat-threads/\(storeThreadID)/event-snapshot":
+        return missingHistorySnapshot()
+      case "/api/chat-threads/\(storeThreadID)/event-rows":
+        guard let input = sentInputs.withLock({ $0.first }) else {
+          throw URLError(.badServerResponse)
         }
+        var rows = [
+          historyEvent(
+            sequence: 1, type: "input.prompt",
+            payload: """
+              {"userMessage":{"version":1,"parts":[{"type":"text","text":"\(input.prompt)"}]}}
+              """,
+            id: input.clientEventId, runID: revoked ? nil : storeRunID)
+        ]
+        if revoked {
+          rows.append(
+            historyEvent(
+              sequence: 2, type: "control.revoke", runID: nil,
+              revokesEventID: input.clientEventId))
+        } else {
+          rows.append(
+            historyEvent(
+              sequence: 2, type: "output.message", payload: "{\"content\":\"Received\"}"))
+          rows.append(historyEvent(sequence: 3, type: "run.completed"))
+        }
+        return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+      default: throw URLError(.unsupportedURL)
       }
-      let store = fixture.workspace()
-      defer { await store.close().value }
-      await store.refresh()
-      let thread = try XCTUnwrap(store.list.threads.first)
-      store.conversation(for: thread.id)?.draft = "Check status"
-      await store.conversation(for: thread.id)?.send()
-      let pending = try XCTUnwrap(store.conversation(for: thread.id)?.pending.first)
-      XCTAssertTrue(pending.needsRetry)
-      XCTAssertEqual(
-        (store.conversation(for: thread.id)?.messages ?? []).map(\.text), ["Check status"])
-      XCTAssertEqual(sentInputs.withLock { $0.map(\.clientEventId) }, [pending.id])
-
-      await store.reduceMemory()
-      XCTAssertEqual(store.conversation(for: thread.id)?.pending.first?.id, pending.id)
-
-      await store.conversation(for: thread.id)?.retry(pending)
-
-      XCTAssertEqual(
-        (store.conversation(for: thread.id)?.messages ?? []).map(\.text),
-        revoked ? [] : ["Check status", "Received"], "Revoked input: \(revoked)")
-      XCTAssertTrue(
-        store.conversation(for: thread.id)?.pending.isEmpty == true, "Revoked input: \(revoked)")
-      XCTAssertNil(store.conversation(for: thread.id)?.error)
-      XCTAssertEqual(
-        sentInputs.withLock { $0.map(\.clientEventId) }, [pending.id],
-        "An accepted identity must not be submitted again after history reconciliation")
     }
+    let store = fixture.workspace()
+    defer { await store.close().value }
+    await store.refresh()
+    let thread = try XCTUnwrap(store.list.threads.first)
+    store.conversation(for: thread.id)?.draft = "Check status"
+    await store.conversation(for: thread.id)?.send()
+    let pending = try XCTUnwrap(store.conversation(for: thread.id)?.pending.first)
+    XCTAssertTrue(pending.needsRetry)
+    XCTAssertEqual(
+      (store.conversation(for: thread.id)?.messages ?? []).map(\.text), ["Check status"])
+    XCTAssertEqual(sentInputs.withLock { $0.map(\.clientEventId) }, [pending.id])
+
+    await store.reduceMemory()
+    XCTAssertEqual(store.conversation(for: thread.id)?.pending.first?.id, pending.id)
+
+    await store.conversation(for: thread.id)?.retry(pending)
+
+    XCTAssertEqual(
+      (store.conversation(for: thread.id)?.messages ?? []).map(\.text),
+      revoked ? [] : ["Check status", "Received"], "Revoked input: \(revoked)")
+    XCTAssertTrue(
+      store.conversation(for: thread.id)?.pending.isEmpty == true, "Revoked input: \(revoked)")
+    XCTAssertNil(store.conversation(for: thread.id)?.error)
+    XCTAssertEqual(
+      sentInputs.withLock { $0.map(\.clientEventId) }, [pending.id],
+      "An accepted identity must not be submitted again after history reconciliation")
   }
 
   func testMemoryWarningPreservesDraftsAndRestoresReleasedHistoryFromSQLite() async throws {

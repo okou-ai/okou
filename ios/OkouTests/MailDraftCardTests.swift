@@ -107,12 +107,7 @@ final class MailDraftCardTests: XCTestCase {
     let gate = HTTPResponseGate()
     let fixture = MailDraftHTTPFixture { request, _ in
       if request.httpMethod == "POST" {
-        await withTaskCancellationHandler {
-          began.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: began, cancelled: cancelled)
       }
     }
     let (conversation, card) = setup(fixture)

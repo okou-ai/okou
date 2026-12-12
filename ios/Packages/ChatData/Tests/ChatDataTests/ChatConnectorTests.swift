@@ -106,43 +106,37 @@ final class ChatConnectorTests: XCTestCase {
       } catch APIClientError.invalidResponse {}
     }
   }
-  func testMalformedAccountInventoryCannotBecomeAnAddIntent() async throws {
-    let responses = [
-      "{\"connections\":[],\"nextCursor\":null}",
-      "{\"connections\":[],\"defaultConnection\":null}"
+
+  func testIncompleteOrForeignAccountsCannotOfferAnAddOrConnectAction() async throws {
+    let custom = FixtureData.account(custom: true)
+    let malformed = FixtureData.account(id: "not-an-id")
+    let path = "/api/connector-accounts/connections"
+    let missing = [
+      #"{"connections":[],"nextCursor":null}"#, #"{"connections":[],"defaultConnection":null}"#
     ]
-    for body in responses {
+    let foreign = [
+      #"{"connections":[],"nextCursor":null,"defaultConnection":\#(custom)}"#,
+      #"{"connections":[],"nextCursor":null,"defaultConnection":\#(malformed)}"#,
+      #"{"connections":[\#(custom)],"nextCursor":null,"defaultConnection":null}"#
+    ]
+    for body in missing + foreign {
       let fixture = ChatHTTPFixture.api { request in
-        if request.url?.path == "/api/connector-accounts/connections" {
+        if FixtureData.matchesBuiltinRead(request, path: path, slug: "slack") {
           return ChatHTTPResponse(body: body)
         }
         return try XCTUnwrap(FixtureData.response(request))
       }
       do {
         _ = try await ChatConnectorService(client: fixture.client).status(action())
-        XCTFail("Expected incomplete account inventory rejection")
-      } catch APIClientError.incompatibleData {}
-    }
-  }
-  func testAccountPageRejectsForeignTargetsAndMalformedDefaultIdentity() async throws {
-    let responses = [
-      "{\"connections\":[],\"nextCursor\":null,\"defaultConnection\":\(FixtureData.account(custom: true))}",
-      "{\"connections\":[],\"nextCursor\":null,\"defaultConnection\":\(FixtureData.account(id: "not-an-id"))}",
-      "{\"connections\":[\(FixtureData.account(custom: true))],\"nextCursor\":null,\"defaultConnection\":null}"
-    ]
-    for body in responses {
-      let fixture = ChatHTTPFixture.api { request in
-        if request.url?.path == "/api/connector-accounts/connections" {
-          return ChatHTTPResponse(body: body)
-        }
-        return try XCTUnwrap(FixtureData.response(request))
+        XCTFail("An invalid page cannot authorize an account change")
+      } catch APIClientError.incompatibleData {
+        XCTAssertTrue(missing.contains(body))
+      } catch APIClientError.invalidResponse {
+        XCTAssertTrue(foreign.contains(body))
       }
-      do {
-        _ = try await ChatConnectorService(client: fixture.client).status(action())
-        XCTFail("Expected account inventory identity rejection")
-      } catch APIClientError.invalidResponse {}
     }
   }
+
   func testMismatchedThreadRejectsAnOldActionBeforeConnectorReads() async throws {
     let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET",

@@ -241,9 +241,10 @@ final class ThreadActionsFixture: Sendable {
           "{\"id\":\"\(Self.thread)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null,\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
       )
     case "/api/chat-threads/\(Self.thread)/event-snapshot":
-      return state.value.withLock { $0.parentStatus == 404 } ? missingThread : missingSnapshot
+      return state.value.withLock { $0.parentStatus == 404 }
+        ? missingThread : missingHistorySnapshot()
     case "/api/chat-threads/\(Self.createdThread)/event-snapshot":
-      return missingSnapshot
+      return missingHistorySnapshot()
     case "/api/chat-threads/\(Self.createdThread)/event-rows":
       return try chatEventRowsResponse(request, threadID: Self.createdThread, rows: [])
     case "/api/chat-threads/\(Self.createdThread)":
@@ -323,12 +324,6 @@ final class ThreadActionsFixture: Sendable {
       return ChatHTTPResponse(status: status, body: #"{"error":{"message":"Unavailable"}}"#)
     }
     return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
-  }
-
-  private static var missingSnapshot: ChatHTTPResponse {
-    ChatHTTPResponse(
-      status: 404,
-      body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
   }
 
   private static var missingThread: ChatHTTPResponse {

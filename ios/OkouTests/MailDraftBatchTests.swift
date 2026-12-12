@@ -254,12 +254,7 @@ final class MailDraftBatchTests: XCTestCase {
         })
       let fixture = Fixture { request, _ in
         if request.httpMethod == "POST", let path = request.url?.path, let gate = gates[path] {
-          await withTaskCancellationHandler {
-            began.fulfill()
-            await gate.wait()
-          } onCancel: {
-            cancelled.fulfill()
-          }
+          await gate.wait(started: began, cancelled: cancelled)
         }
       }
       let scope = try setup(fixture)

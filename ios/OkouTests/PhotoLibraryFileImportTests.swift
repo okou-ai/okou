@@ -1,4 +1,6 @@
 import Foundation
+import Photos
+import Synchronization
 import UIKit
 import XCTest
 
@@ -6,6 +8,47 @@ import XCTest
 
 @MainActor
 final class PhotoLibraryFileImportTests: XCTestCase {
+  func testPhotoCancellationOwnsTheRequestEvenWhenItsIdentifierArrivesLate() async throws {
+    enum Stop { case beforeRead, acquiringID, inFlight }
+    for when in [Stop.beforeRead, .acquiringID, .inFlight] {
+      let cancelled = Mutex<[PHImageRequestID]>([])
+      let reply = Mutex<(@Sendable (Result<Data, Error>) -> Void)?>(nil)
+      let read = Task.immediate {
+        if when == .beforeRead { withUnsafeCurrentTask { $0?.cancel() } }
+        return try await PhotoLibraryImageRequest<Data>.read(
+          start: { complete in
+            reply.withLock { $0 = complete }
+            if when == .acquiringID { withUnsafeCurrentTask { $0?.cancel() } }
+            return 73
+          }, cancel: { id in cancelled.withLock { $0.append(id) } })
+      }
+      // Task.immediate has either registered the request or rejected it before admission.
+      read.cancel()
+      do {
+        _ = try await read.value
+        XCTFail("A cancelled selection cannot return photo data")
+      } catch is CancellationError {}
+      let completion = reply.withLock { $0 }
+      if when == .beforeRead {
+        XCTAssertNil(completion)
+      } else {
+        let finish = try XCTUnwrap(completion)
+        finish(.success(Data("retired selection".utf8)))
+        finish(.failure(CocoaError(.userCancelled)))
+      }
+      XCTAssertEqual(cancelled.withLock { $0 }, when == .beforeRead ? [] : [73])
+    }
+
+    let original = Data("new selection".utf8)
+    let accepted = try await PhotoLibraryImageRequest<Data>.read(
+      start: { finish in
+        finish(.success(original))
+        finish(.success(Data()))
+        return 74
+      }, cancel: { _ in XCTFail("The completed photo must not be cancelled") })
+    XCTAssertEqual(accepted, original)
+  }
+
   func testPhotoImportPreservesTheOriginalBytesAndCleansUpOnlyOwnedFiles() async throws {
     let root = try directory()
     let importer = AttachmentFileImporter(temporaryDirectory: root)

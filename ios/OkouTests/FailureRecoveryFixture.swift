@@ -138,9 +138,7 @@ final class FailureRecoveryFixture: Sendable {
     case ("GET", "/api/indicators"):
       return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
     case ("GET", threadPath + "/event-snapshot"):
-      return ChatHTTPResponse(
-        status: 404,
-        body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+      return missingHistorySnapshot()
     case ("GET", threadPath):
       return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
     case ("GET", "/api/web/file-url"):

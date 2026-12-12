@@ -43,12 +43,13 @@ final class ChatComposerWorkflowTests: XCTestCase {
     input.insertText("\n")
     XCTAssertEqual(input.text, "/rel\n")
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-    XCTAssertEqual(conversation.composer.document.text, "/release ")
-    // The confirming newline can reach the draft before UIKit settles composition.
+    // The input bridge resumes suggestions on the next main-queue turn after unmarkText.
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       DispatchQueue.main.async { continuation.resume() }
     }
     try Task.checkCancellation()
+    XCTAssertEqual(conversation.composer.document.text, "/rel\n")
+    XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
     try await type("/rel", in: input, conversation: conversation)
     try await waitForDisplayedWorkflow(
       ComposerFixtureWorkflowID.release, in: input, workflows: workflows)
@@ -60,6 +61,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
     try await waitForBusinessResult(watching: conversation.composer) {
       conversation.draft == "/release "
     }
+    XCTAssertEqual(conversation.composer.document.text, "/release ")
     XCTAssertTrue(input.isFirstResponder)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
   }

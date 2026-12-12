@@ -148,12 +148,7 @@ final class ComputerAuthorizationTests: XCTestCase {
         return count == 1
       }
       if first {
-        await withTaskCancellationHandler {
-          began.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: began, cancelled: cancelled)
       }
     }
     let conversation = fixture.conversation()
@@ -296,11 +291,7 @@ private final class ComputerAuthorizationFixture: Sendable {
           )
         }
         if path == threadPath + "/event-snapshot" {
-          return ChatHTTPResponse(
-            status: 404,
-            body:
-              "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-          )
+          return missingHistorySnapshot()
         }
         if let history { return history }
         if let input {

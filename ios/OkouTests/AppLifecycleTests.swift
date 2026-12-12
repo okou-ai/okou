@@ -110,11 +110,7 @@ final class AppLifecycleTests: XCTestCase {
       identity: identity,
       beforeIndicators: {
         held.fulfill()
-        await withTaskCancellationHandler {
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(cancelled: cancelled)
       })
     let lifecycle = try lifecycle(authentication, fixture)
     let root = Task { await lifecycle.run() }

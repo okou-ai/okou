@@ -9,7 +9,7 @@ import XCTest
 final class ChatIndicatorCacheTests: XCTestCase {
   func testNewerReadWinsAcrossAppAndExtensionAndOnlyUnreadSurvivesRestart() async throws {
     let started = expectation(description: "First device read reached the server")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture.api { request in
       guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
@@ -57,7 +57,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
 
   func testLateExtensionResponseCannotRestoreAConfirmedReadAndANewerReplyCan() async throws {
     let started = expectation(description: "Old extension unread response held")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
@@ -106,7 +106,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
 
   func testBulkReadRetainsAReplyNewerThanItsStartingSnapshot() async throws {
     let started = expectation(description: "Bulk read is in flight")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let later = Mutex(false)
     let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
@@ -147,7 +147,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
 
   func testManualUnreadRejectsAnEarlierEmptyResponse() async throws {
     let started = expectation(description: "Old read response is in flight")
-    let gate = IndicatorResponseGate()
+    let gate = HTTPResponseGate()
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path) {
@@ -217,25 +217,5 @@ private func indicatorMetadata(_ request: URLRequest) throws -> ChatHTTPResponse
   case "/api/chat-threads/events":
     return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
   default: throw URLError(.unsupportedURL)
-  }
-}
-
-private final class IndicatorResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-
-  func wait() async {
-    for await _ in stream { return }
   }
 }

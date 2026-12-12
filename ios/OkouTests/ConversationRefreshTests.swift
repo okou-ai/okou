@@ -1,3 +1,4 @@
+import ChatDataTestSupport
 import Foundation
 import Synchronization
 import XCTest
@@ -13,12 +14,7 @@ final class ConversationRefreshTests: XCTestCase {
     let fixture = ConversationHistoryFixture(
       count: 2,
       beforeEventRows: { _ in
-        await withTaskCancellationHandler {
-          began.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: began, cancelled: cancelled)
       })
     let conversation = fixture.conversation()
     let reading = Task { await conversation.refresh() }

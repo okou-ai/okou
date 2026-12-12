@@ -83,11 +83,7 @@ final class ConversationHistoryFixture: Sendable {
         switch request.url?.path {
         case path + "/event-snapshot":
           if let snapshot { return try await snapshot(request) }
-          return ChatHTTPResponse(
-            status: 404,
-            body:
-              "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-          )
+          return missingHistorySnapshot()
         case path:
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         case path + "/mark-read":

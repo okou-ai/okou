@@ -175,9 +175,7 @@ final class ChatLinkFixture: Sendable {
               "{\"id\":\"\(Self.sourceID)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null}"
           )
         case "/api/chat-threads/\(Self.sourceID)/event-snapshot":
-          return ChatHTTPResponse(
-            status: 404,
-            body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+          return missingHistorySnapshot()
         case "/api/chat-threads/\(Self.sourceID)":
           return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
         default: throw URLError(.unsupportedURL)

@@ -6,6 +6,60 @@ import XCTest
 
 @MainActor
 final class ChatCacheTests: XCTestCase {
+  func testSignOutPurgesOnlyTheCurrentAccountsWorkspaceAndAvatar() async throws {
+    let root = CacheTestDirectory(owner: self).url
+    let http = ChatHTTPFixture { request in
+      guard matchesChatRequest(request, method: "GET", path: "/avatar", query: ["v": "1"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: "avatar")
+    }
+    let image = http.baseURL.appending(path: "avatar").appending(queryItems: [
+      .init(name: "v", value: "1")
+    ])
+    let otherVersion = http.baseURL.appending(path: "avatar").appending(queryItems: [
+      .init(name: "v", value: "2")
+    ])
+    let active = WorkspacePresentation(
+      id: "org", name: "Private workspace", imageURL: image, hasImage: true)
+    let second = WorkspacePresentation(id: "other", name: "Another workspace")
+    func cache(_ user: String = "a", _ environment: String = "prod") -> IdentityPresentationCache {
+      IdentityPresentationCache(
+        environment: environment, userID: user, directory: root, session: http.session)
+    }
+    let original = cache()
+    try await original.saveWorkspaces([second, active], activeID: active.id)
+    let avatar = try await original.image(entity: "profile", url: image)
+    XCTAssertEqual(avatar, Data("avatar".utf8))
+    try await original.close()
+    for isolated in [cache("b"), cache("a", "staging")] {
+      let names = await isolated.workspaces()
+      let bytes = await isolated.cachedImage(entity: "profile", url: image)
+      XCTAssertTrue(names.isEmpty)
+      XCTAssertNil(bytes)
+      try await isolated.saveWorkspaces([second], activeID: second.id)
+      try await isolated.close()
+    }
+    let restored = cache()
+    let ordered = await restored.workspaces()
+    let photo = await restored.cachedImage(entity: "profile", url: image)
+    let wrongVersion = await restored.cachedImage(entity: "profile", url: otherVersion)
+    let wrongEntity = await restored.cachedImage(entity: "workspace:org", url: image)
+    XCTAssertEqual(ordered, [active, second])
+    XCTAssertEqual(photo, avatar)
+    XCTAssertNil(wrongVersion)
+    XCTAssertNil(wrongEntity)
+    try await restored.close(removeFiles: true)
+    for (reader, expected) in [
+      (cache(), []), (cache("b"), [second]), (cache("a", "staging"), [second])
+    ] {
+      let names = await reader.workspaces()
+      let bytes = await reader.cachedImage(entity: "profile", url: image)
+      XCTAssertEqual(names, expected)
+      XCTAssertNil(bytes)
+      try await reader.close()
+    }
+  }
+
   func testRollbackReopenAndReplayAreScopedToOneOriginUserAndWorkspace() async throws {
     let directory = CacheTestDirectory(owner: self)
     let owner = scope()

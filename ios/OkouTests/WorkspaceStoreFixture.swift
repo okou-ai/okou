@@ -6,24 +6,15 @@ import XCTest
 
 @testable import Okou
 
-/// Releases a suspended HTTP response without blocking URLProtocol's delivery queue.
-final class HTTPResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-
-  func wait() async {
-    for await _ in stream { return }
+extension HTTPResponseGate {
+  /// Install the cancellation observer before exposing the request to the test.
+  func wait(started: XCTestExpectation? = nil, cancelled: XCTestExpectation) async {
+    await withTaskCancellationHandler {
+      started?.fulfill()
+      await wait()
+    } onCancel: {
+      cancelled.fulfill()
+    }
   }
 }
 

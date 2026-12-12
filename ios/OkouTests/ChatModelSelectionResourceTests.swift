@@ -23,11 +23,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
         }
         if count == 1 {
           began.fulfill()
-          await withTaskCancellationHandler {
-            await gate.wait()
-          } onCancel: {
-            cancelled.fulfill()
-          }
+          await gate.wait(cancelled: cancelled)
         }
         return ChatHTTPResponse(body: count == 1 ? ModelHTTPFixtures.metadata : changedMetadata)
       }

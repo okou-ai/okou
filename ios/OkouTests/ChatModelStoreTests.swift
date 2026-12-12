@@ -46,11 +46,7 @@ final class ChatModelCommandTests: XCTestCase {
           return ChatHTTPResponse(body: "{\"selections\":[]}")
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
         where request.httpMethod == "GET":
-          return ChatHTTPResponse(
-            status: 404,
-            body:
-              "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-          )
+          return missingHistorySnapshot()
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
         where request.httpMethod == "GET":
           return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
@@ -196,10 +192,7 @@ final class ChatModelCommandTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"selections\":[]}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
       where request.httpMethod == "GET":
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
       where request.httpMethod == "GET":
         return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])

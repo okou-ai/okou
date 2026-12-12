@@ -22,12 +22,13 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
     let results = try await ChatSync(client: fixture.client).searchMessages(keyword: "needle")
     let result = try XCTUnwrap(results.first)
     XCTAssertEqual(result.id, "thread:21")
-    let snippet = String(result.snippet.characters)
+    let excerpt = result.snippet
+    let snippet = String(excerpt.characters)
     XCTAssertTrue(snippet.contains("🪷needle"))
     XCTAssertLessThan(snippet.count, content.count)
     XCTAssertFalse(snippet.contains("�"))
-    XCTAssertTrue(
-      result.snippet.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
+    let emphasized = excerpt.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }
+    XCTAssertEqual(emphasized.map { String(excerpt[$0.range].characters) }, ["needle"])
   }
 
   func testSearchAuthorizationFailureIsNotAnEmptyResult() async throws {

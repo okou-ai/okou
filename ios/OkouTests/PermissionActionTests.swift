@@ -145,12 +145,7 @@ final class PermissionActionTests: XCTestCase {
             return $0
           }
           if attempt == 1 {
-            await withTaskCancellationHandler {
-              began.fulfill()
-              await gate.wait()
-            } onCancel: {
-              cancelled.fulfill()
-            }
+            await gate.wait(started: began, cancelled: cancelled)
           }
         }
       }

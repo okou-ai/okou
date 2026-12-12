@@ -345,3 +345,16 @@ public func userModelsResponse(
     body: "{\"preference\":\(preference),\"models\":[\(([auto] + rows).joined(separator: ","))]}"
   )
 }
+
+/// Holds one HTTP response until the caller releases it or the request is cancelled.
+/// Finishing the stream before wait starts also releases the waiter.
+public final class HTTPResponseGate: Sendable {
+  private let signal = AsyncStream<Void>.makeStream()
+  public init() {}
+
+  public func open() { signal.continuation.finish() }
+
+  public func wait() async {
+    for await _ in signal.stream { return }
+  }
+}

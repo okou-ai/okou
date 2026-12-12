@@ -98,7 +98,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
 
   func testCancellationLeavesTheSavedFrontierAvailableToTheNextOwner() async throws {
     let hold = Mutex(false)
-    let gate = ProjectEventResponseGate()
+    let gate = HTTPResponseGate()
     let started = expectation(description: "The request reached the event endpoint")
     let returned = expectation(description: "The held HTTP handler returned")
     let fixture = ChatHTTPFixture.api { request in
@@ -175,18 +175,4 @@ private func projectEvent(
 
 private func projectPage(_ events: [String], more: Bool = false) -> ChatHTTPResponse {
   ChatHTTPResponse(body: "{\"events\":[\(events.joined(separator: ","))],\"hasMore\":\(more)}")
-}
-
-private final class ProjectEventResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-
-  init() {
-    let pair = AsyncStream<Void>.makeStream()
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-
-  func wait() async { for await _ in stream { return } }
-  func open() { continuation.finish() }
 }

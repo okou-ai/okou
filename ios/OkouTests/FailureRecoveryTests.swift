@@ -2,6 +2,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import SwiftUI
+import Synchronization
 import XCTest
 
 @testable import Okou
@@ -9,12 +10,12 @@ import XCTest
 @MainActor
 final class FailureRecoveryTests: XCTestCase {
   func testNewFailureAcceptsOneRetryBeforeTheAcceptedSendFinishesHistoryRefresh() async throws {
-    var visible = false
+    let visible = Mutex(false)
     let fixture = FailureRecoveryFixture()
-    let session = await fixture.open(isVisible: { visible })
+    let session = await fixture.open(isVisible: { visible.withLock { $0 } })
     defer { session.close() }
     let conversation = session.chat
-    visible = true
+    visible.withLock { $0 = true }
     let gate = HTTPResponseGate()
     let started = expectation(description: "Failed run rendered before mark-read completes")
     fixture.state.value.withLock {
@@ -93,9 +94,7 @@ final class FailureRecoveryTests: XCTestCase {
 
   func testUncertainStopChecksHistoryWithoutReplayingTheCommand() async throws {
     let fixture = FailureRecoveryFixture()
-    fixture.state.value.withLock {
-      $0.rows.removeLast()
-    }
+    _ = fixture.state.value.withLock { $0.rows.removeLast() }
     let session = await fixture.open()
     defer { session.close() }
     let conversation = session.chat

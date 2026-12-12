@@ -74,44 +74,47 @@ final class ComposerDraftTests: XCTestCase {
   }
 
   func testLatestEditWinsAcrossDelayedReadsAndWrites() async throws {
-    enum Race: CaseIterable { case initialRead, clearDuringRead, previousWrite }
-    for race in Race.allCases {
-      let pending = DraftRequest(expectation(description: "Pending draft request"))
-      let server = DraftServer(
-        remote: textDraft("Other device"),
-        onRead: { if race != .previousWrite { await pending.intercept() } },
-        onWrite: { _ in if race == .previousWrite { await pending.intercept() } })
-      let composer = server.composer()
-      defer { composer.close() }
-      if race == .previousWrite {
-        await composer.synchronize()
-        composer.text = "First save"
-      }
+    for race in EditRace.allCases { try await reconcileEdit(race) }
+  }
 
-      let syncing = Task { await composer.synchronize() }
-      defer {
-        pending.release()
-        syncing.cancel()
-        await syncing.value
-      }
-      await fulfillment(of: [pending.sent], timeout: 2)
-      composer.text = "New input"
-      if race != .initialRead { composer.clear() }
-      if race == .previousWrite { composer.text = "Final input" }
-      let expected = composer.text
-      XCTAssertEqual(
-        expected, race == .initialRead ? "New input" : race == .previousWrite ? "Final input" : "")
+  private enum EditRace: CaseIterable { case initialRead, clearDuringRead, previousWrite }
+
+  private func reconcileEdit(_ race: EditRace) async throws {
+    let pending = DraftRequest(expectation(description: "Pending draft request"))
+    let server = DraftServer(
+      remote: textDraft("Other device"),
+      onRead: { if race != .previousWrite { await pending.intercept() } },
+      onWrite: { _ in if race == .previousWrite { await pending.intercept() } })
+    let composer = server.composer()
+    defer { composer.close() }
+    if race == .previousWrite {
+      await composer.synchronize()
+      composer.text = "First save"
+    }
+
+    let syncing = Task { await composer.synchronize() }
+    defer {
       pending.release()
+      syncing.cancel()
       await syncing.value
-      XCTAssertEqual(composer.text, expected)
-      let saved = try await server.readBack()
-      XCTAssertEqual(saved.draftUserMessage?.text ?? "", expected)
-      if race == .previousWrite {
-        composer.clear()
-        await composer.synchronize()
-        let empty = try await server.readBack()
-        XCTAssertEqual(empty, ComposerDraft())
-      }
+    }
+    await fulfillment(of: [pending.sent], timeout: 2)
+    composer.text = "New input"
+    if race != .initialRead { composer.clear() }
+    if race == .previousWrite { composer.text = "Final input" }
+    let expected = composer.text
+    XCTAssertEqual(
+      expected, race == .initialRead ? "New input" : race == .previousWrite ? "Final input" : "")
+    pending.release()
+    await syncing.value
+    XCTAssertEqual(composer.text, expected)
+    let saved = try await server.readBack()
+    XCTAssertEqual(saved.draftUserMessage?.text ?? "", expected)
+    if race == .previousWrite {
+      composer.clear()
+      await composer.synchronize()
+      let empty = try await server.readBack()
+      XCTAssertEqual(empty, ComposerDraft())
     }
   }
 

@@ -1,45 +1,62 @@
+import ChatData
 import ChatDataTestSupport
 import Foundation
 import Synchronization
 import XCTest
 
-@testable import ChatData
-
 @MainActor
 final class ChatSharingTests: XCTestCase {
-  func testSharingUsesTheExistingWebVisibilityContract() async throws {
-    let shareID = UUID().uuidString
-    let requests = Mutex<[URLRequest]>([])
-    let fixture = ChatHTTPFixture.api { request in
-      let response: ChatHTTPResponse
-      switch (request.httpMethod, request.url?.path) {
+  func testSharedSelectionCanBeRestrictedAndReadBackUsingTheLastKnownRevision() async throws {
+    let id = UUID().uuidString.lowercased()
+    let path = "/api/shared-threads/\(id)/visibility"
+    let selection = [eventIdentity(2), eventIdentity(5)]
+    let requests = Mutex<[String]>([])
+    let stored = Mutex(["id": id, "audience": "organization"])
+    let http = ChatHTTPFixture.api { request in
+      let verb = try XCTUnwrap(request.httpMethod)
+      requests.withLock { $0.append(verb) }
+      let payload = chatRequestBody(request)
+      switch (verb, request.url?.path) {
       case ("POST", "/api/chat-threads/\(fixtureThread)/shared-threads/visibility"):
-        response = ChatHTTPResponse(status: 201, body: #"{"id":"\#(shareID)"}"#)
-      case ("PUT", "/api/shared-threads/\(shareID)/visibility"):
-        response = ChatHTTPResponse(
-          body: #"{"id":"\#(shareID)","audience":"organization","revision":null}"#)
-      default:
-        throw URLError(.unsupportedURL)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        XCTAssertEqual(body["id"] as? String, id)
+        XCTAssertEqual(body["eventIds"] as? [String], selection)
+        XCTAssertEqual(body["audience"] as? String, "organization")
+        return try ChatHTTPResponse(status: 201, json: ["id": id])
+      case ("PUT", path):
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        let audience = try XCTUnwrap(body["audience"] as? String)
+        stored.withLock { state in
+          if let revision = state["revision"] {
+            XCTAssertEqual(body["expectedRevision"] as? String, revision)
+          } else {
+            XCTAssertTrue(body["expectedRevision"] is NSNull)
+          }
+          state["audience"] = audience
+          state["revision"] = UUID().uuidString
+        }
+      case ("GET", path): XCTAssertTrue(payload.isEmpty)
+      default: throw URLError(.unsupportedURL)
       }
-      requests.withLock { $0.append(request) }
-      return response
+      return try ChatHTTPResponse(json: stored.withLock { $0 })
     }
-    let id = try await fixture.client.shareThread(
-      threadID: fixtureThread, eventIDs: [eventIdentity(1)], audience: .organization, id: shareID)
-    let visibility = try await fixture.client.changeChatShareVisibility(
-      id: id, audience: .organization, revision: nil)
-    XCTAssertEqual(visibility.audience, .organization)
-    let writes = requests.withLock { $0.filter { $0.httpMethod != "GET" } }
-    let creation = try XCTUnwrap(writes.first)
-    XCTAssertEqual(
-      creation.url?.path, "/api/chat-threads/\(fixtureThread)/shared-threads/visibility")
-    let creationBody = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: chatRequestBody(creation)) as? [String: Any])
-    XCTAssertEqual(creationBody["eventIds"] as? [String], [eventIdentity(1)])
-    XCTAssertEqual(creationBody["id"] as? String, shareID)
-    let update = try XCTUnwrap(writes.last)
-    let updateBody = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: chatRequestBody(update)) as? [String: Any])
-    XCTAssertTrue(updateBody["expectedRevision"] is NSNull)
+    let client = http.client
+    let link = try await client.shareThread(
+      threadID: fixtureThread, eventIDs: selection, audience: .organization, id: id)
+    XCTAssertEqual(link, id)
+    var revision: String?
+    for audience in [ChatShareAudience.private, .organization] {
+      let receipt = try await client.changeChatShareVisibility(
+        id: link, audience: audience, revision: revision)
+      let visible = try await client.chatShareVisibility(id: link)
+      XCTAssertEqual(receipt.id, link)
+      XCTAssertEqual(receipt.audience, audience)
+      XCTAssertEqual(visible.id, link)
+      XCTAssertEqual(visible.audience, audience)
+      XCTAssertNotEqual(receipt.revision, revision)
+      revision = try XCTUnwrap(receipt.revision)
+      XCTAssertEqual(visible.revision, revision)
+    }
+    XCTAssertEqual(requests.withLock { $0 }, ["POST", "PUT", "GET", "PUT", "GET"])
   }
 }

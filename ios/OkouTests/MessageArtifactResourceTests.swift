@@ -18,12 +18,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     let fixture = try await ArtifactReadFixture.make(
       owner: self,
       beforeDetail: {
-        await withTaskCancellationHandler {
-          entered.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: entered, cancelled: cancelled)
       })
     let pending = Task { try await fixture.viewer.card(fixture.artifact(), thumbnail: true) }
     addTeardownBlock {
@@ -77,12 +72,7 @@ final class MessageArtifactResourceTests: XCTestCase {
       owner: self,
       beforeResolve: { request in
         guard request.url?.lastPathComponent == "image00001.png" else { return }
-        await withTaskCancellationHandler {
-          entered.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: entered, cancelled: cancelled)
       })
     fixture.viewer.open(fixture.artifact())
     let old = try XCTUnwrap(fixture.viewer.preview)

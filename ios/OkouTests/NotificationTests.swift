@@ -93,9 +93,7 @@ final class NotificationTests: XCTestCase {
         started.fulfill()
         await gate.enter()
         try Task.checkCancellation()
-        return ChatHTTPResponse(
-          status: 404,
-          body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+        return missingHistorySnapshot()
       })
     let service = notifications()
     await service.update(workspace: workspace(fixture))

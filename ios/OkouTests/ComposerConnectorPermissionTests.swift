@@ -113,12 +113,7 @@ final class ComposerConnectorPermissionTests: XCTestCase {
           return previous
         })
       {
-        await withTaskCancellationHandler {
-          started.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: started, cancelled: cancelled)
       }
     }
     let composer = makeComposer(server.http)

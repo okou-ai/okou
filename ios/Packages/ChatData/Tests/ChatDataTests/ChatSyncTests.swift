@@ -192,7 +192,7 @@ final class ChatSyncTests: XCTestCase {
     let directory = CacheTestDirectory(owner: self)
     let firstTailStarted = expectation(description: "First history tail is in flight")
     let secondReadStarted = expectation(description: "Second history read is submitted")
-    let releaseFirstTail = SyncResponseGate()
+    let releaseFirstTail = HTTPResponseGate()
     defer { releaseFirstTail.open() }
     let requests = Mutex<[URLRequest]>([])
     let startReads = Mutex(0)
@@ -320,26 +320,6 @@ final class ChatSyncTests: XCTestCase {
     } catch is ChatError {}
     let restored = await service.cachedHistory(threadID: syncThreadID)
     XCTAssertNil(restored)
-  }
-}
-
-private final class SyncResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-
-  func wait() async {
-    for await _ in stream { return }
   }
 }
 

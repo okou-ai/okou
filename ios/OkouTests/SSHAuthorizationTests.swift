@@ -72,12 +72,7 @@ final class SSHAuthorizationTests: XCTestCase {
     let cancelled = expectation(description: "Original read cancelled")
     let fixture = SSHAuthorizationFixture { request in
       if request.httpMethod == "GET" {
-        await withTaskCancellationHandler {
-          began.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
+        await gate.wait(started: began, cancelled: cancelled)
       }
     }
     let card = try fixture.card()

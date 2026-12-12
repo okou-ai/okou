@@ -188,11 +188,7 @@ final class SearchUnreadFixture: Sendable {
       }
       return response
     case ("GET", threadPath + "/event-snapshot"):
-      return ChatHTTPResponse(
-        status: 404,
-        body:
-          "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-      )
+      return missingHistorySnapshot()
     case ("GET", threadPath + "/event-rows"):
       let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
         (1...161).contains(sequence) ? Self.rowID(sequence) : nil

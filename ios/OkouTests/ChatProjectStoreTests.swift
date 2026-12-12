@@ -148,11 +148,7 @@ final class ChatProjectStoreTests: XCTestCase {
       }
       guard request.url?.path == "/api/projects/snapshot" else { throw URLError(.unsupportedURL) }
       began.fulfill()
-      await withTaskCancellationHandler {
-        await gate.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
+      await gate.wait(cancelled: cancelled)
       return projectList(name: "Retired project")
     }
     let workspace = fixture.workspace()
@@ -197,7 +193,7 @@ final class ChatProjectStoreTests: XCTestCase {
           began.fulfill()
           await gate.wait()
         }
-        deleted.withLock { $0.insert(id) }
+        _ = deleted.withLock { $0.insert(id) }
         return ChatHTTPResponse(status: 204, body: "")
       }
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }

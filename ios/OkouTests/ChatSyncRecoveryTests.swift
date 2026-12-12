@@ -223,9 +223,7 @@ private final class SyncRecoveryFixture: Sendable {
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
       case "/api/chat-threads/\(Self.threadID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(Self.threadID)/event-rows":
         let messages = state.value.withLock { $0.messages }
         let rows = messages.enumerated().map { index, text in

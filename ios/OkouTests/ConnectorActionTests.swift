@@ -364,12 +364,7 @@ final class ConnectorStatusReadTests: XCTestCase {
           return value
         }
         if count == 1 {
-          await withTaskCancellationHandler {
-            began.fulfill()
-            await gate.wait()
-          } onCancel: {
-            cancelled.fulfill()
-          }
+          await gate.wait(started: began, cancelled: cancelled)
         }
       }
       return try XCTUnwrap(FixtureData.response(request))
