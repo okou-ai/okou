@@ -4927,9 +4927,9 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             .onNodeWithText("New chat in this Project", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(actionLayouts) }
         val actionStyle = actionLayouts.single().layoutInput.style
-        assertEquals(14.sp, actionStyle.fontSize)
-        assertEquals(20.sp, actionStyle.lineHeight)
-        assertEquals(FontWeight.Medium, actionStyle.fontWeight)
+        assertEquals(16.sp, actionStyle.fontSize)
+        assertEquals(24.sp, actionStyle.lineHeight)
+        assertEquals(FontWeight.Normal, actionStyle.fontWeight)
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Archived").performClick()
         compose.waitUntilExactlyOneExists(hasText("No archived chats"), 10_000)

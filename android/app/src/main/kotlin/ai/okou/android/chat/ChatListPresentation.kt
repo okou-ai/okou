@@ -81,6 +81,14 @@ internal data class ChatListSection(
     val firstChatRow: Int
         get() = if (group.project == null) firstRow else firstRow + 1
 
+    val childRowCount: Int
+        get() =
+            when {
+                collapsed -> 0
+                showsEmptyProjectAction -> 1
+                else -> group.threads.size + provisionalChats.size
+            }
+
     val pinTail: Int
         get() = group.pinnedTailIndex(hasProvisional = provisionalChats.isNotEmpty())
 }
@@ -102,7 +110,7 @@ internal fun chatListSections(
                 group.threads.isEmpty() &&
                 provisional.isEmpty()
         val section = ChatListSection(group, row, collapsed, provisional, showsEmptyProjectAction)
-        row = section.firstChatRow + if (collapsed) 0 else group.threads.size + provisional.size
+        row = section.firstChatRow + section.childRowCount
         section
     }
 }

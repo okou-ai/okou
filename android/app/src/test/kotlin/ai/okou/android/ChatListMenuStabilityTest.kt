@@ -23,6 +23,7 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
+import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.RuleFields
 import ai.okou.android.workflows.WorkflowEdit
@@ -39,6 +40,7 @@ import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -62,6 +65,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -92,10 +97,7 @@ private const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-class ChatListMenuStabilityTest {
-    @get:Rule val compose = createComposeRule()
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
     @Test
     fun archiveSwipeSubmitsOnReleaseAndClosesOnlyTheOutgoingSlot() {
         val first = chat(MENU_CHAT_A, "Chat A")
@@ -205,6 +207,240 @@ class ChatListMenuStabilityTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp")
+    fun lastProjectChatBecomesAnAlignedActionWithoutMovingTheNextRow() {
+        val child = chat(MENU_CHAT_A, "Draft").copy(projectId = MENU_PROJECT)
+        val following = chat(MENU_CHAT_B, "Next")
+        val state =
+            mutableStateOf(projectList(child, following).copy(draftThreadIds = setOf(child.id)))
+        val destinations = mutableListOf<String?>()
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            fontScale = 2f,
+            newChat = { destinations += it },
+            performRowAction = { _, _ ->
+                state.value =
+                    state.value.copy(threads = listOf(child.copy(archived = true), following))
+                true
+            },
+        )
+        val original = compose.onNodeWithTag("chat_$MENU_CHAT_A").getUnclippedBoundsInRoot()
+        val title =
+            compose.onNodeWithText("Draft", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val action = "New chat in this Project"
+        val positions = swipeAndTrackNextRow()
+        assertTrue("Project handoff: $positions", positions.all { it == original.bottom })
+        val replacement = compose.onNodeWithText(action).assertIsDisplayed()
+        assertEquals(original, replacement.getUnclippedBoundsInRoot())
+        val label =
+            compose.onNodeWithText(action, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(title.left, label.left)
+        assertEquals(title.top, label.top)
+        replacement.performClick()
+        compose.runOnIdle { assertEquals(listOf(MENU_PROJECT), destinations) }
+    }
+
+    @Test
+    fun archivingTheLastOrdinaryChatClosesTheSeparatorAboveIt() {
+        val pin = chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
+        val child = chat(MENU_CHAT_A, "Ordinary").copy(projectId = MENU_PROJECT)
+        val following = chat(MENU_CHAT_B, "Next")
+        val state = mutableStateOf(projectList(pin, child, following))
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { _, _ ->
+                state.value = projectList(pin, child.copy(archived = true), following)
+                true
+            },
+        )
+        val target = compose.onNodeWithTag("chat_$MENU_CHAT_C").getUnclippedBoundsInRoot().bottom
+        assertSmoothClose(swipeAndTrackNextRow(), target)
+    }
+
+    @Test
+    fun restoringTheLastArchivedMatchClosesItsProjectHeaderWithIt() {
+        val child =
+            chat(MENU_CHAT_A, "Archived child").copy(projectId = MENU_PROJECT, archived = true)
+        val following = chat(MENU_CHAT_B, "Next").copy(archived = true)
+        val state =
+            mutableStateOf(projectList(child, following).copy(filter = ChatListFilter.Archived))
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { _, action ->
+                assertEquals(ChatRowAction.Unarchive, action)
+                state.value =
+                    state.value.copy(threads = listOf(child.copy(archived = false), following))
+                true
+            },
+        )
+        val header = compose.onNodeWithText("Research")
+        val target = header.getUnclippedBoundsInRoot().top
+        assertSmoothClose(swipeAndTrackNextRow(), target)
+        header.assertDoesNotExist()
+    }
+
+    @Test
+    fun overlappingPinAndOrdinaryExitsLeaveOnlyOneProjectAction() {
+        val pin = chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
+        val child = chat(MENU_CHAT_A, "Ordinary").copy(projectId = MENU_PROJECT)
+        val following = chat(MENU_CHAT_B, "Next")
+        val state = mutableStateOf(projectList(pin, child, following))
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { id, _ ->
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == id) it.copy(archived = true) else it
+                            },
+                    )
+                true
+            },
+        )
+        val pinRow = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val target = pinRow.getUnclippedBoundsInRoot().bottom
+        val positions = swipeAndTrackNextRow {
+            compose.onNodeWithTag("chat_$MENU_CHAT_A").assertDoesNotExist()
+            pinRow.performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 48)
+            }
+        }
+        assertSmoothClose(positions, target)
+        compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+    }
+
+    @Test
+    fun earlyRollbackKeepsTheChildSlotAndRestoresTheChat() {
+        val child = chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT)
+        val following = chat(MENU_CHAT_B, "Next")
+        val initial = projectList(child, following)
+        val state = mutableStateOf(initial)
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { _, _ ->
+                state.value = projectList(child.copy(archived = true), following)
+                true
+            },
+        )
+        val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val original = row.getUnclippedBoundsInRoot()
+        val positions = swipeAndTrackNextRow {
+            row.assertDoesNotExist()
+            compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
+            compose.runOnIdle { state.value = initial }
+        }
+        assertTrue("Rollback: $positions", positions.all { it == original.bottom })
+        assertEquals(original, row.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun provisionalChatKeepsTheProjectPopulatedWhenTheLastPinLeaves() {
+        val pin = chat(MENU_CHAT_A, "Pin", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
+        val following = chat(MENU_CHAT_B, "Next")
+        val state = mutableStateOf(projectList(pin, following))
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            provisionalChats = listOf(ProvisionalChat(MENU_CHAT_C, MENU_PROJECT)),
+            performRowAction = { _, _ ->
+                state.value = projectList(pin.copy(archived = true), following)
+                true
+            },
+        )
+        val original = compose.onNodeWithTag("chat_$MENU_CHAT_A").getUnclippedBoundsInRoot()
+        assertSmoothClose(swipeAndTrackNextRow(), original.bottom)
+        val provisional = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        assertEquals(original, provisional.assertIsDisplayed().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("New chat in this Project").assertDoesNotExist()
+    }
+
+    @Test
+    fun declinedArchiveSlidesBackFromTheReleasePosition() {
+        val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
+        setChatListContent(state, performRowAction = { _, _ -> false })
+        val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val start = row.getUnclippedBoundsInRoot().left
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput {
+                down(center)
+                moveTo(center - Offset(96.dp.toPx(), 0f))
+            }
+            compose.mainClock.advanceTimeBy(48)
+            val release = row.getUnclippedBoundsInRoot().left
+            assertTrue(release < start)
+            row.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(96)
+            val during = row.getUnclippedBoundsInRoot().left
+            assertTrue(
+                "Expected return: $release, $during, $start",
+                release < during && during < start,
+            )
+            compose.mainClock.advanceTimeBy(200)
+            assertEquals(start, row.getUnclippedBoundsInRoot().left)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun projectList(vararg threads: ConfirmedChat) =
+        ChatListUiState(
+            threads = threads.toList(),
+            confirmedAt = 100L,
+            source = ChatListSource.Network,
+            projectList =
+                ProjectListUiState(
+                    rows =
+                        listOf(
+                            ConfirmedProject(
+                                MENU_PROJECT,
+                                "Research",
+                                MENU_TEST_DATE,
+                                MENU_TEST_DATE,
+                            ),
+                        ),
+                    phase = ChatReadPhase.Ready,
+                    source = ChatListSource.Network,
+                    hasArchiveMetadata = true,
+                ),
+        )
+
+    private fun swipeAndTrackNextRow(duringExit: (() -> Unit)? = null): List<Dp> {
+        val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("chat_$MENU_CHAT_A").performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f))
+            }
+            return List(if (duringExit == null) 20 else 27) { frame ->
+                if (frame == 7) duringExit?.invoke()
+                compose.mainClock.advanceTimeByFrame()
+                next.getUnclippedBoundsInRoot().top
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun assertSmoothClose(positions: List<Dp>, target: Dp) {
+        assertEquals(target, positions.last())
+        assertTrue(
+            "Expected continuous motion: $positions",
+            positions.zipWithNext().all { (a, b) -> a >= b },
+        )
+        assertTrue(
+            "Expected a smooth landing: $positions",
+            positions.any { it > target && it <= target + 4.dp },
+        )
+    }
+
+    @Test
     fun archiveSwipeInMutedReturnsFromTheReleaseOffsetWithoutClosingTheSlot() {
         val first = chat(MENU_CHAT_A, "Chat A").copy(muted = true)
         val second = chat(MENU_CHAT_B, "Chat B").copy(muted = true)
@@ -247,6 +483,12 @@ class ChatListMenuStabilityTest {
             compose.mainClock.autoAdvance = true
         }
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
+    @get:Rule val temporary = TemporaryFolder()
 
     @Test
     fun chatRowMenuShowsPinDuringSiblingReadbackAndStaysOpenWhenActionsUpdate() {
@@ -953,23 +1195,48 @@ class ChatListMenuStabilityTest {
         }
     }
 
-    private fun setChatListContent(
+    private fun keyboard(block: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            block()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+}
+
+internal abstract class ChatListInteractionFixture {
+    @get:Rule val compose = createComposeRule()
+
+    @Composable
+    private fun ChatListTestTheme(fontScale: Float, content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(LocalDensity.current.density, fontScale),
+        ) {
+            OkouTheme(content = content)
+        }
+    }
+
+    protected fun setChatListContent(
         uiState: androidx.compose.runtime.State<ChatListUiState>,
         chatActionsEnabled: androidx.compose.runtime.State<Boolean> = mutableStateOf(true),
         newChatEnabled: androidx.compose.runtime.State<Boolean> = mutableStateOf(true),
         performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
         expandProjects: Set<String> = emptySet(),
         newChat: (String?) -> Unit = {},
+        fontScale: Float = 1f,
+        provisionalChats: List<ProvisionalChat> = emptyList(),
     ) {
         compose.setContent {
-            OkouTheme {
+            ChatListTestTheme(fontScale) {
                 val listState = rememberLazyListState()
                 val undoReturnFocus = remember { DirectoryReturnFocus() }
                 ChatListScreen(
                     state = uiState.value,
                     composer = null,
                     open = {},
-                    provisionalChats = emptyList(),
+                    provisionalChats = provisionalChats,
                     openProvisional = {},
                     performRowAction = performRowAction,
                     requestMove = {},
@@ -1003,7 +1270,7 @@ class ChatListMenuStabilityTest {
         }
     }
 
-    private fun chat(
+    protected fun chat(
         id: String,
         title: String,
         pinnedAt: String? = null,
@@ -1021,14 +1288,4 @@ class ChatListMenuStabilityTest {
             renamedAt = null,
             pinOrder = pinOrder,
         )
-
-    private fun keyboard(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
 }
