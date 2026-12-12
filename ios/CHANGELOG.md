@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.1](https://github.com/okou-ai/okou/compare/ios-v0.93.0...ios-v0.93.1) (2026-12-12)
+
+
+### CI
+
+* **ios:** reduce simulator test transfer size and decoder memory ([#55849](https://github.com/okou-ai/okou/issues/55849)) ([a9f3aa9](https://github.com/okou-ai/okou/commit/a9f3aa9036997407d53f8e72dcd92e7f91d0691b))
+
 ## [0.93.0](https://github.com/okou-ai/okou/compare/ios-v0.92.7...ios-v0.93.0) (2026-12-12)
 
 
