@@ -159,6 +159,7 @@ import type {
   ChatEventUsagePayload,
   ChatRecommendedFollowup,
   GenerationTemplateRequest,
+  FeedbackNotePart,
   UserMessageDocument,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -312,7 +313,6 @@ import {
   renameChatThread$,
   type EnrichedChatEvent,
   type ChatEventGroup,
-  type UserMessageFeedbackNoteRenderPart,
   type UserMessageRenderDocument,
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
@@ -7058,75 +7058,17 @@ function UserMessageArtifactReference({
 function UserMessageFeedbackNote({
   note,
 }: {
-  note: readonly UserMessageFeedbackNoteRenderPart[];
+  note: readonly FeedbackNotePart[];
 }) {
   const partOccurrences = new Map<string, number>();
   return (
     <div>
-      {note.map((renderPart) => {
-        const identity = JSON.stringify(renderPart.part);
+      {note.map((part) => {
+        const identity = JSON.stringify(part);
         const occurrence = (partOccurrences.get(identity) ?? 0) + 1;
         partOccurrences.set(identity, occurrence);
         const key = `${identity}:${String(occurrence)}`;
-        if (renderPart.type === "chat_thread") {
-          return (
-            <ChatThreadLinkChip
-              key={key}
-              threadId={renderPart.part.threadId}
-              title={renderPart.part.titleSnapshot}
-            />
-          );
-        }
-        if (renderPart.type === "artifact") {
-          return (
-            <UserMessageArtifactReference key={key} part={renderPart.part} />
-          );
-        }
-        if (renderPart.type === "project") {
-          return (
-            <ProjectReference
-              key={key}
-              part={renderPart.part}
-              className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
-            />
-          );
-        }
-        if (renderPart.type === "workspace_file") {
-          return (
-            <span
-              key={key}
-              className={inlineReferenceVariants({
-                className: "font-mono",
-              })}
-            >
-              @{renderPart.part.path}
-            </span>
-          );
-        }
-        if (renderPart.type === "workspace_skill") {
-          return (
-            <span
-              key={key}
-              className={inlineReferenceVariants({
-                className: "font-mono text-brand-text",
-              })}
-            >
-              /{renderPart.part.name}
-            </span>
-          );
-        }
-        if (renderPart.type === "template") {
-          return (
-            <UserMessageTemplateReference key={key} part={renderPart.part} />
-          );
-        }
-        return (
-          <PlainTextWithLinks
-            key={key}
-            text={renderPart.part.text}
-            chatThreadChips
-          />
-        );
+        return <UserMessageInlinePart key={key} part={part} />;
       })}
     </div>
   );
@@ -7264,7 +7206,7 @@ function UserMessageFeedbackGroup({
                 <QuotedMathText text={renderPart.part.quote} />
               )}
             </blockquote>
-            <UserMessageFeedbackNote note={renderPart.note} />
+            <UserMessageFeedbackNote note={renderPart.part.note} />
           </div>
         );
       })}
@@ -7278,76 +7220,57 @@ type UserMessageContentRenderPart = Exclude<
     readonly type: "source" | "automation" | "model";
   }
 >;
-type UserMessageStandaloneRenderPart = Exclude<
-  UserMessageContentRenderPart,
-  { readonly type: "feedback" }
->;
 
-function UserMessagePartView({
-  threadId,
-  renderPart,
-}: {
-  threadId: string;
-  renderPart: UserMessageStandaloneRenderPart;
-}): ReactNode {
-  if (renderPart.type === "text") {
-    return <PlainTextWithLinks text={renderPart.part.text} chatThreadChips />;
+function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
+  switch (part.type) {
+    case "text": {
+      return <PlainTextWithLinks text={part.text} chatThreadChips />;
+    }
+    case "chat_thread": {
+      return (
+        <ChatThreadLinkChip
+          threadId={part.threadId}
+          title={part.titleSnapshot}
+        />
+      );
+    }
+    case "artifact": {
+      return <UserMessageArtifactReference part={part} />;
+    }
+    case "project": {
+      return (
+        <ProjectReference
+          part={part}
+          className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
+        />
+      );
+    }
+    case "workspace_file": {
+      return (
+        <span
+          className={inlineReferenceVariants({
+            className: "font-mono",
+          })}
+        >
+          @{part.path}
+        </span>
+      );
+    }
+    case "workspace_skill": {
+      return (
+        <span
+          className={inlineReferenceVariants({
+            className: "font-mono text-brand-text",
+          })}
+        >
+          /{part.name}
+        </span>
+      );
+    }
+    case "template": {
+      return <UserMessageTemplateReference part={part} />;
+    }
   }
-  if (renderPart.type === "chat_thread") {
-    return (
-      <ChatThreadLinkChip
-        threadId={renderPart.part.threadId}
-        title={renderPart.part.titleSnapshot}
-      />
-    );
-  }
-  if (renderPart.type === "artifact") {
-    return <UserMessageArtifactReference part={renderPart.part} />;
-  }
-  if (renderPart.type === "project") {
-    return (
-      <ProjectReference
-        part={renderPart.part}
-        className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
-      />
-    );
-  }
-  if (renderPart.type === "workspace_file") {
-    return (
-      <span
-        className={inlineReferenceVariants({
-          className: "font-mono",
-        })}
-      >
-        @{renderPart.part.path}
-      </span>
-    );
-  }
-  if (renderPart.type === "workspace_skill") {
-    return (
-      <span
-        className={inlineReferenceVariants({
-          className: "font-mono text-brand-text",
-        })}
-      >
-        /{renderPart.part.name}
-      </span>
-    );
-  }
-  if (renderPart.type === "template") {
-    return <UserMessageTemplateReference part={renderPart.part} />;
-  }
-  if (renderPart.type === "file") {
-    return (
-      <UserMessageFileReference
-        threadId={threadId}
-        part={renderPart.part}
-        signals={renderPart.signals}
-      />
-    );
-  }
-  void (renderPart satisfies never);
-  return null;
 }
 
 function UserMessageView({
@@ -7397,12 +7320,18 @@ function UserMessageView({
     const identity = JSON.stringify(renderPart.part);
     const occurrence = (partOccurrences.get(identity) ?? 0) + 1;
     partOccurrences.set(identity, occurrence);
+    const key = `${identity}:${String(occurrence)}`;
     renderedParts.push(
-      <UserMessagePartView
-        key={`${identity}:${String(occurrence)}`}
-        threadId={threadId}
-        renderPart={renderPart}
-      />,
+      renderPart.type === "file" ? (
+        <UserMessageFileReference
+          key={key}
+          threadId={threadId}
+          part={renderPart.part}
+          signals={renderPart.signals}
+        />
+      ) : (
+        <UserMessageInlinePart key={key} part={renderPart.part} />
+      ),
     );
     index += 1;
   }

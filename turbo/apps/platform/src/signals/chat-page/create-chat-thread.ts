@@ -17,7 +17,6 @@ import {
 import type {
   ChatRunOptionsRequest,
   ChatThreadDraft,
-  FeedbackNotePart,
   GenerationTemplateRequest,
   ClientChatEvent as PersistedChatEvent,
   ResolvedAttachFile,
@@ -172,7 +171,6 @@ import type { RunIndicatorState } from "@okouai/api-contracts/contracts/chat-run
 import type {
   ChatEventGroup,
   EnrichedChatEvent,
-  UserMessageFeedbackNoteRenderPart,
   UserMessageRenderDocument,
   UserMessageRenderPart,
 } from "./chat-event.ts";
@@ -908,38 +906,6 @@ function createRenderedChatGroups(
   };
 }
 
-function feedbackNoteRenderPart(
-  part: FeedbackNotePart,
-): UserMessageFeedbackNoteRenderPart {
-  switch (part.type) {
-    case "text": {
-      const text = part.text;
-      return {
-        type: "text",
-        part: text === part.text ? part : { ...part, text },
-      };
-    }
-    case "artifact": {
-      return { type: "artifact", part };
-    }
-    case "project": {
-      return { type: "project", part };
-    }
-    case "workspace_file": {
-      return { type: "workspace_file", part };
-    }
-    case "workspace_skill": {
-      return { type: "workspace_skill", part };
-    }
-    case "chat_thread": {
-      return { type: "chat_thread", part };
-    }
-    case "template": {
-      return { type: "template", part };
-    }
-  }
-}
-
 interface UserMessagePartRegistries {
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
 }
@@ -950,37 +916,10 @@ const registerUserMessageRenderPart$ = command(
     part: Exclude<UserMessagePart, { type: "additional_info" | "voice" }>,
     registries: UserMessagePartRegistries,
   ): UserMessageRenderPart => {
-    const { artifactCardSignals } = registries;
+    if (isChatRunReference(part)) {
+      return { type: "source", kind: "chat", part };
+    }
     switch (part.type) {
-      case "text": {
-        const text = part.text;
-        return {
-          type: "text",
-          part: text === part.text ? part : { ...part, text },
-        };
-      }
-      case "artifact": {
-        return { type: "artifact", part };
-      }
-      case "project": {
-        return { type: "project", part };
-      }
-      case "workspace_file": {
-        return { type: "workspace_file", part };
-      }
-      case "workspace_skill": {
-        return { type: "workspace_skill", part };
-      }
-      case "chat_fork":
-      case "chat_thread": {
-        if (isChatRunReference(part)) {
-          return { type: "source", kind: "chat", part };
-        }
-        return { type: "chat_thread", part };
-      }
-      case "template": {
-        return { type: "template", part };
-      }
       case "automation": {
         return { type: "automation", part };
       }
@@ -993,34 +932,25 @@ const registerUserMessageRenderPart$ = command(
           : { type: part.type, kind: "external", part };
       }
       case "file": {
-        const renderFileId = part.annotatedFileId ?? part.fileId;
-        const url = canonicalUserMessageFileUrl(renderFileId);
-        const renderContentType = part.annotatedFileId
-          ? "image/png"
-          : part.contentType;
+        const attachment = {
+          filename: part.filenameSnapshot,
+          url: canonicalUserMessageFileUrl(part.annotatedFileId ?? part.fileId),
+          contentType: part.annotatedFileId ? "image/png" : part.contentType,
+        };
         return {
           type: part.type,
           part,
-          signals: set(artifactCardSignals.register$, {
-            filename: part.filenameSnapshot,
-            url,
-            contentType: renderContentType,
-            kind: classifyChatAttachment({
-              filename: part.filenameSnapshot,
-              url,
-              contentType: renderContentType,
-            }),
+          signals: set(registries.artifactCardSignals.register$, {
+            ...attachment,
+            kind: classifyChatAttachment(attachment),
           }),
         };
       }
       case "feedback": {
-        return {
-          type: part.type,
-          part,
-          note: part.note.map(feedbackNoteRenderPart),
-        };
+        return { type: part.type, part };
       }
     }
+    return { type: "inline", part };
   },
 );
 
