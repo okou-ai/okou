@@ -479,7 +479,7 @@ class BankingActionModelTest {
                     BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
                 track(store, model)
                 model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
+                val previous = model.state.first { !it.reading }.choices.getValue(BANK_ACCOUNT)
                 model.revokeGrant(key)
                 model.state.first { !it.busy }
                 assertEquals(BankingWrite.Revoke, model.state.value.unconfirmed)
@@ -490,6 +490,15 @@ class BankingActionModelTest {
                 changes.emit(Unit)
                 model.state.first { it.unconfirmed == null && !it.reading }
                 assertNull(model.state.value.activeGrant)
+                // A delayed confirmation from the previous editor cannot regrant access.
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(previous),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertEquals(1, api.requests.count { it.method == "POST" })
                 store.clear()
             }
         } finally {

@@ -374,25 +374,26 @@ internal constructor(
         status: BankingWorkspaceStatus,
         finishRead: Boolean = true,
         clearWriteFailed: Boolean = true,
-        saveConfirmed: Boolean = false,
+        writeSucceeded: Boolean = false,
         check: StatusCheck = StatusCheck.Passive,
     ) {
         val operation = pending
         val confirmed =
-            when (operation?.kind) {
-                BankingWrite.Save ->
-                    status.grant?.let { grant ->
-                        grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
-                            targetCommitment(grant) == operation.target &&
-                            grantCommitment(grant) != operation.before
-                    } == true
-                BankingWrite.Revoke ->
-                    status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
-                BankingWrite.Connect ->
-                    status.session != null &&
-                        bankingCommitment(status.session.id) != operation.before
-                null -> false
-            }
+            writeSucceeded ||
+                when (operation?.kind) {
+                    BankingWrite.Save ->
+                        status.grant?.let { grant ->
+                            grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
+                                targetCommitment(grant) == operation.target &&
+                                grantCommitment(grant) != operation.before
+                        } == true
+                    BankingWrite.Revoke ->
+                        status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
+                    BankingWrite.Connect ->
+                        status.session != null &&
+                            bankingCommitment(status.session.id) != operation.before
+                    null -> false
+                }
         val settled =
             confirmed ||
                 when (operation?.kind) {
@@ -401,15 +402,16 @@ internal constructor(
                     BankingWrite.Connect -> check != StatusCheck.Passive
                     null -> false
                 }
-        val didSave = saveConfirmed || confirmed && operation?.kind == BankingWrite.Save
+        val didSave = confirmed && operation?.kind == BankingWrite.Save
+        val didRevoke = confirmed && operation?.kind == BankingWrite.Revoke
         if (settled) {
             pending = null
             writeCard = null
         }
         val now = clock.now()
         mutable.update {
-            // Retire removed choices here even if the sheet skips an intermediate snapshot.
-            val previous = it.choices
+            // A confirmed revoke also retires healthy choices, even for taps from an older frame.
+            val previous = if (didRevoke) emptyMap() else it.choices
             it.copy(
                 status = status,
                 choices =
@@ -526,9 +528,7 @@ internal constructor(
             try {
                 val result = service.save(body)
                 ensureActive()
-                pending = null
-                writeCard = null
-                publish(result, saveConfirmed = true)
+                publish(result, writeSucceeded = true)
             } catch (error: ApiFailure) {
                 writeFailure(error)
             } finally {
@@ -545,9 +545,7 @@ internal constructor(
             try {
                 val result = service.revoke()
                 ensureActive()
-                pending = null
-                writeCard = null
-                publish(result)
+                publish(result, writeSucceeded = true)
             } catch (error: ApiFailure) {
                 writeFailure(error)
             } finally {

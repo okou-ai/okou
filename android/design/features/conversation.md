@@ -1381,6 +1381,9 @@ card action.
 `Allow access` waits for confirmation before showing the active account count
 and local expiry. Changing access preserves the draft on failure. `Revoke` uses
 the shared destructive confirmation dialog explaining the workspace scope.
+After a confirmed `Revoke` from this sheet, clear the account selection,
+including any accounts prefilled by `Change`. Require a new choice before
+allowing access again. Keep the draft if the revocation fails.
 Ambiguous save, connect or revoke results show `Check status` and prevent
 blind write replay. A passive grant read settles an ambiguous save or revoke
 only when it confirms the write. A successful explicit `Check status`
@@ -1406,10 +1409,11 @@ after a receipt and `Check status` for an uncertain send.
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
 repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
-account removal and return, and expiry without an event. Verify light/dark, 320dp at
-200% font scale, and a compact-height sheet with every action reachable. Check
-the leading account mark and confirm that a failed save stays next to the footer
-actions after scrolling the account list.
+account removal and return, revocation during an edit, and expiry without
+an event. Verify light/dark, 320dp at 200% font scale, and a compact-height
+sheet with every action reachable. Check the leading account mark and
+confirm that a failed save stays next to the footer actions after scrolling
+the account list.
 
 ### Cloud Browser input requests
 

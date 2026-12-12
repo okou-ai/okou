@@ -518,9 +518,10 @@ class BankingActionCardTest {
     fun revokeRequiresTheDestructiveConfirmationAndKeepsHealthyAccountsSeparate() {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(granted = true, repair = true)
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
             try {
-                render(api, store)
+                render(api, store, changes)
                 compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
                 compose
@@ -528,18 +529,38 @@ class BankingActionCardTest {
                     .assertTextColor(colors.error)
                 compose.onNodeWithText("Manage").performClick()
                 compose.onNodeWithText("Other Bank").assertIsDisplayed()
+                compose.onNodeWithText("Change").performClick()
+                compose.onNodeWithText("Business checking").assertIsOn()
                 compose.onNodeWithText("Revoke").performClick()
                 compose.waitForIdle()
                 compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
                 assertTrue(api.requests.none { it.path?.endsWith("/revoke") == true })
                 compose.onAllNodesWithText("Revoke").onLast().performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Revoke").fetchSemanticsNodes().isEmpty() &&
+                        compose.onNodeWithText("Allow access").isDisplayed()
+                }
                 assertEquals(
                     BankingWorkspaceStatusGrantStatus.REVOKED,
                     api.status.grant?.status,
                 )
-                compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("Business checking").assertIsDisplayed().assertIsOff()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
                 compose.onNodeWithText("Savings").assertDoesNotExist()
+
+                val repaired =
+                    api.status.connection!!.accounts.map { it.copy(repairRequired = false) }
+                api.status =
+                    api.status.copy(
+                        connection = bankingStatusFixture().connection!!.copy(accounts = repaired),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Savings"), 5_000)
+                compose.onNodeWithText("Savings").assertIsOff().performClick()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change"), 5_000)
+                assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
+                assertTrue(api.composer.inputs.isEmpty())
             } finally {
                 compose.runOnIdle { store.clear() }
             }
