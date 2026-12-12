@@ -1,3 +1,5 @@
+import { nodeTunnelRoutes } from "../../node-tunnel";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -9,7 +11,6 @@ import {
   type ComputerUseAuthorizationRequestResponse,
   type ComputerUseHostListResponse,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
@@ -48,10 +49,7 @@ interface ComputerUseHostStartOptions {
   readonly localPort?: number;
 }
 
-const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = [
-  "pipe.direct",
-  "directories.pipe",
-] as const;
+const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = ["node.tunnel.v2"] as const;
 
 function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
@@ -59,7 +57,7 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     // unless the test is exercising reactivation of the same installation.
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
-    appVersion: options.appVersion ?? "1.6.0",
+    appVersion: options.appVersion ?? "1.9.1",
     osVersion: options.osVersion ?? "macOS 15",
     supportedCapabilities: [
       ...(options.supportedCapabilities ??
@@ -155,17 +153,13 @@ export function createComputerUseBddApi(
   }
 
   return {
-    async requestCreatePipe(
-      auth: ComputerUseAuth,
-      body: { readonly hostId?: string; readonly port: number },
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[] = [200],
-    ) {
-      return await run(() => {
+    requestTunnelPipe(auth: ComputerUseAuth, connectionId: string) {
+      return run(() => {
         return accept(
-          setupApp({ context, routes: computerUseRoutes })(
-            desktopShellContract,
-          ).createPipe({ headers: authenticate(auth), body }),
-          statuses,
+          setupApp({ context, routes: nodeTunnelRoutes })(
+            nodeTunnelContract,
+          ).createPipe({ headers: authenticate(auth), body: { connectionId } }),
+          [403],
         );
       });
     },

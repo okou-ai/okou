@@ -201,11 +201,6 @@ export const chatThreadHandlers = [
     return respond(200, { workspaces: [] });
   }),
 
-  // GET /api/workspaces/local-connections
-  mockApi(workspacesContract.localConnections, ({ respond }) => {
-    return respond(200, { connections: [] });
-  }),
-
   // POST /api/workspaces
   mockApi(workspacesContract.upsert, ({ body, respond }) => {
     const now = "2026-12-09T00:00:00.000Z";
@@ -248,32 +243,11 @@ export const chatThreadHandlers = [
     return respond(200, { workspace: body.workspace });
   }),
 
-  // POST /api/chat-threads/workspaces/directories/pipe
-  mockApi(chatThreadWorkspaceContract.createDirectoryPipe, ({ respond }) => {
-    return respond(200, {
-      mode: "pipe",
-      pipeId: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      sub: "org_mock:user_mock",
-      port: 1,
-      exp: 1_900_000_000,
-      clientSig: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-      relayUrl: "wss://pipe.okou.site",
-    });
-  }),
-
-  // POST /api/chat-threads/workspaces/directories/pipe/wake
-  mockApi(chatThreadWorkspaceContract.wakeDirectoryPipe, ({ respond }) => {
-    return respond(200, { ok: true });
-  }),
-
-  // POST /api/node-tunnel/tickets — mocked hosts predate the node tunnel by
-  // default, and the `nodeTunnel` switch is off, so the App only asks when a
-  // test enables the switch; such tests override this to exercise the tunnel.
   mockApi(nodeTunnelContract.createTicket, ({ respond }) => {
     return respond(409, {
       error: {
-        code: "NODE_TUNNEL_UNSUPPORTED",
-        message: "This computer does not support the node tunnel yet",
+        code: "HOST_OFFLINE",
+        message: "The computer is offline",
       },
     });
   }),

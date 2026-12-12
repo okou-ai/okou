@@ -11,7 +11,6 @@ export {
   workspaceFileEntryKindSchema,
   workspaceFileSearchItemSchema,
   workspaceFileSearchResponseSchema,
-  workspaceLocalConnectionSchema,
   workspaceNameSchema,
   workspaceSkillSchema,
   workspaceSkillScopeSchema,
@@ -20,8 +19,6 @@ export {
   type WorkspaceFileEntryKind,
   type WorkspaceFileSearchItem,
   type WorkspaceFileSearchResponse,
-  type WorkspaceLocalConnection,
-  type WorkspaceLocalConnectionsResponse,
   type WorkspaceResponse,
   type WorkspaceSkill,
   type WorkspaceSkillScope,
@@ -1450,7 +1447,6 @@ export {
   type ChatInputStatusResponse,
 } from "./chat-input-status";
 
-export { desktopShellContract } from "./desktop-shell";
 export {
   NODE_TUNNEL_CAPABILITY,
   nodeTunnelContract,

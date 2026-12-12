@@ -319,8 +319,6 @@ import {
 } from "./data-router";
 import { desktopShellAuthorizationContract as OriginalDesktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { desktopShellAuthorizationContract } from "./desktop-shell-authorization";
-import { desktopShellContract as OriginalDesktopShellContract } from "../contracts/desktop-shell";
-import { desktopShellContract } from "./desktop-shell";
 import { desktopUpdatesContract as OriginalDesktopUpdatesContract } from "../contracts/desktop-updates";
 import { desktopUpdatesContract } from "./desktop-updates";
 import { discordGatewayContract as OriginalDiscordGatewayContract } from "../contracts/discord-gateway";
@@ -1057,7 +1055,6 @@ export const clientDescriptorContracts: readonly (readonly [
     desktopShellAuthorizationContract,
     OriginalDesktopShellAuthorizationContract,
   ],
-  [desktopShellContract, OriginalDesktopShellContract],
   [desktopUpdatesContract, OriginalDesktopUpdatesContract],
   [discordGatewayContract, OriginalDiscordGatewayContract],
   [discordInteractionsContract, OriginalDiscordInteractionsContract],

@@ -56,11 +56,11 @@ function desktopSession(actor: ApiTestUser, status = "active") {
 
 function runtimeBody(
   hostName = "BDD Desktop",
-  supportedCapabilities = ["pipe.direct", "directories.pipe"],
+  supportedCapabilities = ["node.tunnel.v2"],
 ) {
   return {
     hostName,
-    appVersion: "1.6.0",
+    appVersion: "1.9.1",
     osVersion: "macOS 15",
     supportedCapabilities,
     permissions: { accessibility: true, screenRecording: true },

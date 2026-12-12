@@ -52,6 +52,7 @@ export const CAPABILITIES = [
   "phone-use:write",
   "computer-use:write",
   "computer-use:shell:write",
+  "sandbox-node:publish",
   "browser:read",
   "browser:write",
   "file:read",

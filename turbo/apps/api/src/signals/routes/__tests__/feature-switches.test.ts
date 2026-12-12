@@ -115,6 +115,9 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
+    if (app[CLIENT_VERSION_HEADER] === "0.1265.1") {
+      expect(enabled.body.enabled).toContain("nodeTunnel");
+    }
 
     const updated = await update(
       {

@@ -1,5 +1,5 @@
 //! Resident node: one loopback port serving the tunnel (`/v2/tunnel`), the
-//! `svc:meta|fs|exec` services, and the legacy Desktop loopback endpoints.
+//! `svc:meta|fs|exec` services, and TCP forwarding.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
 pub mod context;
@@ -10,9 +10,10 @@ pub mod exec_job;
 pub mod frame;
 pub mod fs_search;
 pub mod http;
-pub mod legacy;
+
 pub mod link_relay;
 pub mod link_ws;
+mod registry;
 pub mod server;
 pub mod services;
 pub mod session;

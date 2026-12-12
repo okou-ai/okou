@@ -49,6 +49,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   remote: [
     "connector:read",
     "computer-use:shell:write",
+    "sandbox-node:publish",
     "ssh:write",
     "ssh:read",
   ],

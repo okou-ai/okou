@@ -1,7 +1,7 @@
 import { Channel, PROTOCOL_VERSION } from "./frames";
 import { MAX_STREAMS, type TunnelLink } from "./links";
 
-export type NodeTunnelService = "svc:meta" | "svc:fs" | "svc:exec" | "tcp";
+export type NodeKind = "desktop" | "gateway" | "sandbox";
 
 export interface NodeTunnelClientInfo {
   readonly kind: "web" | "cli";
@@ -11,7 +11,7 @@ export interface NodeTunnelClientInfo {
 export interface NodeTunnelWelcome {
   readonly version: number;
   readonly nodeId: string;
-  readonly kind: "desktop" | "gateway";
+  readonly kind: NodeKind;
   readonly nodeVersion: string;
   readonly services: string[];
   readonly limits: {
@@ -84,7 +84,9 @@ function parseWelcome(
   if (
     value.version !== PROTOCOL_VERSION ||
     typeof value.nodeId !== "string" ||
-    (value.kind !== "desktop" && value.kind !== "gateway") ||
+    (value.kind !== "desktop" &&
+      value.kind !== "gateway" &&
+      value.kind !== "sandbox") ||
     typeof value.nodeVersion !== "string" ||
     !Array.isArray(value.services) ||
     !isRecord(limits) ||

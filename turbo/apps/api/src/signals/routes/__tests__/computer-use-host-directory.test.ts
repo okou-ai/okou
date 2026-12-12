@@ -107,7 +107,7 @@ describe("standalone Computer Use host directory", () => {
     const currentCreatedAt = nowDate().toISOString();
     const currentOptions = {
       hostName: "Current Desktop",
-      appVersion: "1.6.0",
+      appVersion: "1.9.1",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "element.click"],
       permissions: { accessibility: true, screenRecording: false },
@@ -139,7 +139,7 @@ describe("standalone Computer Use host directory", () => {
       id: current.hostId,
       hostName: "Current Desktop",
       displayName: "Current Desktop",
-      appVersion: "1.6.0",
+      appVersion: "1.9.1",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "element.click"],
       permissions: {

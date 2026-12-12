@@ -87,10 +87,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.NodeTunnel]: {
+  [FeatureSwitchKey.SandboxNode]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Reach your computers through the node tunnel for folder browsing, file search, and remote commands.",
+      "Publish the current Sandbox's Agent service and selected local ports to your authenticated CLI.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

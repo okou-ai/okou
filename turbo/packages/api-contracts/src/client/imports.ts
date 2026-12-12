@@ -850,11 +850,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "desktop-shell",
-    contracts: ["desktopShellContract"],
-    bindings: [],
-  },
-  {
     module: "desktop-shell-authorization",
     contracts: ["desktopShellAuthorizationContract"],
     bindings: [],
@@ -2376,11 +2371,6 @@ export const clientContractImportManifest = [
         name: "workspaceFileSearchResponseSchema",
         source: "validators/workspaces",
         imported: "workspaceFileSearchResponseSchema",
-      },
-      {
-        name: "workspaceLocalConnectionSchema",
-        source: "validators/workspaces",
-        imported: "workspaceLocalConnectionSchema",
       },
       {
         name: "workspaceNameSchema",

@@ -1,3 +1,8 @@
+import {
+  CLIENT_TYPE_APP,
+  CLIENT_TYPE_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 import {
   featureSwitchesContract,
@@ -13,7 +18,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { setResHeader$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -75,7 +80,15 @@ const enabledFeatureSwitchesResponse$ = command(
     });
     return {
       status: 200 as const,
-      body: { enabled },
+      // App 0.1265.1 speaks v2 but selects it using this key. Retire the
+      // wire hint when the Web floor excludes that release (#55759).
+      body: {
+        enabled:
+          get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_APP &&
+          get(request$).header(CLIENT_VERSION_HEADER) === "0.1265.1"
+            ? [...enabled, "nodeTunnel"]
+            : enabled,
+      },
     };
   },
 );

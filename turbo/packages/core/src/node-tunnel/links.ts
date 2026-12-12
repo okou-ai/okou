@@ -7,6 +7,7 @@ import type { Uint8ArrayList } from "uint8arraylist";
 export const MAX_STREAMS = 128;
 
 export interface RelayLinkOptions {
+  readonly role?: "host" | "client";
   readonly pairTimeoutMs?: number;
   readonly heartbeatIntervalMs?: number;
   readonly relaySilenceTimeoutMs?: number;
@@ -21,8 +22,14 @@ export interface TunnelLink {
 class SocketTransport extends AbstractMessageStream {
   private monitor?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly socket: WebSocket) {
-    super({ direction: "outbound", log: logger("okou:tunnel") });
+  constructor(
+    private readonly socket: WebSocket,
+    inbound: boolean,
+  ) {
+    super({
+      direction: inbound ? "inbound" : "outbound",
+      log: logger("okou:tunnel"),
+    });
     this.addEventListener("close", () => {
       clearInterval(this.monitor);
       socket.close();
@@ -65,11 +72,12 @@ function connect(
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
-    const transport = new SocketTransport(socket);
+    const host = relay?.role === "host";
+    const transport = new SocketTransport(socket, host);
     const mux = yamux({
       enableKeepAlive: false,
-      maxInboundStreams: 0,
-      maxOutboundStreams: MAX_STREAMS + 1,
+      maxInboundStreams: host ? MAX_STREAMS + 1 : 0,
+      maxOutboundStreams: host ? 0 : MAX_STREAMS + 1,
       streamOptions: { maxStreamWindowSize: 1024 * 1024 },
     })().createStreamMuxer(transport);
     let paired = false;

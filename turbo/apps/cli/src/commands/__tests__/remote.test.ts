@@ -10,7 +10,7 @@ import {
   ensurePrivateDir,
 } from "../../lib/remote/paths";
 import { server } from "../../mocks/server";
-import { remoteCommand } from "../remote";
+import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const deviceId = "b0000000-0000-4000-8000-000000000001";
@@ -112,7 +112,23 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "upload",
     "download",
     "pipe",
+    "sandbox-pipe",
   ]);
+});
+
+it("shows publish in remote help only for Runs with Sandbox publication", () => {
+  for (const enabled of [false, true]) {
+    const payload = Buffer.from(
+      JSON.stringify({
+        scope: "okou",
+        capabilities: enabled ? ["sandbox-node:publish"] : [],
+      }),
+    ).toString("base64url");
+    vi.stubEnv("OKOU_TOKEN", "vm0_sandbox_header." + payload + ".signature");
+    expect(
+      createRemoteCommand().helpInformation().includes("publish [options]"),
+    ).toBe(enabled);
+  }
 });
 
 it("guides unapproved device access and rejects unsupported connection kinds", async () => {

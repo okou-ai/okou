@@ -5,13 +5,8 @@ import { DurableObject } from "cloudflare:workers";
 // one socket per role and forwards binary messages verbatim. Admission is
 // authenticated at the Worker edge before reaching Durable Objects via a
 // role- and port-bound HMAC-SHA256 presigned grant
-// (`?role=<client|host>&sub=<orgId>:<userId>&port=<1..65535>&exp=<unixSeconds>&sig=<base64url>`)
-// minted by the Okou API using the `okou-pipe-signing-v1` HKDF subkey. Desktop
-// Shell delivers the host-scoped URL over stdin to the host, which enforces
-// loopback-only access to the granted port.
-//
-// Legacy pipes allow replacement and replay. Signed tunnel grants pair once
-// and close the surviving socket immediately when its peer disconnects.
+// (`?mode=tunnel&role=<client|host>&sub=<orgId>:<userId>&port=<1..65535>&exp=<unixSeconds>&sig=<base64url>`)
+// Signed tunnel grants pair once. Disconnect closes both peers.
 //
 // Text messages are relay control: "ping" is answered with "pong";
 // {"type":"close","reason"} from a peer ends the pipe; the relay sends
@@ -20,7 +15,7 @@ import { DurableObject } from "cloudflare:workers";
 //
 // Observability: each PipeRendezvous tracks per-direction bytes/frames in
 // hibernation-safe WebSocket attachments (avoiding per-frame storage writes)
-// and rolls them into DO storage on socket disconnect/replacement, emitting
+// and rolls them into DO storage on socket disconnect, emitting
 // one structured `pipe.closed` JSON log when the pipe terminates.
 
 interface Env {
@@ -47,7 +42,6 @@ interface SocketMetricsAttachment {
 }
 
 interface PipeMetrics {
-  readonly tunnel?: boolean;
   readonly pipeId: string;
   readonly orgId: string;
   readonly userId: string;
@@ -82,8 +76,6 @@ const PIPE_SECRET_PATTERN = /^[0-9a-f]{64}$/i;
 // The host is woken through Desktop Shell after the client connects; allow
 // for queueing, Desktop claim latency, and host startup.
 const PAIR_TIMEOUT_MS = 90_000;
-// How long the surviving side waits for a dropped peer to reconnect.
-const PEER_RECONNECT_GRACE_MS = 90_000;
 // Matches the one-hour device/shell approval window; close pipes after that.
 const MAX_PIPE_LIFETIME_MS = 60 * 60 * 1000;
 const MAX_PIPE_GRANT_TTL_SECONDS = MAX_PIPE_LIFETIME_MS / 1000;
@@ -94,7 +86,6 @@ const PIPE_METRICS_KEY = "metrics";
 const PAIRED_MESSAGE = JSON.stringify({ type: "paired" });
 
 const CLOSE_EXPIRED = 4408;
-const CLOSE_REPLACED = 4409;
 const CLOSE_PEER_GONE = 4410;
 const MAX_CLOSE_REASON_BYTES = 123;
 const UTF8_ENCODER = new TextEncoder();
@@ -236,12 +227,10 @@ function recordConnectMetrics(
   port: number,
   role: Role,
   now: number,
-  tunnel: boolean,
 ): PipeMetrics | null {
   if (!existing) {
     return {
       pipeId,
-      tunnel,
       orgId: subject.orgId,
       userId: subject.userId,
       port,
@@ -260,7 +249,6 @@ function recordConnectMetrics(
   if (
     existing.orgId !== subject.orgId ||
     existing.userId !== subject.userId ||
-    Boolean(existing.tunnel) !== tunnel ||
     existing.port !== port
   ) {
     return null;
@@ -297,8 +285,6 @@ function logPipeClosed(
       durationMs: Math.max(0, closedAt - metrics.createdAt),
       clientConnects: metrics.clientConnects,
       hostConnects: metrics.hostConnects,
-      clientReconnects: Math.max(0, metrics.clientConnects - 1),
-      hostReconnects: Math.max(0, metrics.hostConnects - 1),
       clientToHostFrames: metrics.clientToHostFrames,
       clientToHostBytes: metrics.clientToHostBytes,
       hostToClientFrames: metrics.hostToClientFrames,
@@ -348,11 +334,7 @@ export class PipeRendezvous extends DurableObject<Env> {
 
     const existingMetrics =
       await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
-    const tunnel = requestUrl.searchParams.get("mode") === "tunnel";
-    if (
-      tunnel &&
-      (this.current(role) || existingMetrics?.firstPairedAt != null)
-    ) {
+    if (this.current(role) || existingMetrics?.firstPairedAt != null) {
       return new Response("Tunnel already connected", { status: 409 });
     }
     let metrics = recordConnectMetrics(
@@ -362,22 +344,9 @@ export class PipeRendezvous extends DurableObject<Env> {
       grantPort,
       role,
       now,
-      tunnel,
     );
     if (!metrics) {
       return new Response("Unauthorized", { status: 401 });
-    }
-
-    // A reconnecting peer replaces a socket that may not have noticed the
-    // drop yet. Fold its traffic before closing so replaced connections never
-    // lose byte counts.
-    for (const previous of this.ctx.getWebSockets(role)) {
-      metrics = foldSocketIntoMetrics(metrics, previous, role).metrics;
-      closeWithNotice(
-        previous,
-        CLOSE_REPLACED,
-        "Replaced by a newer connection",
-      );
     }
 
     const pair = new WebSocketPair();
@@ -385,41 +354,28 @@ export class PipeRendezvous extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [role]);
     writeSocketAttachment(server, emptySocketAttachment(role));
 
-    let expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
     const peer = this.current(peerRole(role));
     if (peer) {
-      if (metrics.firstPairedAt === null) {
-        metrics = { ...metrics, firstPairedAt: now };
-      }
-      if (expiresAt === undefined) {
-        expiresAt = maxExpiresAt;
-        await this.ctx.storage.put({
-          [EXPIRES_AT_KEY]: expiresAt,
-          [PIPE_METRICS_KEY]: metrics,
-        });
-      } else {
-        await this.ctx.storage.put(PIPE_METRICS_KEY, metrics);
-      }
-      await this.ctx.storage.setAlarm(expiresAt);
-      const livePeer = this.current(peerRole(role));
-      if (livePeer) {
+      metrics = { ...metrics, firstPairedAt: now };
+      await this.ctx.storage.put({
+        [EXPIRES_AT_KEY]: maxExpiresAt,
+        [PIPE_METRICS_KEY]: metrics,
+      });
+      await this.ctx.storage.setAlarm(maxExpiresAt);
+      try {
         server.send(PAIRED_MESSAGE);
-        try {
-          livePeer.send(PAIRED_MESSAGE);
-        } catch {
-          // Peer closed concurrently; webSocketClose schedules reconnect grace.
-        }
-      } else {
-        await this.ctx.storage.setAlarm(
-          Math.min(expiresAt, Date.now() + PEER_RECONNECT_GRACE_MS),
+        peer.send(PAIRED_MESSAGE);
+      } catch {
+        await this.shutdown(
+          CLOSE_PEER_GONE,
+          "Tunnel peer disconnected",
+          "peer_gone",
         );
       }
     } else {
       await this.ctx.storage.put(PIPE_METRICS_KEY, metrics);
       await this.ctx.storage.setAlarm(
-        expiresAt === undefined
-          ? Math.min(maxExpiresAt, Date.now() + PAIR_TIMEOUT_MS)
-          : Math.min(expiresAt, Date.now() + PEER_RECONNECT_GRACE_MS),
+        Math.min(maxExpiresAt, Date.now() + PAIR_TIMEOUT_MS),
       );
     }
 
@@ -489,7 +445,6 @@ export class PipeRendezvous extends DurableObject<Env> {
       this.current("client") &&
       this.current("host")
     ) {
-      // Both sides reconnected before an earlier grace period ended.
       await this.ctx.storage.setAlarm(expiresAt);
       return;
     }
@@ -497,7 +452,7 @@ export class PipeRendezvous extends DurableObject<Env> {
       expiresAt === undefined ? CLOSE_EXPIRED : CLOSE_PEER_GONE,
       expiresAt === undefined
         ? "The other end of the pipe did not connect"
-        : "The other end of the pipe did not reconnect",
+        : "Tunnel peer disconnected",
       expiresAt === undefined ? "pair_timeout" : "peer_gone",
     );
   }
@@ -508,7 +463,6 @@ export class PipeRendezvous extends DurableObject<Env> {
     reason: string,
   ): Promise<void> {
     const role = this.roleOf(ws);
-    // Ignore sockets that a reconnect already replaced.
     if (!role || this.current(role, ws)) return;
     const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
     const storedMetrics =
@@ -537,20 +491,10 @@ export class PipeRendezvous extends DurableObject<Env> {
     if (folded?.changed) {
       await this.ctx.storage.put(PIPE_METRICS_KEY, folded.metrics);
     }
-    if (expiresAt !== undefined && storedMetrics?.tunnel) {
-      await this.shutdown(
-        CLOSE_PEER_GONE,
-        "Tunnel peer disconnected",
-        "peer_gone",
-      );
-      return;
-    }
-    await this.ctx.storage.setAlarm(
-      Math.min(
-        expiresAt ?? Number.POSITIVE_INFINITY,
-        Date.now() +
-          (expiresAt === undefined ? PAIR_TIMEOUT_MS : PEER_RECONNECT_GRACE_MS),
-      ),
+    await this.shutdown(
+      CLOSE_PEER_GONE,
+      "Tunnel peer disconnected",
+      "peer_gone",
     );
   }
 
@@ -706,7 +650,8 @@ async function verifyPipeGrant(
   if (!signature) return false;
   const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
   if (!key) return false;
-  const prefix = url.searchParams.get("mode") === "tunnel" ? "v4:tunnel" : "v3";
+  if (singleSearchParam(url, "mode") !== "tunnel") return false;
+  const prefix = "v4:tunnel";
   const message = UTF8_ENCODER.encode(
     `${prefix}:${pipeId}:${subject.raw}:${role}:${port}:${exp}`,
   );

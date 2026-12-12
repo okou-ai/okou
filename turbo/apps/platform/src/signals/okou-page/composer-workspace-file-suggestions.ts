@@ -1,6 +1,5 @@
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { command, computed, state, type Computed } from "ccstate";
-import { searchLocalWorkspaceFiles$ } from "../desktop-local-transport.ts";
 import { searchNodeWorkspaceFiles$ } from "../node-tunnel-transport.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import type {
@@ -46,25 +45,7 @@ export function createComposerWorkspaceFileSuggestions(
         signal,
       );
       signal.throwIfAborted();
-      // N2: remove. A connection that cannot use the tunnel only supports
-      // same-machine search through the Desktop loopback server. Surface and
-      // gates are on the `unsupported` outcome in node-tunnel-transport.ts.
-      const response =
-        tunneled.kind === "ok"
-          ? tunneled.value
-          : tunneled.kind === "unsupported"
-            ? await set(
-                searchLocalWorkspaceFiles$,
-                {
-                  connectionId: params.connectionId,
-                  workspaceId: params.projectId,
-                  query: params.query,
-                  limit: WORKSPACE_FILE_SEARCH_LIMIT,
-                },
-                signal,
-              )
-            : null;
-      signal.throwIfAborted();
+      const response = tunneled.kind === "ok" ? tunneled.value : null;
       if (!response) {
         set(result$, { query: params.query, rows: [] });
         return;

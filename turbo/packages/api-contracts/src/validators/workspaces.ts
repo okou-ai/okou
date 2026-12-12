@@ -58,15 +58,6 @@ export type WorkspaceFileSearchResponse = zInfer<
   typeof workspaceFileSearchResponseSchema
 >;
 
-export const workspaceLocalConnectionSchema = object({
-  hostId: uuid(),
-  localPort: number().int().min(1).max(65535),
-  localToken: string().min(1).max(256),
-}).strict();
-export type WorkspaceLocalConnection = zInfer<
-  typeof workspaceLocalConnectionSchema
->;
-
 export const workspacesChangedEvent = "workspacesChanged";
 export const workspaceSkillsChangedEvent = "workspaceSkillsChanged";
 

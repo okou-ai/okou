@@ -1,5 +1,4 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
@@ -14,23 +13,17 @@ import { bodyResultOf } from "../context/request";
 import { publishComputerUsePipeWake } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import {
-  resolveDirectoryPipeAccess$,
+  resolveBrowserNodeAccess$,
   resolveLoopbackNodeAccess$,
-  resolvePipeGrantAccess$,
+  resolveAgentNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
 import type { RouteEntry } from "../route-entry";
 import { commandTarget$ } from "./computer-use";
 
-/**
- * Port signed into tunnel pipe grants. A tunnel pipe carries the session
- * itself and opens no TCP port on the node; the relay only needs both ends to
- * sign the same value.
- */
-const TUNNEL_PIPE_PORT = 1;
 /** Browser relay pipes match the directory-pipe lifetime. */
 const BROWSER_PIPE_MAX_TTL_SECONDS = 15 * 60;
 /** Services a browser session may use; exec and TCP stay CLI-only. */
@@ -68,39 +61,15 @@ const hostOffline = Object.freeze({
   }),
 });
 
-/**
- * The `nodeTunnel` switch is off for this user: answer like a host that
- * predates the tunnel, so the App and CLI keep their legacy paths. It shares
- * `NODE_TUNNEL_UNSUPPORTED` with `tunnelUnsupported` on purpose, so the client
- * fallbacks for that code cannot be removed while the switch is still off for
- * anyone.
- */
-const tunnelDisabled = Object.freeze({
+const hostUnsupported = Object.freeze({
   status: 409 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      code: "NODE_TUNNEL_UNSUPPORTED",
-      message: "The node tunnel is not enabled for this account",
-    }),
-  }),
-});
-
-const featureContext$ = createUserFeatureSwitchContext(
-  organizationAuthContext$,
-);
-
-// N2: remove, with the NODE_TUNNEL_UNSUPPORTED contract response. Old
-// Desktop/Gateway -> new API: a host from before the node tunnel keeps the
-// legacy transports. Gate: the minimum supported Desktop/Gateway release
-// includes the node tunnel; the App and CLI fallbacks go at the same time.
-const tunnelUnsupported = Object.freeze({
-  status: 409 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      code: "NODE_TUNNEL_UNSUPPORTED",
-      message: "This computer does not support the node tunnel yet",
-    }),
-  }),
+  body: {
+    error: {
+      code: "HOST_UNSUPPORTED",
+      message:
+        "Update Desktop or Gateway to a version that supports node tunnel v2.",
+    },
+  },
 });
 
 type NodeAccess =
@@ -125,7 +94,7 @@ type NodeAccess =
 type NodeAccessDenied =
   | typeof deviceAccessRequired
   | typeof hostOffline
-  | typeof tunnelUnsupported
+  | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
 /**
@@ -146,7 +115,7 @@ const resolveNodeAccess$ = command(
     const auth = get(organizationAuthContext$);
     if (auth.tokenType !== "agent") {
       const access = await set(
-        resolveDirectoryPipeAccess$,
+        resolveBrowserNodeAccess$,
         {
           orgId: auth.orgId,
           userId: auth.userId,
@@ -182,19 +151,13 @@ const resolveNodeAccess$ = command(
               localPort: local.localPort,
             };
           }
-          // N2: remove. Lets the browser fall back to the legacy Desktop
-          // loopback server, which also needed no approval. Gate: the minimum
-          // supported Desktop release includes the node tunnel.
-          if (local.status === "host_unsupported") {
-            return { status: "denied", response: tunnelUnsupported };
-          }
           return { status: "denied", response: deviceAccessRequired };
         }
         case "host_offline": {
           return { status: "denied", response: hostOffline };
         }
         case "host_unsupported": {
-          return { status: "denied", response: tunnelUnsupported };
+          return { status: "denied", response: hostUnsupported };
         }
         case "allowed": {
           return {
@@ -215,7 +178,7 @@ const resolveNodeAccess$ = command(
       return { status: "denied", response: deviceAccessRequired };
     }
     const access = await set(
-      resolvePipeGrantAccess$,
+      resolveAgentNodeAccess$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
@@ -235,7 +198,7 @@ const resolveNodeAccess$ = command(
         return { status: "denied", response: hostOffline };
       }
       case "host_unsupported": {
-        return { status: "denied", response: tunnelUnsupported };
+        return { status: "denied", response: hostUnsupported };
       }
       case "allowed": {
         return {
@@ -267,11 +230,7 @@ const createTicketInner$ = command(
     if (!body.ok) {
       return body.response;
     }
-    const features = await get(featureContext$);
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.NodeTunnel, features)) {
-      return tunnelDisabled;
-    }
+
     const auth = get(organizationAuthContext$);
     if (
       auth.tokenType !== "agent" &&
@@ -333,11 +292,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const features = await get(featureContext$);
-  signal.throwIfAborted();
-  if (!isFeatureEnabled(FeatureSwitchKey.NodeTunnel, features)) {
-    return tunnelDisabled;
-  }
+
   const auth = get(organizationAuthContext$);
   const access = await set(resolveNodeAccess$, body.data.connectionId, signal);
   signal.throwIfAborted();
@@ -350,10 +305,8 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const grant = createPipeGrant({
-    mode: "tunnel",
     orgId: auth.orgId,
     userId: auth.userId,
-    port: TUNNEL_PIPE_PORT,
     maxTtlSeconds: access.browser
       ? Math.min(
           BROWSER_PIPE_MAX_TTL_SECONDS,
@@ -405,6 +358,7 @@ const nodeTunnelAuth = {
 } as const;
 
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
+  ...sandboxNodeRoutes,
   { route: nodeTunnelContract.keys, handler: keysInner$ },
   {
     route: nodeTunnelContract.createTicket,

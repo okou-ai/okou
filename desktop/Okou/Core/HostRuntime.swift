@@ -193,12 +193,8 @@ public actor HostRuntime {
       "supportedCapabilities": .strings(await executor.supportedCapabilities()),
       "permissions": permissions,
     ]
-    // `localToken` — N2: remove. It authenticates the legacy loopback endpoints
-    // (`/ping`, `/directories`, `/files/search`); same clients and gates as
-    // `CommandExecutor.handlePipeWake`. `localPort` stays: tunnel clients dial it.
     if let local = await executor.node.currentEndpoint() {
       fields["localPort"] = .number(Double(local.port))
-      fields["localToken"] = .string(local.token)
     }
     return .object(fields)
   }

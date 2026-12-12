@@ -1,25 +1,22 @@
 import Darwin
 import Foundation
-import Security
 
-/// Loopback port and legacy `localToken` the resident node serves.
+/// Loopback port the resident node serves.
 public struct NodeEndpoint: Equatable, Sendable {
   public let port: Int
-  public let token: String
 
-  public init(port: Int, token: String) {
+  public init(port: Int) {
     self.port = port
-    self.token = token
   }
 }
 
 /// NDJSON control messages Desktop writes to `okou-gateway node` stdin.
 ///
-/// `pipeWake` payloads and `localToken` carry credentials and MUST NOT be
+/// `pipeWake` payloads carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, localToken: String, workspaces: [String: String], permissions: JSONValue)
+    hostId: String?, workspaces: [String: String], permissions: JSONValue)
   case pipeWake(JSONValue)
   case accessRevoked
   case goaway(reason: String)
@@ -27,11 +24,10 @@ public enum NodeControlMessage: Sendable, Equatable {
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(let hostId, let localToken, let workspaces, let permissions):
+    case .configure(let hostId, let workspaces, let permissions):
       value = .object([
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
-        "localToken": .string(localToken),
         "workspaces": .array(
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
@@ -113,10 +109,6 @@ public typealias NodeLauncher =
 /// tunnel and services, and runs every Ably `pipeWake` in-process. If Desktop
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
-  // N2: remove — legacy pipe capabilities served by the node's old pipe modes.
-  // Same clients and gates as `CommandExecutor.handlePipeWake`.
-  public static let pipeDirectCapability = "pipe.direct"
-  public static let directoriesPipeCapability = "directories.pipe"
   public static let nodeTunnelCapability = "node.tunnel.v2"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
@@ -133,7 +125,6 @@ public actor NodeProcessManager {
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
   private var endpoint: NodeEndpoint?
-  private var localToken: String?
   private var hostId: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
@@ -181,7 +172,6 @@ public actor NodeProcessManager {
     if !wanted {
       wanted = true
       restartAttempt = 0
-      localToken = Self.generateToken()
       launch()
     }
     var waited: Duration = .zero
@@ -198,7 +188,6 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     endpoint = nil
-    localToken = nil
     hostId = nil
     guard let running = process else { return }
     let generation = processGeneration
@@ -275,9 +264,9 @@ public actor NodeProcessManager {
 
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted, endpoint == nil,
-      let port = NodeControlMessage.readyPort(line), let localToken
+      let port = NodeControlMessage.readyPort(line)
     else { return }
-    endpoint = NodeEndpoint(port: port, token: localToken)
+    endpoint = NodeEndpoint(port: port)
     notifyEndpointObserver()
   }
 
@@ -310,10 +299,9 @@ public actor NodeProcessManager {
   }
 
   private func sendConfiguration() {
-    guard let localToken else { return }
     _ = send(
       .configure(
-        hostId: hostId, localToken: localToken, workspaces: workspaces, permissions: permissions))
+        hostId: hostId, workspaces: workspaces, permissions: permissions))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {
@@ -329,12 +317,6 @@ public actor NodeProcessManager {
   private func notifyEndpointObserver() {
     guard let observer = endpointObserver else { return }
     Task { await observer() }
-  }
-
-  private static func generateToken() -> String {
-    var bytes = [UInt8](repeating: 0, count: 32)
-    _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-    return bytes.map { String(format: "%02x", $0) }.joined()
   }
 
   private static func makeProcessLauncher(

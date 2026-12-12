@@ -79,7 +79,6 @@ const computerUseRuntimeBodySchema = object({
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
   localPort: number().int().min(1).max(65535).nullable().optional(),
-  localToken: string().min(1).max(256).nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({

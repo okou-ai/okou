@@ -14,10 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { desktop, tickets } from "../../../commands/__tests__/forwarding";
 import { testContext } from "../../../test/cli-context";
-import { REMOTE_PIPE_PORT } from "../../pipe/remote-protocol";
 import {
   pingDaemon,
-  runRemoteDaemonProcess,
   serveRemoteDaemon,
   type RemoteDaemonHandle,
 } from "../daemon";
@@ -525,46 +523,5 @@ describe("okou remote exec over the node tunnel", () => {
     expect(received).toBe(
       '{"ok":false,"error":"This ticket does not allow svc:exec"}\n',
     );
-  });
-
-  // N2: remove with the legacy `remote` pipe mode.
-  it("asks for a legacy remote pipe in the daemon entry when the API reports a computer without the node tunnel", async () => {
-    const grantRequests: unknown[] = [];
-    cli.use(
-      http.post(tickets, () => {
-        return HttpResponse.json(
-          {
-            error: {
-              code: "NODE_TUNNEL_UNSUPPORTED",
-              message: "This computer does not support the node tunnel yet",
-            },
-          },
-          { status: 409 },
-        );
-      }),
-      http.post(
-        "https://api.okou.ai/api/computer-use/shell/pipes",
-        async ({ request }) => {
-          grantRequests.push(await request.json());
-          return HttpResponse.json(
-            {
-              error: {
-                code: "REMOTE_DEVICE_ACCESS_REQUIRED",
-                message: "Remote Device access is required",
-              },
-            },
-            { status: 403 },
-          );
-        },
-      ),
-    );
-
-    await expect(runRemoteDaemonProcess(CONNECTION_ID)).rejects.toThrow(
-      "Remote Device access is required",
-    );
-
-    expect(grantRequests).toStrictEqual([
-      { hostId: CONNECTION_ID, port: REMOTE_PIPE_PORT, mode: "remote" },
-    ]);
   });
 });

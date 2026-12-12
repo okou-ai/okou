@@ -248,10 +248,6 @@ pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
     Some(rl.rlim_cur)
 }
 
-pub fn pipe_pids_dir() -> io::Result<PathBuf> {
-    Ok(config_dir()?.join("pipes"))
-}
-
 pub fn home_dir() -> io::Result<PathBuf> {
     if let Some(home) = env_non_empty("HOME") {
         return Ok(PathBuf::from(home));

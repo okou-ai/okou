@@ -10,7 +10,6 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { chatThreadWorkspacePathSchema } from "../validators/chat-threads";
 import {
-  workspaceLocalConnectionSchema,
   workspaceNameSchema,
   workspaceSkillSchema,
   workspaceSummarySchema,
@@ -21,7 +20,6 @@ export {
   workspaceFileEntryKindSchema,
   workspaceFileSearchItemSchema,
   workspaceFileSearchResponseSchema,
-  workspaceLocalConnectionSchema,
   workspaceNameSchema,
   workspaceSkillSchema,
   workspaceSkillScopeSchema,
@@ -30,7 +28,6 @@ export {
   type WorkspaceFileEntryKind,
   type WorkspaceFileSearchItem,
   type WorkspaceFileSearchResponse,
-  type WorkspaceLocalConnection,
   type WorkspaceSkill,
   type WorkspaceSkillScope,
   type WorkspaceSummary,
@@ -72,10 +69,6 @@ const workspaceSkillsResponseSchema = object({
   workspaceId: uuid(),
   revision: string().min(1),
   skills: array(workspaceSkillSchema),
-}).strict();
-
-const workspaceLocalConnectionsResponseSchema = object({
-  connections: array(workspaceLocalConnectionSchema),
 }).strict();
 
 export const workspacesContract = c.router({
@@ -133,18 +126,6 @@ export const workspacesContract = c.router({
     summary:
       "List indexed workspace and host personal skills available for a workspace",
   },
-  localConnections: {
-    method: "GET",
-    path: "/api/workspaces/local-connections",
-    headers: authHeadersSchema,
-    responses: {
-      200: workspaceLocalConnectionsResponseSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-    },
-    summary:
-      "List loopback connection endpoints for the signed-in user's online Desktop hosts",
-  },
 });
 
 export type WorkspacesListResponse = zInfer<
@@ -155,8 +136,5 @@ export type WorkspaceUpsertBody = zInfer<typeof workspaceUpsertBodySchema>;
 export type WorkspaceUpdateBody = zInfer<typeof workspaceUpdateBodySchema>;
 export type WorkspaceSkillsResponse = zInfer<
   typeof workspaceSkillsResponseSchema
->;
-export type WorkspaceLocalConnectionsResponse = zInfer<
-  typeof workspaceLocalConnectionsResponseSchema
 >;
 export type WorkspacesContract = typeof workspacesContract;
