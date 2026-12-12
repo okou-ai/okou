@@ -74,7 +74,6 @@ pub struct GatewayRuntimeOptions {
     pub installation_id: String,
     pub host_name: String,
     pub home_dir: PathBuf,
-    pub allowed_dir: Option<PathBuf>,
     pub pipe_pids_dir: Option<PathBuf>,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
@@ -89,17 +88,11 @@ pub async fn run_gateway(
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;
 
-    // `--allow-dir` confines directory browsing and `svc:fs` to one root.
-    let dir_boundary = options.allowed_dir.clone();
-    let directories = Arc::new(DirectoryBrowser::new(
-        options.home_dir.clone(),
-        dir_boundary.clone(),
-    ));
+    let directories = Arc::new(DirectoryBrowser::new(options.home_dir.clone()));
 
     let node = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Gateway,
         desktop_version: None,
-        fs_root: dir_boundary,
         keys: TicketKeys::from_api(&options.api_url),
         directories: directories.clone(),
         node_id: None,

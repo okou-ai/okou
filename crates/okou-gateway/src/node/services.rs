@@ -1,7 +1,7 @@
 //! HTTP routing for the node port and tunnel `svc:*` streams.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -86,8 +86,8 @@ where
         ("PUT", "/v1/meta/workspaces") => put_workspaces(&mut io, &ctx, &request, rest).await,
         ("GET", "/v1/fs/list") => fs_list(&mut io, &ctx, &request).await,
         ("GET", "/v1/fs/search") => fs_search(&mut io, &ctx, &request).await,
-        ("GET", "/v1/fs/read") => fs_read(&mut io, &ctx, &request).await,
-        ("PUT", "/v1/fs/write") => fs_write(&mut io, &ctx, &request, rest, labels).await,
+        ("GET", "/v1/fs/read") => fs_read(&mut io, &request).await,
+        ("PUT", "/v1/fs/write") => fs_write(&mut io, &request, rest, labels).await,
         ("POST", "/v1/exec") => exec::serve(io, &ctx, request, rest, &claims, labels).await,
         _ => http::write_error(&mut io, 405, "bad_request", "Method not allowed").await,
     }
@@ -182,18 +182,9 @@ async fn fs_search<S: AsyncWrite + Unpin>(
     ctx: &NodeContext,
     request: &Request,
 ) -> io::Result<()> {
-    let Some(workspace) = request.query("workspace").filter(|w| w.starts_with('/')) else {
+    let Some(root) = request.query("workspace").and_then(absolute_path) else {
         return http::write_error(io, 400, "bad_request", "workspace must be an absolute path")
             .await;
-    };
-    let Some(root) = checked_path(ctx, workspace) else {
-        return http::write_error(
-            io,
-            403,
-            "permission_denied",
-            "Path is outside the allowed root",
-        )
-        .await;
     };
     if !root.is_dir() {
         return http::write_error(io, 404, "not_found", "Workspace does not exist").await;
@@ -215,26 +206,10 @@ async fn fs_search<S: AsyncWrite + Unpin>(
     .await
 }
 
-/// Resolves an absolute request path, enforcing the optional `fs_root` boundary.
-/// With a root, the caller gets the resolved path that passed the check: a raw
-/// `<symlink>/..` names one directory to the OS and another to code that
-/// removes `..` lexically, so the path that is used must be the checked one.
-fn checked_path(ctx: &NodeContext, raw: &str) -> Option<PathBuf> {
-    if !raw.starts_with('/') || raw.contains('\0') {
-        return None;
-    }
-    let path = PathBuf::from(raw);
-    let Some(root) = &ctx.fs_root else {
-        return Some(path);
-    };
-    let root = std::fs::canonicalize(root).ok()?;
-    let resolved = std::fs::canonicalize(&path)
-        .or_else(|_| {
-            let parent = path.parent().unwrap_or(Path::new("/"));
-            std::fs::canonicalize(parent).map(|p| p.join(path.file_name().unwrap_or_default()))
-        })
-        .ok()?;
-    resolved.starts_with(&root).then_some(resolved)
+/// Accepts an absolute request path. An authorized device grants access to its
+/// whole file system, so there is no root to enforce.
+fn absolute_path(raw: &str) -> Option<PathBuf> {
+    (raw.starts_with('/') && !raw.contains('\0')).then(|| PathBuf::from(raw))
 }
 
 fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
@@ -257,19 +232,9 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     (start <= end && end < size).then_some((start, end))
 }
 
-async fn fs_read<S: AsyncWrite + Unpin>(
-    io: &mut S,
-    ctx: &NodeContext,
-    request: &Request,
-) -> io::Result<()> {
-    let Some(path) = request.query("path").and_then(|p| checked_path(ctx, p)) else {
-        return http::write_error(
-            io,
-            400,
-            "bad_request",
-            "path must be an absolute path inside the allowed root",
-        )
-        .await;
+async fn fs_read<S: AsyncWrite + Unpin>(io: &mut S, request: &Request) -> io::Result<()> {
+    let Some(path) = request.query("path").and_then(absolute_path) else {
+        return http::write_error(io, 400, "bad_request", "path must be an absolute path").await;
     };
     let mut file = match tokio::fs::File::open(&path).await {
         Ok(file) => file,
@@ -341,19 +306,12 @@ async fn write_io_error<S: AsyncWrite + Unpin>(io: &mut S, err: &io::Error) -> i
 
 async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
     io: &mut S,
-    ctx: &NodeContext,
     request: &Request,
     rest: Vec<u8>,
     labels: ActivityLabels,
 ) -> io::Result<()> {
-    let Some(path) = request.query("path").and_then(|p| checked_path(ctx, p)) else {
-        return http::write_error(
-            io,
-            400,
-            "bad_request",
-            "path must be an absolute path inside the allowed root",
-        )
-        .await;
+    let Some(path) = request.query("path").and_then(absolute_path) else {
+        return http::write_error(io, 400, "bad_request", "path must be an absolute path").await;
     };
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return http::write_error(io, 400, "bad_request", "path must name a file").await;

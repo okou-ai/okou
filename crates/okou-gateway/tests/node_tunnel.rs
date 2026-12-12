@@ -83,18 +83,16 @@ fn static_keys() -> Arc<TicketKeys> {
 }
 
 async fn start_node() -> Node {
-    start_node_with(None, static_keys()).await
+    start_node_with(static_keys()).await
 }
 
-/// `fs_root` is the boundary a Gateway gets from `--allow-dir`.
-async fn start_node_with(fs_root: Option<std::path::PathBuf>, keys: Arc<TicketKeys>) -> Node {
+async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
     let home = std::env::temp_dir();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some("9.9.9".to_string()),
-        fs_root: fs_root.clone(),
         keys,
-        directories: Arc::new(DirectoryBrowser::new(home, fs_root)),
+        directories: Arc::new(DirectoryBrowser::new(home)),
         node_id: Some(NODE_ID.to_string()),
     });
     ctx.update_state(|state| {
@@ -239,14 +237,14 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
             .json_body(json!({ "keys": [{ "kid": "test", "publicKey": public_key }] }));
     })
     .await;
-    let node = start_node_with(None, TicketKeys::from_api(&api.base_url())).await;
+    let node = start_node_with(TicketKeys::from_api(&api.base_url())).await;
     let mut client = Client::connect(node.port).await;
     let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
     assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
 
     // An API from before the keys route answers 404: no ticket verifies.
     let old_api = httpmock::MockServer::start_async().await;
-    let node = start_node_with(None, TicketKeys::from_api(&old_api.base_url())).await;
+    let node = start_node_with(TicketKeys::from_api(&old_api.base_url())).await;
     let mut client = Client::connect(node.port).await;
     match client.hello(&ticket(&["svc:meta"]), "web").await {
         Control::Error { code, .. } => assert_eq!(code, "ticket_invalid"),
@@ -1302,92 +1300,6 @@ async fn fs_write_then_ranged_read_round_trips() {
     .await;
     assert!(read.starts_with("HTTP/1.1 206"), "{read}");
     assert!(read.ends_with("\r\n\r\nworld"), "{read}");
-}
-
-async fn fs_get(port: u16, fs_ticket: &str, target: &str) -> String {
-    direct_http(
-        port,
-        &format!("GET {target} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n"),
-    )
-    .await
-}
-
-#[tokio::test]
-async fn an_allowed_root_confines_search_read_write_and_listing() {
-    let outer = tempfile::tempdir().unwrap();
-    let outer_path = outer.path().canonicalize().unwrap();
-    let root = outer_path.join("root");
-    std::fs::create_dir_all(root.join("releases/v2")).unwrap();
-    std::os::unix::fs::symlink("releases/v2", root.join("current")).unwrap();
-    std::fs::write(root.join("inside-note.txt"), "kept in the root").unwrap();
-    std::fs::write(outer_path.join("outside-secret.txt"), "beyond the root").unwrap();
-    let node = start_node_with(Some(root.clone()), static_keys()).await;
-    let fs_ticket = ticket(&["svc:fs"]);
-    let root = root.display();
-    let parent = outer_path.display();
-
-    // `..` after a symlink names the root to the OS and its parent to code
-    // that removes `..` lexically. The search scans what the check approved.
-    let through_symlink = format!("{root}/current/../..");
-    let outside = fs_get(
-        node.port,
-        &fs_ticket,
-        &format!("/v1/fs/search?workspace={through_symlink}&q=outside-secret"),
-    )
-    .await;
-    assert!(outside.starts_with("HTTP/1.1 200"), "{outside}");
-    assert!(!outside.contains("outside-secret"), "{outside}");
-    let inside = fs_get(
-        node.port,
-        &fs_ticket,
-        &format!("/v1/fs/search?workspace={through_symlink}&q=inside-note"),
-    )
-    .await;
-    assert!(inside.starts_with("HTTP/1.1 200"), "{inside}");
-    assert!(inside.contains("\"path\":\"inside-note.txt\""), "{inside}");
-
-    // Each service refuses a path outside the root.
-    let search = fs_get(
-        node.port,
-        &fs_ticket,
-        &format!("/v1/fs/search?workspace={parent}&q=outside-secret"),
-    )
-    .await;
-    assert!(search.starts_with("HTTP/1.1 403"), "{search}");
-    assert!(
-        search.contains("\"code\":\"permission_denied\""),
-        "{search}"
-    );
-    let list = fs_get(node.port, &fs_ticket, &format!("/v1/fs/list?path={parent}")).await;
-    assert!(list.starts_with("HTTP/1.1 403"), "{list}");
-    assert!(list.contains("\"code\":\"permission_denied\""), "{list}");
-    let read = fs_get(
-        node.port,
-        &fs_ticket,
-        &format!("/v1/fs/read?path={parent}/outside-secret.txt"),
-    )
-    .await;
-    assert!(read.starts_with("HTTP/1.1 400"), "{read}");
-    assert!(!read.contains("beyond the root"), "{read}");
-    let write = direct_http(
-        node.port,
-        &format!(
-            "PUT /v1/fs/write?path={parent}/planted.txt HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nContent-Length: 1\r\n\r\nx"
-        ),
-    )
-    .await;
-    assert!(write.starts_with("HTTP/1.1 400"), "{write}");
-    assert!(!outer_path.join("planted.txt").exists());
-
-    // Inside the root the same services answer.
-    let read = fs_get(
-        node.port,
-        &fs_ticket,
-        &format!("/v1/fs/read?path={root}/current/../../inside-note.txt"),
-    )
-    .await;
-    assert!(read.starts_with("HTTP/1.1 200"), "{read}");
-    assert!(read.ends_with("kept in the root"), "{read}");
 }
 
 #[tokio::test]

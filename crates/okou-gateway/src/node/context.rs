@@ -1,6 +1,5 @@
 //! Shared node state used by the HTTP services, tunnel sessions, and control.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -55,8 +54,6 @@ pub struct NodeContext {
     pub kind: NodeKind,
     pub node_version: String,
     pub desktop_version: Option<String>,
-    /// Optional root that confines `svc:fs` on an `--allow-dir` Gateway.
-    pub fs_root: Option<PathBuf>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
@@ -71,7 +68,6 @@ pub struct NodeContext {
 pub struct NodeContextOptions {
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
-    pub fs_root: Option<PathBuf>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub node_id: Option<String>,
@@ -85,7 +81,6 @@ impl NodeContext {
             kind: options.kind,
             node_version: crate::config::GATEWAY_VERSION.to_string(),
             desktop_version: options.desktop_version,
-            fs_root: options.fs_root,
             keys: options.keys,
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),

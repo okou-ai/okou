@@ -538,7 +538,7 @@ pub async fn run_pipe_host_with_config(
     let cancel = config.cancel;
     let directories = config.directories.unwrap_or_else(|| {
         let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
-        Arc::new(DirectoryBrowser::new(home, None))
+        Arc::new(DirectoryBrowser::new(home))
     });
     let mut target = validate_wss_or_loopback(pipe_url)?;
     let allowed_port = parse_allowed_port(&target)?;
@@ -1814,13 +1814,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn directories_mode_lists_within_boundary_and_rejects_exec() {
+    async fn directories_mode_lists_reports_errors_and_rejects_exec() {
         let outer = tempfile::tempdir().unwrap();
         let allowed = outer.path().join("allowed");
-        let outside = outer.path().join("outside");
+        let outside = outer.path().join("missing");
         fs::create_dir(&allowed).unwrap();
         fs::create_dir(allowed.join("repo-a")).unwrap();
-        fs::create_dir(&outside).unwrap();
 
         let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let relay_port = relay_listener.local_addr().unwrap().port();
@@ -1864,7 +1863,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            // Stream 3: directories.list outside boundary
+            // Stream 3: directories.list of a directory that does not exist
             ws.send(WsMessage::Binary(
                 encode_frame(FRAME_OPEN, 3, 3, &open_ok_req).into(),
             ))
@@ -1923,10 +1922,7 @@ mod tests {
         let url = format!(
             "ws://127.0.0.1:{relay_port}/v1/pipes/test-dirs?role=host&port=1&exp=9999999999&sig=abc"
         );
-        let browser = Arc::new(DirectoryBrowser::new(
-            allowed.clone(),
-            Some(allowed.clone()),
-        ));
+        let browser = Arc::new(DirectoryBrowser::new(allowed.clone()));
         let reason = run_pipe_host_with_config(
             &url,
             PipeHostConfig {
@@ -1947,7 +1943,7 @@ mod tests {
 
         let res3: serde_json::Value = serde_json::from_slice(&s3).unwrap();
         assert_eq!(res3["ok"], false);
-        assert_eq!(res3["error"]["code"], "permission_denied");
+        assert_eq!(res3["error"]["code"], "invalid_arguments");
 
         assert_eq!(
             s5_rst.as_deref(),

@@ -986,10 +986,10 @@ export const resolvePipeGrantAccess$ = command(
 );
 
 /**
- * Access for a browser on the same machine as the user's own host. It needs
- * no Remote Device approval, like the legacy loopback `localToken`; the ticket
- * it backs is honored only on the node's loopback link, which only a browser
- * on that machine can reach.
+ * Access for a browser on the same machine as the user's own host. The same
+ * machine is trusted, so it needs no Remote Device approval; the ticket it
+ * backs is honored only on the node's loopback link, which only a browser on
+ * that machine can reach.
  */
 export const resolveLoopbackNodeAccess$ = command(
   async (

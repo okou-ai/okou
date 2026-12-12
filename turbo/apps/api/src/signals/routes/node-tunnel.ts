@@ -132,9 +132,10 @@ type NodeAccessDenied =
  * Applies the existing access rules: browser sessions follow the folder
  * browsing rule (Remote Device access approval) and agent tokens the pipe
  * grant rule. The host only has to advertise `node.tunnel.v1`. Without
- * approval, a browser may still reach its own host over the loopback link,
- * as the legacy local `localToken` path allowed; only the network path
- * (relay) needs approval.
+ * approval, a browser may still reach its own host over the loopback link:
+ * the same machine is trusted, and only the network path (relay) needs
+ * approval. The ticket carries the same browser services as an approved one;
+ * access to a host is never narrowed to some of its paths or operations.
  */
 const resolveNodeAccess$ = command(
   async (

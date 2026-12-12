@@ -64,9 +64,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some(options.app_version.clone()),
-        fs_root: None,
         keys,
-        directories: Arc::new(DirectoryBrowser::new(options.home.clone(), None)),
+        directories: Arc::new(DirectoryBrowser::new(options.home.clone())),
         node_id: options.dev_node_id.clone(),
     });
     let listener = server::bind(options.port)

@@ -1,5 +1,5 @@
 use std::io::{self, BufRead};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -76,11 +76,11 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Removed; rejected with guidance (see `reject_removed_no_shell`).
+        /// Removed; rejected with guidance (see `reject_removed_flags`).
         #[arg(long, hide = true)]
         no_shell: bool,
-        /// Restrict directory browsing (`directories.pipe`) to this root directory
-        #[arg(long)]
+        /// Removed; rejected with guidance (see `reject_removed_flags`).
+        #[arg(long, hide = true)]
         allow_dir: Option<PathBuf>,
     },
     /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
@@ -94,9 +94,6 @@ enum Command {
         /// Log file path used when `--daemonize` is set
         #[arg(long)]
         log: Option<PathBuf>,
-        /// Restrict directory listing (`--mode directories`) to this root directory
-        #[arg(long)]
-        allow_dir: Option<PathBuf>,
     },
     /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
     Node {
@@ -121,11 +118,11 @@ enum Command {
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
-        /// Removed; rejected with guidance (see `reject_removed_no_shell`).
+        /// Removed; rejected with guidance (see `reject_removed_flags`).
         #[arg(long, hide = true)]
         no_shell: bool,
-        /// Restrict directory browsing (`directories.pipe`) to this root directory
-        #[arg(long)]
+        /// Removed; rejected with guidance (see `reject_removed_flags`).
+        #[arg(long, hide = true)]
         allow_dir: Option<PathBuf>,
     },
     /// Remove the installed user background service definition
@@ -241,12 +238,10 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             no_shell,
             allow_dir,
         } => {
-            reject_removed_no_shell(no_shell)?;
-            run_foreground(api_url, name, allow_dir).await
+            reject_removed_flags(no_shell, allow_dir.as_deref())?;
+            run_foreground(api_url, name).await
         }
-        Command::PipeHost {
-            mode, allow_dir, ..
-        } => {
+        Command::PipeHost { mode, .. } => {
             let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
             let home = home_dir().unwrap_or_else(|_| PathBuf::from("/"));
             let cancel = CancellationToken::new();
@@ -259,7 +254,7 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
                 &url,
                 PipeHostConfig {
                     mode: mode.into(),
-                    directories: Some(Arc::new(DirectoryBrowser::new(home, allow_dir))),
+                    directories: Some(Arc::new(DirectoryBrowser::new(home))),
                     cancel,
                     register_pid: true,
                 },
@@ -292,8 +287,8 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             no_shell,
             allow_dir,
         } => {
-            reject_removed_no_shell(no_shell)?;
-            run_install(name, allow_dir)
+            reject_removed_flags(no_shell, allow_dir.as_deref())?;
+            run_install(name)
         }
         Command::Uninstall => run_uninstall(),
         Command::Status => run_status(),
@@ -411,16 +406,24 @@ async fn run_login(
     }
 }
 
-/// N2: remove — `--no-shell` was removed because access to a host is granted
-/// per device. Service units installed with it must fail loudly instead of
-/// silently gaining remote execution after an upgrade.
+/// N2: remove — `--no-shell` and `--allow-dir` were removed because an
+/// authorized device grants full access to its host. Service units installed
+/// with either must fail loudly instead of silently gaining remote execution or
+/// access outside the old root after an upgrade.
 /// Gate: the minimum supported Gateway release is past this one, so no
-/// installed unit still passes the flag.
-fn reject_removed_no_shell(no_shell: bool) -> Result<(), String> {
+/// installed unit still passes the flags.
+fn reject_removed_flags(no_shell: bool, allow_dir: Option<&Path>) -> Result<(), String> {
     if no_shell {
         return Err(
             "`--no-shell` has been removed: access to this host is controlled by device \
 authorization in Okou. Reinstall the service without it: `okou-gateway install`."
+                .to_string(),
+        );
+    }
+    if allow_dir.is_some() {
+        return Err(
+            "`--allow-dir` has been removed: device authorization in Okou grants access to \
+this host's whole file system. Reinstall the service without it: `okou-gateway install`."
                 .to_string(),
         );
     }
@@ -430,7 +433,6 @@ authorization in Okou. Reinstall the service without it: `okou-gateway install`.
 async fn run_foreground(
     api_url_override: Option<String>,
     name_override: Option<String>,
-    allow_dir: Option<PathBuf>,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -458,7 +460,6 @@ async fn run_foreground(
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
-            allowed_dir: allow_dir,
             pipe_pids_dir: pipe_pids_dir().ok(),
             ably_host: None,
             ably_rest_host: None,
@@ -492,7 +493,7 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
-fn run_install(name: Option<String>, allow_dir: Option<PathBuf>) -> Result<(), String> {
+fn run_install(name: Option<String>) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-gateway binary: {err}"))?;
@@ -501,7 +502,6 @@ fn run_install(name: Option<String>, allow_dir: Option<PathBuf>) -> Result<(), S
         &InstallOptions {
             executable,
             host_name: name,
-            allow_dir,
         },
     )
     .map_err(|err| err.to_string())?;
