@@ -22,6 +22,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.content.ClipboardManager
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
@@ -94,6 +95,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -428,11 +430,11 @@ class ConversationRouteTest {
         assertEquals(3, fixture.readRequests.get())
         val beforeBackground = checkNotNull(model.history.uiState.value.confirmation).revision
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        compose.runOnIdle { model.history.refresh() }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                (model.history.uiState.value.confirmation?.revision ?: 0) > beforeBackground
-            }
+        compose.runOnUiThread { model.history.refresh() }
+        compose.waitUntil("history refresh while stopped", 10_000) {
+            // The stopped activity has no resumed Compose root, but refresh posts to main.
+            shadowOf(Looper.getMainLooper()).idle()
+            (model.history.uiState.value.confirmation?.revision ?: 0) > beforeBackground
         }
         assertEquals(3, fixture.readRequests.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
@@ -525,7 +527,7 @@ class ConversationRouteTest {
         var now = System.currentTimeMillis()
         val model = createListModel(wallMillis = { now })
         val recovering = mutableStateOf(true)
-        val controls = compose.runOnIdle {
+        val controls = compose.runOnUiThread {
             ViewModelProvider(
                 owners,
                 viewModelFactory {
@@ -1346,7 +1348,7 @@ class ConversationRouteTest {
 
     private fun createListModel(
         wallMillis: () -> Long = System::currentTimeMillis,
-    ): ChatListModel = compose.runOnIdle {
+    ): ChatListModel = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
         ViewModelProvider(
@@ -1437,7 +1439,7 @@ class ConversationRouteTest {
                 .chatThreads
                 .single()
         try {
-            compose.runOnIdle { model.open(thread) }
+            compose.runOnUiThread { model.open(thread) }
             compose.setContent {
                 val confirmation = model.uiState.collectAsStateWithLifecycle().value.confirmation
                 DisposableEffect(confirmation) {
@@ -1565,7 +1567,7 @@ class ConversationRouteTest {
         val activeThreadId = mutableStateOf(CHAT_PERSONAL)
         val visible = mutableStateOf(true)
         try {
-            compose.runOnIdle { model.open(threads[0]) }
+            compose.runOnUiThread { model.open(threads[0]) }
             compose.setContent {
                 OkouTheme {
                     ConversationRoute(
