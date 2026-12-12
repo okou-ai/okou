@@ -375,7 +375,7 @@ class ConnectorPermissionsScreenTest {
                 assertTrue(listDuringTransition.bottom > settledList.bottom)
             }
             compose
-                .onNodeWithText("Couldn’t save permissions. Your changes are kept.")
+                .onNodeWithText("Couldn’t confirm permissions. Your changes are kept.")
                 .assertIsDisplayed()
                 .assert(
                     SemanticsMatcher.expectValue(

@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Modifier les règles pour %1$s</string>
     <string name="connector_permissions_reset">Rétablir les paramètres par défaut</string>
     <string name="connector_permissions_apply">Appliquer</string>
-    <string name="connector_permissions_save_failed">Impossible d’enregistrer les autorisations. Vos modifications sont conservées.</string>
+    <string name="connector_permissions_save_failed">Impossible de confirmer les autorisations. Vos modifications sont conservées.</string>
     <string name="connector_permissions_catalog_changed">Les autorisations disponibles ont changé. Vérifiez vos modifications, puis réessayez.</string>
     <string name="connector_account_connected">Connecté</string>
     <string name="connector_account_unknown">Compte enregistré</string>
@@ -130,7 +130,7 @@
     <string name="chat_options_model">Modèle</string>
     <string name="chat_connector_manage">Gérer les connecteurs</string>
     <string name="chat_connector_policies_failed">Impossible de charger les règles d’accès.</string>
-    <string name="chat_connector_save_failed">Impossible d’enregistrer la règle d’accès.</string>
+    <string name="chat_connector_save_failed">Impossible de confirmer la modification de la règle d’accès.</string>
     <string name="connector_device_denied">Le fournisseur a refusé l’autorisation.</string>
     <string name="connector_device_expired">Le code de l’appareil a expiré. Relancez l’autorisation.</string>
     <string name="connector_device_failed">Impossible de terminer l’autorisation de l’appareil.</string>

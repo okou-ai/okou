@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">更改%1$s的权限策略</string>
     <string name="connector_permissions_reset">恢复默认设置</string>
     <string name="connector_permissions_apply">应用</string>
-    <string name="connector_permissions_save_failed">无法保存权限。你的更改已保留。</string>
+    <string name="connector_permissions_save_failed">未能确认权限是否保存。已保留你的修改。</string>
     <string name="connector_permissions_catalog_changed">可用权限已变更。请检查更改后重试。</string>
     <string name="connector_account_connected">已连接</string>
     <string name="connector_account_unknown">已保存的账号</string>
@@ -122,7 +122,7 @@
     <string name="chat_options_model">模型</string>
     <string name="chat_connector_manage">管理连接器</string>
     <string name="chat_connector_policies_failed">暂时无法加载访问策略。</string>
-    <string name="chat_connector_save_failed">暂时无法保存访问策略。</string>
+    <string name="chat_connector_save_failed">未能确认访问策略是否保存。</string>
     <string name="connector_device_denied">服务方已拒绝授权。</string>
     <string name="connector_device_expired">设备码已过期，请重新发起授权。</string>
     <string name="connector_device_failed">暂时无法完成设备授权。</string>

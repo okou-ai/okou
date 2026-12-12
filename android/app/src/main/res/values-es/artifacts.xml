@@ -87,6 +87,7 @@
     <string name="artifact_share_link">Compartir enlace</string>
     <string name="artifact_manage_access">Gestionar acceso</string>
     <string name="artifact_link_current_access">Acceso actual · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">Último acceso confirmado · %1$s</string>
     <string name="artifact_link_private">Personas invitadas</string>
     <string name="artifact_link_workspace">Miembros del espacio de trabajo y personas invitadas</string>
     <string name="artifact_link_public">Cualquiera con el enlace</string>
@@ -100,7 +101,7 @@
     <string name="artifact_link_loading">Comprobando el acceso…</string>
     <string name="artifact_link_unavailable">El acceso al enlace no está disponible</string>
     <string name="artifact_link_load_failed">No se pudo comprobar el acceso al enlace</string>
-    <string name="artifact_link_save_failed">No se pudo guardar el acceso. Se conservan tus cambios.</string>
+    <string name="artifact_link_save_failed">No se pudo confirmar el acceso.</string>
     <string name="artifact_link_handoff_failed">No se pudo abrir el panel para compartir de Android</string>
     <string name="artifact_link_who_can_access">Quién puede acceder</string>
     <string name="artifact_workspace_link_hint">Los miembros de %1$s y las personas invitadas pueden abrir este enlace.</string>

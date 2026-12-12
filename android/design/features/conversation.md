@@ -853,9 +853,13 @@ panel and keep the confirmed address available for retry. Successful copying
 clears the prior error. Show `Link copied` on Android 12L and earlier and let
 Android 13 and later show the system clipboard confirmation.
 Scope edits retain the same link and take effect in the UI after server
-confirmation. A failed scope save keeps the draft and restores Save under the
-shared write rules. If the link becomes unavailable, clear its actions and keep the
-original chat accessible. Completed links also appear in Chat resources.
+confirmation. A failed scope save keeps the draft and restores Save. When
+a response is lost, show `Couldn’t confirm access.` in the supporting color.
+Label the scope `Last confirmed access` even after Back.
+Keep Manage access available. Withhold link handoff until the scope is
+confirmed. Save checks the same link before writing. If the link becomes
+unavailable, clear its actions and keep the original chat accessible.
+Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
 operation, the link result, or Manage access returns to the original chat.
 
@@ -893,6 +897,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Reject a clipboard write in Link created. Verify the inline error keeps the
   address and action positions stable. Retry and verify the error clears on
   both Android 12L and Android 13 or later.
+- Lose the response to an applied scope edit. Change the selection and go
+  Back. Verify the old audience is labeled as last confirmed and Copy and
+  Share are unavailable. Reopen Manage access and confirm the applied scope
+  without a duplicate write.
 - Open Manage access, remove the link from another client, and try to save.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection

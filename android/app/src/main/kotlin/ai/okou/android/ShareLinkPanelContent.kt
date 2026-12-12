@@ -118,9 +118,12 @@ internal fun ShareLinkNote(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ShareLinkCurrentAccess(scope: String) {
+internal fun ShareLinkAccess(scope: String, confirmed: Boolean) {
+    val label =
+        if (confirmed) R.string.artifact_link_current_access
+        else R.string.artifact_link_last_confirmed_access
     ShareLinkNote(
-        stringResource(R.string.artifact_link_current_access, scope),
+        stringResource(label, scope),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
