@@ -1,7 +1,6 @@
 import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
-import { desktopShellAuthorizationContract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
 import {
   nodeTunnelContract,
   type NodeTunnelService,
@@ -16,7 +15,6 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { computerUseRoutes } from "../computer-use";
-import { desktopShellAuthorizationRoutes } from "../desktop-shell-authorization";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -134,10 +132,6 @@ describe("Desktop Shell pipe relay grant route", () => {
     const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
-    const shellAuthorizations = setupApp({
-      context,
-      routes: desktopShellAuthorizationRoutes,
-    })(desktopShellAuthorizationContract);
 
     // 1. Unauthenticated caller -> 401
     await accept(
@@ -316,26 +310,6 @@ describe("Desktop Shell pipe relay grant route", () => {
     ])) {
       expect(unapproved.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
-
-    // N2: remove with the routes. Clients that still ask for a Shell approval
-    // are pointed at Remote Device access, and old Shell cards find nothing.
-    const shellRequest = await accept(
-      shellAuthorizations.create({
-        headers: agentHeaders,
-        body: { reason: "Run a command", hostId: directHost.hostId },
-      }),
-      [409],
-    );
-    expect(shellRequest.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    const shellCard = await accept(
-      shellAuthorizations.get({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { id: randomUUID() },
-      }),
-      [404],
-    );
-    expect(shellCard.body.error.code).toBe("NOT_FOUND");
 
     // Grant access to both devices.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
