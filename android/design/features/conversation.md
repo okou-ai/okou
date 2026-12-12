@@ -808,6 +808,9 @@ focus to the usage action when the panel closes.
   Verify a textless failed run, a stopped run, zero credits, and an empty result.
   Hold a cold read beyond 250ms and verify the slot stays blank and has no
   action. Check the fade and stable row height when the amount arrives.
+  For a failed turn with no other actions, return an empty result and then
+  a total on refresh. Verify the row disappears and the credit action fades
+  in when the total arrives.
   Reopen with cached usage and repeat with animations off. In both cases
   verify the total appears immediately.
 - View the details in phone, wide, and short layouts, in light and dark themes,

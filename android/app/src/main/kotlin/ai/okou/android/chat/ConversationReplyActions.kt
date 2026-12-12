@@ -140,6 +140,20 @@ internal fun ConversationReplyActions(
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageRunId != null && usageResult == null
+    // An empty result can hide the whole toolbar until a refresh supplies the first total.
+    val usageModifier =
+        key(usageRunId) {
+            if (usageRunId == null || rememberReducedMotion()) Modifier
+            else {
+                val opacity by
+                    animateFloatAsState(
+                        if (credits == null) 0f else 1f,
+                        tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                        label = "reply-credit-usage",
+                    )
+                Modifier.graphicsLayer { alpha = opacity }
+            }
+        }
     if (
         debugRun == null &&
             copy == null &&
@@ -249,19 +263,6 @@ internal fun ConversationReplyActions(
                     if (onFork() && restore) returnFocus = ReplyPanel.Fork
                 }
             }
-            val usageModifier =
-                key(usageRunId) {
-                    if (usageRunId == null || rememberReducedMotion()) Modifier
-                    else {
-                        val opacity by
-                            animateFloatAsState(
-                                if (credits == null) 0f else 1f,
-                                tween(OkouMotion.Short3, easing = OkouMotion.Enter),
-                                label = "reply-credit-usage",
-                            )
-                        Modifier.graphicsLayer { alpha = opacity }
-                    }
-                }
             if (credits != null) {
                 val label = stringResource(R.string.conversation_credit_usage)
                 val total = formatRunCredits(credits)

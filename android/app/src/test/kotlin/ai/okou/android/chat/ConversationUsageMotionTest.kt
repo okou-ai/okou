@@ -45,7 +45,7 @@ class ConversationUsageMotionTest {
     fun onlyNewlyArrivedUsageFadesIn() {
         val run = mutableStateOf("cold")
         val result = mutableStateOf<RunUsageResult?>(null)
-        val zero = RunUsageResult(0, SettledRunUsage(CanonicalInteger1, 0, "settled", emptyList()))
+        val zero = RunUsageResult(1, SettledRunUsage(CanonicalInteger1, 0, "settled", emptyList()))
         compose.setContent {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
@@ -69,34 +69,43 @@ class ConversationUsageMotionTest {
         fun darkestPixel() =
             row.captureToImage().toPixelMap().buffer.minOf { android.graphics.Color.red(it) }
 
-        fun display(id: String, usage: RunUsageResult?) {
+        fun display(id: String, next: RunUsageResult?) {
             compose.runOnIdle {
                 run.value = id
-                result.value = usage
+                result.value = next
             }
             // Anchor each sample to the frame that applies the result, not the state write.
             repeat(5) {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
                 val present = compose.onAllNodesWithText("0").fetchSemanticsNodes().isNotEmpty()
-                if (present == (usage != null)) return
+                if (present == (next?.usage != null)) return
             }
             error("The credit action did not update for $id")
+        }
+
+        fun assertFadeIn(id: String): Int {
+            display(id, zero)
+            compose.mainClock.advanceTimeBy(64)
+            val entering = darkestPixel()
+            compose.mainClock.advanceTimeBy(150)
+            val settled = darkestPixel()
+            assertTrue(
+                "Expected a fade for $id from 255 through $entering to $settled",
+                entering in (settled + 1)..254,
+            )
+            return settled
         }
 
         compose.mainClock.advanceTimeBy(300)
         assertEquals(255, darkestPixel())
         compose.mainClock.autoAdvance = false
         try {
-            display("cold", zero)
-            compose.mainClock.advanceTimeBy(64)
-            val entering = darkestPixel()
-            compose.mainClock.advanceTimeBy(150)
-            val settled = darkestPixel()
-            assertTrue(
-                "Expected a fade from 255 through $entering to $settled",
-                entering in (settled + 1)..254,
-            )
+            val settled = assertFadeIn("cold")
+
+            display("late", RunUsageResult(0, null))
+            row.assertDoesNotExist()
+            assertEquals(settled, assertFadeIn("late"))
 
             display("pending", null)
             display("cached", zero)
