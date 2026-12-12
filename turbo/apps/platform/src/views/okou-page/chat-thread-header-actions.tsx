@@ -1,4 +1,4 @@
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,6 +13,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Plug,
 } from "lucide-react";
 import {
   Button,
@@ -27,6 +28,8 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
+  chatConnectionsSidebarEnabled$,
+  openThreadConnections$,
   openThreadAutomations$,
   openThreadBrowserSession$,
   openThreadMailList$,
@@ -125,6 +128,52 @@ function MobileBrowserMenuItem({
         return $.chat.thread.openBrowser;
       })}
     </DropdownMenuItem>
+  );
+}
+
+function ConnectionsMenuItem({
+  thread,
+  mobile = false,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly mobile?: boolean;
+}) {
+  const { t } = useTranslation();
+  const enabled = useLastResolved(chatConnectionsSidebarEnabled$);
+  const open = useSet(openThreadConnections$);
+  const transitioning = useChatHeaderTransitioning(thread);
+  if (!enabled) {
+    return null;
+  }
+  const content = (
+    <>
+      <Plug size={16} />
+      {t(($) => {
+        return $.chat.connectors.title;
+      })}
+    </>
+  );
+  function select() {
+    open(thread);
+  }
+  return mobile ? (
+    <DropdownMenuItem
+      className="min-h-11"
+      disabled={transitioning}
+      onClick={select}
+    >
+      {content}
+    </DropdownMenuItem>
+  ) : (
+    <DropdownMenuRadioItem
+      value="connections"
+      closeOnClick
+      disabled={transitioning}
+      onClick={select}
+    >
+      {content}
+      <DropdownMenuRadioItemIndicator />
+    </DropdownMenuRadioItem>
   );
 }
 
@@ -229,6 +278,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
+        <ConnectionsMenuItem thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -269,7 +319,9 @@ export function DesktopChatThreadMoreMenu({
         >
           <DropdownMenuRadioGroup
             value={
-              target?.type === "automations" || target?.type === "browser"
+              target?.type === "automations" ||
+              target?.type === "browser" ||
+              target?.type === "connections"
                 ? target.type
                 : null
             }
@@ -314,6 +366,7 @@ export function DesktopChatThreadMoreMenu({
               })}
               <DropdownMenuRadioItemIndicator />
             </DropdownMenuRadioItem>
+            <ConnectionsMenuItem thread={thread} />
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>

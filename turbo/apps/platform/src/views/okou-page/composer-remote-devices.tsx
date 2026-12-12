@@ -324,25 +324,13 @@ function ComposerDeviceHeader({
   );
 }
 
-export function ComposerRemoteDevicesMenu({
-  signals,
-  onOpenAddDialog,
-}: {
-  readonly signals: ComposerSignals;
-  readonly onOpenAddDialog: () => void;
-}) {
-  const { t } = useTranslation();
+export function useComposerDevices() {
   const mount = useSet(mountRemoteDeviceDirectory$);
   const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
-  const focusControl = useSet(focusDeviceMenuControl$);
-  const ui = useGet(signals.connector.connectorUiState$);
-  const setUi = useSet(signals.connector.updateConnectorUiState$);
-  const closeTarget = useSet(signals.connector.chatAccess.closeTarget$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const clock = useGet(composerRemoteDeviceClock$);
   const time = now();
-  const showingDevices = ui.popoverPane === "devices";
   const allowed = devices?.filter((device) => {
     return deviceAccessAllowed(device, time);
   });
@@ -353,19 +341,37 @@ export function ComposerRemoteDevicesMenu({
       ? expiresAt
       : earliest;
   }, null);
+  const expiry = nextExpiry && (
+    <time
+      hidden
+      dateTime={nextExpiry}
+      key={`${nextExpiry}:${clock}`}
+      ref={mountExpiry}
+    />
+  );
+  return { mount, load, devices, time, allowed, expiry };
+}
+
+export function ComposerRemoteDevicesMenu({
+  signals,
+  onOpenAddDialog,
+}: {
+  readonly signals: ComposerSignals;
+  readonly onOpenAddDialog: () => void;
+}) {
+  const { t } = useTranslation();
+  const { mount, load, devices, time, allowed, expiry } = useComposerDevices();
+  const focusControl = useSet(focusDeviceMenuControl$);
+  const ui = useGet(signals.connector.connectorUiState$);
+  const setUi = useSet(signals.connector.updateConnectorUiState$);
+  const closeTarget = useSet(signals.connector.chatAccess.closeTarget$);
+  const showingDevices = ui.popoverPane === "devices";
   const title = t(($) => {
     return $.remoteDevices.title;
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {nextExpiry && (
-        <time
-          hidden
-          dateTime={nextExpiry}
-          key={`${nextExpiry}:${clock}`}
-          ref={mountExpiry}
-        />
-      )}
+      {expiry}
       <div
         className={cn(
           "min-h-0 flex-1 flex-col",

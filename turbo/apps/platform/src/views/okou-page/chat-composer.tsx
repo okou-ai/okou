@@ -1,6 +1,7 @@
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { chatConnectionsSidebarEnabled$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
@@ -2028,6 +2029,7 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(chatConnectionsSidebarEnabled$);
   const deviceMode = useLastResolved(remoteDevicesEnabled$) === true;
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
@@ -2041,6 +2043,15 @@ function ConnectorsPopoverButton({
   const setDownloadDialogOpen = useSet(
     signals.computer.setComputerUseDownloadDialogOpen$,
   );
+  if (sidebar && signals.threadId && !signals.editor.forwardComposer) {
+    return downloadDialogOpen ? (
+      <ComputerUseDownloadDialog
+        downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+        open={downloadDialogOpen}
+        onOpenChange={setDownloadDialogOpen}
+      />
+    ) : null;
+  }
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <TooltipProvider delay={300}>
@@ -3703,6 +3714,7 @@ function ComposerConnectorsSlot({
   const dialogsOpen = useGet(signals.connector.dialogsOpen$);
   const triggerElement = useGet(signals.connector.triggerElement$);
   const permissions = useGet(signals.connector.chatAccess.permissions$);
+  const accountTarget = useGet(signals.connector.chatAccess.target$);
   const permissionSignals = useGet(
     signals.connector.chatAccess.permissionSignals$,
   );
@@ -3718,7 +3730,7 @@ function ComposerConnectorsSlot({
       <ChatConnectorAccountDialogs signals={signals} />
       {permissions && permissionSignals && (
         <ConnectorPermissionsDialog
-          finalFocus={triggerElement}
+          finalFocus={accountTarget ? undefined : triggerElement}
           entry={permissions}
           signals={permissionSignals}
         />

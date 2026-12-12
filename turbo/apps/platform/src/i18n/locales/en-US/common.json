@@ -2086,6 +2086,7 @@
         "tabDiscover": "Discover"
       },
       "find": "Find connectors...",
+      "findConnections": "Search connectors or devices",
       "title": "Connectors"
     },
     "documentTitle": "Chat",

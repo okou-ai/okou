@@ -2077,6 +2077,7 @@
         "tabDiscover": "탐색"
       },
       "find": "커넥터 찾기...",
+      "findConnections": "커넥터 또는 기기 검색",
       "title": "커넥터"
     },
     "documentTitle": "채팅",

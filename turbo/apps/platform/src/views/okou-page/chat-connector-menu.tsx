@@ -12,12 +12,16 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, SlidersHorizontal, Users } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  SlidersHorizontal,
+  Users,
+} from "lucide-react";
 import {
   Button,
   Input,
   Popover,
-  PopoverClose,
   PopoverContent,
   PopoverTrigger,
 } from "@okouai/ui";
@@ -173,9 +177,11 @@ function ChatAccountChoices({
 }
 
 function ConnectorOverviewRow({
+  inline,
   signals,
   entry,
 }: {
+  readonly inline?: boolean;
   readonly signals: ComposerSignals;
   readonly entry: MemberConnectorOverviewEntry;
 }) {
@@ -190,6 +196,74 @@ function ConnectorOverviewRow({
     target !== null &&
     connectorAccountTargetKey(target.target) ===
       connectorAccountTargetKey(entry.target);
+  const summary = (
+    <>
+      {entry.target.kind === "builtin" ? (
+        <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
+      ) : (
+        <CustomConnectorIcon
+          id={entry.target.customConnectorId}
+          displayName={entry.label}
+          size={20}
+        />
+      )}
+      <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
+      {entry.accounts.length > 1 && (
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {t(
+            ($) => {
+              return $.connectorChatAccess.totalAccounts;
+            },
+            { value: entry.accounts.length },
+          )}
+        </span>
+      )}
+    </>
+  );
+  if (inline) {
+    return (
+      <div
+        className={
+          open
+            ? "rounded-surface border border-divider bg-gray-50 p-1"
+            : undefined
+        }
+      >
+        <button
+          type="button"
+          ref={open ? openRowRef : undefined}
+          aria-expanded={open}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-state-hover"
+          onClick={() => {
+            if (open) {
+              closeTarget();
+            } else {
+              openTarget(entry, undefined, signal);
+            }
+          }}
+        >
+          {summary}
+          {entry.target.kind === "builtin" && entry.hasPermissions && (
+            <SlidersHorizontal
+              size={16}
+              aria-label={t(($) => {
+                return $.connectorChatAccess.permissions;
+              })}
+              className="shrink-0 text-muted-foreground"
+            />
+          )}
+          {open ? (
+            <ChevronDown aria-hidden size={14} />
+          ) : (
+            <ChevronRight aria-hidden size={14} />
+          )}
+        </button>
+        {open && (
+          <ChatConnectorAccountPanel inline signals={signals} entry={entry} />
+        )}
+      </div>
+    );
+  }
   return (
     <Popover
       open={open}
@@ -205,26 +279,7 @@ function ConnectorOverviewRow({
         ref={open ? openRowRef : undefined}
         className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left hover:bg-state-hover data-popup-open:bg-gray-50"
       >
-        {entry.target.kind === "builtin" ? (
-          <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
-        ) : (
-          <CustomConnectorIcon
-            id={entry.target.customConnectorId}
-            displayName={entry.label}
-            size={20}
-          />
-        )}
-        <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
-        {entry.accounts.length > 1 && (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.connectorChatAccess.totalAccounts;
-              },
-              { value: entry.accounts.length },
-            )}
-          </span>
-        )}
+        {summary}
         <ChevronRight size={14} className="shrink-0 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent
@@ -245,7 +300,9 @@ function ConnectorOverviewRow({
 function ChatConnectorOverviewList({
   signals,
   entries,
+  inline,
 }: {
+  readonly inline?: boolean;
   readonly signals: ComposerSignals;
   readonly entries: readonly MemberConnectorOverviewEntry[];
 }) {
@@ -254,7 +311,11 @@ function ChatConnectorOverviewList({
       {entries.map((entry) => {
         return (
           <div role="listitem" key={connectorAccountTargetKey(entry.target)}>
-            <ConnectorOverviewRow signals={signals} entry={entry} />
+            <ConnectorOverviewRow
+              inline={inline}
+              signals={signals}
+              entry={entry}
+            />
           </div>
         );
       })}
@@ -278,6 +339,7 @@ function AccountPanelFooter({
   );
   const signal = useGet(pageSignal$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
+  const popoverOpen = useGet(signals.connector.popoverOpen$);
   const permissionTarget =
     target.target.kind === "builtin" && target.hasPermissions
       ? { target: target.target, label: target.label }
@@ -285,28 +347,26 @@ function AccountPanelFooter({
   return (
     <div className="flex shrink-0 flex-col border-t border-border/50 p-1">
       {permissionTarget && (
-        <PopoverClose
-          render={
-            <Button
-              variant="quiet"
-              className="w-full justify-start px-2 font-normal text-foreground"
-              disabled={!savedAccounts}
-              onClick={() => {
-                permissions(permissionTarget);
-                setPopoverOpen(false);
-              }}
-            >
-              <SlidersHorizontal
-                size={16}
-                aria-hidden="true"
-                className="text-muted-foreground"
-              />
-              {t(($) => {
-                return $.connectorChatAccess.permissions;
-              })}
-            </Button>
-          }
-        />
+        <Button
+          variant="quiet"
+          className="w-full justify-start px-2 font-normal text-foreground"
+          disabled={!savedAccounts}
+          onClick={() => {
+            permissions(permissionTarget);
+            if (popoverOpen) {
+              setPopoverOpen(false);
+            }
+          }}
+        >
+          <SlidersHorizontal
+            size={16}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+          {t(($) => {
+            return $.connectorChatAccess.permissions;
+          })}
+        </Button>
       )}
       <Button
         variant="quiet"
@@ -356,15 +416,19 @@ function ChatConnectorOverviewRetry({
 function ChatConnectorAccountPanel({
   signals,
   entry,
+  inline = false,
 }: {
+  readonly inline?: boolean;
   readonly signals: ComposerSignals;
   readonly entry: MemberConnectorOverviewEntry;
 }) {
   return (
     <>
-      <div className="shrink-0 border-b border-border/50 px-3 py-3">
-        <p className="truncate text-sm font-medium">{entry.label}</p>
-      </div>
+      {!inline && (
+        <div className="shrink-0 border-b border-border/50 px-3 py-3">
+          <p className="truncate text-sm font-medium">{entry.label}</p>
+        </div>
+      )}
       <div
         role="group"
         aria-label={entry.label}
@@ -381,6 +445,95 @@ function ChatConnectorAccountPanel({
   );
 }
 
+function useConnectorOverview(signals: ComposerSignals) {
+  const { t } = useTranslation();
+  const accounts = signals.connector.chatAccess;
+  const overview = useLoadable(accounts.overview$);
+  const notifications = useLoadable(accounts.notifications$);
+  const failed =
+    overview.state === "hasError" || notifications.state === "hasError";
+  const previous = useLastResolved(accounts.overview$);
+  const entries =
+    overview.state === "hasData" ? overview.data : (previous ?? []);
+  const loading = overview.state === "loading" && !previous;
+  const error = failed
+    ? t(($) => {
+        return $.connectors.accounts.accountsUnavailable;
+      })
+    : undefined;
+  return { entries, loading, failed, error };
+}
+
+export function SidebarConnectors({
+  signals,
+  search,
+}: {
+  readonly signals: ComposerSignals;
+  readonly search: string;
+}) {
+  const { t } = useTranslation();
+  const { entries, loading, failed, error } = useConnectorOverview(signals);
+  const term = search.trim().toLocaleLowerCase();
+  const permissionMatch = t(($) => {
+    return $.connectorChatAccess.permissions;
+  })
+    .toLocaleLowerCase()
+    .includes(term);
+  const filtered = entries.filter((entry) => {
+    return (
+      entry.label.toLocaleLowerCase().includes(term) ||
+      (permissionMatch &&
+        entry.target.kind === "builtin" &&
+        entry.hasPermissions)
+    );
+  });
+  return (
+    <>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {loading ? (
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.connectors.accounts.loading;
+          })}
+          count={2}
+        />
+      ) : (
+        <div
+          role="list"
+          aria-label={t(($) => {
+            return $.chat.connectors.title;
+          })}
+        >
+          <ChatConnectorOverviewRetry signals={signals} failed={failed} />
+          <ChatConnectorOverviewList
+            inline
+            signals={signals}
+            entries={filtered}
+          />
+        </div>
+      )}
+      {!loading && !failed && filtered.length === 0 && (
+        <p className="break-words px-2 py-3 text-sm text-muted-foreground">
+          {term
+            ? t(
+                ($) => {
+                  return $.connectors.catalog.empty.search;
+                },
+                { search },
+              )
+            : t(($) => {
+                return $.connectors.catalog.empty.connected;
+              })}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function ChatConnectorMenu({
   signals,
   footer,
@@ -392,20 +545,12 @@ export function ChatConnectorMenu({
   readonly bounded?: boolean;
   readonly onOpenAddDialog: () => void;
 }) {
-  const { t } = useTranslation();
-  const accounts = signals.connector.chatAccess;
-  const overview = useLoadable(accounts.overview$);
-  const notifications = useLoadable(accounts.notifications$);
-  const failed =
-    overview.state === "hasError" || notifications.state === "hasError";
-  const previous = useLastResolved(accounts.overview$);
+  const { entries, loading, failed, error } = useConnectorOverview(signals);
   const ui = useGet(signals.connector.connectorUiState$);
   const searchConnectors = useSet(signals.connector.searchConnectors$);
   const setComputerUseDownloadDialogOpen = useSet(
     signals.computer.setComputerUseDownloadDialogOpen$,
   );
-  const entries =
-    overview.state === "hasData" ? overview.data : (previous ?? []);
   const showSearch = bounded || entries.length > 20;
   const filtered =
     showSearch && ui.popoverSearch.trim()
@@ -418,15 +563,9 @@ export function ChatConnectorMenu({
   return (
     <ComposerConnectorMenuShell
       bounded={bounded}
-      loading={overview.state === "loading" && !previous}
+      loading={loading}
       hasContent={entries.length > 0 || failed}
-      error={
-        failed
-          ? t(($) => {
-              return $.connectors.accounts.accountsUnavailable;
-            })
-          : undefined
-      }
+      error={error}
       showSearch={showSearch}
       search={ui.popoverSearch}
       onSearchChange={searchConnectors}
