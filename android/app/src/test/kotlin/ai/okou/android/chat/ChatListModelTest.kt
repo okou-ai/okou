@@ -2271,7 +2271,18 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                 }
             val cache = cache(temporary.newFolder(), StandardTestDispatcher(testScheduler))
             val position = ConversationAnchor("event", 24f)
-            cache.open(identity) { true }.use { it.saveReadingAnchor(CHAT_PERSONAL, position) }
+            val history =
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(HistoryEvent.decode(historyEventWire(thread = CHAT_PERSONAL))),
+                    HistoryCursor(HISTORY_LAST_EVENT, 37),
+                )
+            cache
+                .open(identity) { true }
+                .use {
+                    it.saveReadingAnchor(CHAT_PERSONAL, position)
+                    it.saveHistory(history, 1234)
+                }
             withCatchUpModel(source, chatCache = cache) { model ->
                 model.refresh()
                 advanceUntilIdle()
@@ -2307,6 +2318,10 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     assertEquals(
                         if (status == 400) position else null,
                         it.loadReadingAnchor(CHAT_PERSONAL),
+                    )
+                    assertEquals(
+                        if (status == 400) history else null,
+                        it.loadHistory(CHAT_PERSONAL)?.checkpoint,
                     )
                 }
         }

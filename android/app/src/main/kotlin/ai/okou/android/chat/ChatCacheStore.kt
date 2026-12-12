@@ -83,9 +83,15 @@ internal data class PreparedChatList(
 
 internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
-// A failed payload read invalidates the incremental cursor without changing the stored
-// confirmation. Conversely a foreground read can reconfirm access at the same cursor.
-internal data class HistoryWarmBaseline(val stored: HistoryScopeRecord, val cursor: HistoryCursor?)
+// Even a chat with no stored rows belongs to a request. Local read failures and database
+// recovery can invalidate an incremental cursor, but cannot reconfirm access.
+internal class HistoryWarmBaseline(
+    val threadId: String,
+    val cursor: HistoryCursor?,
+    val request: Request,
+) {
+    class Request
+}
 
 /** The message can start past the reading edge when a status row is partially visible below it. */
 @Serializable internal data class ConversationAnchor(val eventId: String, val offsetDp: Float)
@@ -129,6 +135,7 @@ internal constructor(
     @Volatile private var writer: PendingWrite? = null
     private val unreadLock = Mutex()
     private val readingLock = Mutex()
+    private val removals = HistoryRemovals(directory.resolve("history-removals"))
     private val active = AtomicReference<Lease?>()
     private var database: ChatCacheDatabase? = null
     @Volatile private var databaseEpoch = 0L
@@ -309,9 +316,9 @@ internal constructor(
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
-        // Each outstanding removal contributes one entry, including overlapping requests
-        // for the same thread from foreground and push warming.
-        private val pendingHistoryRemovals = MutableStateFlow(emptyList<String>())
+        // Each request owns its registration. Invalidating a chat touches one set per
+        // live batch, without scanning the other chats or retaining past requests.
+        private val warmReads = WeakHashMap<HistoryWarmBaseline.Request, MutableSet<String>>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -546,7 +553,7 @@ internal constructor(
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val anchor = anchors()[threadId]
+                    val anchor = anchors()[threadId].takeIf { removal(threadId) == null }
                     checkCurrent()
                     anchor
                 }
@@ -641,16 +648,24 @@ internal constructor(
                 }
             }
 
-        internal fun isRemovingHistory(threadId: String) = threadId in pendingHistoryRemovals.value
-
-        internal suspend fun loadHistory(threadId: String): CachedHistory? {
-            // WAL readers could still see denied rows until a queued delete commits.
-            if (isRemovingHistory(threadId)) {
-                currentCoroutineContext().ensureActive()
-                checkCurrent()
-                return null
+        private fun acceptsWarmRead(threadId: String, expected: HistoryWarmBaseline): Boolean =
+            synchronized(leaseGuard) {
+                expected.threadId == threadId && threadId in warmReads[expected.request].orEmpty()
             }
-            return withContext(dispatcher) {
+
+        // Called under leaseGuard. A new confirmation expires earlier warming requests
+        // even when it reuses the entire decoded prefix.
+        private fun retireWarmReads(threadId: String) {
+            warmReads.values.forEach { it.remove(threadId) }
+        }
+
+        private fun removal(threadId: String) = removals.current(key, threadId)
+
+        internal suspend fun loadHistory(threadId: String): CachedHistory? =
+            withContext(dispatcher) {
+                checkCurrent()
+                // WAL readers could still see denied rows until a queued delete commits.
+                if (removal(threadId) != null) return@withContext null
                 readCheckpoint(Dataset.History(threadId)) {
                     readSnapshot(this@Lease) { dao ->
                         // Register before the first query pins the WAL snapshot. A replacement
@@ -673,7 +688,6 @@ internal constructor(
                     }
                 }
             }
-        }
 
         /** Returns the decoded rows when this commit is known to contain the whole checkpoint. */
         internal suspend fun saveHistory(
@@ -681,36 +695,34 @@ internal constructor(
             confirmedAt: Long,
             baseline: CachedHistory? = null,
         ): CachedHistory? {
-            // A fresh read can start immediately. Commit it after any earlier denial,
-            // even if the server returns the same cursor.
-            if (isRemovingHistory(checkpoint.threadId)) {
-                pendingHistoryRemovals.first { checkpoint.threadId !in it }
-            }
+            // The server has confirmed access even if the disk write later fails.
+            synchronized(leaseGuard) { retireWarmReads(checkpoint.threadId) }
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 
         internal suspend fun saveWarmedHistory(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
-            expected: HistoryWarmBaseline?,
+            expected: HistoryWarmBaseline,
             selected: () -> String?,
         ) {
             writeHistory(checkpoint, confirmedAt) { stored ->
-                selected() != checkpoint.threadId && warmBaseline(stored) == expected
+                selected() != checkpoint.threadId &&
+                    acceptsWarmRead(checkpoint.threadId, expected) &&
+                    warmCursor(stored) == expected.cursor
             }
         }
 
-        private fun warmBaseline(stored: HistoryScopeRecord?): HistoryWarmBaseline? {
+        private fun warmCursor(stored: HistoryScopeRecord?): HistoryCursor? {
             if (stored == null) return null
-            val cursor =
-                if (
-                    stored.authorization == authorization &&
-                        stored.eventVersion == ApiHeaders.CHAT_EVENT_SCHEMA_VERSION &&
-                        !needsRebuild(Dataset.History(stored.threadId))
-                )
-                    HistoryCursor(stored.eventId, stored.seqId).also { it.validate() }
-                else null
-            return HistoryWarmBaseline(stored, cursor)
+            return if (
+                stored.authorization == authorization &&
+                    stored.eventVersion == ApiHeaders.CHAT_EVENT_SCHEMA_VERSION &&
+                    removal(stored.threadId) == null &&
+                    !needsRebuild(Dataset.History(stored.threadId))
+            )
+                HistoryCursor(stored.eventId, stored.seqId).also { it.validate() }
+            else null
         }
 
         /** Warming only needs scope metadata, even for a batch of 100 histories. */
@@ -718,14 +730,18 @@ internal constructor(
             threadIds: List<String>,
         ): Map<String, HistoryWarmBaseline> =
             withContext(dispatcher) {
-                readSnapshot(this@Lease) { dao ->
-                        buildMap {
-                            for (id in threadIds) {
-                                warmBaseline(dao.historyScope(key, id))?.let { put(id, it) }
-                            }
-                        }
+                // Register before pinning the WAL snapshot, including on a cold database.
+                val request = HistoryWarmBaseline.Request()
+                val activeIds = threadIds.toMutableSet()
+                synchronized(leaseGuard) {
+                    activeIds.removeAll { removals.running(key, it) }
+                    warmReads[request] = activeIds
+                }
+                val cursors =
+                    readSnapshot(this@Lease) { dao ->
+                        threadIds.associateWith { warmCursor(dao.historyScope(key, it)) }
                     }
-                    .orEmpty()
+                threadIds.associateWith { HistoryWarmBaseline(it, cursors?.get(it), request) }
             }
 
         /** Compare the request baseline under the same transaction as the append. */
@@ -739,22 +755,31 @@ internal constructor(
                 require(confirmedAt > 0)
                 val written = hashSetOf<String>()
                 val replaced = hashSetOf<String>()
+                val repairs = mutableMapOf<String, CompletableDeferred<Unit>>()
                 persist(
                     clear = { dao -> written.forEach { dao.deleteHistory(key, it) } },
                     saved = {
                         if (replaced.isNotEmpty())
                             historyRevisions.removeAll { it.threadId in replaced }
-                        written.forEach { reads.remove(Dataset.History(it)) }
+                        written.forEach {
+                            retireWarmReads(it)
+                            reads.remove(Dataset.History(it))
+                        }
                     },
                 ) { dao ->
                     written.clear()
                     replaced.clear()
+                    repairs.clear()
                     for ((threadId, rows) in events) {
                         if (rows.isEmpty() || selected() == threadId) continue
+                        val baseline = expected.getValue(threadId)
+                        if (!acceptsWarmRead(threadId, baseline)) continue
                         val stored = dao.historyScope(key, threadId)
-                        val baseline = expected[threadId]
-                        if (warmBaseline(stored) != baseline) continue
-                        if (baseline?.cursor == null) {
+                        if (warmCursor(stored) != baseline.cursor) continue
+                        if (baseline.cursor == null) {
+                            removal(threadId)
+                                ?.takeIf { it.isCompleted }
+                                ?.let { repairs[threadId] = it }
                             if (stored != null) replaced.add(threadId)
                             dao.clearHistoryEvents(key, threadId)
                         }
@@ -775,12 +800,14 @@ internal constructor(
                     }
                     written.isNotEmpty()
                 }
+                for ((id, repair) in repairs) finishRepair(id, repair)
             }
 
-        internal suspend fun clearWarmedHistory(threadId: String, expected: HistoryWarmBaseline?) =
-            removeHistory(threadId) { dao ->
-                dao.historyScope(key, threadId) == expected?.stored
-            }
+        private suspend fun finishRepair(threadId: String, repair: CompletableDeferred<Unit>) {
+            // An interrupted cleanup may have recorded the denial before removing the position.
+            deleteReadingAnchor(threadId)
+            removals.clear(HistoryRemovals.id(key, threadId), repair)
+        }
 
         private suspend fun writeHistory(
             checkpoint: HistoryCheckpoint,
@@ -792,6 +819,8 @@ internal constructor(
                 checkpoint.validate()
                 require(confirmedAt > 0)
                 val threadId = checkpoint.threadId
+                val repair = removal(threadId)
+                repair?.await()
                 var replacesPrefix = false
                 var canReuseRows = false
                 var committedRevision: HistoryCacheRevision? = null
@@ -799,6 +828,7 @@ internal constructor(
                     clear = { it.deleteHistory(key, threadId) },
                     saved = {
                         if (replacesPrefix) historyRevisions.removeAll { it.threadId == threadId }
+                        retireWarmReads(threadId)
                         reads.remove(Dataset.History(threadId))
                         if (canReuseRows)
                             committedRevision = historyRevision(threadId, baseline?.cacheRevision)
@@ -810,6 +840,7 @@ internal constructor(
                     if (!accepts(stored)) return@persist false
                     val replacement =
                         checkpoint.replaced ||
+                            repair != null ||
                             needsRebuild(Dataset.History(threadId)) ||
                             stored?.authorization != authorization ||
                             stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION
@@ -843,13 +874,17 @@ internal constructor(
                         if (replacement) checkpoint.rows
                         else {
                             val start =
-                                firstHistoryRowAfter(checkpoint.rows, checkNotNull(stored).seqId)
+                                firstHistoryRowAfter(
+                                    checkpoint.rows,
+                                    checkNotNull(stored).seqId,
+                                )
                             checkpoint.rows.subList(start, checkpoint.rows.size)
                         }
                     dao.writeHistoryRows(threadId, toWrite.asSequence())
                     true
                 }
                 committedRevision?.let {
+                    if (repair != null) finishRepair(threadId, repair)
                     CachedHistory(checkpoint.withoutReplaced(), confirmedAt, it)
                 }
             }
@@ -886,18 +921,28 @@ internal constructor(
             }
         }
 
-        suspend fun deleteHistory(threadId: String) {
-            deleteReadingAnchor(threadId)
-            removeHistory(threadId) { true }
-        }
-
-        private suspend fun removeHistory(
+        internal suspend fun deleteHistory(
             threadId: String,
-            accepts: suspend (ChatCacheDao) -> Boolean,
-        ): Boolean {
-            pendingHistoryRemovals.update { it + threadId }
+            expected: HistoryWarmBaseline? = null,
+            onAccepted: () -> Unit = {},
+        ) {
+            checkCurrent()
+            val id = HistoryRemovals.id(key, threadId)
+            val removal = CompletableDeferred<Unit>()
+            val previous =
+                synchronized(leaseGuard) {
+                    if (expected != null && !acceptsWarmRead(threadId, expected)) return
+                    retireWarmReads(threadId)
+                    removals.begin(id, removal)
+                }
             try {
-                return withContext(dispatcher) {
+                onAccepted()
+                withContext(NonCancellable + dispatcher) {
+                    previous?.await()
+                    removals.record(id)
+                }
+                deleteReadingAnchor(threadId)
+                withContext(dispatcher) {
                     persist(
                         clear = { it.deleteHistory(key, threadId) },
                         saved = {
@@ -905,13 +950,14 @@ internal constructor(
                             reads.remove(Dataset.History(threadId))
                         },
                     ) { dao ->
-                        if (!accepts(dao)) return@persist false
                         dao.deleteHistory(key, threadId)
                         true
                     }
+                    removals.clear(id, removal)
                 }
             } finally {
-                pendingHistoryRemovals.update { it - threadId }
+                // Keep failed removals blocked until fresh rows replace them.
+                removal.complete(Unit)
             }
         }
 

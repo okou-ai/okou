@@ -52,6 +52,9 @@ import org.robolectric.annotation.Config
 internal suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
     historyBaselines(listOf(threadId)).getValue(threadId)
 
+internal suspend fun ConversationHistoryModel.denyWarmRead(baseline: HistoryWarmBaseline) =
+    forgetWarmedHistory(baseline, ApiFailure.Http(403, null, null, null))
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal abstract class ConversationHistoryTestFixture {
     @get:Rule val temporary = TemporaryFolder()
@@ -978,7 +981,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             model.open(thread("fifth"))
             assertNotNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
-            model.forgetWarmedHistory(CHAT_PERSONAL, lease.warmBaselineFor(CHAT_PERSONAL))
+            model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
             assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
             model.open(thread())
             assertNull(model.uiState.value.transcript)

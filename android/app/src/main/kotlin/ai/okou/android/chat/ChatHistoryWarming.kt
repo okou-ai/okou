@@ -44,7 +44,7 @@ internal constructor(
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher,
     private val monotonicMillis: () -> Long,
-    private val onUnavailable: suspend (String, HistoryWarmBaseline?) -> Unit,
+    private val onUnavailable: suspend (HistoryWarmBaseline, ApiFailure.Http) -> Unit,
 ) {
     private val mutable = MutableStateFlow(HistoryWarmingState())
     val state = mutable.asStateFlow()
@@ -127,8 +127,8 @@ internal constructor(
         val cached = cache.historyBaselines(listOf(threadId))
         currentCoroutineContext().ensureActive()
         if (closed || !authorized() || selected() == threadId) return
-        val baseline = cached[threadId]
-        val cursors = mapOf(threadId to (baseline?.cursor ?: HistoryCursor()))
+        val baseline = cached.getValue(threadId)
+        val cursors = mapOf(threadId to (baseline.cursor ?: HistoryCursor()))
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         currentCoroutineContext().ensureActive()
@@ -150,7 +150,7 @@ internal constructor(
                     error is ApiFailure.Http &&
                     error.status in setOf(403, 404)
             ) {
-                withContext(Dispatchers.Main.immediate) { onUnavailable(threadId, baseline) }
+                withContext(Dispatchers.Main.immediate) { onUnavailable(baseline, error) }
             } else {
                 throw error
             }
@@ -160,7 +160,7 @@ internal constructor(
     private suspend fun warm(ids: List<String>, ticket: Long) {
         val cached = cache.historyBaselines(ids)
         requireCurrent(ticket)
-        val cursors = ids.associateWith { cached[it]?.cursor ?: HistoryCursor() }
+        val cursors = cached.mapValues { it.value.cursor ?: HistoryCursor() }
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         requireCurrent(ticket)
@@ -171,7 +171,7 @@ internal constructor(
             val slots = Semaphore(MAX_CONCURRENT_SNAPSHOT_RECOVERIES)
             batch.notFoundThreads
                 .map { id ->
-                    async { slots.withPermit { recoverHistory(id, cached[id], ticket) } }
+                    async { slots.withPermit { recoverHistory(id, cached.getValue(id), ticket) } }
                 }
                 .awaitAll()
         }
@@ -180,7 +180,7 @@ internal constructor(
 
     private suspend fun recoverHistory(
         threadId: String,
-        baseline: HistoryWarmBaseline?,
+        baseline: HistoryWarmBaseline,
         ticket: Long,
     ): Exception? {
         requireCurrent(ticket)
@@ -196,7 +196,7 @@ internal constructor(
             requireCurrent(ticket)
             when {
                 error is ApiFailure.Http && error.status in setOf(403, 404) -> {
-                    onUnavailable(threadId, baseline)
+                    onUnavailable(baseline, error)
                     null
                 }
                 error.isWorkspaceSessionFailure() -> throw error

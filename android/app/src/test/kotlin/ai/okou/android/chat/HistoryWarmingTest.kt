@@ -408,6 +408,54 @@ class HistoryWarmingTest {
     }
 
     @Test
+    fun selectingACachedChatDoesNotOverrideADenialWhileTheForegroundReadIsPending() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val foreground = CompletableDeferred<Unit>()
+        withModel(
+            service = { api ->
+                val upstream = api.service
+                object : ChatListService by upstream {
+                    override suspend fun historySnapshot(threadId: String): HistorySnapshot {
+                        if (threadId != CHAT_IN_PROJECT) return upstream.historySnapshot(threadId)
+                        started.complete(Unit)
+                        release.await()
+                        throw ApiFailure.Http(403, null, null, null)
+                    }
+
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ): HistoryPage {
+                        if (threadId == CHAT_IN_PROJECT) foreground.await()
+                        return upstream.historyRows(threadId, cursor)
+                    }
+                }
+            },
+        ) { ready ->
+            val (api, model, realtime) = ready
+            api.historyCatchUp = {
+                jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_IN_PROJECT"]}""")
+            }
+            val revision = model.warming.state.value.revision
+            realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
+            advanceTimeBy(1_000)
+            try {
+                started.await()
+                model.history.open(model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT })
+                model.history.uiState.first { it.transcript != null }
+                release.complete(Unit)
+                model.warming.state.first { it.revision > revision }
+                assertEquals(HistoryPhase.Missing, model.history.uiState.value.phase)
+                assertNull(model.history.uiState.value.transcript)
+            } finally {
+                release.complete(Unit)
+                foreground.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun staleWarmResponseCannotReplaceAConversationReadInTheForeground() = runTest {
         checkStaleWarmResponse(denied = false)
     }

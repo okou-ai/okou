@@ -210,13 +210,22 @@ are recreated. Snapshot replacement and tail appends commit atomically.
 A save that confirms the full history prefix returns the checkpoint directly.
 If Room may hold a different prefix or a newer cursor, the reader reloads it
 before publication. A failed write keeps
-the confirmed network result available and retries it on refresh. Thread-local
-403/404 clears that history without retiring the workspace. Background
-warming checks the stored confirmation before applying a response. A new
-confirmation protects the conversation even if its cursor is unchanged.
-A local read failure requires a fresh sync but cannot cancel a matching
-denial. If deletion rolls back, the workspace hides the denied history
-until a successful network read and discards the old reading position.
+the confirmed network result available and retries it on refresh.
+
+Warming requests capture a per-chat revision before reading the cache, even
+for a chat with no stored rows. A foreground network confirmation retires
+older requests even if the cursor and timestamp stay the same or the save
+fails. A local read failure only invalidates the incremental cursor.
+Selecting a chat does not reconfirm access.
+
+Confirmed deletion and thread-local 403/404 retire earlier requests and
+clear the timeline and reading position together. The cache blocks reads
+before queuing the delete. It records an empty file under `history-removals/`
+in private storage before the database transaction. An interrupted or
+rolled-back delete leaves the marker for the next lease or process. A
+successful delete or a fresh sync from the beginning removes it. If neither
+the marker nor the delete can be written, protection lasts for the current
+process. Older app builds ignore these markers.
 
 History cache reads page by sequence within one transaction. Write-ahead logging
 lets readers see committed data during a background write. Writes serialize

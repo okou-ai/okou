@@ -1217,7 +1217,7 @@ class ChatListModel(
                             (!rolledBack ||
                                 rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete)
                     )
-                        history.forgetReadingAnchor(threadId)
+                        history.forgetDeletedHistory(threadId)
                     if (undoRequest == null) {
                         if (failure != null) {
                             if (mayPublishFailure()) {

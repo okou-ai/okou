@@ -17,6 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -27,7 +28,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -99,7 +99,7 @@ class ConversationHistoryModel(
             scope,
             { current(generation) && usageAuthorized() },
             onFailure = ::reportAuthorization,
-            onDenied = { threadId, error -> missing(threadId, generation, error) },
+            onDenied = { threadId, error -> evictHistory(threadId, error) },
         )
     }
 
@@ -137,10 +137,8 @@ class ConversationHistoryModel(
     private var readingWrite: Job? = null
 
     internal suspend fun restoreReadingAnchor(threadId: String): ConversationAnchor? {
-        if (threadId in accessEvictions || cache.isRemovingHistory(threadId)) return null
         if (reading.containsKey(threadId)) return reading[threadId]
         val stored = cache.loadReadingAnchor(threadId)
-        if (threadId in accessEvictions || cache.isRemovingHistory(threadId)) return null
         if (reading.containsKey(threadId)) return reading[threadId]
         reading[threadId] = stored
         if (reading.size > 4) reading.remove(reading.keys.first())
@@ -157,8 +155,6 @@ class ConversationHistoryModel(
         if (reading.containsKey(threadId) && reading[threadId] == anchor) return
         updateReadingAnchor(threadId, anchor)
     }
-
-    internal fun forgetReadingAnchor(threadId: String) = updateReadingAnchor(threadId, null)
 
     private fun updateReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
         reading.remove(threadId)
@@ -200,9 +196,8 @@ class ConversationHistoryModel(
     }
 
     private val dirty = mutableMapOf<String, CachedHistory>()
-    // Confirmed access loss survives navigation until a successful history read. A new cache
-    // commit waits for the workspace-owned eviction of the denied history.
-    private val accessEvictions = mutableMapOf<String, Job>()
+    // Preserve the foreground missing screen across navigation until the next successful read.
+    private val missingThreads = mutableSetOf<String>()
 
     private data class HistoryInvalidation(
         val generation: Long,
@@ -290,21 +285,18 @@ class ConversationHistoryModel(
                 thread = thread,
                 transcript = restored?.transcript,
                 phase =
-                    if (thread.id in accessEvictions) HistoryPhase.Missing
-                    else HistoryPhase.Loading,
+                    if (thread.id in missingThreads) HistoryPhase.Missing else HistoryPhase.Loading,
                 source = restored?.let { ChatListSource.Cache },
                 generation = generation,
                 cachedConfirmation =
-                    restored
-                        ?.takeIf { thread.id !in accessEvictions }
-                        ?.let {
-                            HistoryConfirmation(
-                                generation,
-                                ++revision,
-                                it.history.checkpoint.cursor,
-                                it.transcript.readBoundary,
-                            )
-                        },
+                    restored?.let {
+                        HistoryConfirmation(
+                            generation,
+                            ++revision,
+                            it.history.checkpoint.cursor,
+                            it.transcript.readBoundary,
+                        )
+                    },
             ),
         )
         refresh()
@@ -376,11 +368,11 @@ class ConversationHistoryModel(
             confirmed?.history?.checkpoint?.takeIf {
                 liveVisit != null && liveVisit === visit && state.phase == HistoryPhase.Ready
             }
-        val eviction = accessEvictions[thread.id]
+        val missing = thread.id in missingThreads
         val readRound = state.readRound ?: markContentReadStart(MemorySnapshotClock)
         val startedAt = wallMillis()
         var cachedConfirmation =
-            if (eviction != null) null
+            if (missing) null
             else
                 state.cachedConfirmation.takeIf { state.phase == HistoryPhase.Loading }
                     ?: confirmed?.let {
@@ -393,7 +385,7 @@ class ConversationHistoryModel(
                     }
         publish(
             state.copy(
-                phase = if (eviction == null) HistoryPhase.Loading else HistoryPhase.Missing,
+                phase = if (missing) HistoryPhase.Missing else HistoryPhase.Loading,
                 confirmation = null,
                 cachedConfirmation = cachedConfirmation,
                 refreshStartedStale =
@@ -406,8 +398,8 @@ class ConversationHistoryModel(
             ),
         )
         job = scope.launch {
-            var saved = if (eviction == null) dirty[thread.id] ?: confirmed?.history else null
-            if (saved == null && eviction == null) {
+            var saved = dirty[thread.id] ?: confirmed?.history
+            if (saved == null && !missing) {
                 try {
                     saved = cache.loadHistory(thread.id)
                 } catch (cancelled: CancellationException) {
@@ -442,7 +434,6 @@ class ConversationHistoryModel(
             try {
                 val fetched = readWithRetry(thread.id, saved?.checkpoint, ticket)
                 var next = CachedHistory(fetched.checkpoint, wallMillis())
-                eviction?.join()
                 requireCurrent(ticket)
                 dirty[thread.id] = next
                 try {
@@ -468,7 +459,7 @@ class ConversationHistoryModel(
                 confirmed = timeline
                 val transcript = timeline.transcript
                 readQueues[thread.id]?.observeHistory(transcript.readBoundary)
-                accessEvictions.remove(thread.id)
+                missingThreads.remove(thread.id)
                 val networkConfirmation =
                     cachedConfirmation?.takeIf {
                         it.cursor == next.checkpoint.cursor &&
@@ -520,10 +511,10 @@ class ConversationHistoryModel(
             } catch (error: Exception) {
                 requireCurrent(ticket)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    missing(thread.id, ticket, error)
+                    evictHistory(thread.id, error)
                 } else {
                     reportAuthorization(error)
-                    if (current(ticket) && eviction == null) {
+                    if (current(ticket) && !missing) {
                         val state = mutable.value
                         val retryable = chatReadRetryDelayMillis(error, 0) != null
                         publish(
@@ -601,7 +592,7 @@ class ConversationHistoryModel(
             } catch (error: Exception) {
                 requireCurrent(ticket)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    missing(thread.id, ticket, error)
+                    evictHistory(thread.id, error)
                 } else {
                     reportAuthorization(error)
                     if (current(ticket))
@@ -616,35 +607,15 @@ class ConversationHistoryModel(
         }
     }
 
-    private fun missing(threadId: String, ticket: Long, error: Exception) {
+    private fun showMissing(threadId: String, error: Exception?) {
         invalidationEpoch++
         clearPendingCatchUp()
         job?.cancel()
         detailJob?.cancel()
         readQueues[threadId]?.stop()
         visit?.clearFollowup()
-        followups.remove(threadId)
-        runUsage?.forget(threadId)
         confirmed = null
-        recent.remove(threadId)
-        dirty.remove(threadId)
-        forgetReadingAnchor(threadId)
-        val eviction =
-            accessEvictions[threadId]?.takeUnless { it.isCompleted }
-                ?: scope
-                    .launch(start = CoroutineStart.LAZY) {
-                        try {
-                            cache.deleteHistory(threadId)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            Log.w(
-                                "ConversationHistory",
-                                "Could not delete the conversation history cache",
-                            )
-                        }
-                    }
-                    .also { accessEvictions[threadId] = it }
+        missingThreads.add(threadId)
         publish(
             mutable.value.copy(
                 transcript = null,
@@ -661,38 +632,44 @@ class ConversationHistoryModel(
                 detailFailure = error,
             ),
         )
-        eviction.start()
     }
 
-    internal suspend fun forgetWarmedHistory(threadId: String, baseline: HistoryWarmBaseline?) {
-        if (retired || !authorized() || mutable.value.thread?.id == threadId) return
-        followups.remove(threadId)
-        runUsage?.forget(threadId)
-        recent.remove(threadId)
-        dirty.remove(threadId)
-        // Once accepted, a denial belongs to the workspace. Selecting the chat or
-        // stopping the warmer cannot restore access. Only a newer read can do that.
-        scope
-            .async(start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    val removed = cache.clearWarmedHistory(threadId, baseline)
-                    if (removed && !retired && authorized()) forgetReadingAnchor(threadId)
-                    Result.success(Unit)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    // A rollback leaves the denied rows on disk. Keep the same access barrier
-                    // as a foreground denial until the next successful network read.
-                    if (!retired && authorized()) {
-                        forgetReadingAnchor(threadId)
-                        accessEvictions.putIfAbsent(threadId, coroutineContext.job)
-                    }
-                    Result.failure(error)
-                }
-            }
-            .await()
-            .getOrThrow()
+    internal fun forgetDeletedHistory(threadId: String) {
+        evictHistory(threadId, null)
     }
+
+    internal suspend fun forgetWarmedHistory(
+        baseline: HistoryWarmBaseline,
+        error: ApiFailure.Http,
+    ) {
+        if (retired || !authorized()) return
+        evictHistory(baseline.threadId, error, baseline).await().getOrThrow()
+    }
+
+    // Decide once before yielding Main. The workspace owns cleanup even if the warmer stops.
+    private fun evictHistory(
+        threadId: String,
+        error: Exception?,
+        baseline: HistoryWarmBaseline? = null,
+    ): Deferred<Result<Unit>> =
+        scope.async(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                cache.deleteHistory(threadId, baseline) {
+                    followups.remove(threadId)
+                    runUsage?.forget(threadId)
+                    recent.remove(threadId)
+                    dirty.remove(threadId)
+                    updateReadingAnchor(threadId, null)
+                    if (mutable.value.thread?.id == threadId) showMissing(threadId, error)
+                }
+                Result.success(Unit)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("ConversationHistory", "Could not delete the conversation history cache")
+                Result.failure(error)
+            }
+        }
 
     fun refreshAfterSend(threadId: String) {
         invalidate(threadId)
@@ -839,8 +816,7 @@ class ConversationHistoryModel(
         confirmed = null
         recent.clear()
         dirty.clear()
-        accessEvictions.values.forEach { it.cancel() }
-        accessEvictions.clear()
+        missingThreads.clear()
         mutable.value = ConversationUiState(generation = generation)
     }
 }
