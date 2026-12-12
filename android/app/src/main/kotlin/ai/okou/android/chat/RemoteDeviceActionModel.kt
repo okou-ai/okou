@@ -205,8 +205,7 @@ internal constructor(
         if (mutable.value.directoryStatus == DirectoryStatus.Initial) refreshDirectory()
         val prompt = request.callbackPrompt
         if (phase == Phase.FollowupUnconfirmed && prompt != null) {
-            setPhase(request, Phase.Continuing)
-            viewModelScope.launch { continueChat(request, prompt, recheckGrant = true) }
+            startFollowup(request, prompt, recheckGrant = true)
             return
         }
         if (prompt == null && phase == Phase.Initial) {
@@ -389,8 +388,7 @@ internal constructor(
                 snapshot.phase(request, clock.now()) != Phase.Allowed
         )
             return
-        setPhase(request, Phase.Continuing)
-        viewModelScope.launch { continueChat(request, prompt, recheckGrant = true) }
+        startFollowup(request, prompt, recheckGrant = true)
     }
 
     internal fun allow(request: RemoteDeviceRequest) {
@@ -408,38 +406,32 @@ internal constructor(
             return
         val prompt = request.callbackPrompt
         setPhase(request, Phase.CheckingBeforeApproval)
-        viewModelScope.launch {
-            if (prompt != null) {
-                try {
-                    continuation.receipt(request.threadId, request.actionId)?.let {
-                        setPhase(request, it.phase())
-                        return@launch
-                    }
-                } catch (failure: ApiFailure) {
-                    setPhase(request, Phase.CheckFailed)
-                    reportSessionFailure(failure)
-                    return@launch
+        val actionId = request.actionId.takeIf { prompt != null }
+        continuation.launchWithReceipt(viewModelScope, request.threadId, actionId) { input ->
+            try {
+                input?.receipt()?.let {
+                    setPhase(request, it.phase())
+                    return@launchWithReceipt
                 }
+            } catch (failure: ApiFailure) {
+                setPhase(request, Phase.CheckFailed)
+                reportSessionFailure(failure)
+                return@launchWithReceipt
             }
             val beforeGrant = state.first { it.directoryStatus != DirectoryStatus.Loading }
-            if (prompt != null) {
-                continuation.recorded(request.threadId, request.actionId)?.let {
-                    setPhase(request, it.phase())
-                    return@launch
-                }
+            input?.capture()?.let {
+                setPhase(request, it.phase())
+                return@launchWithReceipt
             }
             val device = beforeGrant.devices[request.deviceId]
             if (beforeGrant.directoryStatus != DirectoryStatus.Ready || device == null) {
                 setPhase(request, phase)
-                return@launch
+                return@launchWithReceipt
             }
             if (device.hasActiveAccess(clock.now())) {
                 if (prompt == null) setPhase(request, Phase.Ready)
-                else {
-                    setPhase(request, Phase.Continuing)
-                    continueChat(request, prompt, recheckGrant = true)
-                }
-                return@launch
+                else startFollowup(request, prompt, recheckGrant = true)
+                return@launchWithReceipt
             }
             setPhase(request, Phase.Approving)
             try {
@@ -483,13 +475,13 @@ internal constructor(
                 setPhase(request, phase)
                 reportSessionFailure(failure)
                 checkConfirmedApproval(request)
-                return@launch
+                return@launchWithReceipt
             }
-            if (prompt == null) {
-                setPhase(request, Phase.Ready)
-            } else {
-                setPhase(request, Phase.Continuing)
-                continueChat(request, prompt, recheckGrant = false)
+            val recorded = input?.capture()
+            when {
+                prompt == null -> setPhase(request, Phase.Ready)
+                recorded != null -> setPhase(request, recorded.phase())
+                else -> startFollowup(request, prompt, recheckGrant = false)
             }
         }
     }
@@ -499,6 +491,11 @@ internal constructor(
         if (phase.canRequestGrant || phase == Phase.CheckFailed) {
             setPhase(request, Phase.Cancelled)
         }
+    }
+
+    private fun startFollowup(request: RemoteDeviceRequest, prompt: String, recheckGrant: Boolean) {
+        setPhase(request, Phase.Continuing)
+        viewModelScope.launch { continueChat(request, prompt, recheckGrant) }
     }
 
     private suspend fun continueChat(

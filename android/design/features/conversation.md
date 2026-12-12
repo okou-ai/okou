@@ -1161,7 +1161,8 @@ grant or the send. An older queued input cannot override a recorded
 rejection or revocation. Apply the same decision to the card, the retained
 action state and the chat refresh after a successful send. A receipt
 arriving during a prerequisite check or a send takes precedence over that
-attempt's result. A receipt during retry backoff ends the wait. A queued
+attempt's result. Keep that receipt even if the user switches chats before
+the response arrives. A receipt during retry backoff ends the wait. A queued
 input can be displayed immediately while an in-flight status read finishes.
 Keep its final rejection or revocation if the read returns one.
 If a workspace credential expired, check the
@@ -1831,8 +1832,8 @@ again. Keep the original follow-up text when retrying the same input.
 - Revoke a queued follow-up before its send response returns. The card
   displays the revocation immediately and keeps it on return. The late
   response does not refresh the chat as a successful send would.
-  Repeat during a retry wait and check that
-  another request in the same chat stays independent.
+  Repeat while switching chats and during a retry wait. Check that another
+  request in the same chat stays independent.
 - Expire the workspace credential during a follow-up. If the action is still
   allowed and the receipt confirms it is missing, verify it sends once after
   renewal with the same input identity. If the receipt records delivery or the

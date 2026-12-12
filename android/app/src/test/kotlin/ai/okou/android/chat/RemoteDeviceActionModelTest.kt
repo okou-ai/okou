@@ -712,7 +712,14 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun receiptWhileWaitingForTheDirectoryPreventsGrantAndSend() = runTest {
+    fun receiptWhileWaitingForTheDirectoryPreventsGrantAndSend() =
+        checkDirectoryReceipt(leaveChat = false)
+
+    @Test
+    fun switchingChatsDuringTheDirectoryCheckCannotReopenAnObservedGrantRequest() =
+        checkDirectoryReceipt(leaveChat = true)
+
+    private fun checkDirectoryReceipt(leaveChat: Boolean) = runTest {
         withFixture { fixture ->
             fixture.model.activate(request)
             runCurrent()
@@ -728,6 +735,12 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertEquals(Phase.CheckingBeforeApproval, fixture.phase(request))
             fixture.history.value =
                 historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+            if (leaveChat) {
+                runCurrent()
+                fixture.model.deactivate(request)
+                fixture.history.value = ConversationUiState()
+                runCurrent()
+            }
             directory.complete(fixture.directory("Desktop", granted = false))
             runCurrent()
             assertEquals(Phase.FollowupRevoked, fixture.phase(request))
@@ -737,7 +750,14 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun sentResponseCannotUndoARevocationReceivedDuringThePost() = runTest {
+    fun sentResponseCannotUndoARevocationReceivedDuringThePost() =
+        checkRevocationDuringSend(leaveChat = false)
+
+    @Test
+    fun leavingTheChatBeforeThePostReturnsPreservesAnObservedRevocation() =
+        checkRevocationDuringSend(leaveChat = true)
+
+    private fun checkRevocationDuringSend(leaveChat: Boolean) = runTest {
         withFixture { fixture ->
             val response = CompletableDeferred<Unit>()
             fixture.beforeSend = { response.await() }
@@ -749,6 +769,12 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             fixture.history.value =
                 historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
             runCurrent()
+            if (leaveChat) {
+                fixture.model.deactivate(request)
+                fixture.history.value =
+                    historyWithInput("other-chat", request.actionId, FollowupDelivery.Sent)
+                runCurrent()
+            }
             response.complete(Unit)
             runCurrent()
             assertEquals(Phase.FollowupRevoked, fixture.phase(request))

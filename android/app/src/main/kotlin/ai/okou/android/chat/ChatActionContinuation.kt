@@ -11,13 +11,17 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class FollowupDelivery {
@@ -50,17 +54,72 @@ internal class ChatActionContinuation(
     fun recorded(threadId: String, actionId: String): FollowupDelivery? =
         history?.value.transcriptFor(threadId)?.inputReceipts?.get(actionId)
 
-    suspend fun receipt(threadId: String, actionId: String): FollowupDelivery? {
+    // The visible conversation can change before a write returns. Keep only the matching
+    // receipt for the lifetime of this delivery, including credential recovery and backoff.
+    inner class Input(val threadId: String, val actionId: String) {
+        private val captured = MutableStateFlow<FollowupDelivery?>(null)
+        val receipts: StateFlow<FollowupDelivery?> = captured
+
+        suspend fun receipt() = readReceipt()
+
+        fun capture(state: ConversationUiState? = history?.value): FollowupDelivery? {
+            val receipt =
+                state.transcriptFor(threadId)?.inputReceipts?.get(actionId) ?: return captured.value
+            return captured.updateAndGet {
+                it.reconcileFollowup(receipt, FollowupDelivery.Rejected, FollowupDelivery.Revoked)
+            }
+        }
+    }
+
+    private suspend fun <T> track(
+        threadId: String,
+        actionId: String,
+        action: suspend Input.() -> T,
+    ): T = coroutineScope {
+        val input = Input(threadId, actionId)
+        val observer = history?.let {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                it.collect { state -> input.capture(state) }
+            }
+        }
+        try {
+            input.action()
+        } finally {
+            observer?.cancel()
+        }
+    }
+
+    /** Grant checks can span several reads or writes before the follow-up starts. */
+    fun launchWithReceipt(
+        scope: CoroutineScope,
+        threadId: String,
+        actionId: String?,
+        action: suspend (Input?) -> Unit,
+    ) {
+        scope.launch {
+            if (actionId == null) action(null) else track(threadId, actionId) { action(this) }
+        }
+    }
+
+    suspend fun receipt(threadId: String, actionId: String): FollowupDelivery? =
+        track(threadId, actionId) { readReceipt() }
+
+    private suspend fun Input.readReceipt(): FollowupDelivery? {
         // Only a queued input can still acquire a different disposition.
-        val transcript = history?.value.transcriptFor(threadId)
-        val known = transcript?.inputReceipts?.get(actionId)
-        if (known != null && transcript.hasSettledInput(actionId)) return known
+        val state = history?.value
+        val known = capture(state)
+        if (
+            known != null &&
+                (known != FollowupDelivery.Sent ||
+                    state.transcriptFor(threadId)?.hasSettledInput(actionId) == true)
+        )
+            return known
         val observation =
             try {
                 composer.observeInput(threadId, actionId)
             } catch (error: ApiFailure) {
                 if (!error.isTransientApiFailure()) throw error
-                return recorded(threadId, actionId) ?: known ?: throw error
+                return capture() ?: throw error
             }
         if (observation.threadId != threadId || observation.eventId != actionId) {
             throw ApiFailure.IncompatibleResponse()
@@ -73,7 +132,7 @@ internal class ChatActionContinuation(
                 else -> FollowupDelivery.Sent
             }
         return observed.reconcileFollowup(
-            recorded(threadId, actionId) ?: known,
+            capture(),
             FollowupDelivery.Rejected,
             FollowupDelivery.Revoked,
         )
@@ -86,14 +145,13 @@ internal class ChatActionContinuation(
         prompt: String,
         sortEventId: String = actionId,
         stillAllowed: suspend () -> Boolean,
-    ): FollowupDelivery {
-        val submission =
-            submit(threadId, actionId, prompt, sortEventId, recheck = true, stillAllowed)
-        return when (submission) {
-            is Submission.Settled -> submission.delivery
-            is Submission.Failed -> FollowupDelivery.Unconfirmed
+    ): FollowupDelivery =
+        track(threadId, actionId) {
+            when (val submission = submit(prompt, sortEventId, recheck = true, stillAllowed)) {
+                is Submission.Settled -> submission.delivery
+                is Submission.Failed -> FollowupDelivery.Unconfirmed
+            }
         }
-    }
 
     /** Resend only the original input, after verifying its receipt and prerequisite. */
     suspend fun <K> sendAutomatically(
@@ -105,6 +163,18 @@ internal class ChatActionContinuation(
         recheck: Boolean,
         sortEventId: String = actionId,
         stillAllowed: suspend () -> Boolean,
+    ): FollowupDelivery =
+        track(threadId, actionId) {
+            retry(visible, key, recheck) { verify ->
+                submit(prompt, sortEventId, verify, stillAllowed) { key in visible.keys }
+            }
+        }
+
+    private suspend fun <K> Input.retry(
+        visible: VisibleConversationCards<K>,
+        key: K,
+        recheck: Boolean,
+        attempt: suspend (Boolean) -> Submission,
     ): FollowupDelivery {
         var retryIndex = 0
         var verifyPrerequisite = recheck
@@ -112,19 +182,7 @@ internal class ChatActionContinuation(
             currentCoroutineContext().ensureActive()
             val failure =
                 try {
-                    when (
-                        val submission =
-                            submit(
-                                threadId,
-                                actionId,
-                                prompt,
-                                sortEventId,
-                                verifyPrerequisite,
-                                stillAllowed,
-                            ) {
-                                key in visible.keys
-                            }
-                    ) {
+                    when (val submission = attempt(verifyPrerequisite)) {
                         is Submission.Settled -> return submission.delivery
                         is Submission.Failed -> submission.failure
                     }
@@ -136,22 +194,16 @@ internal class ChatActionContinuation(
             val retryAfter = failure.retryAfterSeconds()
             val wait = continuousRetryDelayMillis(retryIndex, retryAfter)
             // Only interrupt the delay. A queued row must not cancel an in-flight status read.
-            val stop =
-                withTimeoutOrNull(wait) {
-                    combine(history ?: flowOf(null), visible.visibility(key)) { state, shown ->
-                            state.transcriptFor(threadId)?.inputReceipts?.get(actionId)
-                                ?: FollowupDelivery.Unconfirmed.takeUnless { shown }
-                        }
-                        .filterNotNull()
-                        .first()
-                }
-            if (stop != null && (stop != FollowupDelivery.Unconfirmed || key !in visible.keys)) {
-                return stop.reconcileFollowup(
-                    recorded(threadId, actionId),
-                    FollowupDelivery.Rejected,
-                    FollowupDelivery.Revoked,
-                )
+            withTimeoutOrNull(wait) {
+                combine(receipts, visible.visibility(key)) { receipt, shown ->
+                        receipt != null || !shown
+                    }
+                    .first { it }
             }
+            capture()?.let {
+                return it
+            }
+            if (key !in visible.keys) return FollowupDelivery.Unconfirmed
             retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)
             verifyPrerequisite = true
         }
@@ -188,9 +240,7 @@ internal class ChatActionContinuation(
         if (receipt.threadId != threadId) throw ApiFailure.IncompatibleResponse()
     }
 
-    private suspend fun submit(
-        threadId: String,
-        actionId: String,
+    private suspend fun Input.submit(
         prompt: String,
         sortEventId: String,
         recheck: Boolean,
@@ -198,9 +248,9 @@ internal class ChatActionContinuation(
         visible: () -> Boolean = { true },
     ): Submission {
         if (recheck && !visible()) {
-            return Submission.Settled(recorded(threadId, actionId) ?: FollowupDelivery.Unconfirmed)
+            return Submission.Settled(capture() ?: FollowupDelivery.Unconfirmed)
         }
-        receipt(threadId, actionId)?.let {
+        readReceipt()?.let {
             return Submission.Settled(it)
         }
 
@@ -213,13 +263,13 @@ internal class ChatActionContinuation(
                     !verify || stillAllowed()
                 } catch (error: ApiFailure) {
                     if (!error.isTransientApiFailure()) throw error
-                    recorded(threadId, actionId)?.let {
+                    capture()?.let {
                         return Submission.Settled(it)
                     }
                     throw error
                 }
             currentCoroutineContext().ensureActive()
-            recorded(threadId, actionId)?.let {
+            capture()?.let {
                 return Submission.Settled(it)
             }
             if (!allowed) return Submission.Settled(FollowupDelivery.PrerequisiteLost)
@@ -242,7 +292,7 @@ internal class ChatActionContinuation(
             // including a competing client that completed it while this write was in flight.
             val unauthorized = failure is ApiFailure.Http && failure.status == 401
             if (failure == null || !unauthorized && failure.definitivelyRejectedWrite()) {
-                recorded(threadId, actionId)?.let {
+                capture()?.let {
                     return Submission.Settled(it)
                 }
                 if (failure == null) return Submission.Settled(FollowupDelivery.Sent)
@@ -250,7 +300,7 @@ internal class ChatActionContinuation(
                 else Submission.Settled(FollowupDelivery.Refused)
             }
             // The status read can renew a credential rejected by the write.
-            receipt(threadId, actionId)?.let {
+            readReceipt()?.let {
                 return Submission.Settled(it)
             }
             if (!unauthorized || retriedUnauthorized) return Submission.Failed(failure)

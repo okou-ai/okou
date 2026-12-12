@@ -451,21 +451,26 @@ internal constructor(
         }
         val navigationEpoch = authorizationNavigationEpoch
         put(id, entry.copy(phase = Phase.Reading))
-        viewModelScope.launch {
+        val actionId = id.takeIf { entry.request.prompt != null }
+        continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
             try {
-                followupPhase(id, entry.request)?.let {
+                input?.receipt()?.phase()?.let {
                     put(id, entry.copy(phase = it))
-                    return@launch
+                    return@launchWithReceipt
                 }
                 val account = service.connection(action.slug, action.connectionId)
                 val updated = entry.copy(account = account, defaultAccountMismatch = false)
+                input?.capture()?.phase()?.let {
+                    put(id, updated.copy(phase = it))
+                    return@launchWithReceipt
+                }
                 if (action.connectionId == null && reviewedAccount != account) {
                     put(id, updated)
-                    return@launch
+                    return@launchWithReceipt
                 }
                 if (action.connectionId == null && account?.connected == true) {
                     complete(id, updated.copy(connectedAccountId = account.id))
-                    return@launch
+                    return@launchWithReceipt
                 }
                 put(id, updated)
                 if (
@@ -473,7 +478,7 @@ internal constructor(
                         navigationEpoch != authorizationNavigationEpoch ||
                         mutable.value.authorizing != null
                 )
-                    return@launch
+                    return@launchWithReceipt
                 authorization.dismissAction()
                 authorization.setOpen(true, loadBrowse = false)
                 authorization.select(action.slug)
@@ -567,20 +572,21 @@ internal constructor(
         val reviewedPermissions = reviewed.permissionsNeedingChange
         val pending = entry.copy(phase = Phase.CheckingPolicy)
         put(id, pending)
-        viewModelScope.launch {
+        val actionId = id.takeIf { entry.request.prompt != null }
+        continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
             try {
-                followupPhase(id, entry.request)?.let {
+                input?.receipt()?.phase()?.let {
                     put(id, pending.copy(phase = it))
-                    return@launch
+                    return@launchWithReceipt
                 }
                 val review = readPolicyReview(pending)
-                recordedPhase(id, entry.request)?.let {
+                input?.capture()?.phase()?.let {
                     put(id, (review ?: pending).copy(phase = it))
-                    return@launch
+                    return@launchWithReceipt
                 }
                 if (review == null) {
                     put(id, pending.copy(phase = Phase.Unavailable))
-                    return@launch
+                    return@launchWithReceipt
                 }
                 val pendingPermissions = review.permissionsNeedingChange
                 val needsNewConfirmation =
@@ -590,7 +596,7 @@ internal constructor(
                     }
                 if (needsNewConfirmation) {
                     put(id, review.copy(phase = Phase.Ready))
-                    return@launch
+                    return@launchWithReceipt
                 }
                 put(id, review)
                 if (review.needsPolicyChange) {
@@ -611,13 +617,17 @@ internal constructor(
                         is Permissions ->
                             applyPermissions(
                                 id,
+                                input,
                                 pendingPermissions,
                                 action.allow,
                                 review.selectedDuration ?: duration ?: action.duration,
                             )
                     }
                 }
-                complete(id, mutable.value.entries.getValue(id))
+                val applied = mutable.value.entries.getValue(id)
+                val recorded = input?.capture()?.phase()
+                if (recorded != null) put(id, applied.copy(phase = recorded))
+                else complete(id, applied)
             } catch (error: ApiFailure) {
                 val current = mutable.value.entries.getValue(id)
                 put(
@@ -640,6 +650,7 @@ internal constructor(
 
     private suspend fun applyPermissions(
         id: String,
+        input: ChatActionContinuation.Input?,
         pending: Set<Permission>,
         allow: Boolean,
         duration: PermissionDuration,
@@ -649,7 +660,7 @@ internal constructor(
             review.copy(phase = Phase.Applying, selectedDuration = duration.takeIf { allow })
         put(id, applying)
         for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
-            if (recordedPhase(id, applying.request) != null) break
+            if (input?.capture() != null) break
             val (slug, items) = group
             val permissions = items.map { it.name }
             val rules =

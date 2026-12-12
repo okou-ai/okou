@@ -843,46 +843,65 @@ class ConnectorConversationModelTest {
     @Test
     fun receiptDuringBatchApplyStopsRemainingPermissionWritesAndFollowup() =
         runTest(timeout = 5.seconds) {
-            ConnectorApiFixture().use { fixture ->
-                fixture.authorizeGmail()
-                val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-                val id = "30000000-0000-4000-8000-000000000005"
-                val chat = calendarChat(threadId)
-                val history = MutableStateFlow(ConversationUiState(thread = chat))
-                val revoked = withHistory(chat, revokedInput(threadId, id))
-                fixture.firewallWriteStatusForSlug = { slug ->
-                    if (slug == CONNECTOR_CALENDAR) history.value = revoked
-                    null
-                }
-                val request =
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Check meetings and mail",
-                        ConnectorConversationAction.Permissions(
-                            listOf(
-                                Permission(CONNECTOR_CALENDAR, "读取日历与日程"),
-                                Permission("gmail", "读取邮件"),
-                            ),
-                            allow = true,
-                            duration = PermissionDuration.Hour,
-                            batch = true,
-                        ),
-                    )
-                val composer =
-                    object : ChatComposerService by TestChatComposerService() {
-                        override suspend fun observeInput(threadId: String, eventId: String) =
-                            InputObservation(threadId, eventId, null)
+            for (leaveChat in listOf(false, true)) {
+                ConnectorApiFixture().use { fixture ->
+                    fixture.authorizeGmail()
+                    val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+                    val id = "30000000-0000-4000-8000-000000000005"
+                    val chat = calendarChat(threadId)
+                    val history = MutableStateFlow(ConversationUiState(thread = chat))
+                    val revoked = withHistory(chat, revokedInput(threadId, id))
+                    val firstWrite = CompletableDeferred<Unit>()
+                    val reply = CountDownLatch(1)
+                    fixture.firewallWriteStatusForSlug = { slug ->
+                        if (slug == CONNECTOR_CALENDAR) {
+                            firstWrite.complete(Unit)
+                            check(reply.await(5, TimeUnit.SECONDS))
+                        }
+                        null
                     }
-                withModel(fixture.service, composer, Clock.System, history = history) { model ->
-                    model.activate(id, request)
-                    val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
-                    val review = ready.entries.getValue(id)
-                    assertEquals(2, review.permissionsNeedingChange.size)
-                    model.confirmPolicy(id, review, PermissionDuration.Hour)
-                    val settled =
-                        model.state.first { it.entries[id]?.phase == Phase.FollowupRevoked }
-                    assertEquals(true, settled.entries.getValue(id).permissions.first().allowed)
-                    assertEquals(1, fixture.firewallWrites.size)
+                    val request =
+                        ConnectorConversationRequest(
+                            threadId,
+                            "Check meetings and mail",
+                            ConnectorConversationAction.Permissions(
+                                listOf(
+                                    Permission(CONNECTOR_CALENDAR, "读取日历与日程"),
+                                    Permission("gmail", "读取邮件"),
+                                ),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = true,
+                            ),
+                        )
+                    val composer =
+                        object : ChatComposerService by TestChatComposerService() {
+                            override suspend fun observeInput(threadId: String, eventId: String) =
+                                InputObservation(threadId, eventId, null)
+                        }
+                    withModel(fixture.service, composer, Clock.System, history = history) { model ->
+                        model.activate(id, request)
+                        val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                        val review = ready.entries.getValue(id)
+                        assertEquals(2, review.permissionsNeedingChange.size)
+                        model.confirmPolicy(id, review, PermissionDuration.Hour)
+                        try {
+                            firstWrite.await()
+                            history.value = revoked
+                            if (leaveChat) {
+                                runCurrent()
+                                model.deactivate(id)
+                                history.value = ConversationUiState()
+                                runCurrent()
+                            }
+                        } finally {
+                            reply.countDown()
+                        }
+                        val settled = model.state.first { it.entries[id]?.phase != Phase.Applying }
+                        assertEquals(Phase.FollowupRevoked, settled.entries.getValue(id).phase)
+                        assertEquals(true, settled.entries.getValue(id).permissions.first().allowed)
+                        assertEquals(1, fixture.firewallWrites.size)
+                    }
                 }
             }
         }
