@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">链接仅包含选中的消息，之后的消息不会加入。</string>
+    <string name="conversation_share_snapshot_hint">链接仅包含选中的消息，不会加入新消息。查看者能看到附件和符合条件的成果链接所指向的文件副本。其他链接保持原样。工作区路径和技能名称仅以文字分享。</string>
+    <string name="conversation_share_incomplete">链接可能包含无法预览的内容。</string>
     <string name="conversation_share_title">分享对话</string>
     <string name="conversation_share_all">全选</string>
     <string name="conversation_share_clear">取消全选</string>

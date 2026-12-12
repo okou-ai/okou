@@ -193,7 +193,107 @@ class StructuredUserMessageTest {
     }
 
     @Test
-    fun feedbackNoteProjectsAllSupportedPartsAndSkipsUnknownDiscriminants() {
+    fun workspaceLabelsMatchPublicTextForReferencesOnlyAndMixedFeedback() {
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/计划 [v1].md","entryKind":"file"}"""
+        val directory =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/","entryKind":"directory"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":" review ","scope":"personal"}"""
+        for ((part, label) in
+            listOf(file to "@Docs/计划 [v1].md", directory to "@Docs/", skill to "/review")) {
+            val prompt = message(eventParts(part))
+            assertEquals(label, prompt.blocks.userSummaryText())
+            assertNull(prompt.blocks.single().attachment)
+            assertTrue(prompt.visibleInConversation())
+            assertTrue(
+                prompt.eligibleForConversationShare(
+                    HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0),
+                ),
+            )
+        }
+        val inline =
+            """{"type":"text","text":"Read "},$file,{"type":"text","text":" in "},$directory,{"type":"text","text":" with "},$skill,{"type":"text","text":"."}"""
+        val fork =
+            """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Private source","eventId":"$projectId"}"""
+        val event =
+            eventParts(
+                fork,
+                """{"type":"additional_info","text":"Hidden context"}""",
+                """{"type":"model","selectedModel":"hidden"}""",
+                inline,
+                """{"type":"feedback","quote":"Quote","note":[$inline]}""",
+                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
+            )
+        val mixed = message(event)
+        val expected = "Read @Docs/计划 [v1].md in @Docs/ with /review."
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(projectId, false)),
+            mixed.trigger?.origin?.destination(),
+        )
+        assertEquals("$expected\nQuote\n$expected\nbrief.pdf", mixed.blocks.userSummaryText())
+        assertFalse(mixed.hasIncompleteSharePreview())
+        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+
+        val invalid = message(eventParts(fork.replace(projectId, "invalid"), inline))
+        assertNull(invalid.trigger)
+        assertEquals(expected, invalid.blocks.userSummaryText())
+        assertTrue(invalid.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun partialPreviewsFlagUnsupportedBodyAndNotePartsWithoutExposingTheirFields() {
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"hidden","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"hidden","name":"review","scope":"workspace"}"""
+        val text = """{"type":"text","text":"Visible"}"""
+        for (part in
+            listOf(
+                file.replace(projectId, "bad-id"),
+                file.replace("hidden", ""),
+                file.replace("\"file\"", "\"link\""),
+                skill.replace("\"review\"", "42"),
+                skill.replace("review", "  "),
+                skill.replace("\"workspace\"", "\"unknown\""),
+                """{"type":"future","secret":"hidden"}""",
+            )) {
+            val prompt = message(eventParts(text, part))
+            assertTrue(part, prompt.hasIncompleteSharePreview())
+            assertEquals("Visible", prompt.blocks.userSummaryText())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$part,$text]}"""))
+            assertTrue(part, note.hasIncompleteSharePreview())
+            assertEquals("Quote\nVisible", note.blocks.userSummaryText())
+        }
+        val automation = """{"type":"automation","workflowName":"Review"}"""
+        assertTrue(
+            message(
+                    eventParts(
+                        automation,
+                        text,
+                        """{"type":"future"}""",
+                        type = "input.automation",
+                    ),
+                )
+                .hasIncompleteSharePreview(),
+        )
+        val trigger =
+            message(
+                eventParts(
+                    automation,
+                    file,
+                    """{"type":"text","text":" "}""",
+                    skill,
+                    type = "input.automation",
+                ),
+            )
+        assertEquals("@hidden /review", trigger.blocks.userSummaryText())
+        assertFalse(trigger.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun feedbackNoteProjectsSupportedPartsAndFlagsUnknownContent() {
         val feedback =
             """
             {
@@ -236,6 +336,7 @@ class StructuredUserMessageTest {
                 HistoryBlockKind.Reference,
                 HistoryBlockKind.Text,
                 HistoryBlockKind.Reference,
+                HistoryBlockKind.Unsupported,
             ),
             fb.note.map { it.kind },
         )
@@ -447,6 +548,7 @@ class StructuredUserMessageTest {
         val feedback = checkNotNull(message(malformedNotes).blocks.single().feedback)
         assertEquals(
             listOf(
+                HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,

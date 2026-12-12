@@ -802,6 +802,7 @@ internal fun UserMessageBlocks(
     mutedForeground: Color,
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
+    showPrivateSources: Boolean = true,
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -828,6 +829,7 @@ internal fun UserMessageBlocks(
                 }
                 UserFeedbackGroup(
                     items = group,
+                    showPrivateSources = showPrivateSources,
                     bodyStyle = style,
                     foreground = foreground,
                     mutedForeground = mutedForeground,
@@ -897,16 +899,22 @@ internal fun UserMessageBlocks(
 @Composable
 private fun UserFeedbackGroup(
     items: List<HistoryFeedback>,
+    showPrivateSources: Boolean,
     bodyStyle: TextStyle,
     foreground: Color,
     mutedForeground: Color,
     borderColor: Color,
 ) {
-    val heading = feedbackGroupHeading(items)
+    val first = items.first()
+    val showHeading =
+        showPrivateSources ||
+            first.source is HistoryFeedbackSource.Suggestion ||
+            (first.source == HistoryFeedbackSource.Reply && first.forwardedChatTitle == null)
     val headingStyle = MaterialTheme.typography.bodySmall
     val quoteStyle = MaterialTheme.typography.bodyMedium
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(heading, style = headingStyle, color = mutedForeground)
+        if (showHeading)
+            Text(feedbackGroupHeading(items), style = headingStyle, color = mutedForeground)
         for ((index, item) in items.withIndex()) {
             if (index > 0) HorizontalDivider(color = borderColor)
             Box(

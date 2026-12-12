@@ -87,7 +87,7 @@ class ArtifactMentionReaderTest {
     }
 
     @Test
-    fun feedbackNoteDisplaysArtifactTitleWithoutChangingOtherOpaqueNotes() {
+    fun feedbackNoteDisplaysArtifactTitleAfterAnUnsupportedNote() {
         val artifact = artifactPart("https://example.test/looks-like-a-link")
         val feedback =
             """{"type":"feedback","quote":"Quoted passage","note":[{"type":"future_note","payload":{"keep":true}},$artifact]}"""
@@ -99,7 +99,8 @@ class ArtifactMentionReaderTest {
         assertEquals(Json.parseToJsonElement(feedback).toString(), block.text)
         val projected = checkNotNull(block.feedback)
         assertEquals("Quoted passage", projected.quote)
-        val noteArtifact = projected.note.single()
+        assertEquals(HistoryBlockKind.Unsupported, projected.note.first().kind)
+        val noteArtifact = projected.note.last()
         assertEquals(HistoryBlockKind.Reference, noteArtifact.kind)
         assertEquals("https://example.test/looks-like-a-link", noteArtifact.title)
         assertEquals(true, noteArtifact.inlineReference)

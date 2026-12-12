@@ -207,7 +207,8 @@ appears, changes or disappears, including a pending input's confirmed delivery.
 ## Structured feedback and inline references
 
 In received and optimistically previewed user messages, keep adjacent plain text
-and valid inline references (`chat_thread`, `project`, `artifact`, `template`)
+and valid inline references (`chat_thread`, `project`, `artifact`, `template`,
+`workspace_file`, `workspace_skill`)
 in one continuous selectable `bodyLarge` (16/24sp) `OnSurface` text paragraph,
 distinguishing inline reference titles with `Medium` weight. Show the
 title itself on the message surface, without an added `@` or token fill.
@@ -218,6 +219,12 @@ no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
 placeholders (unknown top-level parts such as `voice`, malformed parts, or
 degraded incomplete-file/legacy references).
+
+For workspace files and directories, show `@` followed by the full path.
+For skills, show `/` followed by the skill name. These prefixes are part of
+the shared text. Keep surrounding text and spacing in order, wrap long paths
+without ellipsis, and omit workspace IDs, skill paths, scopes and entry kinds.
+Use the same read-only labels in notes, share selection and both previews.
 
 Render `feedback` parts as structured quote groups inside the user bubble,
 grouping consecutive items that share the same source and forwarded-chat
@@ -241,9 +248,9 @@ literal text. Without a valid suggestion context, show the original `quote`
 with the same LaTeX delimiters and native formula layout as a reply. Leave the
 rest of the quote as plain text. Render `feedback.note` below its quote
 in original order using ordinary `bodyLarge` (16/24sp) `OnSurface` text and
-inline references, silently skipping unknown future note discriminants while
-keeping malformed note items on the unsupported fallback path and preserving
-raw history archival unchanged. During Find highlight, use `OnSecondaryContainer`
+inline references. Give unknown or malformed note items the same unsupported
+placeholder as top-level content. Preserve the raw history archive.
+During Find highlight, use `OnSecondaryContainer`
 for headings, quotes, borders, and fallback text inside the highlighted bubble.
 
 ### Structured feedback and reference acceptance
@@ -262,6 +269,9 @@ for headings, quotes, borders, and fallback text inside the highlighted bubble.
 - Check URL-like and Markdown-like titles in chat and feedback. Verify that they
   appear literally, have no clickable target, and offer no action to open the
   artifact.
+- Read a file, directory and skill alone, between text runs and inside quoted
+  feedback. Verify the full `@path` and `/name` in order, even across line
+  breaks. A malformed part leaves the adjacent text and a placeholder visible.
 
 ## Reading and live history
 
@@ -841,6 +851,17 @@ owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.
 
+In Share conversation and Share reply, explain in the snapshot note that
+included attachments and eligible linked artifact files are copied for viewers.
+Other links stay links. Workspace mentions share paths and skill names as
+text alone. Keep internal context, run provenance and source identifiers out
+of the preview. Use the public quote content without private source labels.
+If a selected message or note has content Android cannot preview, retain its
+placeholder and show `The link may include content you can’t preview.` in the
+existing polite `bodyMedium` / `OnSurfaceVariant` status above Create link.
+Keep write feedback higher priority. The warning follows the selected messages
+and does not change eligibility or require another confirmation.
+
 Show progress at Create link. If the outcome is uncertain, keep the original
 selection and audience fixed. Create link checks the original ID and reuses the
 same request if eligible under the [shared write rules](../shared/state-and-feedback.md).
@@ -869,6 +890,20 @@ created with the [shared compact panel transition](../shared/components.md#motio
 
 ### Share acceptance
 
+- Use fixtures to compare selection, Preview and Share reply with the public
+  projection. Check a reference-only prompt and a mixed prompt with a long
+  directory path, skill, quoted note, attachment, linked artifact and ordinary
+  URL. Verify the copy explanation, literal labels and Only me default. At
+  320dp and 200% text in light and dark, check wrapping and scroll access,
+  one accessible checkbox per message and no nested link actions.
+- Select a prompt with an unknown note or malformed reference next to readable
+  text. Verify the warning before creation in both previews. Deselect it and
+  verify the warning clears. Check that internal context alone adds neither
+  a warning nor a placeholder and that raw JSON and private metadata stay hidden.
+- In a forked chat, verify the source opens the original reply from the
+  transcript. Selection and both previews show the workspace labels without
+  the source title or link. An invalid fork target keeps its unsupported
+  placeholder and the incomplete-preview warning.
 - Open Share conversation from an existing chat while scrolled away from its
   end. Select a prompt and reply independently and verify Select all reaches
   older rows without including a live reply or queued content.

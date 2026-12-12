@@ -65,11 +65,13 @@ internal fun historyTrigger(
     if (source == null && !workflowTrigger) return null
 
     val automatic = workflowTrigger || automation && source is HistoryTriggerOrigin.Chat
-    // Retain compatibility placeholders for actual forwarded content. An unknown automation
-    // document by itself supplies source metadata only.
-    if (automatic) blocks.removeAll { it.kind == HistoryBlockKind.Unsupported }
+    // Only an unknown automation document by itself supplies source metadata alone.
+    // Keep unsupported parts of known documents visible for share review.
+    if (automatic && parts.isNullOrEmpty())
+        blocks.removeAll { it.kind == HistoryBlockKind.Unsupported }
     val hasText = blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
-    if (!hasText) blocks.removeAll { it.kind == HistoryBlockKind.Text }
+    if (!hasText && blocks.none { it.kind == HistoryBlockKind.Reference })
+        blocks.removeAll { it.kind == HistoryBlockKind.Text }
     val brief = workflow?.text("automationBrief")?.trim()?.takeIf { it.isNotEmpty() }
     if (
         brief != null &&

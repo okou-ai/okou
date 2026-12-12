@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">सिर्फ़ चुने गए मैसेज शेयर होंगे। नए मैसेज नहीं जोड़े जाएँगे।</string>
+    <string name="conversation_share_snapshot_hint">सिर्फ़ चुने गए मैसेज शेयर होंगे। नए मैसेज नहीं जोड़े जाएँगे। देखने वालों को अटैचमेंट और लिंक की गई ऐसी आर्टिफ़ैक्ट फ़ाइलों की कॉपी मिलेगी जिन्हें कॉपी किया जा सकता है। बाकी लिंक वैसे ही रहेंगे। वर्कस्पेस के पाथ और स्किल के नाम सिर्फ़ टेक्स्ट के तौर पर शेयर होंगे।</string>
+    <string name="conversation_share_incomplete">लिंक में ऐसा कॉन्टेंट हो सकता है जो प्रीव्यू में नहीं दिख रहा है।</string>
     <string name="conversation_share_title">बातचीत शेयर करें</string>
     <string name="conversation_share_all">सभी चुनें</string>
     <string name="conversation_share_clear">सभी हटाएँ</string>

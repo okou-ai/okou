@@ -108,6 +108,15 @@ internal data class ConversationShareState(
                 problem != ConversationShareProblem.TooLarge
 }
 
+internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.any { block ->
+    block.isPreviewPlaceholder() || block.feedback?.note?.any { it.isPreviewPlaceholder() } == true
+}
+
+private fun HistoryBlock.isPreviewPlaceholder(): Boolean =
+    kind == HistoryBlockKind.Unsupported ||
+        (kind == HistoryBlockKind.Reference && !inlineReference) ||
+        (kind == HistoryBlockKind.Attachment && title.isNullOrBlank())
+
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
     sourceSeqId != null &&
         !streaming &&

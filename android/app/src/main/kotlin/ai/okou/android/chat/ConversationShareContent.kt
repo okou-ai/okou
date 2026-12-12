@@ -146,6 +146,7 @@ internal fun ConversationShareMessage(
                         mutedForeground = mutedForeground,
                         quoteBorderColor = quoteBorderColor,
                         trigger = message.trigger,
+                        showPrivateSources = false,
                     )
                 }
             }
@@ -308,6 +309,17 @@ internal fun ConversationShareSheet(
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
+    val selected =
+        remember(state.rows, state.selected) {
+            state.rows.filter { it.message.id in state.selected }
+        }
+    val previewWarning =
+        remember(panel, selected) {
+            R.string.conversation_share_incomplete.takeIf {
+                panel == ConversationSharePanel.Review &&
+                    selected.any { row -> row.message.hasIncompleteSharePreview() }
+            }
+        }
     val inputMode = LocalInputModeManager.current
     val panelFocus = remember { FocusRequester() }
     val busy = state.progress != null
@@ -338,6 +350,7 @@ internal fun ConversationShareSheet(
         when (panel) {
             ConversationSharePanel.Review ->
                 buildList {
+                    add(R.string.conversation_share_incomplete)
                     add(R.string.conversation_share_too_large)
                     add(R.string.conversation_share_failed)
                     add(R.string.conversation_share_unconfirmed)
@@ -400,7 +413,7 @@ internal fun ConversationShareSheet(
             ShareLinkPanelActions(
                 action = label,
                 actionLabels = actionLabels,
-                status = state.problem?.label() ?: linkNotice?.message,
+                status = state.problem?.label() ?: linkNotice?.message ?: previewWarning,
                 statusLabels = statusLabels,
                 statusIsError =
                     if (state.problem != null)
@@ -426,10 +439,6 @@ internal fun ConversationShareSheet(
         when (panel) {
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
-                val selected =
-                    remember(state.rows, state.selected) {
-                        state.rows.filter { it.message.id in state.selected }
-                    }
                 // The opening focus belongs to Preview even when the scope rows scroll away.
                 ShareAudienceOptions(
                     state.audience,

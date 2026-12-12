@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Vengono condivisi solo i messaggi selezionati. I nuovi messaggi non verranno aggiunti.</string>
+    <string name="conversation_share_snapshot_hint">Vengono condivisi solo i messaggi selezionati. Non ne verranno aggiunti altri. Chi apre il link vede copie degli allegati e dei file degli artefatti collegati che si possono copiare. Gli altri link restano invariati. I percorsi dell’area di lavoro e i nomi delle competenze vengono condivisi solo come testo.</string>
+    <string name="conversation_share_incomplete">Il link potrebbe includere contenuti assenti dall’anteprima.</string>
     <string name="conversation_share_title">Condividi conversazione</string>
     <string name="conversation_share_all">Seleziona tutto</string>
     <string name="conversation_share_clear">Deseleziona tutto</string>

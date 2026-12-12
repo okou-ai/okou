@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp", application = TestOkouApplication::class)
@@ -299,7 +302,7 @@ class ConversationShareMessageTest {
     }
 
     @Test
-    fun userFeedbackGroupsMatchTranscriptHierarchyAndAdaptSelectionColors() {
+    fun sharedFeedbackOmitsPrivateSourceAndAdaptsSelectionColors() {
         val message =
             HistoryMessage(
                 id = "user-feedback",
@@ -367,17 +370,9 @@ class ConversationShareMessageTest {
             val expectedMuted =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
-            val heading =
-                textLayout(
-                    compose
-                        .onNodeWithText(
-                            "Quoted 2 parts from launch-plan.md",
-                            useUnmergedTree = true,
-                        )
-                        .assertIsDisplayed(),
-                )
-            assertEquals(12.sp, heading.layoutInput.style.fontSize)
-            assertEquals(expectedMuted, heading.layoutInput.style.color)
+            compose
+                .onNodeWithText("launch-plan.md", substring = true, useUnmergedTree = true)
+                .assertDoesNotExist()
 
             val quote =
                 textLayout(
@@ -416,6 +411,38 @@ class ConversationShareMessageTest {
         compose.runOnIdle { selected = false }
         row.assertIsOff()
         assertHierarchyAndColors(isDark = true, isSelected = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longWorkspacePathWrapsLiterallyWithoutTakingOverTheSelectionGesture() {
+        val path = "notes/" + "abcdefghij".repeat(6) + "/[draft].md"
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"workspace_file","workspaceId":"12345678-1234-4234-8234-123456789abc","path":"$path","entryKind":"file"}]}""",
+            )
+        val message =
+            HistoryMessage("path", "run", HistoryRole.User, projectUserMessageBlocks(document))
+        var selected by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                OkouTheme(dark = selected) {
+                    ConversationShareChoice(message, selected, onClick = { selected = !selected })
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("conversation_share_choice_path")
+        row.assertIsOff()
+        val label = compose.onNodeWithText("@$path", useUnmergedTree = true)
+        val layout = textLayout(label.assertIsDisplayed().assertHasNoClickAction())
+        assertTrue(layout.lineCount > 1)
+        assertFalse(layout.hasVisualOverflow)
+        assertTrue(layout.layoutInput.text.getLinkAnnotations(0, path.length + 1).isEmpty())
+        row.performClick().assertIsOn()
+        label.assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test

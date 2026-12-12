@@ -552,25 +552,7 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
         for ((index, part) in parts.withIndex()) {
             val objectPart = part as? JsonObject
             val block =
-                when (objectPart?.text("type")) {
-                    "text" ->
-                        objectPart.stringField("text")?.let {
-                            HistoryBlock(HistoryBlockKind.Text, it)
-                        } ?: HistoryBlock(HistoryBlockKind.Unsupported, part.toString())
-                    "model",
-                    "additional_info",
-                    "source",
-                    "automation" -> null
-                    "chat_fork" ->
-                        if (objectPart.chatResourceOrigin() != null) null
-                        else HistoryBlock(HistoryBlockKind.Unsupported, part.toString())
-                    "chat_thread" ->
-                        objectPart.inlineReference("titleSnapshot").takeUnless {
-                            objectPart.chatResourceOrigin() is ChatResourceOrigin.Forwarded
-                        }
-                    "template" -> objectPart.inlineReference("titleSnapshot")
-                    "artifact" -> objectPart.artifactReference()
-                    "project" -> objectPart.inlineReference("nameSnapshot")
+                when (objectPart?.stringField("type")) {
                     "file" -> {
                         val id = objectPart.text("fileId")
                         val name = objectPart.text("filenameSnapshot")
@@ -587,7 +569,7 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                     "attachment",
                     "image",
                     "annotation" -> objectPart.reference()
-                    else -> HistoryBlock(HistoryBlockKind.Unsupported, part.toString())
+                    else -> part.inlineUserBlock()
                 }
             if (block != null) add(block)
         }
@@ -631,9 +613,9 @@ private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? 
             as? JsonObject ?: return null
     if (parsed.keys != suggestionContextKeys) return null
     val suggestionId =
-        parsed.stringField("suggestionId")?.takeIf { artifactCatalogId.matches(it) } ?: return null
+        parsed.stringField("suggestionId")?.takeIf { messageUuid.matches(it) } ?: return null
     val draftId = parsed.stringField("draftId")
-    if (draftId == null || !artifactCatalogId.matches(draftId)) return null
+    if (draftId == null || !messageUuid.matches(draftId)) return null
     if (parsed.stringField("optionId") != "custom") return null
     val title =
         parsed.stringField("titleSnapshot")?.takeIf { it.isNotEmpty() && it.length <= 120 }
@@ -704,7 +686,7 @@ private fun JsonObject.feedbackBlock(
     val source =
         if (suggestion != null) HistoryFeedbackSource.Suggestion(suggestion.suggestionId)
         else parsedSource
-    val note = feedbackNoteBlocks(rawNote)
+    val note = rawNote.mapNotNull { it.inlineUserBlock() }
     val feedback =
         HistoryFeedback(
             quote = quote,
@@ -726,31 +708,62 @@ private fun JsonObject.feedbackBlock(
     )
 }
 
-private fun feedbackNoteBlocks(note: JsonArray): List<HistoryBlock> = note.mapNotNull { item ->
-    val fields =
-        item as? JsonObject
-            ?: return@mapNotNull HistoryBlock(HistoryBlockKind.Unsupported, item.toString())
-    val type =
-        fields.stringField("type")?.takeIf { it.isNotEmpty() }
-            ?: return@mapNotNull HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
-    when (type) {
+// The public projection uses the same inline text in prompts and feedback notes.
+private fun JsonElement.inlineUserBlock(): HistoryBlock? {
+    val fields = this as? JsonObject
+    return when (fields?.stringField("type")) {
+        "model",
+        "additional_info",
+        "source",
+        "automation" -> null
+        "chat_fork" ->
+            if (fields.chatResourceOrigin() != null) null
+            else HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
         "text" ->
             fields.stringField("text")?.let { HistoryBlock(HistoryBlockKind.Text, it) }
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
         "artifact" -> fields.artifactReference()
-        "chat_thread" -> fields.inlineReference("titleSnapshot")
+        "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
         "project" -> fields.inlineReference("nameSnapshot")
         "template" -> fields.inlineReference("titleSnapshot")
-        else -> null
+        "workspace_file",
+        "workspace_skill" -> fields.workspaceReference()
+        else -> HistoryBlock(HistoryBlockKind.Unsupported, toString())
     }
 }
 
-private val artifactCatalogId =
+private val messageUuid =
     Regex(
         "(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|" +
             "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)",
         RegexOption.IGNORE_CASE,
     )
+
+private fun JsonObject.workspaceReference(): HistoryBlock {
+    val workspaceId = stringField("workspaceId")
+    val path = stringField("path")
+    val name = stringField("name")?.trim()
+    val label =
+        when {
+            workspaceId == null || !messageUuid.matches(workspaceId) || path.isNullOrEmpty() -> null
+            stringField("type") == "workspace_file" ->
+                if (
+                    size == 4 &&
+                        path.length <= 4096 &&
+                        stringField("entryKind") in listOf("file", "directory")
+                )
+                    "@$path"
+                else null
+            size == 5 &&
+                path.length <= 2048 &&
+                !name.isNullOrEmpty() &&
+                name.length <= 120 &&
+                stringField("scope") in listOf("workspace", "personal") -> "/$name"
+            else -> null
+        }
+    return if (label == null) HistoryBlock(HistoryBlockKind.Unsupported, toString())
+    else HistoryBlock(HistoryBlockKind.Reference, toString(), label, inlineReference = true)
+}
 
 private fun JsonObject.artifactReference(): HistoryBlock {
     val id = stringField("artifactId")
@@ -758,7 +771,7 @@ private fun JsonObject.artifactReference(): HistoryBlock {
     return if (
         keys == setOf("type", "artifactId", "titleSnapshot") &&
             id != null &&
-            artifactCatalogId.matches(id) &&
+            messageUuid.matches(id) &&
             !title.isNullOrEmpty()
     )
         inlineReference("titleSnapshot")
