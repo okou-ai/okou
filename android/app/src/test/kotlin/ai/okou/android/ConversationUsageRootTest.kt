@@ -36,6 +36,7 @@ import org.robolectric.shadows.ShadowDialog
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp-420dpi")
     fun aColdUsageReadReservesItsSlotAndUsesTheSettledBreakdown() {
         val usage = ConversationUsageApiFixture(app.fixture)
         val release = CountDownLatch(1)

@@ -772,8 +772,9 @@ Read visible ended runs in batches of at most 100. Use settled usage for the
 total and breakdown, including a confirmed zero.
 
 Credit usage is optional. On a cold read, reserve a blank, non-interactive
-`72 × 32dp` slot without a skeleton. When the total arrives, fade the icon
-and amount in together from 0% to 100% opacity over 150ms with
+slot without a skeleton. Use the button's `72dp` minimum width and match
+its height, including icon, scaled text and padding. When the total arrives,
+fade the icon and amount in together from 0% to 100% opacity over 150ms with
 [decelerating entry](../shared/components.md#motion). Keep the other actions
 in place. Show the result immediately when animations are disabled.
 

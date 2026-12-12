@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -313,11 +316,17 @@ internal fun ConversationReplyActions(
                     }
                 }
             } else if (waiting) {
+                // Match the button's separate rounding of its padding and content at fractional
+                // densities.
+                val lineHeight =
+                    with(LocalDensity.current) {
+                        MaterialTheme.typography.bodySmall.lineHeight.toDp()
+                    }
                 Spacer(
-                    Modifier.size(
-                        width = UsageSlotWidth,
-                        height = ButtonDefaults.ExtraSmallContainerHeight,
-                    ),
+                    Modifier.width(UsageSlotWidth)
+                        .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        .padding(UsageContentPadding)
+                        .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
                 )
             }
         }
