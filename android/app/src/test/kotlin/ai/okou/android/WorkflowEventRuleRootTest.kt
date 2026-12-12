@@ -119,6 +119,31 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    fun notionTitlesDifferingOnlyByWhitespaceShowIdsOnlyForDistinctSources() {
+        val first = "8bd4cf61-93ab-4b49-82f7-675f46fe3db1"
+        val second = "8bd4cf61-93ab-4b49-82f7-675f46fe3db2"
+        val shared = "8bd4cf61-93ab-4b49-82f7-675f46fe3db3"
+        fun rule(id: String, source: String, title: String) =
+            event(
+                id,
+                "notion-database-item-created",
+                """{"provider":"notion","event":"database_item_created","connectorId":"77777777-7777-4777-8777-777777777777","dataSource":{"id":"$source","title":"$title","url":"https://example.test/$source"}}""",
+            )
+        val trailingSpace = "Releases "
+        val leadingSpace = " Roadmap"
+        openRules(
+            rule("release-a", first, "Releases"),
+            rule("release-b", second, trailingSpace),
+            rule("roadmap-a", shared, "Roadmap"),
+            rule("roadmap-b", shared, leadingSpace),
+        )
+        reveal("release-a", "Data source · Releases · $first")
+        reveal("release-b", "Data source · $trailingSpace · $second")
+        reveal("roadmap-a", "Data source · Roadmap")
+        reveal("roadmap-b", "Data source · $leadingSpace")
+    }
+
+    @Test
     fun webhooksSharingADestinationShowTheirOwnRuleIds() {
         val first = "1623c299-f614-4177-9044-6f9deab58714"
         val second = "1623c299-f614-4177-9044-6f9deab58715"

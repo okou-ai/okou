@@ -23,7 +23,10 @@ import androidx.compose.ui.res.stringResource
 
 internal data class WorkflowEventSource(@StringRes val label: Int, val value: String)
 
-private data class SourceReference(@StringRes val label: Int, val title: String?, val id: String)
+private class SourceReference(@StringRes val label: Int, val title: String?, val id: String) {
+    // Notion data source names can include trailing spaces that are invisible in the row.
+    val titleKey = label to title?.trim()
+}
 
 private fun WorkflowAutomation.sourceReference(): SourceReference? =
     when (this) {
@@ -54,13 +57,13 @@ internal fun workflowEventSources(
 ): Map<String, WorkflowEventSource> {
     val sources = rules.mapNotNull { rule -> rule.sourceReference()?.let { rule.id to it } }.toMap()
     // Multiple rules watching the same object do not make its title ambiguous.
-    val counts = sources.values.distinct().groupingBy { it.label to it.title }.eachCount()
+    val counts =
+        sources.values.distinctBy { it.titleKey to it.id }.groupingBy { it.titleKey }.eachCount()
     return sources.mapValues { (_, source) ->
         val value =
             when {
                 source.title.isNullOrBlank() -> source.id
-                counts.getValue(source.label to source.title) > 1 ->
-                    "${source.title} · ${source.id}"
+                counts.getValue(source.titleKey) > 1 -> "${source.title} · ${source.id}"
                 else -> source.title
             }
         WorkflowEventSource(source.label, value)

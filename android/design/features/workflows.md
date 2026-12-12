@@ -113,6 +113,9 @@ rule for themselves. System-managed rules are read-only.
   watched page title. Label page and data source scopes separately. Use
   the full source ID for a missing or blank title. When different sources
   with the same label share a title, include their IDs alongside the title.
+  Ignore leading and trailing whitespace when comparing titles and keep
+  the original text for display. Multiple rules watching the same object
+  do not make its title ambiguous.
   Keep Gmail thread or label, message filters, GitHub repositories and
   filters, and calendar IDs visible under their event headings.
 - For `Webhook received`, show the full rule ID. Multiple webhooks can
@@ -198,10 +201,12 @@ display the next run supplied by the server.
   text and verify that content wraps and the actions stay reachable.
 - Compare chat rules with different watched IDs and outcomes, including
   rules without an output pattern. Compare named and untitled Notion
-  sources, both update scopes, and same-name forms. Distinguish two enabled
-  webhooks that deliver to the same chat by their rule IDs. At 320dp and
-  200% text, scroll to the correct Pause or Enable action. Verify system-managed
-  rules still show their details and status without editing or toggling.
+  sources, both update scopes, and same-name forms. Check that two Notion
+  data sources whose names differ only by a trailing space show distinct IDs.
+  Distinguish two enabled webhooks that deliver to the same chat by their
+  rule IDs. At 320dp and 200% text, scroll to the correct Pause or Enable
+  action. Verify system-managed rules still show their details and status
+  without editing or toggling.
 - Create a weekly rule with no selection, then one day and several
   nonconsecutive days. Read back single and multiple days. Switch to
   monthly and back. Verify the canonical set and disabled Save on an
