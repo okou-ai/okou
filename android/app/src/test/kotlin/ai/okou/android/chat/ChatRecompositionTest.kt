@@ -71,13 +71,7 @@ internal class ChatRecompositionTest {
         var compositions = 0
         compose.setContent {
             val slice =
-                rememberComposerTargetSlice(
-                        composer,
-                        active,
-                        chooseDestination = false,
-                        showNewChatModel = false,
-                    )
-                    .value
+                rememberComposerTargetSlice(composer, active, chooseDestination = false).value
             Text(slice.openingText.orEmpty())
             SideEffect { compositions++ }
         }
@@ -125,15 +119,8 @@ internal class ChatRecompositionTest {
         val composer = mutableStateOf(ComposerState(journal = journal))
         var compositions = 0
         compose.setContent {
-            val slice =
-                rememberComposerTargetSlice(
-                        composer,
-                        target,
-                        chooseDestination = false,
-                        showNewChatModel = true,
-                    )
-                    .value
-            Text(slice.newChatModel?.model ?: "Default")
+            val selection = rememberDraftModelSelection(composer, target).value
+            Text(selection?.model ?: "Default")
             SideEffect { compositions++ }
         }
         compose.onNodeWithText("Default").assertIsDisplayed()

@@ -154,7 +154,7 @@ internal fun ChatComposerField(
     connectorOptions: ChatConnectorOptions? = null,
     manageConnectors: (ConnectorAccountTarget?) -> Unit = {},
     defaultModel: DefaultModelSettings? = null,
-    conversationModel: ConversationModelControls? = null,
+    modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit = {},
     onConnectorFeedbackInSheet: (Boolean) -> Unit = {},
@@ -174,19 +174,14 @@ internal fun ChatComposerField(
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
-    openModelFromRecovery: Boolean = false,
-    onRecoveryModelOpened: () -> Unit = {},
+    openModelDirectly: Boolean = false,
+    onDirectModelOpened: () -> Unit = {},
     openConnectorPermissions: ((String) -> Unit)? = null,
     restoreConnectorPermissionFocus: (() -> Unit)? = null,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
     val state by
-        rememberComposerTargetSlice(
-            inputState,
-            target,
-            chooseDestination = sendProjects != null,
-            showNewChatModel = conversationModel == null,
-        )
+        rememberComposerTargetSlice(inputState, target, chooseDestination = sendProjects != null)
     val focus = LocalFocusManager.current
     val entry = state.entry
     val mentions = state.mentions
@@ -830,14 +825,12 @@ internal fun ChatComposerField(
                         connectorOptions,
                         model,
                         hasDraft,
-                        state.newChatModel,
-                        state.canEditDraftModel,
                         target,
                         inputFocused,
                         editorFocus,
                         manageConnectors,
                         defaultModel,
-                        conversationModel,
+                        modelPicker,
                         conversationSnackbar = conversationSnackbar,
                         openConnectorPermissions = openConnectorPermissions,
                         restoreConnectorPermissionFocus = restoreConnectorPermissionFocus,
@@ -846,8 +839,8 @@ internal fun ChatComposerField(
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
                         editAvailable = editingEnabled,
-                        openModelFromRecovery = openModelFromRecovery,
-                        onRecoveryModelOpened = onRecoveryModelOpened,
+                        openModelDirectly = openModelDirectly,
+                        onDirectModelOpened = onDirectModelOpened,
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
                         onChatOptionsDismissed = {
@@ -1191,8 +1184,6 @@ internal data class ComposerTargetSlice(
     val openingText: String?,
     val workspaceSendPending: Boolean,
     val canSend: Boolean,
-    val newChatModel: DraftModelSelection?,
-    val canEditDraftModel: Boolean,
 )
 
 @Composable
@@ -1200,9 +1191,8 @@ internal fun rememberComposerTargetSlice(
     input: State<ComposerState>,
     target: ComposerTarget,
     chooseDestination: Boolean,
-    showNewChatModel: Boolean,
 ): State<ComposerTargetSlice> =
-    remember(input, target, chooseDestination, showNewChatModel) {
+    remember(input, target, chooseDestination) {
         derivedStateOf(structuralEqualityPolicy()) {
             val state = input.value
             val entry = state.entry(target)
@@ -1216,8 +1206,6 @@ internal fun rememberComposerTargetSlice(
                 if (hasDraft) entry.text else state.openingText(target),
                 chooseDestination && state.firstInputPending,
                 state.canSend(target),
-                state.draftModel(target).takeIf { showNewChatModel },
-                showNewChatModel && state.canEditDraftModel(target),
             )
         }
     }

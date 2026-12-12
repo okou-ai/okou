@@ -282,6 +282,14 @@ across filter and readback.
 For new chats use the member's model and advanced defaults. Carry explicit
 draft model overrides at creation.
 
+The [app bar](conversation.md#transcript-and-app-bar) and Chat Options share
+the same selection. It describes the current chat setting, including pending
+edits. Keep the running task's own model notices separate. Tapping the app
+bar selection opens Model directly. Back or dismissal returns directly to
+the editor, restoring the draft, selection and prior keyboard state. Verify
+that the nested Chat Options path still returns to its Model row, and that
+the app bar reflects draft overrides, switches and save rollback.
+
 In an existing chat, display changes to model, reasoning effort and fast
 mode immediately and save them silently in order in the background. Keep Send
 available during these saves when the message is otherwise ready. The

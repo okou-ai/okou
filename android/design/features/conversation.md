@@ -2,15 +2,30 @@
 
 ## Transcript and app bar
 
-Use a shared small Material 3 `TopAppBar` with Back, title, optional Project
-subtitle via the native `subtitle` slot, and the end actions. As an explicit
+Use a shared small Material 3 `TopAppBar` with Back, title, an optional
+subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
-uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
-subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
+uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
+the subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
 Keep each to one visible line with full accessible names. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
+
+In New Chat (including the wide welcome pane) and existing chats, show the
+[composer selection](composer.md#per-chat-settings) under the title. Show the
+model name, supported effort and, when active, a 14dp Fast bolt or the
+Ultrafast label. Separate text values with a middle dot. End the selector
+with a 16dp down chevron when available. Keep Project name after the selector,
+separated by a middle dot. Give both names space to ellipsize independently.
+When the model is unknown or the only selectable model is the selected
+`Okou`, keep the Project subtitle alone if present. Keep a known selection
+visible but disabled while the catalog is unavailable.
+
+Use the title area as one model button with a minimum 48dp target. Preserve
+the title heading and announce the full selection, including Fast. Check the
+default layout with and without a Project, then verify access at 320dp with
+200% text and with Queue and More present. Exclude selection mode and For You.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below

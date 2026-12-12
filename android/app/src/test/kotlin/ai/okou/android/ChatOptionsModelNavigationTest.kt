@@ -41,6 +41,39 @@ import org.robolectric.shadows.ShadowDialog
 )
 internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Test
+    fun newChatTitleOpensModelDirectlyAndRestoresTheDraftOnBack() {
+        val app = compose.activity.application as DraftModelRootApplication
+        cleanupApplication = app
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        val trigger = hasTestTag("chat-model-selector") and isEnabled()
+        compose.waitUntilExactlyOneExists(
+            trigger and hasContentDescription("Model, GPT 5.6 Sol, Medium"),
+            8_000,
+        )
+        val editor = compose.onNodeWithTag("message_input")
+        editor.performClick().performTextInput("Model draft")
+        editor.performTextInputSelection(TextRange(5))
+        compose.onNode(trigger).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("model-picker"), 8_000)
+        compose.onNodeWithText("Claude Sonnet 5").performClick()
+        compose
+            .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
+            .performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("model-picker"), 8_000)
+        compose.onNodeWithTag("chat-options-model").assertDoesNotExist()
+        compose
+            .onNode(trigger and hasContentDescription("Model, Claude Sonnet 5, High"))
+            .assertIsDisplayed()
+        editor.assertTextContains("Model draft").assertIsFocused()
+        assertEquals(
+            TextRange(5),
+            editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        assertEquals(0, app.modelFixture.writes.size)
+    }
+
+    @Test
     fun modelBackStaysInSameSheetAndDismissClosesDirectlyWithSnackbarHandoff() {
         val app = compose.activity.application as DraftModelRootApplication
         cleanupApplication = app
@@ -119,6 +152,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                 compose.mainClock.autoAdvance = true
             }
             editor.assertTextContains("Model draft").assertIsFocused()
+            compose
+                .onNode(hasTestTag("chat-model-selector") and hasContentDescription("Model, Okou"))
+                .assertIsDisplayed()
             assertEquals(
                 TextRange(5),
                 editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],

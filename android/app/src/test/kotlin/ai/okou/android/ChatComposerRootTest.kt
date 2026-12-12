@@ -361,6 +361,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         compose.onNodeWithText("Personal chat").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("chat-model-selector") and
+                hasContentDescription("Model, GPT 5.6 Sol, Medium, Ultrafast"),
+            8_000,
+        )
         compose.onNodeWithTag("chat-options-button").performClick()
         val modelRow = hasTestTag("chat-options-model") and isEnabled()
         compose.waitUntilExactlyOneExists(modelRow, 8_000)
@@ -670,6 +675,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                 .performSemanticsAction(SemanticsActions.Dismiss)
             editor.assertIsFocused().assertTextContains("Use my draft model")
+            compose
+                .onNode(
+                    hasTestTag("chat-model-selector") and
+                        hasContentDescription("Model, GPT 5.6 Sol, High, Fast mode"),
+                )
+                .assertIsDisplayed()
         } finally {
             instrumentation.resetInTouchMode()
         }
@@ -699,6 +710,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
             .performClick()
         compose.onNodeWithTag("chat-options-model").assertDoesNotExist()
+        compose.onNodeWithTag("chat-model-selector").assertDoesNotExist()
         compose.onNodeWithText("Chat options").assertIsDisplayed()
     }
 
