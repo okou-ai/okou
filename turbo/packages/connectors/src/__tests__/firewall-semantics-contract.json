@@ -2725,7 +2725,7 @@
       }
     },
     {
-      "name": "greedy key retains unreserved and reserved escapes",
+      "name": "unreserved letter does not hide a restricted literal containing a reserved escape",
       "firewalls": [
         {
           "name": "example",
@@ -2764,12 +2764,12 @@
         "url": "https://api.example.com/v2/files/%64elegations%2Ffoo"
       },
       "expected": {
-        "kind": "allow",
+        "kind": "block",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/%64elegations%2Ffoo",
-        "permission": "files.read",
-        "rule": "GET /files/{key+}"
+        "reason": "permission_denied",
+        "permissions": ["restricted"]
       }
     },
     {
@@ -3139,7 +3139,7 @@
       }
     },
     {
-      "name": "escaped registry ID stays a single parameter",
+      "name": "encoded unreserved letter respects the denied literal",
       "firewalls": [
         {
           "name": "example",
@@ -3178,12 +3178,12 @@
         "url": "https://api.example.com/v2/registries/%64elegations"
       },
       "expected": {
-        "kind": "allow",
+        "kind": "block",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%64elegations",
-        "permission": "registry.read",
-        "rule": "GET /registries/{id}"
+        "reason": "permission_denied",
+        "permissions": ["delegations.read"]
       }
     },
     {
@@ -3235,7 +3235,7 @@
       }
     },
     {
-      "name": "ask applies only to the literal rule",
+      "name": "encoded unreserved letter respects the approval requirement",
       "firewalls": [
         {
           "name": "example",
@@ -3274,16 +3274,16 @@
         "url": "https://api.example.com/v2/registries/%64elegations"
       },
       "expected": {
-        "kind": "allow",
+        "kind": "block",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/registries/%64elegations",
-        "permission": "registry.read",
-        "rule": "GET /registries/{id}"
+        "reason": "permission_denied",
+        "permissions": ["delegations.read"]
       }
     },
     {
-      "name": "only the wire spelling selects a granted rule",
+      "name": "both spellings granted preserve the original rule and path",
       "firewalls": [
         {
           "name": "example",
@@ -6460,52 +6460,6 @@
       }
     },
     {
-      "name": "greedy key retains encoded data at letter depth 1 and slash depth 1",
-      "firewalls": [
-        {
-          "name": "example",
-          "apis": [
-            {
-              "base": "https://api.example.com/v2",
-              "auth": {
-                "headers": {}
-              },
-              "permissions": [
-                {
-                  "name": "grant",
-                  "rules": ["GET /files/{key+}"]
-                },
-                {
-                  "name": "deny",
-                  "rules": ["GET /files/delegations%2Ffoo"]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "https://api.example.com/v2/files/%64elegations%2Ffoo"
-      },
-      "networkPolicies": {
-        "example": {
-          "allow": ["grant"],
-          "deny": ["deny"],
-          "ask": [],
-          "unknownPolicy": "deny"
-        }
-      },
-      "expected": {
-        "kind": "allow",
-        "firewallName": "example",
-        "base": "https://api.example.com/v2",
-        "relativePath": "/files/%64elegations%2Ffoo",
-        "permission": "grant",
-        "rule": "GET /files/{key+}"
-      }
-    },
-    {
       "name": "greedy key retains encoded data at letter depth 1 and slash depth 2",
       "firewalls": [
         {
@@ -6644,7 +6598,7 @@
       }
     },
     {
-      "name": "leading U+FEFF is preserved when selecting a literal suffix",
+      "name": "leading U+FEFF remains significant when checking permissions",
       "firewalls": [
         {
           "name": "example",
@@ -6681,16 +6635,16 @@
         }
       },
       "expected": {
-        "kind": "allow",
+        "kind": "block",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/﻿x%61",
-        "permission": "grant",
-        "rule": "GET /files/{id}%61"
+        "reason": "permission_denied",
+        "permissions": ["deny"]
       }
     },
     {
-      "name": "specificity is computed on raw literal lengths",
+      "name": "explicit restriction survives unreserved suffix encoding",
       "firewalls": [
         {
           "name": "example",
@@ -6727,12 +6681,12 @@
         }
       },
       "expected": {
-        "kind": "allow",
+        "kind": "block",
         "firewallName": "example",
         "base": "https://api.example.com/v2",
         "relativePath": "/files/prefixx%61%62%63",
-        "permission": "grant",
-        "rule": "GET /files/{id}%61%62%63"
+        "reason": "permission_denied",
+        "permissions": ["deny"]
       }
     },
     {

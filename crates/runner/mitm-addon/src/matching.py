@@ -2567,7 +2567,7 @@ def _match_request_path(
     if not authorities:
         return None
     path = url_parts.path or "/"
-    # Decode only for syntax validation. Route selection and captures use the wire path.
+    # Validate syntax before matching the original path.
     if (
         url_has_backslash
         or has_unsafe_url_codepoint(url)
@@ -2612,21 +2612,39 @@ def _match_request_path(
             )
         return form_action_result
 
-    return _match_compiled_firewall_request_with_api_candidates(
-        url_parts=url_parts,
-        upper_method=upper_method,
-        compiled_network_policies=policies,
-        api_candidates=(
-            compiled_firewalls.indexed_api_candidates(url_parts)
-            if indexed_rules
-            else compiled_firewalls.linear_api_candidates()
-        ),
-        indexed_rules=indexed_rules,
-        intent=resolved_intent,
-        is_asterisk_form=is_asterisk_form,
-        request_context=request_context,
-        diagnostic_base_tier=diagnostic_base_tier,
-        get_query_pairs=get_query_pairs,
-        get_sigv4_service=get_sigv4_service,
-        get_form_action_result=get_form_action_result,
-    )
+    def decide(parts: _BaseUrlParts):
+        return _match_compiled_firewall_request_with_api_candidates(
+            url_parts=parts,
+            upper_method=upper_method,
+            compiled_network_policies=policies,
+            api_candidates=(
+                compiled_firewalls.indexed_api_candidates(parts)
+                if indexed_rules
+                else compiled_firewalls.linear_api_candidates()
+            ),
+            indexed_rules=indexed_rules,
+            intent=resolved_intent,
+            is_asterisk_form=is_asterisk_form,
+            request_context=request_context,
+            diagnostic_base_tier=diagnostic_base_tier,
+            get_query_pairs=get_query_pairs,
+            get_sigv4_service=get_sigv4_service,
+            get_form_action_result=get_form_action_result,
+        )
+
+    decision = decide(url_parts)
+    if not isinstance(decision, FirewallAllow) or "%" not in path:
+        return decision
+
+    # RFC 3986 §2.3. An equivalent spelling may veto a grant, never supply one.
+    canonical = re.sub(r"%[0-9a-fA-F]{2}", _decode_unreserved, path)
+    if canonical != path:
+        other = decide(url_parts._replace(path=canonical))
+        if isinstance(other, FirewallBlock) and other.reason == "permission_denied":
+            return other._replace(path=decision.rel_path)
+    return decision
+
+
+def _decode_unreserved(match: re.Match[str]) -> str:
+    char = chr(int(match[0][1:], 16))
+    return char if char.isascii() and (char.isalnum() or char in "-._~") else match[0]

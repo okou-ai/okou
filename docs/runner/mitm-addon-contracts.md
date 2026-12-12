@@ -1285,10 +1285,13 @@ The Runner and connector diagnostics use the original path for base selection,
 connector ownership, rule precedence, captures and permissions. Only literal
 slashes separate segments. For example, an encoded site URL in
 `/sites/{siteUrl}/sitemaps` stays in one parameter, including each `%2F`.
-Matching never decodes or re-encodes the path for forwarding or signing.
+Before granting access, check explicit permission restrictions once more if
+decoding RFC 3986 unreserved ASCII changes the path. A denial or approval
+requirement wins. This check cannot grant access, change captures, decode
+reserved separators or rewrite the forwarding or signing target.
 
 The firewall controls the HTTP request target. An upstream router that decodes
-before splitting segments or normalizes escaped literals can select a different
+reserved separators before splitting segments can select a different
 operation. Connector authors must account for this when granting parameterized
 routes alongside restricted literals. An unmatched raw prefix does not select
 connector credentials.

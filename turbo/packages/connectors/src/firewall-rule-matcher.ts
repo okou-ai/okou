@@ -2508,7 +2508,7 @@ export function matchFirewallRequestDecision(
     });
   });
   if (authorities.length === 0) return { kind: "no_match" };
-  // Decoding checks syntax only. Ownership, permissions and captures use the wire path.
+  // Validate syntax before matching the original path.
   if (
     url.includes("\\") ||
     hasUnsafeUrlCodepoint(url) ||
@@ -2520,15 +2520,33 @@ export function matchFirewallRequestDecision(
   ) {
     return { kind: "invalid_input", method: method.toUpperCase(), path };
   }
-  return matchRawRequest(
-    compiled,
-    method,
-    url,
-    policies,
-    connectorIntent,
-    options,
-    path,
-  );
+  function decide(requestPath: string) {
+    return matchRawRequest(
+      compiled,
+      method,
+      url,
+      policies,
+      connectorIntent,
+      options,
+      requestPath,
+    );
+  }
+
+  const decision = decide(path);
+  if (decision.kind !== "allow" || !path.includes("%")) return decision;
+
+  // RFC 3986 §2.3. An equivalent spelling may veto a grant, never supply one.
+  const canonical = path.replace(/%[0-9a-f]{2}/gi, (escape) => {
+    const char = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
+    return /[a-zA-Z0-9._~-]/.test(char) ? char : escape;
+  });
+  if (canonical !== path) {
+    const other = decide(canonical);
+    if (other.kind === "block" && other.reason === "permission_denied") {
+      return { ...other, relativePath: decision.relativePath };
+    }
+  }
+  return decision;
 }
 
 function matchFirewallHostWithParser(
