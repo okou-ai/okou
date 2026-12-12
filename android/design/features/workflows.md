@@ -95,10 +95,24 @@ Show the member's own Trigger Rules under Automation. A member who can
 use a workflow, including one shared with the workspace, can create a
 rule for themselves. System-managed rules are read-only.
 
-- Each row includes trigger and status. Use 12dp above and below and
-  allow status to wrap below the condition. Event rules have source
-  and matching conditions. Schedule rules have frequency, local time,
-  and zone label, for example `Shanghai (UTC+8)`.
+- Give each row 12dp above and below. Start with the event name as a
+  heading. Show the watched source and then its matching conditions on
+  wrapping supporting lines. Put the live rule status below the details,
+  followed by any recovery guidance and the available actions. Let long
+  names, IDs and patterns wrap in full and keep the actions in a wrapping row.
+  Schedules retain their frequency, local time and zone label, for example
+  `Shanghai (UTC+8)`.
+- For `Chat run finished`, identify the watched chat by its full ID.
+  The workflow response supplies no watched title. Show the matching run
+  outcomes (completed, failed and canceled by default), then the output
+  pattern if configured. Keep these outcomes distinct from the rule's
+  enabled or paused status.
+- Show the Google Forms title or the Notion parent page, data source or
+  watched page title. Label page and data source scopes separately. Use
+  the full source ID for a missing or blank title. When different sources
+  with the same label share a title, include their IDs alongside the title.
+  Keep Gmail thread or label, message filters, GitHub repositories and
+  filters, and calendar IDs visible under their event headings.
 - Save with the [shared form fields](../shared/components.md#outlined-fields-and-form-actions).
   New rules start paused. Enable, pause, and action-required status
   update the same row after server confirmation. Return focus to its
@@ -178,6 +192,11 @@ display the next run supplied by the server.
 - Open Workflow detail at default text size in a pane wider than 720dp.
   Verify the body and actions share the 720dp cap. Repeat at 320dp with 200%
   text and verify that content wraps and the actions stay reachable.
+- Compare chat rules with different watched IDs and outcomes, including
+  rules without an output pattern. Compare named and untitled Notion
+  sources, both update scopes, and same-name forms. At 320dp and 200%
+  text, scroll to the correct Pause or Enable action. Verify system-managed
+  rules still show their details and status without editing or toggling.
 - Create a weekly rule with no selection, then one day and several
   nonconsecutive days. Read back single and multiple days. Switch to
   monthly and back. Verify the canonical set and disabled Save on an

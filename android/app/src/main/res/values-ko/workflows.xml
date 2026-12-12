@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">스레드 ID는 %1$s입니다</string>
     <string name="workflow_mail_labeled">Gmail 라벨 적용됨</string>
     <string name="workflow_mail_received">Gmail 메일 수신</string>
-    <string name="workflow_mail_subject_contains">Gmail 메일 · 제목에 %1$s 포함</string>
+    <string name="workflow_watched_chat">모니터링 대상 채팅</string>
+    <string name="workflow_run_outcome">실행 결과</string>
+    <string name="workflow_run_completed">완료</string>
+    <string name="workflow_run_failed">실패</string>
+    <string name="workflow_run_canceled">취소됨</string>
+    <string name="workflow_output_pattern">출력 패턴</string>
+    <string name="workflow_parent_page">상위 페이지</string>
+    <string name="workflow_page">페이지</string>
+    <string name="workflow_data_source">데이터 소스</string>
     <string name="workflow_manual">수동</string>
     <string name="workflow_match_subject">제목에 포함</string>
     <string name="workflow_meet">Google Meet</string>

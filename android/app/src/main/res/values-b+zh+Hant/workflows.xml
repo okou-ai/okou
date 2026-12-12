@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">會話 ID 為%1$s</string>
     <string name="workflow_mail_labeled">郵件加上標籤</string>
     <string name="workflow_mail_received">收到郵件</string>
-    <string name="workflow_mail_subject_contains">收到郵件 · 主旨包含%1$s</string>
+    <string name="workflow_watched_chat">監聽的聊天</string>
+    <string name="workflow_run_outcome">執行結果</string>
+    <string name="workflow_run_completed">已完成</string>
+    <string name="workflow_run_failed">失敗</string>
+    <string name="workflow_run_canceled">已取消</string>
+    <string name="workflow_output_pattern">輸出比對模式</string>
+    <string name="workflow_parent_page">上層頁面</string>
+    <string name="workflow_page">頁面</string>
+    <string name="workflow_data_source">資料來源</string>
     <string name="workflow_manual">手動使用</string>
     <string name="workflow_match_subject">主旨包含</string>
     <string name="workflow_meet">Google Meet</string>

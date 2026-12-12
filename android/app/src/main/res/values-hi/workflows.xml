@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">थ्रेड ID %1$s है</string>
     <string name="workflow_mail_labeled">Gmail लेबल लगा</string>
     <string name="workflow_mail_received">Gmail संदेश मिला</string>
-    <string name="workflow_mail_subject_contains">Gmail संदेश · विषय में %1$s है</string>
+    <string name="workflow_watched_chat">निगरानी वाली चैट</string>
+    <string name="workflow_run_outcome">रन का परिणाम</string>
+    <string name="workflow_run_completed">पूरा हुआ</string>
+    <string name="workflow_run_failed">विफल</string>
+    <string name="workflow_run_canceled">रद्द किया गया</string>
+    <string name="workflow_output_pattern">आउटपुट पैटर्न</string>
+    <string name="workflow_parent_page">पैरेंट पेज</string>
+    <string name="workflow_page">पेज</string>
+    <string name="workflow_data_source">डेटा स्रोत</string>
     <string name="workflow_manual">मैन्युअल</string>
     <string name="workflow_match_subject">विषय में शामिल है</string>
     <string name="workflow_meet">Google Meet</string>

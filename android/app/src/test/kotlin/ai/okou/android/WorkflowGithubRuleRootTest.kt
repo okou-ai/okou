@@ -24,7 +24,7 @@ internal class WorkflowGithubRuleRootTest : WorkflowRootTestFixture() {
     @Test
     fun githubRulesShowSavedConditionsAcrossAllEventTypes() {
         val rules = WorkflowGithubRuleFixtures
-        app.fixture.additionalGithubRules =
+        app.fixture.additionalRules =
             listOf(
                 rules.closedPr,
                 rules.deployment,

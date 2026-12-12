@@ -65,7 +65,15 @@
     <string name="workflow_mail_thread_id">O ID da conversa é %1$s</string>
     <string name="workflow_mail_labeled">Marcador do Gmail aplicado</string>
     <string name="workflow_mail_received">Mensagem do Gmail recebida</string>
-    <string name="workflow_mail_subject_contains">Mensagem do Gmail · Assunto contém %1$s</string>
+    <string name="workflow_watched_chat">Conversa monitorada</string>
+    <string name="workflow_run_outcome">Resultado da execução</string>
+    <string name="workflow_run_completed">Concluída</string>
+    <string name="workflow_run_failed">Falhou</string>
+    <string name="workflow_run_canceled">Cancelada</string>
+    <string name="workflow_output_pattern">Padrão de saída</string>
+    <string name="workflow_parent_page">Página principal</string>
+    <string name="workflow_page">Página</string>
+    <string name="workflow_data_source">Fonte de dados</string>
     <string name="workflow_manual">Manual</string>
     <string name="workflow_match_subject">Assunto contém</string>
     <string name="workflow_meet">Google Meet</string>

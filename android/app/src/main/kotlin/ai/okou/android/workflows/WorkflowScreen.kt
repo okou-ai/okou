@@ -1066,6 +1066,7 @@ private fun WorkflowDetailPane(
         }
     val topClearance = if (pinTabs) tabsHeight else 0
     val editEnabled = actionsEnabled && !state.writing && !handoffPending
+    val namedSources = remember(detail.automations) { workflowEventSources(detail.automations) }
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             tab == WorkflowTab.Automations && detail.automations.any { it.source.connector != null }
@@ -1212,6 +1213,7 @@ private fun WorkflowDetailPane(
                             Column(bodyFade) {
                                 WorkflowRuleRow(
                                     rule = rule,
+                                    namedSource = namedSources[rule.id],
                                     state = state,
                                     actionsEnabled = actionsEnabled && !handoffPending,
                                     timezone = timezone,
