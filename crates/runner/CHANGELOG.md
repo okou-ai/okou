@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.266.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.20...runner-rs-v0.266.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.265.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.19...runner-rs-v0.265.20) (2026-12-12)
 
 ### Release Dependencies

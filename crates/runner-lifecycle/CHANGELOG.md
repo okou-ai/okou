@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.20.7](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.6...runner-lifecycle-v0.20.7) (2026-12-12)
+
 ## [0.20.6](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.5...runner-lifecycle-v0.20.6) (2026-12-11)
 
 ## [0.20.5](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.4...runner-lifecycle-v0.20.5) (2026-12-11)
