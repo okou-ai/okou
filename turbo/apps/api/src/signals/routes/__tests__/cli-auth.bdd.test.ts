@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -14,6 +15,7 @@ import {
   makeCodexAuthJson,
 } from "./helpers/api-bdd-auth-device";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -153,6 +155,42 @@ describe("AUTH-02: CLI device authorization", () => {
     });
     await expect(api.readBillingStatus(member)).resolves.toMatchObject({
       tier: "pro",
+    });
+  });
+
+  it("cli-auth.bdd-008 revokes every CLI token of a user banned in Clerk", async () => {
+    const bdd = createBddApi(context);
+    const banned = bdd.user();
+    const bystander = bdd.user();
+    await bdd.provisionWorkspace(banned);
+    await bdd.provisionWorkspace(bystander);
+    const first = await issueDeviceToken(banned);
+    const second = await issueDeviceToken(banned);
+    const unrelated = await issueDeviceToken(bystander);
+    await api.readMeWithBearer(first.access_token, banned, [200]);
+
+    const webhooks = createWebhookCallbackApi(context);
+    webhooks.configureClerkWebhookSecret();
+    webhooks.verifyNextClerkWebhook({
+      type: "user.banned",
+      data: { id: banned.userId },
+    });
+    await webhooks.requestClerkWebhook("{}", {}, [200]);
+    await flushWaitUntilForTest();
+
+    for (const token of [first.access_token, second.access_token]) {
+      const revoked = await api.readMeWithBearer(token, banned, [401]);
+      expect(revoked.status).toBe(401);
+    }
+    const kept = await api.readMeWithBearer(
+      unrelated.access_token,
+      bystander,
+      [200],
+    );
+    expect(kept.body).toStrictEqual({
+      userId: bystander.userId,
+      email: bystander.email,
+      orgId: bystander.orgId,
     });
   });
 });

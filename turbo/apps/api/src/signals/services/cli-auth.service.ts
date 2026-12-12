@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { cliTokens } from "@okouai/db/schema/cli-tokens";
 import { command } from "ccstate";
+import { and, eq, gt } from "drizzle-orm";
 
 import { generateCliToken } from "../auth/tokens";
 import { writeDb$ } from "../external/db";
@@ -42,5 +43,19 @@ export const issueCliToken$ = command(
     });
 
     return { token, expiresIn: CLI_TOKEN_EXPIRES_IN_SECONDS };
+  },
+);
+
+// CLI token authentication does not consult Clerk's ban state, so a banned
+// user's tokens must be expired explicitly. Already-expired rows keep their
+// original expiry.
+export const expireUserCliTokens$ = command(
+  async ({ set }, userId: string, _signal: AbortSignal): Promise<void> => {
+    const writeDb = set(writeDb$);
+    const now = nowDate();
+    await writeDb
+      .update(cliTokens)
+      .set({ expiresAt: now })
+      .where(and(eq(cliTokens.userId, userId), gt(cliTokens.expiresAt, now)));
   },
 );
