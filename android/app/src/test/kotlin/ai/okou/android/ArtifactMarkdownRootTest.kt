@@ -1,19 +1,25 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionModel
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -165,8 +171,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
                 previousEvents(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitSourceChat(fixture.sourceTitle)
         openArtifactsHub()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
@@ -234,11 +239,50 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
                     )
             } else respond(request)
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitSourceChat(fixture.sourceTitle)
         openArtifactsHub()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
         return fixture
+    }
+
+    private fun awaitSourceChat(title: String) {
+        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+        val api = app.fixture
+        val milestones = ConcurrentHashMap<String, Long>()
+        val start = TimeSource.Monotonic.markNow()
+        fun mark(stage: String) {
+            milestones.putIfAbsent(stage, start.elapsedNow().inWholeMilliseconds)
+        }
+
+        val snapshot = api.snapshot
+        api.snapshot = { snapshot().also { mark("snapshot prepared") } }
+        val events = api.events
+        api.events = { request ->
+            events(request).also {
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                    mark("events prepared")
+            }
+        }
+
+        app.responseGate.countDown()
+        try {
+            // Let the paused main looper publish the row before synchronizing the semantics tree.
+            waitUntilMainIdle("Markdown source chat title", 10_000) {
+                val list = session.uiState.value.ready?.chats?.uiState?.value
+                if (list == null || list.threads.none { it.title == title })
+                    return@waitUntilMainIdle false
+                mark("source row published")
+                compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (error: ComposeTimeoutException) {
+            val list = session.uiState.value.ready?.chats?.uiState?.value
+            throw AssertionError(
+                "Markdown source chat title missing in Compose. " +
+                    "Completed stages (ms after gate): $milestones, " +
+                    "list=${list?.listPhase}, failure=${list?.listReadFailure}",
+                error,
+            )
+        }
     }
 }
