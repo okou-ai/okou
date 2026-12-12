@@ -97,7 +97,7 @@ class ReplyForkRootTest {
         compose.onNode(fork).performClick()
         val sheet = hasAnyAncestor(isDialog())
         compose.onNodeWithText("Fork chat").assertIsDisplayed()
-        compose.onNode(hasText("Personal chat", substring = true) and sheet).assertDoesNotExist()
+        compose.onNode(hasText("Forked from Personal chat") and sheet).assertIsDisplayed()
         val forkBounds = compose.onNode(card and sheet).getUnclippedBoundsInRoot()
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)

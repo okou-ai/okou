@@ -133,17 +133,16 @@ or tap Send directly.
 
 ## Reply forks
 
-Open the shared sheet titled `Fork chat` over the source conversation
-without repeating the chat title. Show the original Project if present
-and the standard composer with model and attachment controls. Show the
-[source link](conversation.md#fork-from-here) in the new chat's history.
-Focus the editor and keep Send reachable with the keyboard and at large
-text sizes.
+Open the shared sheet titled `Fork chat` over the source conversation.
+Label the source `Forked from <chat title>` beside the `fork_right` icon.
+Show the original Project if present and the standard composer with model
+and attachment controls. Focus the editor and keep Send reachable with
+the keyboard and at large text sizes.
 Keep this visit's editor and model separate from both saved drafts.
 
 Apply the [input layout](#input-layout) to the full safe width of the
 [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
-Keep the panel's text insets on the title and status only. Verify
+Keep the panel's text insets on the title, source and status only. Verify
 that both input edges match the source chat on a full-width phone sheet
 and that the Project chip starts at the input edge with the keyboard open.
 
@@ -157,7 +156,8 @@ Recover an uncertain result with the same submission. On a confirmed
 failure in the open sheet, show an inline error and retain the draft
 and its model choice. Never silently move the fork out of its Project.
 On acceptance return to the original reading position and show
-`New chat created` with an optional `Open` action.
+`New chat created` with an optional `Open` action. The new chat's
+history includes a [source link](conversation.md#fork-from-here).
 
 Verify closing before Send creates nothing, restores keyboard focus to
 the invoking action and leaves both saved drafts intact. Check Project
