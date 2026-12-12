@@ -1,3 +1,4 @@
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -501,6 +502,77 @@ test("the exact approval link opens an owner confirmation without a transcript c
   click(await findFastControl("button", "Cancel", dialog));
   expect(dialog).not.toBeInTheDocument();
   expect(window.location.search).toBe("");
+});
+
+test("opening an approved computer in Chat handles a lost grant and reconnects only on request", async () => {
+  const connectionId = "d0000000-0000-4000-8000-000000000001";
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteDevices,
+        FeatureSwitchKey.BrowserRemoteDesktop,
+      ],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: connectionId,
+              kind: "desktop",
+              displayName: "Desktop",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const attempts: string[] = [];
+  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond, body }) => {
+    attempts.push(body.connectionId);
+    return attempts.length === 1
+      ? respond(403, {
+          error: {
+            code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+            message: "Approval required",
+          },
+        })
+      : respond(409, { error: { code: "HOST_OFFLINE", message: "Offline" } });
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  click(await findFastControl("button", "Connectors"));
+  click(await findFastControl("button", /Remote devices.*1 authorized/));
+  click(await findFastControl("button", "View desktop"));
+  const panel = await screen.findByRole("region", { name: "Remote desktop" });
+  await expect(
+    within(panel).findByText(/Allow access in Remote Devices/),
+  ).resolves.toBeInTheDocument();
+  const popout = await findFastControl("link", "Open in a new tab", panel);
+  expect(popout).toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&desktop=${connectionId}`,
+  );
+  click(await findFastControl("button", "Reconnect", panel));
+  await expect(
+    within(panel).findByText(/Device unavailable/),
+  ).resolves.toBeInTheDocument();
+  click(await findFastControl("button", "Disconnect", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(attempts).toStrictEqual([connectionId, connectionId]);
 });
 
 test("the chat device panel counts effective grants, filters devices and restores focus on return", async () => {

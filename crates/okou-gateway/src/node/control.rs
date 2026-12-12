@@ -142,6 +142,9 @@ pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mu
     if !seen.insert(request.pipe_id.clone()) {
         return;
     }
+    if let Some(pairing) = request.desktop {
+        ctx.desktops.register(pairing);
+    }
     if seen.len() > 1024 {
         seen.clear();
         seen.insert(request.pipe_id.clone());

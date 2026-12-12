@@ -72,19 +72,19 @@ export function signNodeTicket(params: {
   readonly nodeId: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly scope: readonly NodeTunnelService[];
+  readonly scope: readonly NodeTunnelService[] | readonly ["svc:vnc"];
+  readonly ticketId?: string;
   readonly maxTtlSeconds?: number;
   /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
   readonly loopbackOnly: boolean;
 }): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();
   const iat = Math.floor(now() / 1000);
+  const lifetime =
+    params.scope[0] === "svc:vnc" ? 15 * 60 : NODE_TICKET_TTL_SECONDS;
   const ttlSeconds = Math.max(
     1,
-    Math.min(
-      NODE_TICKET_TTL_SECONDS,
-      params.maxTtlSeconds ?? NODE_TICKET_TTL_SECONDS,
-    ),
+    Math.min(lifetime, params.maxTtlSeconds ?? lifetime),
   );
   const exp = iat + ttlSeconds;
   const signingInput = `${base64UrlJson({
@@ -98,7 +98,7 @@ export function signNodeTicket(params: {
     scope: params.scope,
     iat,
     exp,
-    jti: randomUUID(),
+    jti: params.ticketId ?? randomUUID(),
     ...(params.loopbackOnly ? { link: "loopback" } : {}),
   })}`;
   const signature = sign(

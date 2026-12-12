@@ -28,6 +28,8 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
+      // Desktop connection status is selected by the active phase.
+      "remoteDesktop.*",
       // Host review cards select effects, states and blockers at runtime.
       "hostAuthorization.effect.*",
       "hostAuthorization.status.*",

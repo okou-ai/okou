@@ -54,6 +54,7 @@ pub struct NodeContext {
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
+    pub(crate) desktops: super::desktop::Pairings,
     shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
     state: RwLock<NodeState>,
     port: AtomicU16,
@@ -81,6 +82,7 @@ impl NodeContext {
             keys: options.keys,
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),
+            desktops: Default::default(),
             shell_env: tokio::sync::OnceCell::new(),
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
@@ -153,6 +155,7 @@ impl NodeContext {
 
     /// Closes every tunnel session (Ably `accessRevoked`).
     pub fn revoke_all(&self) {
+        self.desktops.clear();
         if let Ok(mut token) = self.revoke.lock() {
             token.cancel();
             *token = self.shutdown.child_token();

@@ -336,6 +336,20 @@ describe("Node tunnel grants", () => {
       readonly services: NodeTunnelService[];
     } = { connectionId: directHost.hostId, services: ["svc:exec", "tcp"] };
     const tunnelPipeBody = { connectionId: directHost.hostId };
+    for (const token of [
+      cliToken.token,
+      authorizedToken,
+      authorizedExec.sandboxToken,
+    ]) {
+      const denied = await accept(
+        tunnel.openDesktop({
+          headers: { authorization: `Bearer ${token}` },
+          body: tunnelPipeBody,
+        }),
+        [403],
+      );
+      expect(denied.body.error.code).toBe("FORBIDDEN");
+    }
     for (const unapproved of await Promise.all([
       accept(
         tunnel.createTicket({

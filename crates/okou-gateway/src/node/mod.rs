@@ -4,6 +4,7 @@
 
 pub mod context;
 pub mod control;
+pub(crate) mod desktop;
 pub mod exec;
 pub mod exec_codec;
 pub mod exec_job;

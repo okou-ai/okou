@@ -16,6 +16,11 @@ export const APPLICATION_LAZY_CHUNK = {
   name: "katex",
 } as const;
 
+export const DESKTOP_LAZY_CHUNK = {
+  modulePattern: /[\\/]node_modules[\\/]@novnc[\\/]novnc[\\/]/u,
+  name: "novnc",
+} as const;
+
 const VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/]|[\\/]packages[\\/]mermaid-lite[\\/]dist[\\/]mermaid\.esm\.min\.mjs$)/u;
 
@@ -23,7 +28,8 @@ export function isVendorModule(moduleId: string): boolean {
   return (
     (VENDOR_MODULE_PATTERN.test(moduleId) ||
       moduleId === "\u0000vite/preload-helper.js") &&
-    !APPLICATION_LAZY_CHUNK.modulePattern.test(moduleId)
+    !APPLICATION_LAZY_CHUNK.modulePattern.test(moduleId) &&
+    !DESKTOP_LAZY_CHUNK.modulePattern.test(moduleId)
   );
 }
 
@@ -35,6 +41,7 @@ const FORBIDDEN_BUNDLED_PACKAGES = [
   "@solana",
   "@wallet-standard",
   APPLICATION_LAZY_CHUNK.name,
+  "@novnc/novnc",
   "recharts",
   "rehype-katex",
   "remark-math",
@@ -366,13 +373,22 @@ function eagerApplicationBundleViolations(
   const lazyChunks = applicationChunks.filter(isLazyApplicationChunk);
   const appChunk = appChunks[0];
   const vendorChunk = vendorChunks[0];
-  const lazyChunk = lazyChunks[0];
+  const lazyChunk = lazyChunks.find((chunk) => {
+    return chunk.moduleIds?.some((id) => {
+      return APPLICATION_LAZY_CHUNK.modulePattern.test(id);
+    });
+  });
+  const desktopChunk = lazyChunks.find((chunk) => {
+    return chunk.moduleIds?.some((id) => {
+      return DESKTOP_LAZY_CHUNK.modulePattern.test(id);
+    });
+  });
   const runtimeChunk = runtimeChunks[0];
   const invalidLayout = [
-    javaScriptOutputs.length !== vendorChunkCount + 3,
+    javaScriptOutputs.length !== vendorChunkCount + 4,
     appChunks.length !== 1,
     vendorChunks.length !== vendorChunkCount,
-    lazyChunks.length !== 1,
+    lazyChunks.length !== 2,
     runtimeChunks.length !== 1,
   ].some(Boolean);
   if (
@@ -380,10 +396,12 @@ function eagerApplicationBundleViolations(
     !appChunk ||
     !vendorChunk ||
     !lazyChunk ||
+    !desktopChunk ||
+    lazyChunk === desktopChunk ||
     !runtimeChunk
   ) {
     return [
-      `Expected exactly one app entry, one lazy chunk, ${vendorChunkCount} vendor chunk(s), and one Rolldown runtime chunk, but generated: ${outputDescription(javaScriptOutputs)}`,
+      `Expected exactly one app entry, two lazy chunks, ${vendorChunkCount} vendor chunk(s), and one Rolldown runtime chunk, but generated: ${outputDescription(javaScriptOutputs)}`,
     ];
   }
 
@@ -397,7 +415,7 @@ function eagerApplicationBundleViolations(
       appChunk,
       allowedEagerStaticImports,
       new Set(),
-      new Set([lazyChunk.fileName]),
+      new Set([lazyChunk.fileName, desktopChunk.fileName]),
     ),
     ...vendorChunks.flatMap((chunk) => {
       return chunkViolations(
@@ -415,27 +433,34 @@ function eagerApplicationBundleViolations(
       allowedEagerStaticImports,
       new Set([APPLICATION_LAZY_CHUNK.name]),
     ),
+    ...chunkViolations(
+      desktopChunk,
+      allowedEagerStaticImports,
+      new Set(["@novnc/novnc"]),
+    ),
   ];
   if (
-    appChunk.dynamicImports?.length !== 1 ||
-    appChunk.dynamicImports[0] !== lazyChunk.fileName
+    appChunk.dynamicImports?.length !== 2 ||
+    !lazyChunks.every((chunk) => {
+      return appChunk.dynamicImports?.includes(chunk.fileName);
+    })
   ) {
     violations.push(
-      `${appChunk.fileName}: expected exactly one dynamic import (${lazyChunk.fileName})`,
+      `${appChunk.fileName}: expected dynamic imports for ${lazyChunk.fileName} and ${desktopChunk.fileName}`,
     );
   }
-  const unrelatedLazyModules = (lazyChunk.moduleIds ?? []).filter(
-    (moduleId) => {
-      return (
-        !APPLICATION_LAZY_CHUNK.modulePattern.test(moduleId) &&
-        !isVirtualModule(moduleId)
+  for (const [chunk, config] of [
+    [lazyChunk, APPLICATION_LAZY_CHUNK],
+    [desktopChunk, DESKTOP_LAZY_CHUNK],
+  ] as const) {
+    const unrelated = (chunk.moduleIds ?? []).filter((id) => {
+      return !config.modulePattern.test(id) && !isVirtualModule(id);
+    });
+    if (unrelated.length > 0) {
+      violations.push(
+        `${chunk.fileName}: unexpected modules in the configured lazy chunk: ${unrelated.join(", ")}`,
       );
-    },
-  );
-  if (unrelatedLazyModules.length > 0) {
-    violations.push(
-      `${lazyChunk.fileName}: unexpected modules in the configured lazy chunk: ${unrelatedLazyModules.join(", ")}`,
-    );
+    }
   }
   for (const chunk of [appChunk, runtimeChunk]) {
     const misplacedNodeModules = (chunk.moduleIds ?? []).filter(isNodeModule);

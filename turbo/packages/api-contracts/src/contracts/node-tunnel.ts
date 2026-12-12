@@ -139,6 +139,23 @@ export const nodeTunnelContract = initContract().router({
     summary:
       "Issue a short-lived node ticket scoped to services on one Desktop or Gateway host",
   },
+  openDesktop: {
+    method: "POST",
+    path: "/api/node-tunnel/desktop",
+    headers: authHeadersSchema,
+    body: object({ connectionId: uuid() }).strict(),
+    responses: {
+      200: object({
+        authorization: nodeTunnelTicketSchema,
+        grant: nodeTunnelPipeGrantSchema,
+        pairingKey: pipeTokenSchema,
+      }),
+      ...sandboxErrors,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Pair a web session with an approved device's local screen sharing service",
+  },
   createPipe: {
     method: "POST",
     path: "/api/node-tunnel/pipes",

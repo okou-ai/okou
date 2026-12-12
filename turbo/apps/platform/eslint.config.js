@@ -66,10 +66,11 @@ const runtimeImportRestrictions = Object.freeze([
 
 const runtimeSyntaxRestrictions = Object.freeze([
   {
-    // KaTeX is the sole optional runtime JavaScript boundary.
-    selector: "ImportExpression:not([source.value='katex'])",
+    // Only the optional formula renderer and desktop viewer load on demand.
+    selector:
+      "ImportExpression:not([source.value='katex']):not([source.value='@novnc/novnc'])",
     message:
-      'Dynamic JavaScript imports other than import("katex") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
+      'Dynamic JavaScript imports other than import("katex") and import("@novnc/novnc") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
   },
   {
     selector: "CallExpression[callee.property.name='then']",

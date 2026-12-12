@@ -1,3 +1,5 @@
+import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
+import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
   RemoteDeviceAccess,
@@ -872,6 +874,33 @@ function DeleteDeviceButton({
   );
 }
 
+function ViewDesktopLink({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  const desktopEnabled = useLastResolved(desktopEnabled$);
+  const desktop = device.connections.find((c) => {
+    return c.kind === "desktop";
+  });
+  if (!desktopEnabled || !desktop) {
+    return null;
+  }
+  return (
+    <a
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+      target="_blank"
+      rel="noopener noreferrer"
+      href={desktopHref(desktop.id)}
+    >
+      {t(($) => {
+        return $.remoteDesktop.view;
+      })}
+    </a>
+  );
+}
+
 function RemoteDeviceDetails({
   device,
   time,
@@ -920,6 +949,7 @@ function RemoteDeviceDetails({
               })}
             </p>
           </div>
+          {allowed && <ViewDesktopLink device={device} />}
           {addedHere && !allowed && (
             <div
               role="status"
