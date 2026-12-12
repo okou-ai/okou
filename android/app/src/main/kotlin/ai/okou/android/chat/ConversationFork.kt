@@ -102,7 +102,7 @@ internal fun ConversationForkHost(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                stringResource(R.string.conversation_fork_from, title),
+                stringResource(R.string.conversation_trigger_external, title),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

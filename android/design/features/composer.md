@@ -134,9 +134,10 @@ or tap Send directly.
 ## Reply forks
 
 Open the shared sheet titled `Fork chat` over the source conversation.
-Show a single source label, the original Project if present, and the
-standard composer with model and attachment controls. Focus the editor
-and keep Send reachable with the keyboard and at large text sizes.
+Label the source `From <chat title>` beside the `fork_right` icon.
+Show the original Project if present and the standard composer with model
+and attachment controls. Focus the editor and keep Send reachable with
+the keyboard and at large text sizes.
 Keep this visit's editor and model separate from both saved drafts.
 
 Apply the [input layout](#input-layout) to the full safe width of the
