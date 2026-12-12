@@ -2,6 +2,8 @@
 """Fetch locked Git revisions into job-owned shallow sources for system Git.
 
 Usage: prepare-package-sources.py Package.resolved BUILD_ROOT [PREPARED_SOURCES]
+With --check-cache Package.resolved BUILD_ROOT, exit 0 only if every restored
+checkout matches its pin. A miss requires normal locked package resolution.
 Writes BUILD_ROOT/package-sources.gitconfig only after every fetch succeeds.
 The caller includes that file in Git's runtime configuration for SwiftPM.
 A failed or timed-out fetch is retried in a fresh repository; each retry is
@@ -125,7 +127,40 @@ def prepare(resolved, build_root, prepared_sources=None):
     return sources
 
 
+def check_cache(resolved, build_root):
+    packages = build_root / "SourcePackages"
+    checkouts = packages / "checkouts"
+    if not (packages / "workspace-state.json").is_file() or not checkouts.is_dir():
+        return False
+    expected = {
+        pin["identity"].lower(): pin["state"]["revision"]
+        for pin in json.loads(resolved.read_text())["pins"]
+    }
+    if not expected:
+        return False
+    for checkout in checkouts.iterdir():
+        pin = expected.pop(checkout.name.lower(), None)
+        if not pin or not (checkout / ".git").exists():
+            return False
+        git = ["git", "-C", str(checkout)]
+        head = subprocess.run(
+            [*git, "rev-parse", "--verify", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if head.returncode or head.stdout.strip() != pin:
+            return False
+        if subprocess.run(
+            [*git, "diff", "--quiet", "HEAD", "--"], check=False
+        ).returncode:
+            return False
+    return not expected
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--check-cache":
+        sys.exit(0 if check_cache(Path(sys.argv[2]), Path(sys.argv[3])) else 1)
     print(
         prepare(
             Path(sys.argv[1]),

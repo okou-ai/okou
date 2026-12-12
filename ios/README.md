@@ -387,8 +387,11 @@ select the same Xcode version. Toolchain changes invalidate prior archive and
 test fingerprints, so the merge group must produce fresh matching evidence.
 The App build uses the system Git provider for locked package resolution and
 reports build timings. Formatting includes both package manifests, sources,
-and tests. Swift packages must match `Package.resolved`; CI checks that it
-remains unchanged.
+and tests. Swift packages must match `Package.resolved`. CI verifies that it
+remains unchanged. On an exact SwiftPM cache hit, the parallel producer checks
+every restored revision and tracked worktree before resolving the graph once
+in `build-for-testing`. Incomplete or mismatched checkouts require a separate
+locked resolution before compilation.
 
 On an initial or full run of an iOS pull request or a merge group with source
 changes, the package runner compiles the App for testing while the simulator

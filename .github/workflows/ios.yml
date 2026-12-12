@@ -283,6 +283,7 @@ jobs:
         env:
           IOS_BUILD_CACHE_ENABLED: "true"
           IOS_PRODUCT_TOOLCHAIN: ${{ steps.producer-cache.outputs.toolchain-file }}
+          IOS_SWIFTPM_CACHE_HIT: ${{ steps.producer-cache.outputs.dependencies-hit }}
         run: |
           export IOS_PACKAGE_SOURCES_DIR="$RUNNER_TEMP/ios-package-sources"
           # Xcode's system Git helper reads the locked mirrors prepared by ci-test.sh.
