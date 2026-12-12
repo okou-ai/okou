@@ -38,6 +38,9 @@ internal class ConversationRunUsageStore(
 
     private val cache = linkedMapOf<RunKey, RunUsageResult>()
     private val failures = mutableMapOf<String, Long>()
+    // A resync must supersede both targeted updates and chats with no explicit revision.
+    private var latestRevision = 0L
+    private var globalRevision = 0L
     private val threadRevisions = mutableMapOf<String, Long>()
     private val mutable = MutableStateFlow(ConversationUsageSnapshot())
     val state = mutable.asStateFlow()
@@ -62,17 +65,14 @@ internal class ConversationRunUsageStore(
     }
 
     fun invalidate(threadId: String? = null) {
+        latestRevision++
         if (threadId == null) {
-            val targets = (threadRevisions.keys + listOfNotNull(this.threadId)).toSet()
-            for (target in targets) {
-                threadRevisions[target] = (threadRevisions[target] ?: 0L) + 1L
-            }
-            failures.clear()
-            readNext()
-            return
+            globalRevision = latestRevision
+            threadRevisions.clear()
+        } else {
+            threadRevisions[threadId] = latestRevision
         }
-        threadRevisions[threadId] = (threadRevisions[threadId] ?: 0L) + 1L
-        if (this.threadId == threadId) {
+        if (threadId == null || this.threadId == threadId) {
             failures.clear()
             readNext()
         }
@@ -118,7 +118,7 @@ internal class ConversationRunUsageStore(
         failures.clear()
     }
 
-    private fun revisionFor(thread: String): Long = threadRevisions[thread] ?: 0L
+    private fun revisionFor(thread: String): Long = threadRevisions[thread] ?: globalRevision
 
     private fun readNext() {
         val thread = threadId ?: return
