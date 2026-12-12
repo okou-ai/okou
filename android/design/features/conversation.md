@@ -733,10 +733,11 @@ Creation, uncertain write recovery, access and confirmed link actions follow
 ### Fork from here
 
 When the active workspace enables `chatThreadFork`, show Fork from here on
-the last persisted text answer of each display turn. Exclude streaming
-answers, errors and status-only turns. A follow-up during a Run starts a
-separate turn. Keep the original output as the boundary even if more
-messages arrive. Open the [fork composer](composer.md#reply-forks).
+the last persisted text answer of each display turn. While the composer
+restores local drafts, hide Fork and keep other reply actions available.
+Exclude streaming answers, errors and status-only turns. A follow-up during
+a Run starts a separate turn. Keep the original output as the boundary even
+if more messages arrive. Open the [fork composer](composer.md#reply-forks).
 
 Show the verified source above the new chat's first message as
 `Forked from <chat title>` with `fork_right`, even with creation off. Use

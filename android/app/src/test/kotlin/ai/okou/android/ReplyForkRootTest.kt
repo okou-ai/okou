@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ComposerJournalStore
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -13,6 +15,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,8 +32,12 @@ import org.robolectric.annotation.GraphicsMode
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
+    val readDrafts = CountDownLatch(1)
 
     override fun onCreate() {
+        val disk = Dispatchers.IO.limitedParallelism(1)
+        disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
+        journalStore = ComposerJournalStore(this, dispatcher = disk)
         SettingsApiFixture(fixture.chats).enabledFeatureSwitches = listOf("chatThreadFork")
         chatService = fixture.service
         recoveryService = fixture.service
@@ -47,28 +57,38 @@ class ReplyForkTestApplication : TestOkouApplication() {
 class ReplyForkRootTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    private val fixture
-        get() = (compose.activity.application as ReplyForkTestApplication).fixture
+    private val app
+        get() = compose.activity.application as ReplyForkTestApplication
 
     @After
     fun close() {
-        val api = fixture
+        app.readDrafts.countDown()
+        val api = app.fixture
         compose.activityRule.scenario.close()
         api.close()
     }
 
     @Test
     fun forkUsesSelectedReplyAndStaysWithOriginalDraftUntilOpen() {
+        val session = compose.runOnIdle {
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+        }
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.onNodeWithText("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
-        compose.waitUntilExactlyOneExists(fork, 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
+        compose.waitUntil(10_000) {
+            session.uiState.value.ready?.settings?.conversationSwitches?.value?.fork == true
+        }
+        compose.onNode(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
         compose.onNode(editor).performTextInput("Keep my notes")
+        app.readDrafts.countDown()
+        compose.waitUntilExactlyOneExists(fork, 10_000)
         compose.onNode(fork).performClick()
         val sheet = hasAnyAncestor(isDialog())
         compose.onNodeWithText("Forked from Personal chat").assertIsDisplayed()
-        assertTrue(fixture.created.isEmpty())
+        assertTrue(app.fixture.created.isEmpty())
         compose.onNode(editor and sheet).performTextInput("Try another approach")
         compose.activityRule.scenario.recreate()
         compose.waitUntilExactlyOneExists(
@@ -77,7 +97,7 @@ class ReplyForkRootTest {
         )
         compose.onNode(hasContentDescription("Send") and sheet).performClick()
         compose.waitUntilExactlyOneExists(hasText("New chat created"), 10_000)
-        val wire = fixture.created.single()
+        val wire = app.fixture.created.single()
         assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
         assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
         assertEquals(JsonPrimitive("Try another approach"), wire["prompt"])

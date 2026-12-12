@@ -2520,8 +2520,16 @@ internal fun OkouApp(
         ) {
             SnackbarHostState()
         }
+    val draftsLoaded by
+        remember(composerInput) {
+            derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
+        }
     val forkSource = actionableThread?.takeIf {
-        replyForkEnabled && workspaceReady && activeShare == null && visibleConversationId == it.id
+        replyForkEnabled &&
+            workspaceReady &&
+            draftsLoaded &&
+            activeShare == null &&
+            visibleConversationId == it.id
     }
     if (composer != null) {
         ConversationForkHost(
