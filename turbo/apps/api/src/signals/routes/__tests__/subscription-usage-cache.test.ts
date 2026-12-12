@@ -1044,6 +1044,72 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
+  it.each(["reset only", "with weekly usage"] as const)(
+    "keeps the five-hour Codex summary when only the reset time changes (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      await connectCodexAccount(createBddApi(context).user(), randomUUID());
+      const reset = start + 60_000;
+      const withWeekly = scenario === "with weekly usage";
+      let reads = 0;
+      server.use(
+        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+          reads += 1;
+          if (reads === 2) {
+            return HttpResponse.json({
+              rate_limit: {
+                primary_window: { reset_at: reset / 1000 },
+                secondary_window: withWeekly
+                  ? { used_percent: 20, limit_window_seconds: 604_800 }
+                  : null,
+              },
+            });
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                used_percent: reads === 1 ? 30 : 10,
+                limit_window_seconds: 18_000,
+                reset_at: reset / 1000 + 120,
+              },
+            },
+          });
+        }),
+      );
+      const initial = await firstProvider();
+      expect(initial?.subscriptionResetPeriod).toBe("5-hour window");
+      mockNow(start + 1000);
+      const partial = await firstSubscription(true);
+      const summary = {
+        subscriptionResetPeriod: "5-hour window",
+        subscriptionNextResetAt: new Date(reset).toISOString(),
+      };
+      expect(partial).toMatchObject({
+        ...summary,
+        subscriptionUsage: withWeekly
+          ? { weekly: { remainingPercent: 80 } }
+          : null,
+      });
+      mockNow(reset - 1);
+      await expect(firstProvider()).resolves.toMatchObject({
+        ...summary,
+        subscriptionUsage: {
+          fiveHour: {
+            windowSeconds: 18_000,
+            resetAt: summary.subscriptionNextResetAt,
+            remainingPercent: withWeekly ? null : 70,
+          },
+        },
+      });
+      expect(reads).toBe(2);
+      mockNow(reset);
+      const next = await firstSubscription();
+      expect(next?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(90);
+      expect(reads).toBe(3);
+    },
+  );
+
   it("keeps the weekly Codex summary when a replaced hourly window shared its deadline", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

@@ -8,7 +8,7 @@ import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contr
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string, enum as zEnum } from "zod";
 
-import { codexWindowPeriod } from "./codex-usage.service";
+import { codexResetWindow, codexWindowPeriod } from "./codex-usage.service";
 import { accountResponse } from "./model-provider-account.service";
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
@@ -320,6 +320,37 @@ function applyResetDeadlines(
   };
 }
 
+function observedResetSummary(
+  providerType: string,
+  snapshot: ModelProviderSubscriptionUsageCache,
+  short: ReturnType<typeof resolveWindow>,
+  long: ReturnType<typeof resolveWindow>,
+) {
+  // Only a reported deadline can replace the summary. Its duration belongs
+  // to the resolved window, even if this response omitted the duration.
+  if (providerType === "codex-oauth-token") {
+    const usage = snapshot.subscriptionUsage;
+    const reset = codexResetWindow(
+      usage?.fiveHour?.resetAt ? short.window : null,
+      usage?.weekly?.resetAt ? long.window : null,
+    );
+    if (reset) {
+      return {
+        subscriptionResetPeriod: codexWindowPeriod(reset.windowSeconds),
+        subscriptionNextResetAt: reset.resetAt,
+      };
+    }
+  } else if (snapshot.subscriptionNextResetAt) {
+    return {
+      subscriptionResetPeriod: snapshot.subscriptionResetPeriod,
+      subscriptionNextResetAt: snapshot.subscriptionNextResetAt,
+    };
+  }
+  return short.replacesReset || long.replacesReset
+    ? { subscriptionResetPeriod: null, subscriptionNextResetAt: null }
+    : undefined;
+}
+
 function mergeUsage(
   stored: StoredSubscription,
   observation?: ObservedSubscription,
@@ -328,12 +359,17 @@ function mergeUsage(
   // the response omits it and the next request still sees that it is due.
   const usage = observation?.snapshot.subscriptionUsage;
   if (!observation || !usage) {
-    return { prior: stored.snapshot, reading: null, replacesReset: false };
+    return { prior: stored.snapshot, reading: null, summary: undefined };
   }
   const { startedAtMs } = observation;
   const short = resolveWindow(stored, "fiveHour", usage.fiveHour, startedAtMs);
   const long = resolveWindow(stored, "weekly", usage.weekly, startedAtMs);
-  const replacesReset = short.replacesReset || long.replacesReset;
+  const summary = observedResetSummary(
+    stored.account.type,
+    observation.snapshot,
+    short,
+    long,
+  );
   const fiveHour = currentWindow(short.window, startedAtMs);
   const weekly = currentWindow(long.window, startedAtMs);
   const hasFiveHour = hasPercentage(fiveHour);
@@ -343,12 +379,12 @@ function mergeUsage(
     weekly: usage.weekly && !hasWeekly ? resetOnly(long.window) : null,
   });
   if (!hasFiveHour && !hasWeekly) {
-    return { prior, reading: null, replacesReset };
+    return { prior, reading: null, summary };
   }
   const missing = !hasFiveHour ? "fiveHour" : !hasWeekly ? "weekly" : undefined;
   return {
     prior,
-    replacesReset,
+    summary,
     reading: {
       subscriptionUsage: { fiveHour, weekly },
       retainedExhaustion:
@@ -473,19 +509,11 @@ function boundedText(
 }
 
 function persistedResetColumns(
-  snapshot: ModelProviderSubscriptionUsageCache | undefined,
-  replacesReset: boolean,
-  nowMs: number,
+  reset: ReturnType<typeof subscriptionResetFields> | undefined,
 ) {
-  if (
-    !snapshot?.subscriptionUsage ||
-    (!snapshot.subscriptionNextResetAt && !replacesReset)
-  ) {
+  if (!reset) {
     return {};
   }
-  // Retire both columns if the reported deadline elapsed during I/O or
-  // the window it described was replaced without a new deadline.
-  const reset = subscriptionResetFields(snapshot, nowMs);
   return {
     subscriptionResetPeriod:
       boundedText(
@@ -509,7 +537,8 @@ export function subscriptionCacheUpdate(args: {
 }) {
   const { account, observed, nowMs } = args;
   const stored = storedSubscription(account);
-  const { prior, reading: usage, replacesReset } = mergeUsage(stored, observed);
+  const { prior, reading: usage, summary } = mergeUsage(stored, observed);
+  const reset = summary && subscriptionResetFields(summary, nowMs);
   const previousMs = stored.cachedAtMs;
   const cachedAt =
     usage && observed ? observed.cachedAt : account.subscriptionUsageCachedAt;
@@ -533,9 +562,10 @@ export function subscriptionCacheUpdate(args: {
         };
   return {
     planType: boundedText(observed?.snapshot.planType, PLAN_TYPE_MAX_LENGTH),
-    ...persistedResetColumns(observed?.snapshot, replacesReset, nowMs),
+    ...persistedResetColumns(reset),
     subscriptionUsageCache: {
       ...snapshot,
+      ...reset,
       ...credits,
       lastRead: { id: args.readId, hasUsage: Boolean(usage) },
     },

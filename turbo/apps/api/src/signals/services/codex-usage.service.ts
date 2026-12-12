@@ -108,12 +108,6 @@ interface CodexUsageMetadata {
 export type CodexRateLimitResetCreditOutcome =
   "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
 
-interface UsageResetWindow {
-  readonly period: string | null;
-  readonly nextResetAt: Date | null;
-  readonly limitWindowSeconds: number | null;
-}
-
 function subscriptionCreditsFromUsage(
   value: unknown,
 ): SubscriptionCreditsMetadata | null {
@@ -247,43 +241,40 @@ function parseCodexWindow(
   const usedPercent = normalizedPercent(window.used_percent);
   const resetAt = dateFromResetWindow(window, receivedAtMs);
   const windowSeconds = window.limit_window_seconds ?? null;
-  const period = codexWindowPeriod(windowSeconds);
+  const reading = {
+    usedPercent,
+    remainingPercent:
+      usedPercent === null ? null : clampPercent(100 - usedPercent),
+    resetAt,
+    windowSeconds,
+  };
   return {
-    reset:
-      period || resetAt
-        ? { period, nextResetAt: resetAt, limitWindowSeconds: windowSeconds }
-        : null,
-    usage:
-      usedPercent !== null || resetAt
-        ? {
-            usedPercent,
-            remainingPercent:
-              usedPercent === null ? null : clampPercent(100 - usedPercent),
-            resetAt,
-            windowSeconds,
-          }
-        : null,
+    reset: windowSeconds !== null || resetAt ? reading : null,
+    usage: usedPercent !== null || resetAt ? reading : null,
   };
 }
 
-function chooseSubscriptionResetWindow(
-  primary: UsageResetWindow | null,
-  secondary: UsageResetWindow | null,
-): UsageResetWindow | null {
-  const windows = [primary, secondary].filter(
-    (window): window is UsageResetWindow => {
-      return window !== null;
-    },
-  );
-
-  windows.sort((left, right) => {
-    return (
-      (right.limitWindowSeconds ?? 0) - (left.limitWindowSeconds ?? 0) ||
-      (left.nextResetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
-        (right.nextResetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
-    );
-  });
-  return windows[0] ?? null;
+// Prefer the longest window, then the earliest reset. Connect uses provider
+// dates and the account cache uses the corresponding serialized windows.
+export function codexResetWindow<
+  T extends {
+    readonly windowSeconds: number | null;
+    readonly resetAt: Date | string | null;
+  },
+>(primary: T | null, secondary: T | null): T | null {
+  if (!primary || !secondary) {
+    return primary ?? secondary;
+  }
+  const duration =
+    (primary.windowSeconds ?? 0) - (secondary.windowSeconds ?? 0);
+  if (duration !== 0) {
+    return duration > 0 ? primary : secondary;
+  }
+  return secondary.resetAt &&
+    (!primary.resetAt ||
+      new Date(secondary.resetAt) < new Date(primary.resetAt))
+    ? secondary
+    : primary;
 }
 
 function clampPercent(value: number): number {
@@ -389,17 +380,14 @@ export async function fetchCodexUsageMetadata(
     parsed.data.rate_limit?.secondary_window,
     receivedAtMs,
   );
-  const resetWindow = chooseSubscriptionResetWindow(
-    primary.reset,
-    secondary.reset,
-  );
+  const resetWindow = codexResetWindow(primary.reset, secondary.reset);
   const expiry = resetCreditExpiry();
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
     workspaceName: workspaceNameFromUsage(parsed.data),
-    subscriptionResetPeriod: resetWindow?.period ?? null,
-    subscriptionNextResetAt: resetWindow?.nextResetAt ?? null,
+    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
+    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
     subscriptionUsage: subscriptionUsageFromRateLimit(
       primary.usage,
       secondary.usage,
