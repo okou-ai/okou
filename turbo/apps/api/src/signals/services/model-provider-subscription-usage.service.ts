@@ -151,11 +151,15 @@ function persistedResetColumns(
   nowMs: number,
 ): {
   readonly subscriptionResetPeriod?: string | null;
-  readonly subscriptionNextResetAt?: Date;
+  readonly subscriptionNextResetAt?: Date | null;
 } {
+  if (!snapshot.subscriptionNextResetAt) {
+    return {};
+  }
   const reset = subscriptionResetFields(snapshot, nowMs);
   if (!reset.subscriptionNextResetAt) {
-    return {};
+    // The new deadline elapsed during I/O. Retire the previous one too.
+    return { subscriptionResetPeriod: null, subscriptionNextResetAt: null };
   }
   return {
     subscriptionResetPeriod:

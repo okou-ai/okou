@@ -136,15 +136,16 @@ type QuotaReading = NonNullable<
   ModelProviderSubscriptionUsageCache["retainedExhaustion"]
 >;
 
-// A known exhaustion lasts until its reset, or for five minutes from
-// the original reading if the provider gave no reset time.
+function quotaDeadline(value: NonNullable<UsageWindow>, cachedAtMs: number) {
+  return value.resetAt
+    ? Date.parse(value.resetAt)
+    : cachedAtMs + SUBSCRIPTION_USAGE_CACHE_TTL_MS;
+}
+
 function activeExhaustion(reading: QuotaReading, nowMs: number) {
   const { value, cachedAtMs } = reading;
   return (
-    value.remainingPercent === 0 &&
-    (value.resetAt
-      ? Date.parse(value.resetAt) > nowMs
-      : fresh(cachedAtMs, nowMs))
+    value.remainingPercent === 0 && quotaDeadline(value, cachedAtMs) > nowMs
   );
 }
 
@@ -175,6 +176,61 @@ interface ObservedSubscription {
   readonly startedAtMs: number;
   // A forced refresh can advance this timestamp beyond the actual start.
   readonly cachedAt: Date;
+}
+
+function resetOnly(window: UsageWindow) {
+  return window?.resetAt && !hasPercentage(window) ? window : null;
+}
+
+// A reset without a percentage can shorten a previous reading, never
+// extend it. Keep deadlines even for windows that had no reading yet.
+function applyResetDeadlines(
+  { snapshot, cachedAtMs }: StoredSubscription,
+  incoming: ModelProviderSubscriptionUsageCache["subscriptionUsage"],
+) {
+  const prior = snapshot?.subscriptionUsage;
+  if (!prior || cachedAtMs === undefined || !incoming) {
+    return snapshot;
+  }
+  const updates = {
+    fiveHour: resetOnly(incoming.fiveHour),
+    weekly: resetOnly(incoming.weekly),
+  };
+  if (!updates.fiveHour && !updates.weekly) {
+    return snapshot;
+  }
+
+  function limit(
+    period: QuotaReading["period"],
+    value: NonNullable<UsageWindow>,
+    observedAtMs: number,
+  ) {
+    const resetAt = updates[period]?.resetAt;
+    if (!resetAt) {
+      return value;
+    }
+    const reset = Date.parse(resetAt);
+    return reset >= observedAtMs && reset <= quotaDeadline(value, observedAtMs)
+      ? { ...value, resetAt }
+      : value;
+  }
+
+  const retained = snapshot.retainedExhaustion;
+  return {
+    ...snapshot,
+    subscriptionUsage: {
+      fiveHour: prior.fiveHour
+        ? limit("fiveHour", prior.fiveHour, cachedAtMs)
+        : updates.fiveHour,
+      weekly: prior.weekly
+        ? limit("weekly", prior.weekly, cachedAtMs)
+        : updates.weekly,
+    },
+    retainedExhaustion: retained && {
+      ...retained,
+      value: limit(retained.period, retained.value, retained.cachedAtMs),
+    },
+  };
 }
 
 function mergeUsage(
@@ -317,8 +373,12 @@ export function subscriptionCacheUpdate(args: {
   readonly retryAfterMs?: number;
 }) {
   const { account, observed, nowMs } = args;
-  const { snapshot: prior, cachedAtMs: previousMs } =
-    storedSubscription(account);
+  const stored = storedSubscription(account);
+  const prior = applyResetDeadlines(
+    stored,
+    observed?.snapshot.subscriptionUsage,
+  );
+  const previousMs = stored.cachedAtMs;
   const usage = observed && mergeUsage(observed, prior, previousMs);
   const cachedAt = usage
     ? observed.cachedAt
@@ -391,10 +451,8 @@ export function subscriptionResponse(
     accountEmail: usage?.accountEmail ?? provider.accountEmail,
     workspaceName: usage?.workspaceName ?? provider.workspaceName,
     planType: account.planType ?? usage?.planType ?? null,
-    ...subscriptionResetFields(
-      usage?.subscriptionNextResetAt ? usage : provider,
-      nowMs,
-    ),
+    // A reset-only response updates the account without renewing the quota.
+    ...subscriptionResetFields(provider, nowMs),
     ...quotaFields(
       quotaReading(snapshot, "fiveHour", cachedAtMs, nowMs, allowUsage),
       quotaReading(snapshot, "weekly", cachedAtMs, nowMs, allowUsage),

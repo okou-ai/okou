@@ -330,6 +330,150 @@ describe("personal subscription controls", () => {
     expect(reads).toBe(3);
   });
 
+  it.each(["reset only", "reset with weekly usage"] as const)(
+    "expires known Claude exhaustion when a later read supplies the missing deadline (%s)",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const resetAt = new Date(start + 60_000).toISOString();
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({ five_hour: { utilization: 100 } });
+        }
+        if (reads === 2) {
+          return HttpResponse.json({
+            five_hour: { utilization: null, resets_at: resetAt },
+            seven_day: scenario === "reset only" ? null : { utilization: 30 },
+          });
+        }
+        if (reads === 3) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return claudeUsage(10, 30);
+      });
+      const member = user();
+      await connectClaude(member);
+      const [initial] = await listSubscriptions(member);
+      expect(initial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      mockNow(start + 1000);
+      const [partial] = await listSubscriptions(member, true);
+      expect(partial?.subscriptionUsage?.fiveHour).toMatchObject({
+        remainingPercent: 0,
+        resetAt,
+      });
+      mockNow(start + 60_000);
+      const [failed] = await listSubscriptions(member);
+      expect(failed).toMatchObject({
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+      });
+      expect(reads).toBe(3);
+      const [recovered] = await listSubscriptions(member);
+      expect(recovered?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(90);
+      expect(reads).toBe(4);
+    },
+  );
+
+  it("updates Claude reset times without extending the original quota lifetime", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const earlier = new Date(start + 60_000).toISOString();
+    const later = new Date(start + 3_600_000).toISOString();
+    let reads = 0;
+    anthropic(() => {
+      reads += 1;
+      if (reads === 1) {
+        return HttpResponse.json({
+          five_hour: { utilization: 100 },
+          seven_day: { utilization: 20, resets_at: later },
+        });
+      }
+      if (reads === 2) {
+        return HttpResponse.json({
+          five_hour: { resets_at: later },
+          seven_day: { resets_at: earlier },
+        });
+      }
+      return new HttpResponse(null, { status: 503 });
+    });
+    const member = user();
+    await connectClaude(member);
+    const [initial] = await listSubscriptions(member);
+    expect(initial?.subscriptionNextResetAt).toBe(later);
+    mockNow(start + 1000);
+    const [partial] = await listSubscriptions(member, true);
+    expect(partial?.subscriptionNextResetAt).toBe(earlier);
+    const [cached] = await listSubscriptions(member);
+    expect(cached).toMatchObject({
+      subscriptionNextResetAt: earlier,
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 0 },
+        weekly: { remainingPercent: 80, resetAt: earlier },
+      },
+    });
+    expect(reads).toBe(2);
+    mockNow(start + 60_000);
+    const [atReset] = await listSubscriptions(member);
+    expect(atReset?.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 0 },
+      weekly: null,
+    });
+    expect(reads).toBe(3);
+    mockNow(start + 5 * 60_000);
+    const [expired] = await listSubscriptions(member);
+    expect(expired).toMatchObject({
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+  });
+
+  it.each(["exhausted", "unreported"] as const)(
+    "refreshes an initially %s Claude window when a reported reset passes during I/O",
+    async (initialWindow) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const later = new Date(start + 3_600_000).toISOString();
+      const exhausted = initialWindow === "exhausted";
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({
+            five_hour: exhausted
+              ? { utilization: 100, resets_at: later }
+              : null,
+            seven_day: { utilization: 20 },
+          });
+        }
+        if (reads === 2) {
+          mockNow(start + 60_000);
+          return HttpResponse.json({
+            five_hour: { resets_at: new Date(now()).toISOString() },
+          });
+        }
+        return claudeUsage(0, 25);
+      });
+      const member = user();
+      await connectClaude(member);
+      const [initial] = await listSubscriptions(member);
+      expect(initial?.subscriptionNextResetAt).toBe(exhausted ? later : null);
+      mockNow(start + 59_000);
+      const [partial] = await listSubscriptions(member, true);
+      expect(partial).toMatchObject({
+        subscriptionUsage: null,
+        subscriptionNextResetAt: null,
+        subscriptionResetPeriod: null,
+      });
+      const [current] = await listSubscriptions(member);
+      expect(current?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(100);
+      expect(reads).toBe(3);
+    },
+  );
+
   it("subscription-controls-006 (1/2) hides a member's subscriptions from a colleague in the same organization", async () => {
     const { owner, owned } = await ownerWithTwoCodexSubscriptions();
 
