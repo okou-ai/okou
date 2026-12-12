@@ -742,10 +742,11 @@ class HistoryWarmingTest {
                         ),
                     replaced = true,
                 )
+            val stale = lease.warmBaselineFor(CHAT_IN_PROJECT)
             lease.saveHistory(checkpoint(52), 10)
-            lease.saveWarmedHistory(checkpoint(41), 20, original.cursor) { null }
+            lease.saveWarmedHistory(checkpoint(41), 20, stale) { null }
             assertEquals(52L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
-            val expected = checkpoint(52).cursor
+            val expected = lease.warmBaselineFor(CHAT_IN_PROJECT)
             lease.saveWarmedHistory(checkpoint(61), 30, expected) { CHAT_IN_PROJECT }
             assertEquals(52L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
             lease.saveWarmedHistory(checkpoint(61), 40, expected) { null }

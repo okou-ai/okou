@@ -600,7 +600,7 @@ class ChatCacheStoreTest {
             lease.saveWarmedHistory(
                 HistoryCheckpoint(CHAT_PERSONAL, listOf(first, next), HistoryCursor("next", 2)),
                 2345,
-                initial.cursor,
+                lease.warmBaselineFor(CHAT_PERSONAL),
             ) {
                 entered.complete(Unit)
                 check(release.await(5, TimeUnit.SECONDS))

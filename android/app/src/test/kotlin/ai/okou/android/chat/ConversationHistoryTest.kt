@@ -49,6 +49,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+internal suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
+    historyBaselines(listOf(threadId)).getValue(threadId)
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal abstract class ConversationHistoryTestFixture {
     @get:Rule val temporary = TemporaryFolder()
@@ -692,7 +695,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 
         val archived = row(id = "archived-event", seq = 36)
         val rebuilt = newer.copy(rows = listOf(archived) + newer.rows, replaced = true)
-        lease.saveWarmedHistory(rebuilt, 200, newer.cursor) { null }
+        lease.saveWarmedHistory(rebuilt, 200, lease.warmBaselineFor(CHAT_PERSONAL)) { null }
         val adopted = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
         assertEquals(rebuilt.copy(replaced = false), adopted.checkpoint)
         assertEquals(200L, adopted.confirmedAt)
@@ -728,7 +731,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         assertEquals(appended, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
 
         val replacement = checkpoint(rows(300..555), replaced = true)
-        lease.saveWarmedHistory(replacement, 300, appended.cursor) { null }
+        lease.saveWarmedHistory(replacement, 300, lease.warmBaselineFor(CHAT_PERSONAL)) { null }
         assertEquals(
             replacement.copy(replaced = false),
             lease.loadHistory(CHAT_PERSONAL)?.checkpoint,
@@ -830,7 +833,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             val initial = model.uiState.first { it.phase == HistoryPhase.Ready }
             model.open(thread(CHAT_IN_PROJECT))
             model.uiState.first { it.phase == HistoryPhase.Ready }
-            lease.saveWarmedHistory(warmed, 200, baseline.cursor) { model.uiState.value.thread?.id }
+            lease.saveWarmedHistory(warmed, 200, lease.warmBaselineFor(CHAT_PERSONAL)) {
+                model.uiState.value.thread?.id
+            }
 
             model.open(thread())
             assertSame(initial.transcript, model.uiState.value.transcript)
@@ -973,7 +978,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             model.open(thread("fifth"))
             assertNotNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
-            model.forgetWarmedHistory(CHAT_PERSONAL, checkpoint().cursor)
+            model.forgetWarmedHistory(CHAT_PERSONAL, lease.warmBaselineFor(CHAT_PERSONAL))
             assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
             model.open(thread())
             assertNull(model.uiState.value.transcript)

@@ -33,7 +33,8 @@ data class HistoryWarmingState(
 )
 
 /** Foreground prefetch owns no visible history, read receipt or list-loading state. */
-class ChatHistoryWarming(
+class ChatHistoryWarming
+internal constructor(
     private val service: ChatListService,
     private val cache: ChatCacheStore.Lease,
     private val scope: CoroutineScope,
@@ -43,7 +44,7 @@ class ChatHistoryWarming(
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher,
     private val monotonicMillis: () -> Long,
-    private val onUnavailable: suspend (String, HistoryCursor?) -> Unit,
+    private val onUnavailable: suspend (String, HistoryWarmBaseline?) -> Unit,
 ) {
     private val mutable = MutableStateFlow(HistoryWarmingState())
     val state = mutable.asStateFlow()
@@ -123,11 +124,11 @@ class ChatHistoryWarming(
      */
     internal suspend fun warmThread(threadId: String) {
         if (closed || !authorized() || selected() == threadId) return
-        val cached = cache.historyCursors(listOf(threadId))
+        val cached = cache.historyBaselines(listOf(threadId))
         currentCoroutineContext().ensureActive()
         if (closed || !authorized() || selected() == threadId) return
         val baseline = cached[threadId]
-        val cursors = mapOf(threadId to (baseline ?: HistoryCursor()))
+        val cursors = mapOf(threadId to (baseline?.cursor ?: HistoryCursor()))
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         currentCoroutineContext().ensureActive()
@@ -157,9 +158,9 @@ class ChatHistoryWarming(
     }
 
     private suspend fun warm(ids: List<String>, ticket: Long) {
-        val cached = cache.historyCursors(ids)
+        val cached = cache.historyBaselines(ids)
         requireCurrent(ticket)
-        val cursors = ids.associateWith { cached[it] ?: HistoryCursor() }
+        val cursors = ids.associateWith { cached[it]?.cursor ?: HistoryCursor() }
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         requireCurrent(ticket)
@@ -179,7 +180,7 @@ class ChatHistoryWarming(
 
     private suspend fun recoverHistory(
         threadId: String,
-        baseline: HistoryCursor?,
+        baseline: HistoryWarmBaseline?,
         ticket: Long,
     ): Exception? {
         requireCurrent(ticket)

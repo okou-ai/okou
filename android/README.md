@@ -211,7 +211,12 @@ A save that confirms the full history prefix returns the checkpoint directly.
 If Room may hold a different prefix or a newer cursor, the reader reloads it
 before publication. A failed write keeps
 the confirmed network result available and retries it on refresh. Thread-local
-403/404 clears that history without retiring the workspace.
+403/404 clears that history without retiring the workspace. Background
+warming checks the stored confirmation before applying a response. A new
+confirmation protects the conversation even if its cursor is unchanged.
+A local read failure requires a fresh sync but cannot cancel a matching
+denial. If deletion rolls back, the workspace hides the denied history
+until a successful network read and discards the old reading position.
 
 History cache reads page by sequence within one transaction. Write-ahead logging
 lets readers see committed data during a background write. Writes serialize

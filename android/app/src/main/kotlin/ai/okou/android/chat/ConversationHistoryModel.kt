@@ -664,7 +664,7 @@ class ConversationHistoryModel(
         eviction.start()
     }
 
-    internal suspend fun forgetWarmedHistory(threadId: String, baseline: HistoryCursor?) {
+    internal suspend fun forgetWarmedHistory(threadId: String, baseline: HistoryWarmBaseline?) {
         if (retired || !authorized() || mutable.value.thread?.id == threadId) return
         followups.remove(threadId)
         runUsage?.forget(threadId)
@@ -683,8 +683,10 @@ class ConversationHistoryModel(
                 } catch (error: Exception) {
                     // A rollback leaves the denied rows on disk. Keep the same access barrier
                     // as a foreground denial until the next successful network read.
-                    if (!retired && authorized())
+                    if (!retired && authorized()) {
+                        forgetReadingAnchor(threadId)
                         accessEvictions.putIfAbsent(threadId, coroutineContext.job)
+                    }
                     Result.failure(error)
                 }
             }

@@ -83,6 +83,10 @@ internal data class PreparedChatList(
 
 internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
+// A failed payload read invalidates the incremental cursor without changing the stored
+// confirmation. Conversely a foreground read can reconfirm access at the same cursor.
+internal data class HistoryWarmBaseline(val stored: HistoryScopeRecord, val cursor: HistoryCursor?)
+
 /** The message can start past the reading edge when a status row is partially visible below it. */
 @Serializable internal data class ConversationAnchor(val eventId: String, val offsetDp: Float)
 
@@ -685,35 +689,39 @@ internal constructor(
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 
-        suspend fun saveWarmedHistory(
+        internal suspend fun saveWarmedHistory(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
-            expected: HistoryCursor?,
+            expected: HistoryWarmBaseline?,
             selected: () -> String?,
         ) {
             writeHistory(checkpoint, confirmedAt) { stored ->
-                selected() != checkpoint.threadId && usableHistoryCursor(stored) == expected
+                selected() != checkpoint.threadId && warmBaseline(stored) == expected
             }
         }
 
-        private fun usableHistoryCursor(stored: HistoryScopeRecord?): HistoryCursor? {
-            if (
-                stored == null ||
-                    stored.authorization != authorization ||
-                    stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION ||
-                    needsRebuild(Dataset.History(stored.threadId))
-            )
-                return null
-            return HistoryCursor(stored.eventId, stored.seqId).also { it.validate() }
+        private fun warmBaseline(stored: HistoryScopeRecord?): HistoryWarmBaseline? {
+            if (stored == null) return null
+            val cursor =
+                if (
+                    stored.authorization == authorization &&
+                        stored.eventVersion == ApiHeaders.CHAT_EVENT_SCHEMA_VERSION &&
+                        !needsRebuild(Dataset.History(stored.threadId))
+                )
+                    HistoryCursor(stored.eventId, stored.seqId).also { it.validate() }
+                else null
+            return HistoryWarmBaseline(stored, cursor)
         }
 
-        /** Read only cursor metadata; warming must not decode 100 complete histories per signal. */
-        suspend fun historyCursors(threadIds: List<String>): Map<String, HistoryCursor> =
+        /** Warming only needs scope metadata, even for a batch of 100 histories. */
+        internal suspend fun historyBaselines(
+            threadIds: List<String>,
+        ): Map<String, HistoryWarmBaseline> =
             withContext(dispatcher) {
                 readSnapshot(this@Lease) { dao ->
                         buildMap {
                             for (id in threadIds) {
-                                usableHistoryCursor(dao.historyScope(key, id))?.let { put(id, it) }
+                                warmBaseline(dao.historyScope(key, id))?.let { put(id, it) }
                             }
                         }
                     }
@@ -721,8 +729,8 @@ internal constructor(
             }
 
         /** Compare the request baseline under the same transaction as the append. */
-        suspend fun appendWarmedHistories(
-            expected: Map<String, HistoryCursor>,
+        internal suspend fun appendWarmedHistories(
+            expected: Map<String, HistoryWarmBaseline>,
             events: Map<String, List<HistoryEvent>>,
             confirmedAt: Long,
             selected: () -> String?,
@@ -744,8 +752,9 @@ internal constructor(
                     for ((threadId, rows) in events) {
                         if (rows.isEmpty() || selected() == threadId) continue
                         val stored = dao.historyScope(key, threadId)
-                        if (usableHistoryCursor(stored) != expected[threadId]) continue
-                        if (expected[threadId] == null) {
+                        val baseline = expected[threadId]
+                        if (warmBaseline(stored) != baseline) continue
+                        if (baseline?.cursor == null) {
                             if (stored != null) replaced.add(threadId)
                             dao.clearHistoryEvents(key, threadId)
                         }
@@ -768,9 +777,9 @@ internal constructor(
                 }
             }
 
-        internal suspend fun clearWarmedHistory(threadId: String, expected: HistoryCursor?) =
+        internal suspend fun clearWarmedHistory(threadId: String, expected: HistoryWarmBaseline?) =
             removeHistory(threadId) { dao ->
-                usableHistoryCursor(dao.historyScope(key, threadId)) == expected
+                dao.historyScope(key, threadId) == expected?.stored
             }
 
         private suspend fun writeHistory(
