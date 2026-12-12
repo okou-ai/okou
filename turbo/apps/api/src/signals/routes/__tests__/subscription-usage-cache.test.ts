@@ -1380,6 +1380,91 @@ describe("DB-backed subscription usage cache", () => {
     expect(calls).toBe(2);
   });
 
+  it.each([
+    { state: "published", outcome: "response lost" },
+    { state: "pending", outcome: "response lost" },
+    { state: "published", outcome: "caller cancelled" },
+  ] as const)(
+    "invalidates a $state usage read during an interrupted Codex reset ($outcome)",
+    async ({ state, outcome }) => {
+      const id = await connectCodexAccount(
+        createBddApi(context).user(),
+        randomUUID(),
+      );
+      const consuming = createDeferredPromise<void>(context.signal);
+      const finishReset = createDeferredPromise<void>(context.signal);
+      const finishRead = createDeferredPromise<void>(context.signal);
+      const controller = new AbortController();
+      const cancelled = outcome === "caller cancelled";
+      const reason = new DOMException("Instance stopped", "AbortError");
+      let reads = 0;
+      let attempts = 0;
+      server.use(
+        http.post(
+          "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+          async () => {
+            attempts += 1;
+            consuming.resolve();
+            await finishReset.promise;
+            if (cancelled) {
+              controller.abort(reason);
+              return HttpResponse.json({ code: "reset" });
+            }
+            return HttpResponse.error();
+          },
+        ),
+        http.get("https://chatgpt.com/backend-api/wham/usage", async () => {
+          reads += 1;
+          const used = reads === 1 ? 100 : 0;
+          if (reads === 1 && state === "pending") {
+            finishReset.resolve();
+            await finishRead.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: { primary_window: { used_percent: used } },
+          });
+        }),
+      );
+      const client = setupApp({
+        context,
+        routes,
+        signal: AbortSignal.any([context.signal, controller.signal]),
+        rethrowErrors: cancelled,
+      })(personalModelProviderAccountsByIdContract);
+      const reset = settleIncludingAbort(
+        client.resetSubscriptionUsage({
+          headers,
+          params: { id },
+          body: { idempotencyKey: randomUUID() },
+        }),
+      );
+      await consuming.promise;
+      const during = firstProvider();
+      if (state === "published") {
+        await during;
+        finishReset.resolve();
+      }
+      const response = await reset;
+      finishRead.resolve();
+      const overlap = await during;
+      expect(response).toMatchObject(
+        cancelled
+          ? { ok: false, error: reason }
+          : { ok: true, value: { status: 500 } },
+      );
+      expect(attempts).toBe(1);
+      if (state === "pending") {
+        expect(overlap?.subscriptionUsage).toBeNull();
+      } else {
+        expect(overlap?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+      }
+      const current = await firstSubscription();
+      expect(current?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(100);
+      await expect(firstProvider()).resolves.toStrictEqual(current);
+      expect(reads).toBe(2);
+    },
+  );
+
   it("refreshes at the earliest reset and preserves a still-exhausted weekly limit during an outage", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

@@ -26,7 +26,7 @@ import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
-import { joinAll, settle } from "../utils";
+import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
 import {
   AntigravityAccountUnavailable,
@@ -694,13 +694,13 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       return notFound("Resource not found");
     }
 
-    const invalidateExpiry = () => {
+    // A read can start during consumption. Even if the response is lost,
+    // the provider may have reset the quota. Revoke that read and its expiry.
+    const invalidateUsage = async () => {
       invalidateCodexResetCreditExpiry(
         { orgId: args.orgId, userId: args.userId },
         { binding: args.modelProviderAccountId ?? null },
       );
-    };
-    const clearUsageCache = async () => {
       await set(writeDb$)
         .update(modelProviderAccounts)
         .set({
@@ -719,22 +719,31 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
           ),
         );
     };
-    invalidateExpiry();
-    await clearUsageCache();
+    // Once sent, the reset is irreversible. Finish its cleanup before
+    // propagating cancellation or the provider's error to the caller.
+    const consumeAndInvalidate = async () => {
+      const result = await settleIncludingAbort(
+        consumeCodexRateLimitResetCredit(
+          {
+            accessToken,
+            accountId,
+            idempotencyKey: args.idempotencyKey,
+          },
+          signal,
+        ),
+      );
+      await invalidateUsage();
+      return result;
+    };
+    await invalidateUsage();
     signal.throwIfAborted();
-    const result = await consumeCodexRateLimitResetCredit(
-      {
-        accessToken,
-        accountId,
-        idempotencyKey: args.idempotencyKey,
-      },
-      signal,
-    ).finally(invalidateExpiry);
+    const result = await consumeAndInvalidate();
     signal.throwIfAborted();
-    await clearUsageCache();
-    signal.throwIfAborted();
+    if (!result.ok) {
+      throw result.error;
+    }
     await publishPersonalModelProvidersChangedSafely(args.userId);
     signal.throwIfAborted();
-    return result;
+    return result.value;
   },
 );
