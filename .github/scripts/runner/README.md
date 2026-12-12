@@ -92,10 +92,12 @@ child subreaper it also waits for orphaned processes in that command's session,
 including separate SSH timeout groups left by the durable CPU test driver.
 Detached SSH masters in other sessions remain available.
 Native commands give the SSH guard two seconds to terminate its own children
-and the owner escalates after three. A removal gets five seconds, shortened
-to two when already cancelled, plus termination time. A failed removal warns
-without replacing the original exit status. A disconnected host may still
-finish a request later. Run the local staging suite with Bash, jq and yq v4.
+and the owner escalates after three. A removal gets five seconds, plus
+termination time. Cancellation interrupts an in-flight directory removal.
+The final request then gets two seconds to remove the executable and any
+unconfirmed upload directory, plus termination time. Unconfirmed cleanup
+warns without replacing the original exit status. A disconnected host may
+still finish a request later. Run the local staging suite with Bash, jq and yq v4.
 
 ## Runner host architecture probe
 

@@ -90,7 +90,11 @@ if [ "$1" = -n ]; then
   [ "$2" = metal@host.vm3.ai ]
   shift 2
   if [ "$*" = "uname -m" ]; then echo x86_64; exit 0; fi
-  # Run the real removal before simulating its acknowledgement.
+  # Cancel the in-flight removal before it reaches the host. The final
+  # request must still release both the upload directory and executable.
+  if [ "$SCENARIO" = cleanup-cancelled ] && [ ! -e "$CASE_DIR/cleanup.stat" ]; then
+    await_cancellation cleanup
+  fi
   if [[ "$*" == "rm -f -- "* ]]; then
     echo cleanup >> "$CASE_DIR/releases"
     if [ "$SCENARIO" = cleanup-failed ]; then exit 255; fi
@@ -105,7 +109,7 @@ if [ "$1" = -n ]; then
       echo removed 1<> "$CASE_DIR/hold"
       touch "$CASE_DIR/removed"
       ;;
-    cleanup-cancelled) await_cancellation cleanup ;;
+    cleanup-cancelled) echo cleanup >> "$CASE_DIR/releases" ;;
     guarded-cancelled)
       trap 'exit 143' TERM
       record_process cleanup "$$"
@@ -450,9 +454,6 @@ check_cancellation() {
     exit 1
   fi
   kill -TERM "$owner"
-  if [ "$scenario" = cleanup-cancelled ]; then
-    echo acknowledged 1<> "$case_dir/hold"
-  fi
   wait "$owner" || status=$?
   if [ "$status" -ne 143 ]; then
     cat "$case_dir/out" >&2

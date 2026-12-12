@@ -113,8 +113,8 @@ class Owner:
             self.cancelled = 128 + signum
             os.write(self.writer, b"x")
 
-    def run(self, args, *, stdin=None, deadline=None, cleanup=False):
-        if not cleanup and self.cancelled:
+    def run(self, args, *, stdin=None, deadline=None, final_cleanup=False):
+        if not final_cleanup and self.cancelled:
             return self.cancelled
         if deadline is not None and time.monotonic() >= deadline:
             return 124
@@ -122,7 +122,7 @@ class Owner:
             fd = None
             try:
                 fd = os.pidfd_open(child.pid)
-                watch = [fd] if cleanup else [fd, self.reader]
+                watch = [fd] if final_cleanup else [fd, self.reader]
                 timeout = (
                     None if deadline is None else max(0, deadline - time.monotonic())
                 )
@@ -130,7 +130,7 @@ class Owner:
                 if fd in ready:
                     status = child.wait()
                     return status if status >= 0 else 128 - status
-                if self.cancelled and not cleanup:
+                if self.cancelled and not final_cleanup:
                     return self.cancelled
                 print("Native command deadline expired", file=sys.stderr)
                 return 124
@@ -202,22 +202,23 @@ def stage(owner, destination, source, directory):
     publish("native-publish", destination, digest, None, directory, str(count))
 
 
-def remove(owner, command):
+def remove(owner, command, *, final):
     try:
         status = owner.run(
             ["ssh", "-n", owner.remote, command],
             stdin=subprocess.DEVNULL,
             deadline=time.monotonic() + (2 if owner.cancelled else 5),
-            cleanup=True,
+            final_cleanup=final,
         )
     except OSError as exc:
         print(exc, file=sys.stderr)
         status = 1
-    if status:
+    if status and (final or not owner.cancelled):
         print(
             f"::warning::Native binary staging cleanup unconfirmed for {owner.host}",
             file=sys.stderr,
         )
+    return status == 0
 
 
 def main():
@@ -248,8 +249,9 @@ def main():
             if os.fstat(source.fileno()).st_size > 2 * CHUNK_SIZE:
                 directory = f"{args.destination}.upload.{uuid.uuid4()}"
             stage(owner, args.destination, source, directory)
-        if directory:
-            remove(owner, f"rm -rf -- {directory}")
+        # Only final cleanup ignores cancellation. Keep an unconfirmed
+        # directory for the same request that removes the executable.
+        if directory and remove(owner, f"rm -rf -- {directory}", final=False):
             directory = None
         # No command below this line can cause staging or execution to replay.
         status = owner.run(args.command)
@@ -264,7 +266,7 @@ def main():
             cleanup = f"rm -f -- {args.destination}"
             if directory:
                 cleanup = f"status=0; rm -rf -- {directory} || status=1; {cleanup} || status=1; exit $status"
-            remove(owner, cleanup)
+            remove(owner, cleanup, final=True)
     return owner.cancelled or status
 
 
