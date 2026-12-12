@@ -85,8 +85,7 @@ import { chatThreadPinOrderRoutes } from "../../chat-threads-pin-order";
 import { chatThreadRenameRoutes } from "../../chat-threads-rename";
 import { chatThreadRoutes } from "../../chat-threads";
 import { chatThreadUnpinRoutes } from "../../chat-threads-unpin";
-import { chatThreadArchiveRoutes } from "../../chat-threads-archive";
-import { chatThreadMuteRoutes } from "../../chat-threads-mute";
+import { chatThreadArchiveAndMuteRoutes } from "../../chat-threads-archive-and-mute";
 import { chatThreadsArtifactsSyncRoutes } from "../../chat-threads-artifacts-sync";
 import { hostRoutes } from "../../host";
 import { runModelsRoutes } from "../../run-models";
@@ -260,8 +259,7 @@ const chatFilesRoutes = [
   ...chatThreadPinRoutes,
   ...chatThreadPinOrderRoutes,
   ...chatThreadUnpinRoutes,
-  ...chatThreadArchiveRoutes,
-  ...chatThreadMuteRoutes,
+  ...chatThreadArchiveAndMuteRoutes,
   ...chatThreadRenameRoutes,
   ...chatThreadModelSelectionRoutes,
   ...chatThreadComputerUseHostRoutes,
