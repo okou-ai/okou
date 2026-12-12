@@ -477,10 +477,29 @@ jobs:
           persist-credentials: false
       - name: Configure staging archive workspace
         run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
-      - name: Restore device build caches
+      - name: Restore Staging compilation cache
+        id: staging-cache
         uses: ./.github/actions/setup-ios-build-cache
         with:
-          target: archive
+          target: staging
+      # Partial reruns can outlive the one-day source artifact. In that case
+      # the archive script resolves the locked graph directly.
+      - name: Await locked sources from this run
+        id: staging-sources
+        if: needs.detect.outputs.attempt == github.run_attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 ios/scripts/wait-ci-test-artifact.py sources
+          echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
+          git config --global --add include.path "$IOS_ARCHIVE_DIR/package-sources.gitconfig"
+      - name: Receive locked sources for Staging
+        if: needs.detect.outputs.attempt == github.run_attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.staging-sources.outputs.name }}
+          path: ${{ env.IOS_PACKAGE_SOURCES_DIR }}
       - name: Build and validate staging device IPA
         run: bash ios/scripts/build-preview.sh
       - name: Upload staging device artifacts
@@ -491,6 +510,13 @@ jobs:
           path: ${{ env.IOS_ARCHIVE_DIR }}/preview
           if-no-files-found: error
           retention-days: 7
+      # PR writes are confined by Actions to this pull request's merge ref.
+      - name: Seed Staging compilation cache
+        if: steps.staging-cache.outputs.compilation-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.staging-cache.outputs.compilation-key }}
+          path: ${{ steps.staging-cache.outputs.compilation-path }}
       - name: Link staging device build
         env:
           ARTIFACT_URL: ${{ steps.preview.outputs.artifact-url }}

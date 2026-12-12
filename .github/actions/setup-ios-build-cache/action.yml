@@ -1,9 +1,9 @@
 name: Setup iOS build cache
-description: Restore main-owned SwiftPM sources and Xcode's native compilation cache
+description: Restore locked SwiftPM sources and Xcode's native compilation cache
 
 inputs:
   target:
-    description: Native build target (simulator or archive)
+    description: Native build target (simulator, archive or staging)
     default: simulator
   restore-compilation:
     description: Restore the compiler cache as well as SwiftPM sources
@@ -26,7 +26,7 @@ outputs:
     description: Exact SwiftPM source cache identity
     value: ${{ steps.identity.outputs.dependencies-key }}
   compilation-key:
-    description: Native compiler cache identity for this source tree
+    description: Native compiler cache identity for the selected target
     value: ${{ steps.identity.outputs.compilation-key }}
   dependencies-hit:
     description: Whether the locked SwiftPM source cache matched exactly
@@ -59,6 +59,10 @@ runs:
             dependencies_namespace=ios-archive-swiftpm-v1
             compilation_namespace=ios-archive-compilation-v1
             ;;
+          staging)
+            cache_root="$RUNNER_TEMP/okou-ios-promotion"
+            compilation_namespace=ios-staging-compilation-v1
+            ;;
           *) echo "Unsupported native cache target: $IOS_CACHE_TARGET" >&2; exit 1 ;;
         esac
         toolchain_file="${IOS_CACHE_TOOLCHAIN_FILE:-}"
@@ -70,26 +74,33 @@ runs:
         fi
         toolchain=$(shasum -a 256 "$toolchain_file" | cut -d ' ' -f 1)
         lock=$(shasum -a 256 ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | cut -d ' ' -f 1)
-        sources=$(git rev-parse HEAD:ios)
-        if [[ "$IOS_CACHE_TARGET" == archive ]]; then
+        # Keep one Staging seed per lockfile and toolchain per ref. Xcode
+        # revalidates every input, including modified Staging sources.
+        compilation_key="$compilation_namespace-$toolchain-$lock"
+        if [[ "$IOS_CACHE_TARGET" == simulator ]]; then
+          compilation_key="$compilation_key-$(git rev-parse HEAD:ios)"
+        elif [[ "$IOS_CACHE_TARGET" == archive ]]; then
           inputs_file="$RUNNER_TEMP/ios-cache-inputs.json"
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$toolchain_file" --output "$inputs_file"
           # The existing native-input identity normalizes release versions only.
           # Xcode still checks each compilation's complete inputs on replay.
           sources=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["testInputSha256"])' "$inputs_file")
+          compilation_key="$compilation_key-$sources"
         fi
         {
-          echo "dependencies-path=$cache_root/SourcePackages"
+          if [[ "$IOS_CACHE_TARGET" != staging ]]; then
+            echo "dependencies-path=$cache_root/SourcePackages"
+            echo "dependencies-key=$dependencies_namespace-$toolchain-$lock"
+          fi
           echo "compilation-path=$cache_root/DerivedData/CompilationCache.noindex"
-          echo "dependencies-key=$dependencies_namespace-$toolchain-$lock"
           echo "compilation-prefix=$compilation_namespace-$toolchain-"
-          echo "compilation-key=$compilation_namespace-$toolchain-$lock-$sources"
+          echo "compilation-key=$compilation_key"
           echo "toolchain-file=$toolchain_file"
         } >> "$GITHUB_OUTPUT"
 
     - name: Look up exact SwiftPM sources
       id: lookup-dependencies
-      if: inputs.skip-restore-on-hit == 'true'
+      if: inputs.target != 'staging' && inputs.skip-restore-on-hit == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.identity.outputs.dependencies-path }}
@@ -107,7 +118,7 @@ runs:
 
     - name: Restore locked SwiftPM sources
       id: dependencies
-      if: inputs.skip-restore-on-hit != 'true' || steps.lookup-dependencies.outputs.cache-hit != 'true' || (inputs.restore-compilation == 'true' && steps.lookup-compilation.outputs.cache-hit != 'true')
+      if: inputs.target != 'staging' && (inputs.skip-restore-on-hit != 'true' || steps.lookup-dependencies.outputs.cache-hit != 'true' || (inputs.restore-compilation == 'true' && steps.lookup-compilation.outputs.cache-hit != 'true'))
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.identity.outputs.dependencies-path }}
@@ -129,7 +140,7 @@ runs:
         DEPENDENCIES_HIT: ${{ steps.dependencies.outcome == 'skipped' && steps.lookup-dependencies.outputs.cache-hit || steps.dependencies.outputs.cache-hit }}
         COMPILATION_HIT: ${{ steps.compilation.outcome == 'skipped' && steps.lookup-compilation.outputs.cache-hit || steps.compilation.outputs.cache-hit }}
         COMPILATION_MATCH: ${{ steps.compilation.outputs.cache-matched-key }}
-        RESTORE_SKIPPED: ${{ steps.dependencies.outcome == 'skipped' }}
+        RESTORE_SKIPPED: ${{ steps.dependencies.outcome == 'skipped' && steps.compilation.outcome == 'skipped' }}
       run: |
         {
           echo "### iOS build cache"

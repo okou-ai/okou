@@ -152,6 +152,22 @@ class BuildCacheTests(unittest.TestCase):
             self.assertNotEqual(simulator[key], archive[key])
         self.assertEqual(simulator["toolchain-file"], archive["toolchain-file"])
 
+    def test_staging_reuses_only_compiler_inputs_in_its_own_namespace(self):
+        simulator = self.identity()
+        self.env["IOS_CACHE_TARGET"] = "archive"
+        archive = self.identity()
+        self.env["IOS_CACHE_TARGET"] = "staging"
+        seed = self.identity()
+        for other in (simulator, archive):
+            self.assertFalse(seed["compilation-key"].startswith(other["compilation-prefix"]))
+        self.assertNotIn("dependencies-key", seed)
+        self.assertEqual(seed["compilation-path"], archive["compilation-path"])
+        (self.repo / "ios/Source.swift").write_text("let value = 1")
+        self.commit()
+        self.assertEqual(self.identity()["compilation-key"], seed["compilation-key"])
+        self.resolved.write_text('{"pins": [{}]}')
+        self.assertNotEqual(self.identity()["compilation-key"], seed["compilation-key"])
+
     def test_previously_captured_job_toolchain_avoids_another_native_probe(self):
         initial = self.identity()
         self.env["IOS_CACHE_TOOLCHAIN_FILE"] = initial["toolchain-file"]
@@ -280,6 +296,7 @@ class BuildCacheTests(unittest.TestCase):
                             or (restore_compilation == "true" and compilation != "true")
                         )
                         values = {
+                            "inputs.target": "simulator",
                             "inputs.skip-restore-on-hit": skip,
                             "inputs.restore-compilation": restore_compilation,
                             "steps.lookup-dependencies.outputs.cache-hit": dependencies,
