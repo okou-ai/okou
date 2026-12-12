@@ -67,9 +67,9 @@ class ChatModelSubtitleTest {
         val selection = text(model).getUnclippedBoundsInRoot()
         assertEquals(64.dp, title.left)
         assertEquals(4.dp, title.left - bounds.left)
-        assertEquals(title.left, context.left)
-        assertTrue(context.right < selection.left)
-        assertEquals(16.dp + 4.dp, bounds.right - selection.right)
+        assertEquals(title.left, selection.left)
+        assertEquals(16.dp + 10.dp, context.left - selection.right)
+        assertEquals(4.dp, bounds.right - context.right)
         assertTrue(title.top - bounds.top >= 4.dp && bounds.bottom - context.bottom >= 4.dp)
         assertTrue(bounds.height >= 48.dp)
         button.performTouchInput { click(Offset(2.dp.toPx(), centerY)) }
@@ -80,10 +80,12 @@ class ChatModelSubtitleTest {
         }
         checkText(project)
         checkText(model)
+        val modelBounds = text(model).getUnclippedBoundsInRoot()
         compose.runOnIdle { project = "A longer project name than the available toolbar width" }
         checkText(project, truncated = true)
         checkText(model)
-        assertEquals(296.dp, text(model).getUnclippedBoundsInRoot().right + 16.dp)
+        assertEquals(modelBounds, text(model).getUnclippedBoundsInRoot())
+        assertEquals(296.dp, text(project).getUnclippedBoundsInRoot().right)
         compose.runOnIdle { model = "Okou" }
         checkText(project, truncated = true)
         checkText(model)
@@ -104,6 +106,7 @@ class ChatModelSubtitleTest {
         }
 
         assertEquals(60.dp, text("Chat").getUnclippedBoundsInRoot().left)
+        assertEquals(60.dp, text(model).getUnclippedBoundsInRoot().left)
         checkText(project, truncated = true)
         checkText(model)
         compose.runOnIdle { queueVisible = true }
@@ -135,6 +138,7 @@ class ChatModelSubtitleTest {
         compose.runOnIdle { model = "GPT 6.2 Sol" }
         button.assertIsNotEnabled()
         assertEquals(start, text("Chat").getUnclippedBoundsInRoot().left)
+        assertEquals(start, text("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
         checkText("GPT 6.2 Sol")
         compose.runOnIdle { project = null }
         assertEquals(start, text("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
@@ -148,7 +152,7 @@ class ChatModelSubtitleTest {
         assertEquals(32.dp, text("Chat").getUnclippedBoundsInRoot().left)
         compose.runOnIdle { model = "GPT 6.2 Sol" }
         assertEquals(32.dp, text("Chat").getUnclippedBoundsInRoot().left)
-        assertEquals(32.dp, text("Okou Android").getUnclippedBoundsInRoot().left)
+        assertEquals(32.dp, text("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
     }
 
     private fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)

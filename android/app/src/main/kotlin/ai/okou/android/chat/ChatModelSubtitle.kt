@@ -64,15 +64,15 @@ internal fun ChatModelSubtitle(model: ChatModelPickerState?, project: String?) {
     val measurer = rememberTextMeasurer(cacheSize = 1)
     Layout(
         content = {
-            ProjectName(project)
+            ModelName(model)
             Spacer(
                 Modifier.padding(horizontal = 4.dp)
                     .size(2.dp)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
             )
-            ModelName(model)
+            ProjectName(project)
         },
-    ) { (projectName, dot, modelName), constraints ->
+    ) { (modelName, dot, projectName), constraints ->
         val separator = dot.measure(constraints)
         val available = constraints.maxWidth - separator.width
         // Keep the selected model whole until the project is down to its ellipsis.
@@ -84,14 +84,12 @@ internal fun ChatModelSubtitle(model: ChatModelPickerState?, project: String?) {
             )
         val selection = modelName.measure(constraints.copy(maxWidth = available - reserved))
         val context = projectName.measure(constraints.copy(maxWidth = available - selection.width))
-        val height = maxOf(context.height, selection.height)
-        layout(context.width + separator.width + selection.width, height) {
-            context.placeRelative(0, (height - context.height) / 2)
-            separator.placeRelative(context.width, (height - separator.height) / 2)
-            selection.placeRelative(
-                context.width + separator.width,
-                (height - selection.height) / 2,
-            )
+        val projectStart = selection.width + separator.width
+        val height = maxOf(selection.height, context.height)
+        layout(projectStart + context.width, height) {
+            selection.placeRelative(0, (height - selection.height) / 2)
+            separator.placeRelative(selection.width, (height - separator.height) / 2)
+            context.placeRelative(projectStart, (height - context.height) / 2)
         }
     }
 }
