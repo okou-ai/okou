@@ -2236,13 +2236,15 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun deleteReconcilesExplicitRejectionLostResponseAndConcurrentDeletion() = runTest {
-        for (status in listOf(400, 404, null)) {
+    fun deleteReconcilesAcknowledgementRejectionLostResponseAndConcurrentDeletion() = runTest {
+        for (status in listOf(204, 400, 404, null)) {
             var deletion: String? = null
+            var readbackUnavailable = false
             val source =
                 object : Service() {
                     override suspend fun chatEvents(since: Long?) =
                         when {
+                            readbackUnavailable -> throw IOException("List readback unavailable")
                             since == null -> page()
                             since < 18 -> page(listOfNotNull(deletion))
                             else -> page(emptyList())
@@ -2260,8 +2262,11 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                                     kind = "deleted",
                                 )
                         }
-                        if (status == null) throw IOException("Unavailable response")
-                        throw ApiFailure.Http(status, null, null, null)
+                        when (status) {
+                            204 -> readbackUnavailable = true
+                            null -> throw IOException("Unavailable response")
+                            else -> throw ApiFailure.Http(status, null, null, null)
+                        }
                     }
                 }
             val cache = cache(temporary.newFolder(), StandardTestDispatcher(testScheduler))
@@ -2274,6 +2279,10 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                 model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete)
                 advanceUntilIdle()
                 val state = model.uiState.value
+                if (status == 204) {
+                    assertEquals(ChatReadPhase.Failed, state.listPhase)
+                    readbackUnavailable = false
+                }
                 assertEquals(
                     if (status == 400) position else null,
                     model.history.restoreReadingAnchor(CHAT_PERSONAL),
@@ -2284,7 +2293,8 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     assertEquals(CHAT_PERSONAL, state.threads.single().id)
                     assertEquals(ChatRowAction.Delete, state.failedRowAction?.action)
                 } else {
-                    assertTrue(state.threads.isEmpty())
+                    if (status == 204) assertTrue(state.threads.single().hidden == true)
+                    else assertTrue(state.threads.isEmpty())
                     assertNull(state.failedRowAction)
                     model.refresh()
                     advanceUntilIdle()

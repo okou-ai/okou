@@ -1209,10 +1209,12 @@ class ChatListModel(
                             feedbackInSearch,
                         )
                     val failure = confirmation.failure
+                    // A successful DELETE stands even if the list readback failed. A 404
+                    // needs a confirmed absence. Neither outcome needs an Undo receipt.
                     if (
                         action == ChatRowAction.Delete &&
                             failure == null &&
-                            (confirmation.ownWriteConfirmed ||
+                            (!rolledBack ||
                                 rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete)
                     )
                         history.forgetReadingAnchor(threadId)
