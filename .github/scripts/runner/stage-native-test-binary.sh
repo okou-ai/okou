@@ -54,47 +54,45 @@ printf -v remote_command "bash -c '%s' native-test-stage '%s' '%s'" \
 child=""
 chunk_file=""
 remote_stage=""
-cleanup_timeout=(--kill-after=5s 5s)
+transfer_grace=8s
+cleanup_deadline=5s
+exit_status=""
 cleanup() {
-  local status=$?
-  local pid=$child removal=""
+  exit_status=$?
+  local pid=$child
   trap - EXIT
-  trap '' INT TERM HUP
   # Only one transfer or backoff is active. A signal can precede saving $!.
   if [ -z "$pid" ]; then
     pid=$(jobs -pr)
   fi
   if [ -n "$pid" ]; then
-    # Let timeout supervise escalation while guarded SSH retires its own group.
+    # Retire the request before removal. An in-flight mkdir can otherwise
+    # create the directory after a successful rm.
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-  fi
-  if [ -n "$remote_stage" ]; then
-    # The private directory belongs only to this upload. Start its removal
-    # while the transfer exits so both guards share the owner's grace period.
-    timeout "${cleanup_timeout[@]}" ssh -n "$remote" "rm -rf -- '$remote_stage'" >&2 &
-    removal=$!
-  fi
-  if [ -n "$pid" ]; then
     wait "$pid" 2>/dev/null || true
     kill -KILL -- "-$pid" 2>/dev/null || true
-  fi
-  if [ -n "$removal" ]; then
-    wait "$removal" ||
-      echo "Native binary staging cleanup unconfirmed for ${remote#*@}" >&2
   fi
   if [ -n "$chunk_file" ]; then
     rm -f -- "$chunk_file"
   fi
-  exit "$status"
+  if [ -n "$remote_stage" ]; then
+    timeout --kill-after=3s "$cleanup_deadline" ssh -n "$remote" "rm -rf -- '$remote_stage'" >&2 ||
+      echo "Native binary staging cleanup unconfirmed for ${remote#*@}" >&2
+  fi
+  exit "$exit_status"
 }
 
 cancel() {
   # GNU timeout signals both this shell and its process group. A second
   # delivery during EXIT could abort cleanup before it reaches the transfer.
   trap '' INT TERM HUP
-  # Leave the guard its five seconds to retire a stalled removal, and
-  # finish before the owner's ten-second hard stop.
-  cleanup_timeout=(--kill-after=6s 3s)
+  cleanup_deadline=2s
+  # The first signal can arrive during ordinary cleanup after publication.
+  # Finish that removal once and still tell the caller to stop.
+  if [ -n "$exit_status" ]; then
+    exit_status=$1
+    return
+  fi
   exit "$1"
 }
 trap cleanup EXIT
@@ -107,9 +105,7 @@ transfer() {
   for attempt in 1 2 3; do
     status=0
     echo "Native binary staging: host=${remote#*@} attempt=${attempt}/3" >&2
-    # Escalate after the guard's five-second cleanup but before the staging
-    # owner's ten-second hard stop, including on external cancellation.
-    timeout --verbose --kill-after=8s 120s \
+    timeout --verbose --kill-after="$transfer_grace" 120s \
       ssh "$remote" "$command" <"$input" &
     child=$!
     wait "$child" || status=$?
@@ -142,6 +138,11 @@ fi
 
 # The job owns a unique private stage. A retry can only replace a chunk with
 # the same verified bytes. Only finalization can publish the executable.
+# Within the owner's ten-second cancellation grace, reserve four seconds
+# for the transfer and two plus three for removal. Each guard must fit inside
+# its supervisor even when interrupted during a probe or reconnection.
+export OKOU_CLOUDFLARE_SSH_KILL_AFTER_SECONDS=2
+transfer_grace=4s
 IFS= read -r stage_id </proc/sys/kernel/random/uuid
 remote_stage="${destination}.upload.${stage_id}"
 chunk_file=$(mktemp)

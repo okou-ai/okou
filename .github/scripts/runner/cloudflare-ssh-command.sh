@@ -395,11 +395,10 @@ fi
 . "${SCRIPTS_DIR}/cloudflare-ssh-setup.sh"
 
 PROBE_TIMEOUT_SECONDS=20
-PROBE_KILL_AFTER_SECONDS=5
+SSH_KILL_AFTER_SECONDS=$(cloudflare_ssh_kill_after_seconds)
 CONTROL_TIMEOUT_SECONDS=5
 CONTROL_KILL_AFTER_SECONDS=2
 OPERATION_TIMEOUT_SECONDS="${OKOU_CLOUDFLARE_SSH_OPERATION_TIMEOUT_SECONDS:-600}"
-OPERATION_KILL_AFTER_SECONDS=5
 
 if [[ ! "$OPERATION_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid Cloudflare SSH operation timeout: ${OPERATION_TIMEOUT_SECONDS}" >&2
@@ -483,7 +482,7 @@ probe_transport() {
   OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${master_diagnostics_file}.proxies" \
     GITHUB_STEP_SUMMARY="" \
     cloudflare_ssh_run_setup timeout \
-      --kill-after="${PROBE_KILL_AFTER_SECONDS}s" \
+      --kill-after="${SSH_KILL_AFTER_SECONDS}s" \
       "${PROBE_TIMEOUT_SECONDS}s" \
       "$REAL_SSH" "${control_args[@]}" -v -n -T \
       "${TARGET_USER}@${TARGET_HOST}" true \
@@ -653,7 +652,7 @@ trap '
   fi
   if [ -n "$cleanup_pid" ]; then
     kill -TERM -- "-${cleanup_pid}" 2>/dev/null || true
-    sleep "$OPERATION_KILL_AFTER_SECONDS"
+    sleep "$SSH_KILL_AFTER_SECONDS"
     kill -KILL -- "-${cleanup_pid}" 2>/dev/null || true
     wait "$cleanup_pid" 2>/dev/null || true
   fi
@@ -671,7 +670,7 @@ trap 'trap "" HUP INT TERM; operation_signal=TERM; operation_signal_epoch=${EPOC
 OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${master_diagnostics_file}.proxies" \
   timeout \
   --verbose \
-  --kill-after="${OPERATION_KILL_AFTER_SECONDS}s" \
+  --kill-after="${SSH_KILL_AFTER_SECONDS}s" \
   "${OPERATION_TIMEOUT_SECONDS}s" \
   "$REAL_BINARY" "${connection_args[@]}" "${ORIGINAL_ARGS[@]}" <&0 &
 operation_pid=$!

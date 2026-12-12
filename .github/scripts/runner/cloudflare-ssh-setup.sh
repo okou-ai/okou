@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 
+# The caller can reserve time for a subsequent cleanup within its own deadline.
+cloudflare_ssh_kill_after_seconds() {
+  local seconds=${OKOU_CLOUDFLARE_SSH_KILL_AFTER_SECONDS:-5}
+  if [[ ! "$seconds" =~ ^[2-5]$ ]]; then
+    echo "Cloudflare SSH termination grace must be 2 to 5 seconds" >&2
+    return 2
+  fi
+  printf '%s\n' "$seconds"
+}
+
 # A setup command is either a GNU timeout group or the preconnect script,
 # which owns its own timeouts. Retire it before releasing the transport lock.
 cloudflare_ssh_cancel_setup() {

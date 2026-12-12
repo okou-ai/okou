@@ -28,7 +28,10 @@ GitHub output-file contracts, stderr diagnostics and original failure statuses.
 
 The Cloudflare SSH guard and preconnect scripts use `cloudflare-ssh-setup.sh`
 to stop and wait for an interrupted probe, reconnection or control command
-before the guard releases its transport lock.
+before the guard releases its transport lock. Probes, master startup and
+caller operations allow five seconds by default for termination.
+`OKOU_CLOUDFLARE_SSH_KILL_AFTER_SECONDS` accepts two to five whole seconds
+when a caller needs a shorter grace period.
 
 Binary publication shares one 180s deadline across compression, conditional binary
 PUT, retained HEAD/GET verification and run-reference PUT/GET verification. Each
@@ -67,10 +70,9 @@ Guest RPC. It streams into a unique remote temporary sibling, verifies SHA-256,
 then publishes executable bytes by atomic rename. Only transport exits
 124/141/255 permit another staging attempt, with at most three 120-second calls
 inside a 400-second total deadline (plus a ten-second cancellation grace).
-On cancellation, staging waits for the transfer supervisor to exit. Its
-eight-second termination grace fits between the guarded SSH caller's five-second
-cleanup and the owner's ten-second hard stop. The transfer deadline stays 120
-seconds and the overall deadline includes cleanup.
+On cancellation, staging waits for the transfer supervisor to exit. For
+single-request uploads its eight-second grace fits between the SSH guard's
+five-second cleanup and the owner's ten-second hard stop.
 Integrity/remote command failures propagate.
 A lost acknowledgement can publish the same verified bytes again; a late partial
 writer cannot become the executable. Remote EXIT cleans its own temporary file;
@@ -81,12 +83,15 @@ Inputs above 128 MiB use a private upload directory and independently verified
 64 MiB chunks. A transport interruption retries the current chunk while keeping
 the previously accepted chunks. Finalization verifies the assembled executable
 against the original SHA-256 before the atomic rename. All requests share the
-400-second staging deadline. Cleanup removes the upload directory when the
-host is reachable and reports an unconfirmed cleanup otherwise. On cancellation,
-removal runs while the interrupted transfer exits. Staging waits for both.
-The removal request gets three seconds plus six seconds for termination, within
-the owner's ten-second grace. Normal removal keeps its five-second deadline
-and five-second termination grace.
+400-second staging deadline. Staging waits for the local transfer supervisor to
+exit before requesting removal of the private directory. A disconnected host
+can still finish a request later.
+Chunked uploads give the SSH guard two seconds to terminate. The supervisor
+allows four seconds for the interrupted transfer to exit, then two seconds for
+removal plus three for its termination. Ordinary removal gets five seconds
+plus three for termination. If cancellation arrives during removal, staging
+finishes that request and returns the signal status. A missing acknowledgement
+leaves remote cleanup unconfirmed and produces a warning.
 
 ## Runner host architecture probe
 

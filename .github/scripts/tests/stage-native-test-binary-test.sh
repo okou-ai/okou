@@ -66,8 +66,9 @@ record_process() {
 await_cancellation() {
   record_process "$1" "$$"
   record_process supervisor "$PPID"
+  exec 3<> "$CASE_DIR/hold"
   echo ready > "$CASE_DIR/ready"
-  read -r _ < "$CASE_DIR/hold"
+  read -r _ <&3
 }
 
 # Exercise cancellation both before and after a caller can be submitted.
@@ -82,8 +83,34 @@ if [ "$SCENARIO" = recovery-cancelled ] && [ "${!#}" = metal@host.vm3.ai ]; then
   await_cancellation setup
   exit 0
 fi
-if [ "$1" = -n ]; then shift; fi
+if [ "$1" = -n ]; then
+  # Run the real directory removal before simulating its acknowledgement.
+  [ "$2" = metal@host.vm3.ai ]
+  sh -c "$3"
+  case "$SCENARIO" in
+    mkdir-cancelled)
+      # A setup request still in flight can create the directory after
+      # removal has succeeded. Open read/write in case it already exited.
+      echo removed 1<> "$CASE_DIR/hold"
+      touch "$CASE_DIR/removed"
+      ;;
+    cleanup-cancelled) await_cancellation cleanup ;;
+    guarded-cancelled)
+      trap 'exit 143' TERM
+      record_process cleanup "$$"
+      record_process cleanup-supervisor "$PPID"
+      read -r _ < "$CASE_DIR/hold"
+      ;;
+  esac
+  exit 0
+fi
 [ "$1" = metal@host.vm3.ai ]
+if [ "$SCENARIO" = mkdir-cancelled ]; then
+  trap '' TERM
+  await_cancellation setup
+  sh -c "$2"
+  exit 0
+fi
 if [[ "$2" == *native-chunk* ]]; then
   read -r _ index _ <<<"${2##*native-chunk }"
   printf '%s\n' "$index" >> "$CASE_DIR/chunks"
@@ -100,15 +127,8 @@ if [[ "$2" == *native-chunk* ]]; then
   fi
   stat -Lc %s "/proc/$$/fd/0" >> "$CASE_DIR/bytes"
 elif [ "$SCENARIO" = guarded-cancelled ]; then
-  # Let setup complete and stall the acknowledgement of directory removal.
-  # Only the chunk itself counts as an upload.
+  # Let setup complete. Only the chunk itself counts as an upload.
   sh -c "$2"
-  if [ -f "$CASE_DIR/transfer.stat" ]; then
-    trap 'exit 143' TERM
-    record_process cleanup "$$"
-    record_process cleanup-supervisor "$PPID"
-    read -r _ < "$CASE_DIR/hold"
-  fi
   exit 0
 fi
 
@@ -339,7 +359,13 @@ check_cancellation() {
     echo "SSH did not become ready for $scenario" >&2
     exit 1
   fi
-  kill -TERM "$owner"
+  if [ "$scenario" = cleanup-cancelled ]; then
+    # Deliver TERM to staging before releasing the pending acknowledgement.
+    kill -TERM -- "-$owner"
+    echo acknowledged 1<> "$case_dir/hold"
+  else
+    kill -TERM "$owner"
+  fi
   wait "$owner" || status=$?
   if [ "$status" -ne 143 ]; then
     cat "$case_dir/out" >&2
@@ -347,27 +373,40 @@ check_cancellation() {
     exit 1
   fi
   assert_exited "$case_dir" supervisor
-  test ! -e "$destination"
-  if [[ "$scenario" = probe-cancelled || "$scenario" = recovery-cancelled ]]; then
-    assert_exited "$case_dir" setup
-    test ! -e "$case_dir/count"
-    if compgen -G "$case_dir/state/*.probe.*" >/dev/null; then
-      echo "temporary probe files leaked after $scenario" >&2
-      return 1
-    fi
-    return
-  fi
-  assert_exited "$case_dir" transfer
-  test "$(cat "$case_dir/count")" -eq 1
-  if [ "$scenario" = guarded-cancelled ]; then
-    assert_exited "$case_dir" cleanup
-    assert_exited "$case_dir" cleanup-supervisor
-    assert_stage_removed "$scenario"
-    grep -Fq 'staging cleanup unconfirmed' "$case_dir/out"
-  fi
+  case "$scenario" in
+    cleanup-cancelled)
+      assert_exited "$case_dir" cleanup
+      cmp "$binary" "$destination"
+      ;;
+    mkdir-cancelled)
+      assert_exited "$case_dir" setup
+      test -e "$case_dir/removed"
+      ;;
+    probe-cancelled | recovery-cancelled)
+      assert_exited "$case_dir" setup
+      test ! -e "$case_dir/count"
+      if compgen -G "$case_dir/state/*.probe.*" >/dev/null; then
+        echo "temporary probe files leaked after $scenario" >&2
+        return 1
+      fi
+      ;;
+    cancelled | guarded-cancelled)
+      assert_exited "$case_dir" transfer
+      test "$(cat "$case_dir/count")" -eq 1
+      if [ "$scenario" = guarded-cancelled ]; then
+        assert_exited "$case_dir" cleanup
+        assert_exited "$case_dir" cleanup-supervisor
+        grep -Fq 'staging cleanup unconfirmed' "$case_dir/out"
+      fi
+      ;;
+  esac
+  if [ "$scenario" != cleanup-cancelled ]; then test ! -e "$destination"; fi
+  assert_stage_removed "$scenario"
 }
 check_cancellation cancelled bin "$test_root/test binary"
 check_cancellation probe-cancelled guard-bin "$test_root/test binary"
 check_cancellation recovery-cancelled guard-bin "$test_root/test binary"
+check_cancellation mkdir-cancelled guard-bin "$large"
+check_cancellation cleanup-cancelled bin "$large"
 check_cancellation guarded-cancelled guard-bin "$large"
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'
