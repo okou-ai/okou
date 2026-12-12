@@ -1,10 +1,10 @@
+import CCState
 import ChatData
 import ChatDomain
 import Foundation
-import Observation
 
 /// Workspace navigation and action feedback survive temporary presentation changes.
-@MainActor @Observable
+@MainActor
 final class WorkspaceChatActions {
   private weak var workspace: WorkspaceStore?
   private let client: APIClient
@@ -18,28 +18,58 @@ final class WorkspaceChatActions {
   private var closed = false
   private var needsUpgrade: Bool { workspace?.needsUpgrade ?? true }
   private var chatLinkRequestID = UUID()
+  // Request coordination is native. Views only read the workspace's presentation graph.
   private(set) var openingThreadID: String?
-  private(set) var chatLinkError: String?
-  private var feedback: ChatThreadFeedback?
-  /// Failed writes remain recoverable on return, even if a newer chat owned the banner.
-  private var archiveFailures: [ChatThreadFeedback] = []
 
-  var threadFeedback: ChatThreadFeedback? {
-    if let feedback, feedback.archiveVisit == nil { return feedback }
-    guard let workspace, feedback != nil || !archiveFailures.isEmpty else { return nil }
-    let current = ArchiveFeedbackVisit(workspace)
-    if feedback?.archiveVisit == current { return feedback }
-    guard
-      var failure = archiveFailures.last(where: {
-        $0.archiveVisit?.page == current.page && $0.archiveVisit?.id != current.id
-      })
-    else { return nil }
-    failure.requiresNavigation = false
-    return failure
+  private struct Presentation {
+    var chatLinkError: String?
+    var feedback: ChatThreadFeedback?
+    /// Failed writes remain recoverable on return, even if a newer chat owned the banner.
+    var archiveFailures: [ChatThreadFeedback] = []
+    var fork: ChatForkStore?
+    var threadPreview: ChatThreadPreviewResources?
   }
 
-  private(set) var fork: ChatForkStore?
-  private(set) var threadPreview: ChatThreadPreviewResources?
+  private let graph: CCState.Store
+  private let state = CCState.State(Presentation())
+  let noticesValue: Computed<ChatActionNotices>
+  let linkErrorValue: Computed<String?>
+  let forkValue: Computed<ChatForkStore?>
+  let previewValue: Computed<ChatThreadPreviewResources?>
+
+  private var presentation: Presentation {
+    get {
+      do { return try graph.get(state) } catch {
+        preconditionFailure("Cannot read chat actions: \(error)")
+      }
+    }
+    set {
+      do { try graph.set(state, newValue) } catch {
+        preconditionFailure("Cannot update chat actions: \(error)")
+      }
+    }
+  }
+
+  private func update(_ change: (inout Presentation) -> Void) {
+    var next = presentation
+    change(&next)
+    presentation = next
+  }
+
+  var notices: ChatActionNotices {
+    do { return try graph.get(noticesValue) } catch {
+      preconditionFailure("Cannot read chat notices: \(error)")
+    }
+  }
+
+  var threadFeedback: ChatThreadFeedback? {
+    guard let workspace else { return nil }
+    return notices.visible(in: workspace.sidebarInteraction)
+  }
+
+  var chatLinkError: String? { presentation.chatLinkError }
+  var fork: ChatForkStore? { presentation.fork }
+  var threadPreview: ChatThreadPreviewResources? { presentation.threadPreview }
 
   init(
     workspace: WorkspaceStore, client: APIClient, sync: ChatSync, commands: ChatCommands,
@@ -49,6 +79,23 @@ final class WorkspaceChatActions {
     isResident: @escaping @MainActor (String) -> Bool,
     didFail: @escaping @MainActor (Error) -> Void
   ) {
+    graph = workspace.graph
+    let state = state
+    let selection = workspace.selectedThreadValue
+    let filter = workspace.sidebar.filterValue
+    noticesValue = Computed { get in
+      let current = try get(state)
+      // Page identity matters only for Undo and retry, not for ordinary feedback.
+      let dependsOnVisit =
+        current.feedback?.archiveVisit != nil || !current.archiveFailures.isEmpty
+      return try ChatActionNotices(
+        feedback: current.feedback, archiveFailures: current.archiveFailures,
+        filter: dependsOnVisit ? get(filter) : .recent,
+        selection: dependsOnVisit ? get(selection) : nil)
+    }
+    linkErrorValue = Computed { get in try get(state).chatLinkError }
+    forkValue = Computed(equals: { $0 === $1 }, { get in try get(state).fork })
+    previewValue = Computed(equals: { $0 === $1 }, { get in try get(state).threadPreview })
     self.workspace = workspace
     self.client = client
     self.sync = sync
@@ -72,7 +119,7 @@ final class WorkspaceChatActions {
     else { return }
     threadPreview?.close()
     // Share serialized history reads without retaining a conversation, draft or realtime work.
-    threadPreview = ChatThreadPreviewResources(
+    presentation.threadPreview = ChatThreadPreviewResources(
       threadID: id, graph: workspace.graph, sync: sync,
       didFinish: { [weak self, sync] in
         guard self?.isResident(id) != true else { return }
@@ -84,7 +131,7 @@ final class WorkspaceChatActions {
   func dismissChatPreview(_ id: String) {
     guard threadPreview?.threadID == id else { return }
     threadPreview?.close()
-    threadPreview = nil
+    presentation.threadPreview = nil
   }
 
   func selectChat(_ id: String) {
@@ -95,7 +142,7 @@ final class WorkspaceChatActions {
     didSelect(thread)
   }
 
-  func dismissChatLinkError() { chatLinkError = nil }
+  func dismissChatLinkError() { presentation.chatLinkError = nil }
 
   func openChatLink(_ destination: ChatLinkDestination) async -> Bool {
     guard let workspace else { return false }
@@ -105,7 +152,7 @@ final class WorkspaceChatActions {
     let requestID = UUID()
     chatLinkRequestID = requestID
     openingThreadID = nil
-    chatLinkError = nil
+    presentation.chatLinkError = nil
     defer {
       if chatLinkRequestID == requestID {
         openingThreadID = nil
@@ -126,7 +173,7 @@ final class WorkspaceChatActions {
         let threadID = try await client.workflowChatThreadID(workflowID)
         guard ownsRequest() else { return false }
         guard let threadID else {
-          chatLinkError = "This workflow's chat is no longer available."
+          presentation.chatLinkError = "This workflow's chat is no longer available."
           return false
         }
         id = threadID
@@ -142,7 +189,7 @@ final class WorkspaceChatActions {
       // Keep the destination resident while its history resolves the run anchor.
       openingThreadID = id
       guard let conversation = workspace.conversation(for: id) else {
-        chatLinkError = "This chat is no longer available in this workspace."
+        presentation.chatLinkError = "This chat is no longer available in this workspace."
         return false
       }
       didSelect(conversation.thread)
@@ -161,7 +208,7 @@ final class WorkspaceChatActions {
       return false
     } catch {
       guard ownsRequest() else { return false }
-      chatLinkError = error.localizedDescription
+      presentation.chatLinkError = error.localizedDescription
       handle(error)
       return false
     }
@@ -191,8 +238,10 @@ final class WorkspaceChatActions {
   }
 
   func dismissThreadFeedback(_ id: UUID) {
-    if feedback?.id == id { feedback = nil }
-    archiveFailures.removeAll { $0.id == id }
+    update { next in
+      if next.feedback?.id == id { next.feedback = nil }
+      next.archiveFailures.removeAll { $0.id == id }
+    }
   }
 
   func performThreadFeedback(_ id: UUID) async {
@@ -211,14 +260,14 @@ final class WorkspaceChatActions {
       id, projectID: projectID,
       onFailure: { [weak self] message in
         guard let self, !closed, !needsUpgrade else { return }
-        feedback = ChatThreadFeedback(
+        presentation.feedback = ChatThreadFeedback(
           threadID: id, message: message, actionTitle: "Retry", persists: true, kind: .error
         ) { [weak self] in
           await self?.moveToProject(id, projectID: projectID)
         }
       },
       didBegin: {
-        if feedback?.threadID == id { feedback = nil }
+        if presentation.feedback?.threadID == id { presentation.feedback = nil }
         if let projectID { workspace.projects.expand(projectID) }
         didBegin()
       })
@@ -265,27 +314,31 @@ final class WorkspaceChatActions {
           actionTitle: nil, persists: true, isWorking: true,
           archiveVisit: ArchiveFeedbackVisit(workspace)
         ) {}
-        self.archiveFailures.removeAll { $0.threadID == id }
-        self.feedback = pending
+        self.update { next in
+          next.archiveFailures.removeAll { $0.threadID == id }
+          next.feedback = pending
+        }
       })
     guard !closed, !needsUpgrade else { return false }
     if succeeded { workspace.notificationReadStateChanged() }
     guard let pending, let source = pending.archiveVisit else { return succeeded }
     if let failure {
       guard workspace.list.threads.contains(where: { $0.id == id }),
-        feedback?.threadID != id || feedback?.id == pending.id
+        presentation.feedback?.threadID != id || presentation.feedback?.id == pending.id
       else { return false }
       let recovery = archiveFailure(
         change, source: source, title: thread.titleParts.text, reason: failure)
-      archiveFailures.append(recovery)
-      if feedback?.id == pending.id { feedback = recovery }
-    } else if feedback?.id == pending.id {
+      update { next in
+        next.archiveFailures.append(recovery)
+        if next.feedback?.id == pending.id { next.feedback = recovery }
+      }
+    } else if presentation.feedback?.id == pending.id {
       if succeeded, source == ArchiveFeedbackVisit(workspace),
         workspace.list.threads.first(where: { $0.id == id })?.isArchived == change.archived
       {
         confirmArchiveChange(change, in: workspace)
       } else {
-        feedback = nil
+        presentation.feedback = nil
       }
     }
     return succeeded
@@ -318,7 +371,7 @@ final class WorkspaceChatActions {
         selectChat(id)
         workspace.sidebarInteraction.setOpen(false)
       }
-      feedback = ChatThreadFeedback(
+      presentation.feedback = ChatThreadFeedback(
         threadID: id, message: String(localized: "Undone"), actionTitle: nil,
         kind: .confirmation, archiveVisit: ArchiveFeedbackVisit(workspace)
       ) {}
@@ -328,7 +381,7 @@ final class WorkspaceChatActions {
     let source = ArchiveFeedbackVisit(workspace)
     let message =
       change.archived ? String(localized: "Chat archived") : String(localized: "Chat unarchived")
-    feedback = ChatThreadFeedback(
+    presentation.feedback = ChatThreadFeedback(
       threadID: id, message: message, actionTitle: String(localized: "Undo"),
       actionHint: change.returnsToChat
         ? String(localized: "Restores the chat and returns to it.") : "",
@@ -359,8 +412,10 @@ final class WorkspaceChatActions {
     guard let workspace else { return false }
     guard !closed, !needsUpgrade else { return false }
     // Earlier feedback for this chat (Undo archive) has nothing left to act on.
-    archiveFailures.removeAll { $0.threadID == id }
-    if feedback?.threadID == id { feedback = nil }
+    update { next in
+      next.archiveFailures.removeAll { $0.threadID == id }
+      if next.feedback?.threadID == id { next.feedback = nil }
+    }
     var failure: String?
     let deleted = await workspace.list.delete(
       id, eventID: eventID, onFailure: { failure = $0 })
@@ -368,7 +423,7 @@ final class WorkspaceChatActions {
     if deleted {
       workspace.notificationReadStateChanged()
     } else {
-      feedback = ChatThreadFeedback(
+      presentation.feedback = ChatThreadFeedback(
         threadID: id,
         message: failure ?? String(localized: "The chat deletion was not confirmed."),
         actionTitle: String(localized: "Retry"), persists: true, actsOnHiddenChat: true,
@@ -392,14 +447,14 @@ final class WorkspaceChatActions {
         muted
         ? "Chat muted"
         : "Chat unmuted"
-      feedback = ChatThreadFeedback(
+      presentation.feedback = ChatThreadFeedback(
         threadID: id, message: message, actionTitle: "Undo"
       ) { [weak self] in
         // Undo restores mute state without clearing unread replies, like the PWA.
         await self?.setMuted(id, muted: !muted, markRead: false)
       }
     } else {
-      feedback = ChatThreadFeedback(
+      presentation.feedback = ChatThreadFeedback(
         threadID: id, message: failure ?? "The mute change was not confirmed.",
         actionTitle: "Retry", persists: true, kind: .error
       ) { [weak self] in
@@ -426,39 +481,47 @@ final class WorkspaceChatActions {
       didSend: { [weak self] thread in self?.finishFork(thread) },
       didFail: { [weak self] in self?.handle($0) })
     newFork.composer.setScenePhase(workspace.currentScenePhase)
-    fork = newFork
+    presentation.fork = newFork
   }
 
   /// Removes the fork's sheet. A swipe makes SwiftUI clear the sheet's item, and run its
   /// `onDismiss`, from inside its own interactive dismissal. Closing the fork ends native
   /// editing, and a keyboard change there re-enters the sheet's layout and aborts on an
   /// exclusivity violation, so the fork closes on the next main-actor turn.
-  func dismissFork() {
+  func dismissFork() { dismissFork(feedback: nil) }
+
+  private func dismissFork(feedback: ChatThreadFeedback?) {
     guard let fork, !fork.isSending else { return }
-    self.fork = nil
+    update { next in
+      next.fork = nil
+      if let feedback { next.feedback = feedback }
+    }
     lifecycleTasks.track(Task { @MainActor in fork.close() })
   }
 
   private func finishFork(_ thread: ChatThread) {
     guard let workspace else { return }
     guard !closed else { return }
-    dismissFork()
-    workspace.requestRefresh(.threadList)
-    feedback = ChatThreadFeedback(
+    let feedback = ChatThreadFeedback(
       threadID: thread.id, message: String(localized: "New chat created"),
       actionTitle: String(localized: "Open"), requiresNavigation: true,
       action: { [weak self] in self?.selectChat(thread.id) })
+    dismissFork(feedback: feedback)
+    workspace.requestRefresh(.threadList)
   }
 
   func threadUnavailable(_ id: String, wasSelected: Bool) {
-    archiveFailures.removeAll { $0.threadID == id }
-    if feedback?.threadID == id, feedback?.archiveVisit != nil { feedback = nil }
     if openingThreadID == id { cancelOpening() }
-    dismissChatPreview(id)
-    if wasSelected {
-      feedback = ChatThreadFeedback(
-        threadID: id, message: String(localized: "This chat is no longer available."),
-        actionTitle: nil, kind: .error, action: {})
+    if threadPreview?.threadID == id { threadPreview?.close() }
+    update { next in
+      next.archiveFailures.removeAll { $0.threadID == id }
+      if next.feedback?.threadID == id, next.feedback?.archiveVisit != nil { next.feedback = nil }
+      if next.threadPreview?.threadID == id { next.threadPreview = nil }
+      if wasSelected {
+        next.feedback = ChatThreadFeedback(
+          threadID: id, message: String(localized: "This chat is no longer available."),
+          actionTitle: nil, kind: .error, action: {})
+      }
     }
   }
 
@@ -466,11 +529,8 @@ final class WorkspaceChatActions {
     closed = true
     cancelOpening()
     fork?.close()
-    fork = nil
     threadPreview?.close()
-    threadPreview = nil
-    feedback = nil
-    archiveFailures.removeAll()
+    presentation = Presentation()
   }
 }
 
@@ -536,7 +596,9 @@ extension WorkspaceStore {
     navigationActions.startFork(selection, from: conversation)
   }
 
-  func dismissFork() {
+  func dismissFork() { dismissFork(feedback: nil) }
+
+  private func dismissFork(feedback: ChatThreadFeedback?) {
     navigationActions.dismissFork()
   }
 

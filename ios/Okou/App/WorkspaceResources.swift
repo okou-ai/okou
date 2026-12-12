@@ -8,6 +8,22 @@ import OSLog
 final class WorkspaceResources {
   let store = CCState.Store()
   private let lifetime = CCState.State(true)
+  private let connection = CCState.State(RealtimeConnectionStatus.connecting)
+  var connectionStatus: RealtimeConnectionStatus {
+    do { return try store.get(connection) } catch {
+      preconditionFailure("Cannot read workspace connection: \(error)")
+    }
+  }
+
+  func recordConnection(_ status: RealtimeConnectionStatus) {
+    do {
+      guard try store.get(lifetime) else { return }
+      try store.set(connection, status)
+    } catch {
+      preconditionFailure("Cannot update workspace connection: \(error)")
+    }
+  }
+
   private let invalidateReads: Command<Void, Set<ChatInvalidation>>
   private let modelBootstrap: WorkspaceReadBootstrap?
   private let projectBootstrap: WorkspaceReadBootstrap?

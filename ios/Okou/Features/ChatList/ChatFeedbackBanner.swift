@@ -26,6 +26,7 @@ struct ChatFeedbackBanner: View {
 private struct ChatFeedbackBannerContent: View {
   let store: WorkspaceStore
   let selected: ConversationStore?
+  @ResolvedValue private var notices: ChatActionNotices?
   @LoadableValue private var listRead: Loadable<Void>
   /// The selected chat's synchronization and the chat list's status, kept in the workspace
   /// session's Store.
@@ -35,6 +36,7 @@ private struct ChatFeedbackBannerContent: View {
   init(store: WorkspaceStore, selected: ConversationStore?) {
     self.store = store
     self.selected = selected
+    _notices = ResolvedValue(store.navigationActions.noticesValue)
     _listRead = LoadableValue(task: store.list.listValue)
     _selectedSync = ResolvedValue(selected?.syncStatus ?? ConversationPresentation.idleSync)
     _listStatus = ResolvedValue(store.list.statusValue)
@@ -55,8 +57,10 @@ private struct ChatFeedbackBannerContent: View {
   }
 
   var body: some View {
+    let feedback = (notices ?? store.navigationActions.notices).visible(
+      in: store.sidebarInteraction)
     ZStack(alignment: .bottom) {
-      if let feedback = store.threadFeedback {
+      if let feedback {
         ChatThreadFeedbackView(store: store, feedback: feedback)
           .id(feedback.id)
           .transition(.opacity)
@@ -72,7 +76,27 @@ private struct ChatFeedbackBannerContent: View {
       }
     }
     .padding(.horizontal, OkouSpace.lg)
-    .animation(reduceMotion ? nil : OkouMotion.press, value: store.threadFeedback?.id)
+    .animation(reduceMotion ? nil : OkouMotion.press, value: feedback?.id)
+  }
+}
+
+/// Announce once at the workspace root, even while two feedback surfaces are mounted.
+struct WorkspaceFeedbackAnnouncement: ViewModifier {
+  let store: WorkspaceStore
+  @ResolvedValue private var notices: ChatActionNotices?
+
+  init(store: WorkspaceStore) {
+    self.store = store
+    _notices = ResolvedValue(store.navigationActions.noticesValue)
+  }
+
+  func body(content: Content) -> some View {
+    let feedback = (notices ?? store.navigationActions.notices).visible(
+      in: store.sidebarInteraction)
+    return content.task(id: feedback?.id) {
+      guard let feedback else { return }
+      UIAccessibility.post(notification: .announcement, argument: feedback.message)
+    }
   }
 }
 

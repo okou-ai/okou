@@ -30,6 +30,7 @@ enum OkouAppearancePreference: String, CaseIterable, Identifiable {
 /// Account-wide actions live apart from chat-scoped model and service settings.
 struct ChatSettingsView: View {
   let store: WorkspaceStore
+  @Environment(\.accountWorkspaces) private var memberships
   let authentication: AuthenticationService
   let notifications: NotificationService
   @Binding var accountError: String?
@@ -252,8 +253,8 @@ struct ChatSettingsView: View {
   }
 
   @ViewBuilder private var workspaceRow: some View {
-    if let id = authentication.presentationWorkspaceID,
-      let workspace = authentication.workspacePresentation(id)
+    if let id = authentication.presentationWorkspaceID(in: memberships),
+      let workspace = authentication.workspacePresentation(id, in: memberships)
     {
       OkouRowLabel(Text(workspace.name), slot: OkouAvatarSize.account) {
         OkouWorkspaceLogo(

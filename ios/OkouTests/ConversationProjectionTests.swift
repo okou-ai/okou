@@ -76,6 +76,35 @@ final class ConversationProjectionTests: XCTestCase {
       conversation.messages.filter { $0.id == eventID }.map(\.text), ["Durable answer"])
   }
 
+  func testStreamReconcilesMessageOnlyAndEventOnlyConfirmationsAcrossHistoryReplacement() {
+    let projection = ConversationProjection(store: makeTestWorkspaceGraph())
+    defer { projection.close() }
+    let id = "acb918db-e71b-42e5-8d47-fc692d945073"
+    let now = Date()
+    let output = ConversationStore.StreamedOutput(
+      eventID: id, runID: Self.runID, text: "Live", createdAt: now)
+    let message = ChatMessage(
+      id: id.uppercased(), role: .assistant, text: "Durable", createdAt: now,
+      isQueued: false, isError: false)
+    projection.publishStream([output])
+    XCTAssertEqual(projection.streamed, [output])
+    for history in [
+      ChatHistory(
+        messages: [message], executionState: .running, activeRunIDs: [Self.runID],
+        queuedEventIDs: []),
+      ChatHistory(
+        messages: [], executionState: .running, activeRunIDs: [Self.runID], queuedEventIDs: [],
+        persistedEventIDs: [id])
+    ] {
+      projection.confirmHistory(history)
+      XCTAssertTrue(projection.isPersisted(id))
+      XCTAssertTrue(projection.streamed.isEmpty)
+      projection.confirmHistory(nil)
+      XCTAssertFalse(projection.isPersisted(id))
+      XCTAssertEqual(projection.streamed, [output])
+    }
+  }
+
   func testQueuedOnlyConversationCanBeStoppedAndRevokesQueuedInput() async throws {
     let fixture = ConversationHistoryFixture(
       rows: [try row(1, type: "input.prompt", text: "Queued question", runID: nil)],

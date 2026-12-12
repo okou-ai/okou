@@ -1,3 +1,4 @@
+import CCState
 import ChatData
 import ChatDataTestSupport
 import Foundation
@@ -204,6 +205,32 @@ final class WorkspaceStoreTests: XCTestCase {
     XCTAssertEqual(restored.messages.map(\.text), ["Saved reply"])
     XCTAssertEqual(snapshotRequests.withLock { $0.filter { $0 == storeThreadID }.count }, 1)
     XCTAssertEqual(store.selectedThreadID, otherID)
+  }
+
+  func testSwitchingChatsNeverPublishesThePreviousChatsOwner() async throws {
+    let nextID = "40000000-0000-4000-8000-000000000010"
+    let fixture = workspaceStoreFixture { request in
+      switch request.url?.path {
+      case "/api/chat-threads/snapshot":
+        return threadSnapshot(title: "Chat", threadIDs: [storeThreadID, nextID])
+      case "/api/chat-threads/events":
+        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let store = fixture.workspace()
+    defer { await store.close().value }
+    await store.refresh([.threadList])
+    store.selectChat(storeThreadID)
+    XCTAssertEqual(store.selectedConversation?.thread.id, storeThreadID)
+    let selection = try store.graph.watch(store.selectedThreadValue) {
+      XCTAssertEqual(store.selectedConversation?.thread.id, store.selectedThreadID)
+    }
+    defer { try! selection.cancel() }
+    store.selectChat(nextID)
+    XCTAssertEqual(store.selectedConversation?.thread.id, nextID)
+    store.startNewChat()
+    XCTAssertNil(store.selectedConversation)
   }
 
   func testAuxiliaryUpgradeResponseBlocksAllFurtherWorkspaceReads() async {
