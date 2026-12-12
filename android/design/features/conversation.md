@@ -1389,9 +1389,10 @@ or connection URLs. Reauthorization uses the same before/after proof to settle
 a successful save without replaying it.
 
 At the grant deadline, remove the active summary, `Continue` and `Revoke`
-from the visible card and sheet without waiting for an update. Dismiss any
-revoke confirmation. An open summary returns to an empty selection. Recheck
-on foreground return. Local expiry cannot confirm a pending write.
+from the visible card and sheet without waiting for an update. This includes
+split-screen windows that are still visible while paused. Dismiss any revoke
+confirmation. An open summary returns to an empty selection. Refresh from
+the server on foreground return. Local expiry cannot confirm a pending write.
 
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and

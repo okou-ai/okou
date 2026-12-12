@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal val LocalBankingActions = staticCompositionLocalOf<BankingActionModel?> { null }
@@ -66,6 +67,11 @@ internal fun BankingActionCard(
                 } catch (_: IllegalStateException) {}
             }
         }
+    }
+    // A paused split-screen window can still display the card and its sheet.
+    LifecycleStartEffect(model) {
+        model.startObservingExpiry()
+        onStopOrDispose { model.stopObservingExpiry() }
     }
     LifecycleResumeEffect(model, key) {
         model.activate(key, block.request)

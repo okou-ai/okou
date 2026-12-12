@@ -69,11 +69,15 @@ class BankingActionConcurrencyTest {
                         clock = clock,
                     )
                 track(store, model)
+                model.startObservingExpiry()
                 model.activate(key, bankingRequest)
                 model.state.first { it.matches(bankingRequest) }
                 renew(15)
                 model.refresh()
                 model.state.first { it.status == api.status }
+                // A second card leaves while the first still needs the renewed deadline.
+                model.startObservingExpiry()
+                model.stopObservingExpiry()
                 now += 6.seconds
                 advanceTimeBy(6_000)
                 runCurrent()
@@ -90,13 +94,16 @@ class BankingActionConcurrencyTest {
                 model.refresh()
                 model.state.first { it.matches(bankingRequest) }
                 model.deactivate(key)
+                model.stopObservingExpiry()
                 now += 6.seconds
                 advanceTimeBy(6_000)
                 api.readStatus = 400
+                model.startObservingExpiry()
                 model.activate(key, bankingRequest)
                 assertFalse(model.state.value.matches(bankingRequest))
                 model.state.first { it.failed }
                 assertTrue(model.state.value.grantExpired)
+                model.stopObservingExpiry()
             }
         } finally {
             store.clear()

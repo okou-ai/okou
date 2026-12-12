@@ -191,9 +191,11 @@ internal constructor(
             ),
         )
     internal val state = mutable.asStateFlow()
+    // Only resumed cards drive reads. Visible, paused cards still observe local expiry.
     private val visible = VisibleConversationCards<BankingCardKey>()
     private val requests = mutableMapOf<BankingCardKey, BankingAccessRequest>()
     private var read: Job? = null
+    private var expiryObservers = 0
     private var expiry: Job? = null
     private var queuedCheck: StatusCheck? = null
     private var preserveWriteFailedOnNextRead = false
@@ -235,8 +237,6 @@ internal constructor(
             }
         }
         if (visible.keys.isEmpty()) {
-            expiry?.cancel()
-            expiry = null
             queuedCheck = null
             preserveWriteFailedOnNextRead = false
             read?.cancel()
@@ -246,14 +246,28 @@ internal constructor(
 
     internal fun refresh() = refresh(StatusCheck.Explicit)
 
-    private fun scheduleExpiry() {
+    internal fun startObservingExpiry() {
+        expiryObservers++
+        if (expiryObservers == 1) scheduleExpiry()
+    }
+
+    internal fun stopObservingExpiry() {
+        expiryObservers--
+        if (expiryObservers == 0) cancelExpiry()
+    }
+
+    private fun cancelExpiry() {
         expiry?.cancel()
         expiry = null
+    }
+
+    private fun scheduleExpiry() {
+        cancelExpiry()
         val deadline = mutable.value.activeDeadline ?: return
         val remaining = deadline - clock.now()
         if (!remaining.isPositive()) {
             mutable.update { it.copy(locallyExpired = true) }
-        } else if (visible.keys.isNotEmpty()) {
+        } else if (expiryObservers > 0) {
             expiry = viewModelScope.launch {
                 // A wall-clock correction can leave time on the grant after the delay.
                 var wait = remaining
@@ -673,8 +687,7 @@ internal constructor(
             )
         }
         if (sessionFailure || disabled) {
-            expiry?.cancel()
-            expiry = null
+            cancelExpiry()
             queuedCheck = null
             preserveWriteFailedOnNextRead = false
         }
