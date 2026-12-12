@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createConnection, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import { createRemoteCommand } from "../../../commands/remote";
 import { server } from "../../../mocks/server";
 import { REMOTE_PIPE_PORT } from "../../pipe/remote-protocol";
 import {
+  pingDaemon,
   runRemoteDaemonProcess,
   serveRemoteDaemon,
   type RemoteDaemonHandle,
@@ -56,9 +58,14 @@ function createSandboxToken(capabilities: readonly string[]): string {
 /**
  * Loopback node that answers svc:exec with a fixed script result, refuses the
  * request, resets the stream after the command started, or echoes the
- * command's stdin back on stdout.
+ * command's stdin back on stdout. It accepts every `reauth` and records its
+ * ticket.
  */
-function startExecNode(calls: ExecCall[], answer: () => NodeAnswer) {
+function startExecNode(
+  calls: ExecCall[],
+  answer: () => NodeAnswer,
+  reauths: string[],
+) {
   const wss = new WebSocketServer({
     host: "127.0.0.1",
     port: 0,
@@ -77,6 +84,22 @@ function startExecNode(calls: ExecCall[], answer: () => NodeAnswer) {
       const frame = decodeFrame(new Uint8Array(data));
       if (!frame) return;
       if (frame.type === FRAME.CONTROL) {
+        const control = JSON.parse(decoder.decode(frame.payload)) as {
+          readonly type: string;
+          readonly ticket: string;
+        };
+        if (control.type === "reauth") {
+          reauths.push(control.ticket);
+          send(
+            FRAME.CONTROL,
+            0,
+            encodeJson({
+              type: "reauthOk",
+              ticketExp: Math.floor(Date.now() / 1000) + 300,
+            }),
+          );
+          return;
+        }
         send(
           FRAME.CONTROL,
           0,
@@ -223,18 +246,24 @@ describe("okou remote exec over the node tunnel", () => {
   let tunnel: CliTunnel | null = null;
   let daemon: RemoteDaemonHandle | null = null;
   const calls: ExecCall[] = [];
+  const reauths: string[] = [];
   let answer: NodeAnswer = "result";
 
   beforeEach(async () => {
     calls.length = 0;
+    reauths.length = 0;
     answer = "result";
     workDir = await mkdtemp(join(tmpdir(), "okou-tunnel-"));
     vi.stubEnv("TMPDIR", workDir);
     vi.stubEnv("OKOU_TOKEN", "test-token");
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    node = startExecNode(calls, () => {
-      return answer;
-    });
+    node = startExecNode(
+      calls,
+      () => {
+        return answer;
+      },
+      reauths,
+    );
     await new Promise<void>((resolve) => {
       node.once("listening", resolve);
     });
@@ -328,6 +357,101 @@ describe("okou remote exec over the node tunnel", () => {
       cwd: "/tmp",
       maxTransferBytes: 2_097_152,
     });
+  });
+
+  it("renews the ticket before it expires and sends the renewed ticket with the next command", async () => {
+    const issued = [
+      // Expires in 61 s, so renewal is due almost at once.
+      { ticket: "first-ticket", ttlSeconds: 61 },
+      { ticket: "renewed-ticket", ttlSeconds: 300 },
+    ];
+    const nodePort = (node.address() as AddressInfo).port;
+    server.use(
+      http.post("http://localhost:3000/api/node-tunnel/tickets", () => {
+        const next = issued.shift() ?? { ticket: "later", ttlSeconds: 300 };
+        return HttpResponse.json({
+          ticket: next.ticket,
+          ticketExp: Math.floor(Date.now() / 1000) + next.ttlSeconds,
+          nodeId: NODE_ID,
+          localPort: nodePort,
+        });
+      }),
+    );
+    tunnel = await openCliTunnel({
+      connectionId: CONNECTION_ID,
+      services: ["svc:exec"],
+    });
+    if (!tunnel) throw new Error("expected a tunnel");
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+
+    await vi.waitFor(
+      () => {
+        expect(tunnel?.ticket()).toBe("renewed-ticket");
+      },
+      { timeout: 3000 },
+    );
+    expect(reauths).toStrictEqual(["renewed-ticket"]);
+
+    vi.spyOn(process.stdout, "write").mockImplementation(() => {
+      return true;
+    });
+    vi.spyOn(process.stderr, "write").mockImplementation(() => {
+      return true;
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const outcome = await runDesktopRemoteExec({
+      connectionId: CONNECTION_ID,
+      command: "true",
+      reason: "Check the renewed ticket",
+      socketPath: daemon.socketPath,
+    });
+
+    expect(outcome.exitCode).toBe(3);
+    expect(calls[0]?.head).toContain("Authorization: Bearer renewed-ticket");
+  });
+
+  it("stops the daemon when the node closes the session, so the next command opens a new tunnel", async () => {
+    tunnel = await openCliTunnel({
+      connectionId: CONNECTION_ID,
+      services: ["svc:exec"],
+    });
+    if (!tunnel) throw new Error("expected a tunnel");
+    const first = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    daemon = first;
+    await expect(pingDaemon(first.socketPath)).resolves.toBe(true);
+
+    for (const client of node.clients) {
+      client.close(1000, "shutdown");
+    }
+    await expect(tunnel.session.closed).resolves.toBeDefined();
+    await vi.waitFor(() => {
+      expect(existsSync(first.socketPath)).toBe(false);
+    });
+    await expect(pingDaemon(first.socketPath)).resolves.toBe(false);
+
+    // What `ensureRemoteDaemon` does next: a new tunnel and daemon serve the
+    // command.
+    tunnel = await openCliTunnel({
+      connectionId: CONNECTION_ID,
+      services: ["svc:exec"],
+    });
+    if (!tunnel) throw new Error("expected a tunnel");
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => {
+      return true;
+    });
+    vi.spyOn(process.stderr, "write").mockImplementation(() => {
+      return true;
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const outcome = await runDesktopRemoteExec({
+      connectionId: CONNECTION_ID,
+      command: "true",
+      reason: "Run after the node restarted",
+      socketPath: daemon.socketPath,
+    });
+
+    expect(outcome.exitCode).toBe(3);
   });
 
   /**

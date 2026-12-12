@@ -17,8 +17,11 @@ const LOOPBACK_TIMEOUT_MS = 150;
 // 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
 // open gives up after 90 s, the legacy pipe's pairing timeout.
 const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
-// Tickets live five minutes; renew well before they expire.
-const REAUTH_INTERVAL_MS = 3 * 60_000;
+// Tickets live at most five minutes. Renew one a minute before it expires,
+// and retry a failed renewal after a pause while the old ticket still holds.
+const RENEW_BEFORE_EXPIRY_MS = 60_000;
+const MIN_RENEW_DELAY_MS = 1_000;
+const RENEW_RETRY_MS = 15_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
 
 export interface CliTunnel {
@@ -90,25 +93,46 @@ export async function openCliTunnel(options: {
   });
 
   const opened = session;
-  const renew = setInterval(() => {
+  let renewal: ReturnType<typeof setTimeout> | null = null;
+  let renewing = true;
+  const scheduleRenewal = (delayMs: number) => {
+    if (!renewing) return;
+    renewal = setTimeout(renewTicket, delayMs);
+    renewal.unref();
+  };
+  const scheduleFromExpiry = (ticketExp: number) => {
+    scheduleRenewal(
+      Math.max(
+        MIN_RENEW_DELAY_MS,
+        ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
+      ),
+    );
+  };
+  function renewTicket() {
     void createNodeTunnelTicket({
       connectionId: options.connectionId,
       services: options.services,
     })
       .then(async (next) => {
-        if (!next) return;
+        if (!next) {
+          scheduleRenewal(RENEW_RETRY_MS);
+          return;
+        }
         await opened.reauth(next.ticket);
         ticket = next.ticket;
+        scheduleFromExpiry(next.ticketExp);
       })
       .catch((error: unknown) => {
         options.log?.(
           `could not renew the device tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
+        scheduleRenewal(RENEW_RETRY_MS);
       });
-  }, REAUTH_INTERVAL_MS);
-  renew.unref();
+  }
+  scheduleFromExpiry(issued.ticketExp);
   const stopRenewal = () => {
-    clearInterval(renew);
+    renewing = false;
+    if (renewal) clearTimeout(renewal);
   };
   opened.closed.then(stopRenewal, stopRenewal);
 
