@@ -399,9 +399,10 @@ runner boots the iPhone. The package runner uploads the complete Xcode products
 and runs the standalone ChatDomain and ChatData suites. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
-results are required. The simulator runner can unpack verified products during
-startup. Both operations must succeed before tests start. A failed-job rerun
-can rebuild the App on the simulator runner without waiting for the package job.
+results are required. The simulator runner starts the decoder during boot
+and streams the compressed products directly from the verified ZIP. Boot and
+extraction must both succeed before tests start. A failed-job rerun can
+rebuild the App on the simulator runner without waiting for the package job.
 
 On PRs, native jobs and source preparation check out `ios/`, `.github/` and
 root files. Keep this selection in sync with native inputs. Merge groups retain
@@ -506,9 +507,10 @@ unknown HTTP origins locally instead of falling through to DNS, while preserving
 the loopback HTTP servers used by attachment integration tests.
 Production services, PR preview provisioning, and deployed end-to-end tests are
 outside this scope. Passing suites do not establish live-server contracts or
-physical-device visual acceptance. CI resolves locked dependencies before starting
-its configured simulator, then waits for system boot readiness before asset and
-App compilation. This keeps cold system-service startup out of asset-tool discovery.
+physical-device visual acceptance. When building and testing on the same Mac,
+CI resolves locked dependencies before starting the configured simulator,
+then waits for system boot readiness before asset and App compilation. This
+keeps cold system-service startup out of asset-tool discovery.
 When App test execution is required, `build-for-testing` produces the test
 specification and `test-without-building` runs the complete in-process App suite.
 Package suites execute separately. Test results and attachments remain in

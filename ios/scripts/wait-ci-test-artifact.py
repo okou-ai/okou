@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import shutil
+import sys
 import tempfile
 import time
 import zipfile
@@ -63,16 +64,32 @@ def request(path):
     return json.loads(github_api(path))
 
 
-def receive_products(artifact, destination):
-    repo = os.environ["GITHUB_REPOSITORY"]
-    files = {
-        "products.tar.zst",
-        "product-identity",
-        "product-toolchain.json",
-        "Package.resolved.before",
+def stream_products(bundle, inputs, output):
+    expected = {
+        "product-identity": inputs / "product-identity",
+        "product-toolchain.json": Path(os.environ["IOS_PRODUCT_TOOLCHAIN"]),
+        "Package.resolved.before": inputs / "Package.resolved.before",
     }
-    destination.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryFile(dir=destination) as archive:
+    payload = "products.tar.zst"
+    entries = bundle.namelist()
+    if len(entries) != len(expected) + 1 or set(entries) != {*expected, payload}:
+        raise ValueError("Unexpected product archive layout")
+    # Do not write even a prefix of the executable products until all three
+    # producer inputs match the independent files from this runner.
+    for name, path in expected.items():
+        if (
+            bundle.getinfo(name).file_size != path.stat().st_size
+            or bundle.read(name) != path.read_bytes()
+        ):
+            raise ValueError(f"Product input mismatch: {name}")
+    print("Verified App test inputs, starting extraction", file=sys.stderr, flush=True)
+    with bundle.open(payload) as source:
+        shutil.copyfileobj(source, output, 1024 * 1024)
+
+
+def receive_products(artifact, inputs, output):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    with tempfile.TemporaryFile(dir=inputs) as archive:
         github_api(
             f"repos/{repo}/actions/artifacts/{int(artifact['id'])}/zip",
             output=archive,
@@ -88,16 +105,7 @@ def receive_products(artifact, destination):
             raise ValueError("Downloaded product archive digest does not match GitHub")
         archive.seek(0)
         with zipfile.ZipFile(archive) as bundle:
-            entries = bundle.namelist()
-            if len(entries) != len(files) or set(entries) != files:
-                raise ValueError("Unexpected product archive layout")
-            for name in entries:
-                with (
-                    bundle.open(name) as source,
-                    (destination / name).open("wb") as target,
-                ):
-                    shutil.copyfileobj(source, target, 1024 * 1024)
-    print("Received and verified App test products", flush=True)
+            stream_products(bundle, inputs, output)
 
 
 def wait(kind):
@@ -149,6 +157,7 @@ def wait(kind):
                     raise ValueError("Artifact identity does not match this run")
                 print(
                     f"Receiving {name} from {producer}, artifact {live[0]['id']}",
+                    file=sys.stderr,
                     flush=True,
                 )
                 return live[0]
@@ -164,13 +173,13 @@ def wait(kind):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=("sources", "products"))
-    parser.add_argument("--download-dir", type=Path)
+    parser.add_argument("--product-inputs", type=Path)
     args = parser.parse_args()
-    if args.download_dir and args.kind != "products":
-        parser.error("--download-dir requires products")
+    if args.product_inputs and args.kind != "products":
+        parser.error("--product-inputs requires products")
     artifact = wait(args.kind)
-    if args.download_dir:
-        receive_products(artifact, args.download_dir)
+    if args.product_inputs:
+        receive_products(artifact, args.product_inputs, sys.stdout.buffer)
     else:
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
             out.write(f"name={artifact['name']}\n")

@@ -23,8 +23,6 @@ started=$SECONDS
 (
   # Keep the downloader and unpacker in the receiver's process group.
   set +m
-  python3 ios/scripts/wait-ci-test-artifact.py products --download-dir "$RUNNER_TEMP/ios-native-products"
-  unset GH_TOKEN
   bash ios/scripts/transfer-ci-test-products.sh unpack
   echo "iOS verified product preparation: $((SECONDS - started)) seconds"
 ) &
