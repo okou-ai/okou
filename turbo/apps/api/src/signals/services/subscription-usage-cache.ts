@@ -161,14 +161,24 @@ function quotaReading(
     : undefined;
 }
 
+interface ObservedSubscription {
+  readonly snapshot: ModelProviderSubscriptionUsageCache;
+  readonly startedAtMs: number;
+  // A forced refresh can advance this timestamp beyond the actual start.
+  readonly cachedAt: Date;
+}
+
 function mergeUsage(
-  observed: ModelProviderResponse["subscriptionUsage"],
+  observation: ObservedSubscription,
   prior: ModelProviderSubscriptionUsageCache | undefined,
   previousMs: number | undefined,
-  nowMs: number,
 ) {
-  const fiveHour = usableWindow(observed?.fiveHour, nowMs);
-  const weekly = usableWindow(observed?.weekly, nowMs);
+  // Keep windows valid when the read started. If one resets during the read,
+  // the response omits it and the next request still sees that it is due.
+  const { snapshot, startedAtMs } = observation;
+  const usage = snapshot.subscriptionUsage;
+  const fiveHour = usableWindow(usage?.fiveHour, startedAtMs);
+  const weekly = usableWindow(usage?.weekly, startedAtMs);
   if (!fiveHour && !weekly) {
     return null;
   }
@@ -176,7 +186,7 @@ function mergeUsage(
   return {
     subscriptionUsage: { fiveHour, weekly },
     retainedExhaustion:
-      missing && quotaReading(prior, missing, previousMs, nowMs, false),
+      missing && quotaReading(prior, missing, previousMs, startedAtMs, false),
   };
 }
 
@@ -289,9 +299,8 @@ function mergeCredits(
 interface SubscriptionRead {
   readonly provider: ModelProviderResponse;
   readonly previous?: StoredSubscriptionUsageCache;
-  readonly observed?: ModelProviderSubscriptionUsageCache | null;
+  readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly observedAt?: Date;
   readonly retryAfterMs?: number;
 }
 
@@ -301,25 +310,20 @@ export function subscriptionReadResult(args: SubscriptionRead) {
     previous &&
     storedSubscriptionUsageCacheSchema.safeParse(previous.snapshot).data;
   const previousMs = previous?.cachedAt?.getTime();
-  const usage = mergeUsage(
-    observed?.subscriptionUsage,
-    prior,
-    previousMs,
-    nowMs,
-  );
-  const cachedAt = usage ? args.observedAt : previous?.cachedAt;
+  const usage = observed && mergeUsage(observed, prior, previousMs);
+  const cachedAt = usage ? observed.cachedAt : previous?.cachedAt;
   const credits =
     observed &&
     mergeCredits(
       provider,
-      creditReadings(observed, args.observedAt?.getTime(), nowMs),
+      creditReadings(observed.snapshot, observed.cachedAt.getTime(), nowMs),
       creditReadings(prior, previousMs, nowMs),
       cachedAt?.getTime(),
     );
   const snapshot = usage
-    ? { ...observed, ...credits, ...usage }
+    ? { ...observed.snapshot, ...credits, ...usage }
     : { ...retainUsageSnapshot(args, prior), ...credits };
-  return { provider, cachedAt, snapshot, hasUsage: usage !== null };
+  return { provider, cachedAt, snapshot, hasUsage: Boolean(usage) };
 }
 
 // A partial response can establish a new tier or a zero credit count
@@ -328,11 +332,12 @@ function retainUsageSnapshot(
   { previous, observed, retryAfterMs }: SubscriptionRead,
   prior: ModelProviderSubscriptionUsageCache | undefined,
 ): ModelProviderSubscriptionUsageCache {
+  const planType = observed?.snapshot.planType;
   return {
     ...prior,
     antigravityQuotaRetryAfterMs:
       retryAfterMs ?? previous?.snapshot.antigravityQuotaRetryAfterMs,
-    ...(observed?.planType ? { planType: observed.planType } : {}),
+    ...(planType ? { planType } : {}),
   };
 }
 

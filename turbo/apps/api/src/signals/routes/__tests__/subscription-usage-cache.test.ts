@@ -707,6 +707,90 @@ describe("DB-backed subscription usage cache", () => {
     expect(requests).toStrictEqual([first, second, first]);
   });
 
+  it("refreshes a window that reset while waiting for the same account's credit details", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const usageSent = createDeferredPromise<void>(context.signal);
+    let reads = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        if (reads === 1) {
+          usageSent.resolve();
+        }
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: reads === 1 ? 100 : 10,
+              limit_window_seconds: 18_000,
+              reset_at: start / 1000 + (reads === 1 ? 1 : 3600),
+            },
+            secondary_window: {
+              used_percent: 30,
+              limit_window_seconds: 604_800,
+            },
+          },
+        });
+      }),
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        async () => {
+          await usageSent.promise;
+          mockNow(start + 1000);
+          return HttpResponse.json({ credits: [] });
+        },
+      ),
+    );
+
+    const weekly = { remainingPercent: 70 };
+    await expect(firstSubscription()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    const current = {
+      subscriptionUsage: { fiveHour: { remainingPercent: 90 }, weekly },
+      subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
+    };
+    await expect(firstProvider()).resolves.toMatchObject(current);
+    await expect(firstSubscription()).resolves.toMatchObject(current);
+    expect(reads).toBe(2);
+  });
+
+  it("uses the real reset time when two forced reads start in the same millisecond", async () => {
+    const reset = Date.UTC(2030, 0, 1);
+    mockNow(reset - 1);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    let reads = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        reads += 1;
+        return HttpResponse.json({
+          rate_limit: {
+            primary_window: {
+              used_percent: reads === 2 ? 100 : 20,
+              limit_window_seconds: 18_000,
+              reset_at: reset / 1000 + (reads > 2 ? 3600 : 0),
+            },
+          },
+        });
+      }),
+    );
+
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionUsageCachedAt: new Date(reset - 1).toISOString(),
+    });
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
+      subscriptionUsageCachedAt: new Date(reset).toISOString(),
+    });
+    mockNow(reset);
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(reads).toBe(3);
+  });
+
   it("reports unavailable Codex credits while the first read is pending and preserves a published zero", async () => {
     const id = await connectCodexAccount(
       createBddApi(context).user(),

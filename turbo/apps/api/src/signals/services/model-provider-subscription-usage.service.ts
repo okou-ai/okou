@@ -777,13 +777,18 @@ const refreshSubscription$ = command(
     const result = subscriptionReadResult({
       provider: entry.provider,
       previous,
-      observed: entry.cacheSnapshot,
       nowMs,
-      observedAt: nextSubscriptionUsageCachedAt({
-        refreshStartedAtMs: pendingRead.startedAtMs,
-        priorCachedAt: previous?.cachedAt ?? undefined,
-        forceRefresh: list.forceRefresh,
-      }),
+      observed: entry.cacheSnapshot
+        ? {
+            snapshot: entry.cacheSnapshot,
+            startedAtMs: pendingRead.startedAtMs,
+            cachedAt: nextSubscriptionUsageCachedAt({
+              refreshStartedAtMs: pendingRead.startedAtMs,
+              priorCachedAt: previous?.cachedAt ?? undefined,
+              forceRefresh: list.forceRefresh,
+            }),
+          }
+        : undefined,
       retryAfterMs: entry.retryAfterMs,
     });
     const cache = modelProviderAccounts.subscriptionUsageCache;
