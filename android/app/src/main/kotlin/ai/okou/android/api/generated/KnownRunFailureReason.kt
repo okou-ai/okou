@@ -28,6 +28,7 @@ internal enum class KnownRunFailureReason(val wireValue: String) {
     PROVIDER_REQUEST_TIMEOUT("provider_request_timeout"),
     PROVIDER_QUEUE_TIMEOUT("provider_queue_timeout"),
     PROVIDER_SERVER_ERROR("provider_server_error"),
+    PROVIDER_AUTH_FAILED("provider_auth_failed"),
     FIREWALL_AUTH_FAILED("firewall_auth_failed"),
     PROVIDER_BAD_REQUEST("provider_bad_request"),
     RESPONSE_CONNECTION_LOST("response_connection_lost"),

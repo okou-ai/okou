@@ -645,7 +645,7 @@ recovery-operation failure.
 | Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                  |
 | Claude account verification required                    | Explain the required Anthropic verification.                                                                                           |
 | Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                              |
-| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                |
+| Platform authorization failure, absent or unknown cause | Use generic run-incomplete explanation. Do not ask the member to reconnect a personal account.                                         |
 
 Retry and Continue both send one continuation instruction in the same
 chat through ordinary [send and queue](composer.md#send-and-queue). Keep

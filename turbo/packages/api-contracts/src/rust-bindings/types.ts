@@ -627,6 +627,7 @@ export const rustTypeBindings = [
             "The provider expired the request before processing started.",
           ],
           provider_server_error: ["The provider returned a server error."],
+          provider_auth_failed: ["The model provider rejected authentication."],
           firewall_auth_failed: [
             "Local firewall authentication resolution failed.",
           ],

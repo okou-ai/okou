@@ -901,6 +901,19 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     }
     // Real Auto route output, pinned by the shared fixture regression in
     // turbo/packages/pi-agent-runtime/src/model-request-diagnostics.test.ts.
+    let auth_failure: Value = serde_json::from_str(include_str!(
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-auth-failed.json"
+    ))?;
+    run_settlement_case(
+        "00000000-0000-4000-8000-000000000191",
+        &[auth_failure],
+        ExpectedTerminalResult::Exact(r#"401: {"message":"User not found.","code":401}"#),
+        Some(FailureReason::ProviderAuthFailed),
+        None,
+        &base_path,
+        &original_directory,
+    )
+    .await?;
     let rate_limit: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))?;

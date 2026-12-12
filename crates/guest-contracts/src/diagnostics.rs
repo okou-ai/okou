@@ -769,6 +769,8 @@ pub enum FailureReason {
     ProviderQueueTimeout,
     /// The provider returned a server error.
     ProviderServerError,
+    /// The model provider rejected authentication.
+    ProviderAuthFailed,
     /// Local firewall authentication resolution failed.
     FirewallAuthFailed,
     /// Codex reported a bad request without a more specific cause.
@@ -816,6 +818,7 @@ impl FailureReason {
             Self::ProviderRequestTimeout => "provider_request_timeout",
             Self::ProviderQueueTimeout => "provider_queue_timeout",
             Self::ProviderServerError => "provider_server_error",
+            Self::ProviderAuthFailed => "provider_auth_failed",
             Self::FirewallAuthFailed => "firewall_auth_failed",
             Self::ProviderBadRequest => "provider_bad_request",
             Self::ResponseConnectionLost => "response_connection_lost",
@@ -856,6 +859,7 @@ impl From<FailureReason>
             FailureReason::ProviderRequestTimeout => Self::ProviderRequestTimeout,
             FailureReason::ProviderQueueTimeout => Self::ProviderQueueTimeout,
             FailureReason::ProviderServerError => Self::ProviderServerError,
+            FailureReason::ProviderAuthFailed => Self::ProviderAuthFailed,
             FailureReason::FirewallAuthFailed => Self::FirewallAuthFailed,
             FailureReason::ProviderBadRequest => Self::ProviderBadRequest,
             FailureReason::ResponseConnectionLost => Self::ResponseConnectionLost,

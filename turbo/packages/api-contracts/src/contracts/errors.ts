@@ -780,6 +780,7 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
   provider_request_timeout: "generic",
   provider_queue_timeout: "generic",
   provider_server_error: "generic",
+  provider_auth_failed: "generic",
   firewall_auth_failed: "generic",
   provider_bad_request: "provider-bad-request",
   response_connection_lost: "generic",

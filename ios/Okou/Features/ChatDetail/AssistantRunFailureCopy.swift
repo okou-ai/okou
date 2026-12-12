@@ -108,6 +108,7 @@ extension AssistantFailureCopy {
       "The model provider had a temporary error",
       "Try again in a moment, or choose another model to keep working."
     ),
+    providerAuthFailed: genericCopy,
     firewallAuthFailed: (
       "This run couldn't finish",
       "Oops, something went wrong."

@@ -3761,6 +3761,9 @@ pub mod webhooks {
                 /// The provider returned a server error.
                 #[serde(rename = "provider_server_error")]
                 ProviderServerError,
+                /// The model provider rejected authentication.
+                #[serde(rename = "provider_auth_failed")]
+                ProviderAuthFailed,
                 /// Local firewall authentication resolution failed.
                 #[serde(rename = "firewall_auth_failed")]
                 FirewallAuthFailed,

@@ -27,6 +27,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
   case providerRequestTimeout = "provider_request_timeout"
   case providerQueueTimeout = "provider_queue_timeout"
   case providerServerError = "provider_server_error"
+  case providerAuthFailed = "provider_auth_failed"
   case firewallAuthFailed = "firewall_auth_failed"
   case providerBadRequest = "provider_bad_request"
   case responseConnectionLost = "response_connection_lost"
@@ -63,6 +64,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
     private let providerRequestTimeout: Value
     private let providerQueueTimeout: Value
     private let providerServerError: Value
+    private let providerAuthFailed: Value
     private let firewallAuthFailed: Value
     private let providerBadRequest: Value
     private let responseConnectionLost: Value
@@ -98,6 +100,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       providerRequestTimeout: Value,
       providerQueueTimeout: Value,
       providerServerError: Value,
+      providerAuthFailed: Value,
       firewallAuthFailed: Value,
       providerBadRequest: Value,
       responseConnectionLost: Value,
@@ -132,6 +135,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       self.providerRequestTimeout = providerRequestTimeout
       self.providerQueueTimeout = providerQueueTimeout
       self.providerServerError = providerServerError
+      self.providerAuthFailed = providerAuthFailed
       self.firewallAuthFailed = firewallAuthFailed
       self.providerBadRequest = providerBadRequest
       self.responseConnectionLost = responseConnectionLost
@@ -169,6 +173,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       case .providerRequestTimeout: providerRequestTimeout
       case .providerQueueTimeout: providerQueueTimeout
       case .providerServerError: providerServerError
+      case .providerAuthFailed: providerAuthFailed
       case .firewallAuthFailed: firewallAuthFailed
       case .providerBadRequest: providerBadRequest
       case .responseConnectionLost: responseConnectionLost

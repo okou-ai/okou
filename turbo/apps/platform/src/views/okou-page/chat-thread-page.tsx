@@ -5251,11 +5251,8 @@ const STRUCTURED_FAILURE_TITLES = Object.freeze({
       return $.chat.errors.recovery.providerBadRequestTitle;
     });
   },
-  firewall_auth_failed: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  },
+  provider_auth_failed: genericFailureTitle,
+  firewall_auth_failed: genericFailureTitle,
   response_connection_lost: () => {
     return i18n.t(($) => {
       return $.chat.errors.recovery.connectionLostTitle;
@@ -5408,11 +5405,8 @@ const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
       return $.chat.errors.recovery.providerBadRequestDescription;
     });
   },
-  firewall_auth_failed: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
+  provider_auth_failed: FAILURE_DESCRIPTIONS.transient,
+  firewall_auth_failed: FAILURE_DESCRIPTIONS.transient,
   response_connection_lost: FAILURE_DESCRIPTIONS.capacity,
   safety_policy_refusal: FAILURE_DESCRIPTIONS.safety,
   reconnect_required: FAILURE_DESCRIPTIONS.providerConnection,
@@ -5436,6 +5430,7 @@ const GENERIC_FAILURE_REASONS: ReadonlySet<KnownRunFailureReason> = new Set([
   "unknown",
   "finalization_failed",
   "provider_stream_error",
+  "provider_auth_failed",
   "firewall_auth_failed",
 ]);
 
