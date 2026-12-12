@@ -396,8 +396,13 @@ runner boots the iPhone. The package runner uploads the complete Xcode products
 and runs the standalone ChatDomain and ChatData suites. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
-results are required. A failed-job rerun can rebuild the App on the simulator
-runner without waiting for the package job.
+results are required. The simulator runner can unpack verified products during
+startup. Both operations must succeed before tests start. A failed-job rerun
+can rebuild the App on the simulator runner without waiting for the package job.
+
+On PRs, native jobs and source preparation check out `ios/`, `.github/` and
+root files. Keep this selection in sync with native inputs. Merge groups retain
+the full checkout for historical evidence lookup.
 
 Manual runs and release-only groups that require fresh tests compile on the
 simulator runner before booting, with package tests on their own runner. App
@@ -418,6 +423,12 @@ or its summary; it contains `Okou-Staging.ipa`, the device archive, and a manife
 with both the PR head and actual checkout SHA, environment, version, and SHA-256
 checksums. Artifacts expire after seven days. These QA archives are separate from
 the canonical merge-group archives consumed by production publication.
+
+Staging takes the same pinned Git revisions as the simulator from this run.
+A partial rerun fetches its own locked revisions. Staging restores only native
+compiler entries in its own namespace. It always builds, validates and uploads
+a fresh IPA. An initial miss can seed subsequent builds of the same PR. See
+[Native build cache](ARCHIVE_PROMOTION.md#native-build-cache).
 
 The project's `Staging` configuration uses `Config/Staging.xcconfig` for the shared staging API, the deployed Web Worker
 preview, and the same Clerk TEST instance as Web. CI supplies the public
@@ -457,11 +468,11 @@ are separate milestones, so shell/Python startup is visible as well.
 `ios-build-cache.yml` refreshes shared caches after iOS changes reach main and
 after a same-repository iOS workflow actually starts its native `build-test`
 job, including failed or cancelled builds. A Linux check filters out workflows
-whose native job was skipped. Cache writers always check out the trusted main
-revision; they do not use PR code or artifacts. One Mac restores both caches,
-prepares dependencies before starting the simulator, and saves only missing
-entries. Exact hits skip rebuilding. Active writers finish before a newer
-request starts. Manual dispatch on main remains available for recovery.
+whose native job was skipped. Shared cache writers always check out the trusted
+main revision and consume no PR code or artifacts. The simulator warmer also
+seeds the Staging compiler cache on the same Mac. Exact hits skip rebuilding.
+Active writers finish before a newer request starts. Manual dispatch on main
+remains available for recovery.
 
 The `ci-gate-ios` check succeeds only after the required build/tests pass, or
 after change detection confirms they are unnecessary. Detection failures,

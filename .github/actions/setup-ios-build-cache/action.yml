@@ -74,18 +74,19 @@ runs:
         fi
         toolchain=$(shasum -a 256 "$toolchain_file" | cut -d ' ' -f 1)
         lock=$(shasum -a 256 ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | cut -d ' ' -f 1)
-        # Keep one Staging seed per lockfile and toolchain per ref. Xcode
-        # revalidates every input, including modified Staging sources.
-        compilation_key="$compilation_namespace-$toolchain-$lock"
-        if [[ "$IOS_CACHE_TARGET" == simulator ]]; then
-          compilation_key="$compilation_key-$(git rev-parse HEAD:ios)"
+        if [[ "$IOS_CACHE_TARGET" == staging ]]; then
+          # Refresh main's seed for Swift changes, not edits to tests or version
+          # metadata. This only selects a seed. Xcode still validates all inputs.
+          sources=$(git ls-files -s -z -- 'ios/**/*.swift' ':!ios/OkouTests/**' \
+            ':!ios/**/Tests/**' ':!ios/**/ChatDataTestSupport/**' | shasum -a 256 | cut -d ' ' -f 1)
         elif [[ "$IOS_CACHE_TARGET" == archive ]]; then
           inputs_file="$RUNNER_TEMP/ios-cache-inputs.json"
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$toolchain_file" --output "$inputs_file"
           # The existing native-input identity normalizes release versions only.
           # Xcode still checks each compilation's complete inputs on replay.
           sources=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["testInputSha256"])' "$inputs_file")
-          compilation_key="$compilation_key-$sources"
+        else
+          sources=$(git rev-parse HEAD:ios)
         fi
         {
           if [[ "$IOS_CACHE_TARGET" != staging ]]; then
@@ -94,7 +95,7 @@ runs:
           fi
           echo "compilation-path=$cache_root/DerivedData/CompilationCache.noindex"
           echo "compilation-prefix=$compilation_namespace-$toolchain-"
-          echo "compilation-key=$compilation_key"
+          echo "compilation-key=$compilation_namespace-$toolchain-$lock-$sources"
           echo "toolchain-file=$toolchain_file"
         } >> "$GITHUB_OUTPUT"
 
@@ -118,7 +119,10 @@ runs:
 
     - name: Restore locked SwiftPM sources
       id: dependencies
-      if: inputs.target != 'staging' && (inputs.skip-restore-on-hit != 'true' || steps.lookup-dependencies.outputs.cache-hit != 'true' || (inputs.restore-compilation == 'true' && steps.lookup-compilation.outputs.cache-hit != 'true'))
+      if: >-
+        inputs.target != 'staging' &&
+        (inputs.skip-restore-on-hit != 'true' || steps.lookup-dependencies.outputs.cache-hit != 'true' ||
+        (inputs.restore-compilation == 'true' && steps.lookup-compilation.outputs.cache-hit != 'true'))
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.identity.outputs.dependencies-path }}
@@ -126,7 +130,10 @@ runs:
 
     - name: Restore native Xcode compilation cache
       id: compilation
-      if: inputs.restore-compilation == 'true' && (inputs.skip-restore-on-hit != 'true' || steps.lookup-dependencies.outputs.cache-hit != 'true' || steps.lookup-compilation.outputs.cache-hit != 'true')
+      if: >-
+        inputs.restore-compilation == 'true' &&
+        (inputs.skip-restore-on-hit != 'true' || steps.lookup-compilation.outputs.cache-hit != 'true' ||
+        (inputs.target != 'staging' && steps.lookup-dependencies.outputs.cache-hit != 'true'))
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.identity.outputs.compilation-path }}

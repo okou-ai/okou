@@ -23,6 +23,11 @@ permissions:
 
 env:
   npm_config_audit: "false"
+  # These directories plus root files cover all current native inputs.
+  # Leave history-based merge-group evidence lookups on the full checkout.
+  IOS_PR_PATHS: |
+    ios
+    .github
   # SwiftPM clones hit HTTP/2 stream resets on the hosted image.
   GIT_CONFIG_COUNT: "1"
   GIT_CONFIG_KEY_0: http.version
@@ -254,6 +259,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
+        with:
+          sparse-checkout: ${{ github.event_name == 'pull_request' && env.IOS_PR_PATHS || '' }}
       - name: Restore native build caches for the parallel build
         id: producer-cache
         if: env.IOS_PARALLEL_APP_TESTS == 'true'
@@ -318,6 +325,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ github.event_name == 'pull_request' && env.IOS_PR_PATHS || '' }}
       - name: Fetch locked package revisions
         id: sources
         run: |
@@ -356,6 +365,7 @@ jobs:
         with:
           # Keep the bounded squash-group ancestry, not the entire repository history.
           fetch-depth: 32
+          sparse-checkout: ${{ github.event_name == 'pull_request' && env.IOS_PR_PATHS || '' }}
       - name: Configure archive workspace
         run: |
           echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
@@ -409,19 +419,17 @@ jobs:
           xcodebuild -version
           xcrun swift-format lint --strict --recursive ios/Okou ios/OkouTests ios/Push ios/Widgets
           plutil -lint ios/Okou/Resources/Info.plist ios/Okou/Resources/Okou.entitlements ios/NotificationExtension/Info.plist ios/NotificationExtension/NotificationExtension.entitlements ios/Widgets/Info.plist ios/Widgets/OkouWidgets.entitlements ios/Okou.xcodeproj/project.pbxproj
-      - name: Prepare the simulator and receive its test products concurrently
-        if: env.IOS_PARALLEL_APP_TESTS == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash ios/scripts/prepare-parallel-simulator.sh
       - name: Build app and run isolated simulator tests
         if: github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true'
         env:
           IOS_PRODUCT_TOOLCHAIN: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
+          GH_TOKEN: ${{ env.IOS_PARALLEL_APP_TESTS == 'true' && github.token || '' }}
+          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [[ "$IOS_PARALLEL_APP_TESTS" == true ]]; then
-            bash ios/scripts/transfer-ci-test-products.sh unpack
+            # Keep one shell across simulator startup and test execution.
+            bash ios/scripts/prepare-parallel-simulator.sh
+            unset GH_TOKEN
             echo "iOS starting test-without-building"
             bash ios/scripts/ci-test.sh run
           else
@@ -475,8 +483,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: ${{ github.event_name == 'pull_request' && env.IOS_PR_PATHS || '' }}
       - name: Configure staging archive workspace
-        run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+        run: |
+          echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+          git config --global --add include.path "$RUNNER_TEMP/okou-ios-promotion/package-sources.gitconfig"
       - name: Restore Staging compilation cache
         id: staging-cache
         uses: ./.github/actions/setup-ios-build-cache
@@ -493,7 +504,6 @@ jobs:
         run: |
           python3 ios/scripts/wait-ci-test-artifact.py sources
           echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
-          git config --global --add include.path "$IOS_ARCHIVE_DIR/package-sources.gitconfig"
       - name: Receive locked sources for Staging
         if: needs.detect.outputs.attempt == github.run_attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -510,9 +520,10 @@ jobs:
           path: ${{ env.IOS_ARCHIVE_DIR }}/preview
           if-no-files-found: error
           retention-days: 7
-      # PR writes are confined by Actions to this pull request's merge ref.
+      # Only seed a cold PR. A prefix restore returns 'false' and already
+      # supplies a seed. Actions scopes PR writes to this PR's merge ref.
       - name: Seed Staging compilation cache
-        if: steps.staging-cache.outputs.compilation-hit != 'true'
+        if: steps.staging-cache.outputs.compilation-hit == ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.staging-cache.outputs.compilation-key }}

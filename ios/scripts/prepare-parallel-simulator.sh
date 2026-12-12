@@ -19,9 +19,17 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-python3 ios/scripts/wait-ci-test-artifact.py products --download-dir "$RUNNER_TEMP/ios-native-products" &
-receiver_pid=$!
 started=$SECONDS
+(
+  # Keep the downloader and unpacker in the receiver's process group.
+  set +m
+  python3 ios/scripts/wait-ci-test-artifact.py products --download-dir "$RUNNER_TEMP/ios-native-products"
+  unset GH_TOKEN
+  bash ios/scripts/transfer-ci-test-products.sh unpack
+  echo "iOS verified product preparation: $((SECONDS - started)) seconds"
+) &
+receiver_pid=$!
+unset GH_TOKEN
 python3 ios/scripts/preboot-simulator.py &
 boot_pid=$!
 wait "$boot_pid"

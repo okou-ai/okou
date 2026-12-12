@@ -37,6 +37,11 @@ xcodebuild -version
 phase=$SECONDS
 if [[ -n "${IOS_PACKAGE_SOURCES_DIR:-}" ]]; then
   python3 ios/scripts/prepare-package-sources.py "$resolved" "$work" "$IOS_PACKAGE_SOURCES_DIR"
+elif [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  # The trusted main warmer and partial reruns fetch their own pinned revisions.
+  python3 ios/scripts/prepare-package-sources.py "$resolved" "$work"
+fi
+if [[ -f "$work/package-sources.gitconfig" ]]; then
   xcode_args+=(-scmProvider system -disablePackageRepositoryCache)
 fi
 xcodebuild "${xcode_args[@]}" -resolvePackageDependencies
