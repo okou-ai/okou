@@ -44,6 +44,7 @@ import {
 } from "./agent-run-failure-log.service";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { completionPublicationPlan } from "./agent-run-completion-sql";
+import type { MemoryWarmSource } from "./member-memory";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
 import { settleDataRouterRun$ } from "./data-router-billing.service";
 import { processOrgUsageEvents$ } from "./credit-usage.service";
@@ -111,6 +112,7 @@ interface CompletionSuccessResponse {
    * their terminal chat event before scheduling `scheduleReleasedSlotPicks$`. */
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly sideEffects?: CompleteSideEffectsInput;
+  readonly memoryWarmSource?: MemoryWarmSource;
   readonly workflowCompletionEventId?: string | null;
 }
 
@@ -161,6 +163,7 @@ interface CompletionCommit {
 
 type ReleasedCompletionCommit = CompletionCommit & {
   readonly releasedSlots: readonly ReleasedRunSlot[];
+  readonly memoryWarmSource?: MemoryWarmSource;
   readonly workflowCompletionEventId?: string | null;
 };
 
@@ -433,6 +436,7 @@ function completionResponse(
     status: 200,
     body: { success: true, status: commit.responseStatus },
     releasedSlots: commit.releasedSlots,
+    memoryWarmSource: commit.memoryWarmSource,
     workflowCompletionEventId: commit.workflowCompletionEventId,
     ...(sideEffects ? { sideEffects } : {}),
   };
@@ -806,6 +810,16 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             kind: "committed",
             commit: {
               ...committed,
+              memoryWarmSource:
+                row.memoryChanged && row.runnerGroup && row.run.runnerHostname
+                  ? {
+                      runId: row.run.id,
+                      userId: row.run.userId,
+                      orgId: row.run.orgId,
+                      runnerGroup: row.runnerGroup,
+                      runnerHostname: row.run.runnerHostname,
+                    }
+                  : undefined,
               workflowCompletionEventId: row.workflowCompletionEventId,
             },
           } as const;
