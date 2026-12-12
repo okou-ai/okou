@@ -408,12 +408,8 @@ function createPickerData() {
 
 function resolvePickerChoice(
   selection: PickerAccountSelection,
-  requestedId: string | null | undefined,
+  id: string,
 ): PickerChoice | undefined {
-  const id = requestedId === undefined ? selection.selectedId : requestedId;
-  if (id === null) {
-    return { kind: "other" };
-  }
   const temporary = selection.temporaryAccounts.find((account) => {
     return account.id === id && usableTemporaryAuthorization(account);
   });
@@ -447,7 +443,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const readySelection$ = command(
     async (
       { get },
-      id: string | null | undefined,
+      id: string | null,
       owner: string | null,
       signal: AbortSignal,
     ) => {
@@ -460,7 +456,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       const choice =
         selection.status !== "fulfilled"
           ? undefined
-          : selection.value
+          : selection.value && id !== null
             ? resolvePickerChoice(selection.value, id)
             : ({ kind: "other" } as const);
       if (
@@ -484,11 +480,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     },
   );
   const choose$ = command(
-    async (
-      { get, set },
-      id: string | null | undefined,
-      parent: AbortSignal,
-    ) => {
+    async ({ get, set }, id: string | null, parent: AbortSignal) => {
       const signal = set(resetPicker$, parent);
       const owner = get(authenticatedSessionKey$);
       const ready = await set(readySelection$, id, owner, parent);

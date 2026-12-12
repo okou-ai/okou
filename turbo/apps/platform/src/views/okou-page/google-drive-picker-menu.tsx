@@ -35,9 +35,8 @@ export function useGoogleDrivePickerMenuItem(
       return $.chat.attachments.googleDrivePicker.action;
     }),
   };
-  const onSelect = () => {
-    detach(choose(undefined, signal), Reason.DomCallback);
-  };
+  // Keep the action bound to the account shown while a refresh is pending.
+  const selectedId = choice.selectedId;
   const current =
     choice.accounts?.find((account) => {
       return account.connectionId === choice.selectedId;
@@ -53,7 +52,13 @@ export function useGoogleDrivePickerMenuItem(
       label: t(($) => {
         return $.chat.attachments.googleDrivePicker.switchAccount;
       }),
-      ...(choice.selectedId ? { onSelect } : {}),
+      ...(selectedId
+        ? {
+            onSelect: () => {
+              detach(choose(selectedId, signal), Reason.DomCallback);
+            },
+          }
+        : {}),
       ...(current ? { current } : {}),
     },
     submenu: (
