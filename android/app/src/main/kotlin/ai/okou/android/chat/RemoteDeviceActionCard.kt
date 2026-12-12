@@ -32,7 +32,16 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         onPauseOrDispose { model.deactivate(request) }
     }
     val snapshot by model.state.collectAsStateWithLifecycle()
-    val phase = snapshot.phase(request)
+    val current = snapshot.phase(request)
+    val phase =
+        if (current == Phase.Unavailable || request.callbackPrompt == null) current
+        else
+            current.withRecordedFollowup(
+                request.actionId,
+                Phase.Continued,
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
+            )
     val deviceName = snapshot.devices[request.deviceId]?.displayName
     if (
         phase == Phase.Unavailable ||
@@ -61,6 +70,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
             Phase.Continuing -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Continued -> R.string.chat_remote_followup_sent
+            Phase.FollowupRefused,
+            Phase.FollowupRejected -> R.string.chat_followup_rejected
+            Phase.FollowupRevoked -> R.string.chat_followup_revoked
             Phase.Cancelled -> R.string.chat_remote_cancelled
             else -> if (directoryFailed) R.string.chat_remote_check_failed else null
         }
@@ -84,7 +96,10 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         status?.let { id ->
             RecoveryNote(
                 stringResource(id),
-                error = phase == Phase.ApprovalFailed,
+                error =
+                    phase == Phase.ApprovalFailed ||
+                        id == R.string.chat_followup_rejected ||
+                        id == R.string.chat_followup_revoked,
                 announced = true,
             )
         }

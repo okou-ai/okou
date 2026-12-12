@@ -4,7 +4,6 @@ import {
   connectorAccountTargetKey,
 } from "@okouai/api-contracts/validators/connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
-import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type {
   ConnectorAccountConnection,
@@ -35,6 +34,9 @@ import type { ComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 import {
+  type CardInputReceipts,
+  type CardReceipt,
+  createCardReceipt,
   chatActionCallbackFromUrl,
   runChatActionCallback$,
 } from "./action-callback.ts";
@@ -79,7 +81,7 @@ export type ConnectorAccountActionStatus =
 export interface ConnectorAccountActionSignals {
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
-  readonly continued$: Computed<boolean>;
+  readonly followup$: Computed<CardReceipt | null>;
   readonly confirm$: Command<
     Promise<void>,
     [grantConfirmed: boolean, signal: AbortSignal]
@@ -292,7 +294,7 @@ function createConnectorAccountActionStatus(
 export function createConnectorAccountActionSignals(
   descriptor: ConnectorAccountActionDescriptor,
   connector?: ComposerConnectorSignals,
-  answeredEventIds$?: Computed<ReadonlySet<string>>,
+  receipts$?: CardInputReceipts,
 ): ConnectorAccountActionSignals {
   const target = descriptor.selection.target;
   const { threadId, memberApprovalRequestId: requestId } = descriptor;
@@ -300,12 +302,10 @@ export function createConnectorAccountActionSignals(
     target.kind === "builtin"
       ? builtinActionConnector(target.connectorSlug)
       : customActionConnector(target.customConnectorId);
+  const receipt = createCardReceipt(threadId, requestId, receipts$);
   const localContinued$ = state(false);
-  const continued$ = computed((get): boolean => {
-    return (
-      get(localContinued$) ||
-      (answeredEventIds$ ? get(answeredEventIds$).has(requestId) : false)
-    );
+  const followup$ = computed((get) => {
+    return get(receipt.status$) ?? (get(localContinued$) ? "sent" : null);
   });
   const statusRevision$ = state(0);
   const accessRevision$ = connector?.chatAccess.targetRevision(target);
@@ -321,21 +321,7 @@ export function createConnectorAccountActionSignals(
       grantConfirmed: boolean,
       signal: AbortSignal,
     ): Promise<void> => {
-      if (get(continued$)) {
-        return;
-      }
-      const client = get(apiClient$);
-      const receipt = await accept(
-        client(chatInputStatusContract).get({
-          params: { threadId, eventId: requestId },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      if (receipt.body.status !== "unavailable") {
-        set(localContinued$, true);
+      if (get(followup$) || (await set(receipt.check$, signal))) {
         return;
       }
       set(statusRevision$, (revision) => {
@@ -343,7 +329,7 @@ export function createConnectorAccountActionSignals(
       });
       const status = await get(status$);
       signal.throwIfAborted();
-      if (status.kind !== "ready" || get(continued$)) {
+      if (status.kind !== "ready" || get(followup$)) {
         return;
       }
       const { connectionId } = descriptor.selection;
@@ -352,7 +338,7 @@ export function createConnectorAccountActionSignals(
           return;
         }
         await accept(
-          client(chatConnectorAccessContract).approveAccount({
+          get(apiClient$)(chatConnectorAccessContract).approveAccount({
             params: { connectionId },
             body: { target },
             fetchOptions: { signal },
@@ -361,6 +347,9 @@ export function createConnectorAccountActionSignals(
           signal,
         );
         set(invalidateConnectorAccountProjection$, target);
+        if (get(followup$)) {
+          return;
+        }
       }
       await set(
         runChatActionCallback$,
@@ -385,14 +374,14 @@ export function createConnectorAccountActionSignals(
     status$,
     connector$,
     confirm$,
-    continued$,
+    followup$,
     subscribe$,
   };
 }
 
 export function createConnectorAccountActionCardSignalsRegistry(
   connector: ComposerConnectorSignals,
-  answeredEventIds$?: Computed<ReadonlySet<string>>,
+  receipts$?: CardInputReceipts,
 ): ConnectorAccountActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     connectorAccountActionResourceKey,
@@ -400,7 +389,7 @@ export function createConnectorAccountActionCardSignalsRegistry(
       return createConnectorAccountActionSignals(
         descriptor,
         connector,
-        answeredEventIds$,
+        receipts$,
       );
     },
     (signals) => {

@@ -37,12 +37,32 @@ internal enum class HandoffStatus {
     Pending,
     Authorized,
     Approved,
+    FollowupRefused,
+    FollowupRejected,
+    FollowupRevoked,
     Continued,
     Expired,
     Failed,
     Stopped,
-    Unavailable,
+    Unavailable;
+
+    val settled
+        get() =
+            this == Continued ||
+                this == FollowupRefused ||
+                this == FollowupRejected ||
+                this == FollowupRevoked
 }
+
+private fun FollowupDelivery.consentStatus() =
+    when (this) {
+        FollowupDelivery.Sent -> HandoffStatus.Continued
+        FollowupDelivery.Refused -> HandoffStatus.FollowupRefused
+        FollowupDelivery.Rejected -> HandoffStatus.FollowupRejected
+        FollowupDelivery.Revoked -> HandoffStatus.FollowupRevoked
+        FollowupDelivery.Unconfirmed,
+        FollowupDelivery.PrerequisiteLost -> null
+    }
 
 internal data class HandoffResult(
     val status: HandoffStatus,
@@ -185,7 +205,7 @@ internal class ConversationHandoffModel(
     private fun refresh(request: ConversationHandoff) {
         if (!scope.isActive || request !in active) return
         val entry = mutable.value[request] ?: Entry()
-        if (entry.result?.status == HandoffStatus.Continued) return
+        if (entry.result?.status?.settled == true) return
         if (entry.busy) {
             refreshAgain.add(request)
             return
@@ -227,14 +247,16 @@ internal class ConversationHandoffModel(
         consentId: String?,
     ): HandoffResult {
         if (request !is ConversationHandoff.Consent) return read(request)
-        if (consentId != null && continuation.isRecorded(request.threadId, consentId)) {
-            return HandoffResult(HandoffStatus.Continued, authorizationId = consentId)
+        if (consentId != null) {
+            continuation.receipt(request.threadId, consentId)?.consentStatus()?.let {
+                return HandoffResult(it, authorizationId = consentId)
+            }
         }
         val result = read(request)
-        val id = result.authorizationId
-        return if (id != null && id != consentId && continuation.isRecorded(request.threadId, id))
-            result.copy(status = HandoffStatus.Continued)
-        else result
+        val id = result.authorizationId ?: return result
+        if (id == consentId) return result
+        val status = continuation.receipt(request.threadId, id)?.consentStatus() ?: return result
+        return result.copy(status = status)
     }
 
     fun continueConsent(request: ConversationHandoff.Consent, prompt: String) {
@@ -262,13 +284,12 @@ internal class ConversationHandoffModel(
                         }
                         allowed
                     }
-                when (delivery) {
-                    FollowupDelivery.Sent -> {
-                        put(request, Entry(authorized.copy(status = HandoffStatus.Continued)))
-                        onAccepted(request.threadId)
-                    }
-                    FollowupDelivery.Unconfirmed -> put(request, checkNotNull(pendingSubmission))
-                    FollowupDelivery.PrerequisiteLost -> Unit
+                val status = delivery.consentStatus()
+                if (status != null) {
+                    put(request, Entry(authorized.copy(status = status)))
+                    if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
+                } else if (delivery == FollowupDelivery.Unconfirmed) {
+                    put(request, checkNotNull(pendingSubmission))
                 }
             } catch (cancelled: CancellationException) {
                 put(request, pendingSubmission ?: entry)
@@ -294,7 +315,7 @@ internal class ConversationHandoffModel(
             result,
             pendingPrompt =
                 pendingPrompt.takeIf {
-                    id == consentId && result.status != HandoffStatus.Continued
+                    id == consentId && !result.status.settled
                 },
             consentId = id,
         )

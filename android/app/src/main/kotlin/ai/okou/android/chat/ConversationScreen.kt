@@ -1255,6 +1255,8 @@ internal fun ConversationRoute(
                                         LocalConversationBrowserUnavailable provides
                                             browserUnavailable,
                                         LocalConversationOverlayEpoch provides overlayDismissEpoch,
+                                        LocalConversationInputReceipts provides
+                                            transcript?.inputReceipts.orEmpty(),
                                         LocalMarkdownTimeFormat provides markdownTimeFormat,
                                         LocalBeforeMathResize provides beforeRichContentResize,
                                     ) {

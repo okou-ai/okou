@@ -1,3 +1,4 @@
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -25,6 +26,17 @@ import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { mockApi } from "../msw-contract.ts";
 
 export const chatThreadHandlers = [
+  mockApi(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "unavailable",
+      input: null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  }),
   // GET /api/chat-drafts/composer
   mockApi(composerDraftContract.get, ({ respond }) => {
     return respond(200, {

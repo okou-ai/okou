@@ -13,7 +13,7 @@ import org.junit.Test
 
 class HistoryProjectionTest {
     @Test
-    fun onlyPersistedInputFactsMarkAnElicitationAnswerAsRecorded() {
+    fun onlyPersistedInputFactsResolveTheOriginalRequest() {
         val projected =
             transcript(
                 event("CURRENT", 1, "input.prompt", revoke = "REPLACED"),
@@ -26,6 +26,9 @@ class HistoryProjectionTest {
             setOf("current", "replaced", "rejected", "revoked"),
             projected.answeredInputIds,
         )
+        assertEquals(FollowupDelivery.Rejected, projected.inputReceipts["rejected"])
+        assertEquals(FollowupDelivery.Revoked, projected.inputReceipts["revoked"])
+        assertEquals(FollowupDelivery.Sent, projected.inputReceipts["replaced"])
     }
 
     @Test

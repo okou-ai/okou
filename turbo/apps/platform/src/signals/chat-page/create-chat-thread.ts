@@ -149,6 +149,7 @@ import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
+import type { CardInputReceipts, CardReceipt } from "./action-callback.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import {
@@ -1969,29 +1970,32 @@ function createUserMessageRenderDocumentSignals(
   return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
 }
 
-function createElicitationAnsweredEventIds(
+function createCardInputReceipts(
   chatEvents$: Computed<readonly ChatEvent[]>,
-): Computed<ReadonlySet<string>> {
-  return computed((get): ReadonlySet<string> => {
-    const answered = new Set<string>();
+): CardInputReceipts {
+  return computed((get) => {
+    const receipts = new Map<string, CardReceipt>();
     for (const event of get(chatEvents$)) {
       if (event.seqId === undefined) {
         continue;
       }
       if (event.eventType === "input.prompt") {
-        answered.add(event.id.toLowerCase());
+        receipts.set(event.id.toLowerCase(), "sent");
         if (event.revokesEventId !== undefined) {
-          answered.add(event.revokesEventId.toLowerCase());
+          receipts.set(event.revokesEventId.toLowerCase(), "sent");
         }
       } else if (
         (event.eventType === "input.rejected" ||
           event.eventType === "control.revoke") &&
         event.revokesEventId !== undefined
       ) {
-        answered.add(event.revokesEventId.toLowerCase());
+        receipts.set(
+          event.revokesEventId.toLowerCase(),
+          event.eventType === "input.rejected" ? "rejected" : "revoked",
+        );
       }
     }
-    return answered;
+    return receipts;
   });
 }
 
@@ -2029,23 +2033,19 @@ function createPagedEventResources({
     createArtifactCardSignalsRegistry(artifactDetails);
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
-  const connectorCardSignals = createConnectorCardSignalsRegistry();
-  const answeredEventIds$ = createElicitationAnsweredEventIds(
-    chatEvents.chatEvents$,
-  );
+  const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
+  const connectorCardSignals = createConnectorCardSignalsRegistry(receipts$);
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(
-      connector,
-      answeredEventIds$,
-    );
-  const permissionCardSignals = createPermissionCardSignalsRegistry();
-  const permissionBatchCardSignals = createPermissionBatchCardSignalsRegistry();
-  const bankingCardSignals = createBankingCardSignalsRegistry();
+    createConnectorAccountActionCardSignalsRegistry(connector, receipts$);
+  const permissionCardSignals = createPermissionCardSignalsRegistry(receipts$);
+  const permissionBatchCardSignals =
+    createPermissionBatchCardSignalsRegistry(receipts$);
+  const bankingCardSignals = createBankingCardSignalsRegistry(receipts$);
   const walletCardSignals = createWalletCardSignalsRegistry(chatActionContext);
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
-    createElicitationActionCardSignalsRegistry(answeredEventIds$);
+    createElicitationActionCardSignalsRegistry(receipts$);
   const computerUseAuthorizationCardSignals =
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =

@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** A request can be present in more than one mounted card. */
 internal class VisibleConversationCards<K> {
@@ -22,7 +22,5 @@ internal class VisibleConversationCards<K> {
         occurrences.value = if (previous == 1) current - key else current + (key to previous - 1)
     }
 
-    suspend fun awaitHidden(key: K) {
-        occurrences.first { key !in it }
-    }
+    fun visibility(key: K) = occurrences.map { key in it }
 }
