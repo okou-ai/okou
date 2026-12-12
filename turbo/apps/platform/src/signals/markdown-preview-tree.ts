@@ -59,7 +59,9 @@ export function createMarkdownPreviewTree(
           ? await get(options.baseUrl)
           : location.href;
     embedMarkdownHtmlPreviews(tree, baseUrl);
-    const diagrams = createMermaidDiagramRegistry(openDiagram$);
+    const diagrams = createMermaidDiagramRegistry(openDiagram$, {
+      showSource: true,
+    });
     embedMermaidSignals(tree, diagrams.register);
     const images = new Map<string, AttachmentPreviewSignals>();
     visit(tree, "element", (node) => {
