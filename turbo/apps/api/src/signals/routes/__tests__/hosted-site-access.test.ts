@@ -616,6 +616,22 @@ describe("hosted site access", () => {
     const hidden = await setVisibility(owner, site.siteId, "private");
     expect(hidden.visibility).toBe("private");
 
+    const editPublicRole = () => {
+      return accessApi().updateVisibility({
+        headers: signIn(owner),
+        params: { artifactId: site.siteId },
+        body: {
+          visibility: "public",
+          expectedVisibility: "public",
+          audienceRole: "editor",
+        },
+      });
+    };
+    await accept(editPublicRole(), [409]);
+    await expect(readVisibility(owner, site.siteId)).resolves.toMatchObject({
+      visibility: "private",
+      shareUrl: null,
+    });
     await expect(deliveryDecision(storage, site)).resolves.toStrictEqual({
       allowed: false,
       decision: "authenticate",
@@ -635,7 +651,9 @@ describe("hosted site access", () => {
 
     await expect(
       setVisibility(owner, site.siteId, "public"),
-    ).resolves.toMatchObject({ visibility: "public" });
+    ).resolves.toMatchObject({ visibility: "public", audienceRole: "viewer" });
+    const edited = await accept(editPublicRole(), [200]);
+    expect(edited.body.audienceRole).toBe("editor");
     const publicAllowed = await accept(deliveryRequest(storage, site), [200]);
     expect(publicAllowed.body).toMatchObject({ decision: "allow" });
     expect(publicAllowed.headers.get("X-Okou-Site-Viewer")).toBe("anonymous");
