@@ -328,6 +328,22 @@
       "timeout": "Timeout"
     }
   },
+  "agentContext": {
+    "assistant": "Messaggi assistente",
+    "breakdown": "Composizione del testo",
+    "calls": "Chiamate agli strumenti",
+    "connecting": "Connessione…",
+    "ended": "Esecuzione terminata",
+    "instructions": "Istruzioni",
+    "live": "In tempo reale",
+    "note": "L’utilizzo riflette l’ultimo input di Codex. Le percentuali si basano sui byte UTF-8 del testo visibile, escluse immagini e ragionamento nascosto.",
+    "results": "Risultati degli strumenti",
+    "retry": "Riprova",
+    "title": "Contesto Codex",
+    "tokens": "{{input}} / {{limit}} token",
+    "unavailable": "Contesto in tempo reale non disponibile",
+    "user": "Messaggi utente"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Indietro",

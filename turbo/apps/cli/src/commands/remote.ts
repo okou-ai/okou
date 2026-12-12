@@ -605,6 +605,28 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
     );
 
   remote
+    .command("publish-context", { hidden: true })
+    .argument("<home>")
+    .argument("<thread>")
+    .action(
+      withErrorHandler(async (home: string, thread: string) => {
+        if (!canPublishSandbox())
+          throw new Error("Sandbox publication is disabled");
+        await publishSandbox(
+          {
+            context: { home, thread: uuid().parse(thread) },
+            ports: [],
+            log: console.error,
+            ready: () => {
+              return undefined;
+            },
+          },
+          new AbortController().signal,
+        );
+      }),
+    );
+
+  remote
     .command("publish", {
       hidden: !canPublishSandbox(),
     })

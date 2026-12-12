@@ -4,6 +4,9 @@ import {
   randomUUID,
   sign,
 } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { once } from "node:events";
 import { createServer as httpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
@@ -35,9 +38,7 @@ async function exchange(
   return new Response(stream.readable).text();
 }
 
-it("carries HTTP and a separately scoped Agent over real relay sessions and closes them on unpublish", async ({
-  onTestFinished,
-}) => {
+async function setupRelay(controller: AbortController) {
   const relay = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(relay, "listening");
   const relayUrl = "ws://127.0.0.1:" + (relay.address() as AddressInfo).port;
@@ -106,9 +107,15 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
       return server.connect();
     }),
     http.post(origin + "offer", async ({ request }) => {
-      const body = (await request.json()) as { nodeId: string };
-      nodeId = "sandbox:" + runId + ":" + body.nodeId;
+      const body = (await request.json()) as {
+        nodeId: string;
+        targets: string[];
+      };
       pipeId = randomBytes(32).toString("base64url");
+      nodeId =
+        body.targets[0] === "svc:agent:context"
+          ? `context:${runId}:${body.nodeId}:${pipeId}`
+          : "sandbox:" + runId + ":" + body.nodeId;
       return HttpResponse.json({
         keys,
         runId,
@@ -123,6 +130,22 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
     }),
   );
 
+  return {
+    relay,
+    waiting,
+    openTestPeer,
+    wasReleased: () => {
+      return released;
+    },
+  };
+}
+
+it("carries HTTP and a separately scoped Agent over real relay sessions and closes them on unpublish", async ({
+  onTestFinished,
+}) => {
+  const controller = new AbortController();
+  const { relay, waiting, openTestPeer, wasReleased } =
+    await setupRelay(controller);
   const web = httpServer((_request, response) => {
     return response.end("sandbox http body");
   });
@@ -137,7 +160,6 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
     });
   });
   const agentPort = await listen(agent);
-  const controller = new AbortController();
   let connectedAtPublication = false;
   const ready = deferred<void>();
   const log = (message: string) => {
@@ -193,6 +215,96 @@ it("carries HTTP and a separately scoped Agent over real relay sessions and clos
   });
   controller.abort();
   await publishing;
-  expect(released).toBe(true);
+  expect(wasReleased()).toBe(true);
   await Promise.all([webTunnel.closed, agentTunnel.closed]);
+});
+
+it("streams only the selected Codex thread's last input and resets text shares after compaction", async ({
+  onTestFinished,
+}) => {
+  const controller = new AbortController();
+  const { relay, openTestPeer } = await setupRelay(controller);
+  const home = await mkdtemp(join(tmpdir(), "agent-context-"));
+  const folder = join(home, "sessions", "2026", "12", "11");
+  await mkdir(folder, { recursive: true });
+  const thread = randomUUID();
+  const path = join(folder, `rollout-2026-12-11T01-02-03-${thread}.jsonl`);
+  const row = (type: string, payload: unknown) => {
+    return JSON.stringify({ type, payload }) + "\n";
+  };
+  const usage = (input: number) => {
+    return row("event_msg", {
+      type: "token_count",
+      info: {
+        last_token_usage: { input_tokens: input },
+        total_token_usage: { input_tokens: 999999 },
+        model_context_window: 258400,
+      },
+    });
+  };
+  await writeFile(
+    path,
+    row("response_item", {
+      type: "custom_tool_call_output",
+      output: "private",
+    }) + usage(100),
+  );
+  await writeFile(
+    join(folder, `rollout-other-${randomUUID()}.jsonl`),
+    usage(123),
+  );
+  const ready = deferred<void>();
+  const publishing = publishSandbox(
+    {
+      ports: [],
+      context: { home, thread },
+      log: console.error,
+      ready: () => {
+        return ready.resolve();
+      },
+    },
+    controller.signal,
+  );
+  onTestFinished(async () => {
+    controller.abort();
+    for (const socket of relay.clients) socket.terminate();
+    relay.close();
+    await publishing;
+    await rm(home, { recursive: true, force: true });
+  });
+  await Promise.race([ready.promise, publishing]);
+  const tunnel = await openTestPeer("svc:agent");
+  const stream = await tunnel.openStream("svc:agent");
+  const reader = stream.readable.getReader();
+  const read = async () => {
+    let data = "";
+    while (!data.includes("\n")) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Stream closed");
+      data += new TextDecoder().decode(value);
+    }
+    return JSON.parse(data) as unknown;
+  };
+  expect(await read()).toEqual({
+    input: 100,
+    window: 258400,
+    bytes: { instructions: 0, assistant: 0, user: 0, calls: 0, results: 7 },
+  });
+  await appendFile(
+    path,
+    row("compacted", {
+      replacement_history: [
+        { type: "message", role: "user", content: [{ text: "新" }] },
+      ],
+    }) + usage(30),
+  );
+  expect(await read()).toEqual({
+    input: 30,
+    window: 258400,
+    bytes: { instructions: 0, assistant: 0, user: 3, calls: 0, results: 0 },
+  });
+  tunnel.close();
+  await tunnel.closed;
+  controller.abort();
+  await publishing;
 });

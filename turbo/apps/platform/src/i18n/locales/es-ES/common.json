@@ -328,6 +328,22 @@
       "timeout": "Tiempo de espera agotado"
     }
   },
+  "agentContext": {
+    "assistant": "Mensajes del asistente",
+    "breakdown": "Composición del texto",
+    "calls": "Llamadas a herramientas",
+    "connecting": "Conectando…",
+    "ended": "Ejecución finalizada",
+    "instructions": "Instrucciones",
+    "live": "En vivo",
+    "note": "El uso refleja la última entrada de Codex. Los porcentajes se basan en bytes UTF-8 del texto visible y excluyen imágenes y razonamiento oculto.",
+    "results": "Resultados de herramientas",
+    "retry": "Reintentar",
+    "title": "Contexto de Codex",
+    "tokens": "{{input}} / {{limit}} tokens",
+    "unavailable": "Contexto en vivo no disponible",
+    "user": "Mensajes del usuario"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Volver",

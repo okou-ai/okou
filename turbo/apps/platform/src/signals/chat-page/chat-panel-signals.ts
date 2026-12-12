@@ -200,6 +200,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
+  readonly liveRunId$: Computed<string | null>;
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly latestAssistantTextCreatedAt$: Computed<Promise<string | undefined>>;

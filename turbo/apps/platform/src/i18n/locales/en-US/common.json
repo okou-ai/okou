@@ -314,6 +314,22 @@
       "timeout": "Timeout"
     }
   },
+  "agentContext": {
+    "assistant": "Assistant messages",
+    "breakdown": "Text composition",
+    "calls": "Tool calls",
+    "connecting": "Connecting…",
+    "ended": "Run ended",
+    "instructions": "Instructions",
+    "live": "Live",
+    "note": "Usage reflects the latest Codex input. Shares are based on visible UTF-8 bytes and exclude images and hidden reasoning.",
+    "results": "Tool results",
+    "retry": "Retry",
+    "title": "Codex context",
+    "tokens": "{{input}} / {{limit}} tokens",
+    "unavailable": "Live context unavailable",
+    "user": "User messages"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Back",

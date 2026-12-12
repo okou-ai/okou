@@ -68,6 +68,26 @@ export function createHostPipeGrant(identity: PipeGrantIdentity) {
   return { ...grant, hostSig: signRoleGrant(grant, "host") };
 }
 
+export function contextClientGrant(
+  orgId: string,
+  userId: string,
+  pipeId: string,
+  exp: number,
+) {
+  const grant = {
+    pipeId,
+    sub: `${orgId}:${userId}`,
+    port: TUNNEL_PIPE_PORT,
+    exp,
+  };
+  return {
+    ...grant,
+    mode: "tunnel" as const,
+    relayUrl: pipeRelayUrl(),
+    clientSig: signRoleGrant(grant, "client"),
+  };
+}
+
 export function createPipeGrant(identity: PipeGrantIdentity) {
   const grant = createHostPipeGrant(identity);
   return { ...grant, clientSig: signRoleGrant(grant, "client") };

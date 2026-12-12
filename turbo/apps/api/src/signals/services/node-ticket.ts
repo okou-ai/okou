@@ -72,7 +72,10 @@ export function signNodeTicket(params: {
   readonly nodeId: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly scope: readonly NodeTunnelService[] | readonly ["svc:vnc"];
+  readonly scope:
+    | readonly NodeTunnelService[]
+    | readonly ["svc:vnc"]
+    | readonly ["svc:agent"];
   readonly ticketId?: string;
   readonly maxTtlSeconds?: number;
   /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */

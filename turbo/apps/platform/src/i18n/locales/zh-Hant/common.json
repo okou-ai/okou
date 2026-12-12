@@ -314,6 +314,22 @@
       "timeout": "超時"
     }
   },
+  "agentContext": {
+    "assistant": "助理訊息",
+    "breakdown": "文字組成",
+    "calls": "工具呼叫",
+    "connecting": "正在連線…",
+    "ended": "執行已結束",
+    "instructions": "指令",
+    "live": "即時更新中",
+    "note": "用量取自 Codex 最近一次輸入。占比依可見文字的 UTF-8 位元組計算，不含圖片與隱藏推理。",
+    "results": "工具結果",
+    "retry": "重試",
+    "title": "Codex 上下文",
+    "tokens": "{{input}} / {{limit}} tokens",
+    "unavailable": "暫時無法查看即時上下文",
+    "user": "使用者訊息"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "返回",

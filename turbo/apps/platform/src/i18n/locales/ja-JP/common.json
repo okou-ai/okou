@@ -314,6 +314,22 @@
       "timeout": "タイムアウト"
     }
   },
+  "agentContext": {
+    "assistant": "アシスタントのメッセージ",
+    "breakdown": "テキストの内訳",
+    "calls": "ツール呼び出し",
+    "connecting": "接続中…",
+    "ended": "実行終了",
+    "instructions": "指示",
+    "live": "リアルタイム更新中",
+    "note": "使用量は Codex の直近の入力値です。比率は表示可能なテキストの UTF-8 バイト数に基づき、画像と非公開の推論を除きます。",
+    "results": "ツールの結果",
+    "retry": "再試行",
+    "title": "Codex のコンテキスト",
+    "tokens": "{{input}} / {{limit}} トークン",
+    "unavailable": "リアルタイムのコンテキストを取得できません",
+    "user": "ユーザーメッセージ"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "戻る",

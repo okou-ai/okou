@@ -1,3 +1,6 @@
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -128,6 +131,54 @@ test("chat-run-history-003 an active answer has one work label and thinking cont
     expect(within(pane).getAllByText(/^Working for /)).toHaveLength(1);
   });
   expect(historyControls(pane)).toHaveLength(0);
+});
+test("the active work chevron opens context for that run independently of step history", async () => {
+  const run = crypto.randomUUID();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.LiveAgentContext,
+        FeatureSwitchKey.SandboxNode,
+      ],
+    });
+  });
+  const attempts: string[] = [];
+  context.mocks.api(
+    nodeTunnelContract.openAgentContext,
+    ({ respond, body }) => {
+      attempts.push(body.runId);
+      return respond(403, {
+        error: { code: "FORBIDDEN", message: "Unavailable" },
+      });
+    },
+  );
+  await show(
+    [
+      input(run, 1, "Check shipments"),
+      output(run, 2, "Checked manifest"),
+      output(run, 3, "Checking totals"),
+    ],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Checking totals"));
+  click(await findEnabledButton("Codex context", pane));
+  const panel = await screen.findByRole("region", { name: "Codex context" });
+  await expect(
+    within(panel).findByText("Live context unavailable"),
+  ).resolves.toBeVisible();
+  expect(attempts).toStrictEqual([run]);
+  click(await findEnabledButton("Retry", panel));
+  await waitFor(() => {
+    return expect(attempts).toStrictEqual([run, run]);
+  });
+  click(await findEnabledButton("Close", panel));
+  await waitFor(() => {
+    return expect(panel).not.toBeInTheDocument();
+  });
+  click(await findEnabledButton("Expand work history", pane));
+  await expect(
+    within(pane).findByText("Checked manifest"),
+  ).resolves.toBeVisible();
 });
 test("chat-run-history-010 queue time stays outside the running and final work durations", async () => {
   const old = crypto.randomUUID(),

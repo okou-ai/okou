@@ -314,6 +314,22 @@
       "timeout": "Time-out"
     }
   },
+  "agentContext": {
+    "assistant": "Assistentenantworten",
+    "breakdown": "Textanteile",
+    "calls": "Toolaufrufe",
+    "connecting": "Verbindung wird hergestellt…",
+    "ended": "Lauf beendet",
+    "instructions": "Anweisungen",
+    "live": "Live",
+    "note": "Die Nutzung bezieht sich auf die letzte Codex-Eingabe. Die Anteile basieren auf sichtbaren UTF-8-Bytes ohne Bilder und interne Überlegungen.",
+    "results": "Toolergebnisse",
+    "retry": "Erneut versuchen",
+    "title": "Codex-Kontext",
+    "tokens": "{{input}} / {{limit}} Tokens",
+    "unavailable": "Live-Kontext nicht verfügbar",
+    "user": "Nutzernachrichten"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "Zurück",

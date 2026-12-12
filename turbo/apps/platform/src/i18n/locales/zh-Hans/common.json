@@ -314,6 +314,22 @@
       "timeout": "超时"
     }
   },
+  "agentContext": {
+    "assistant": "助手消息",
+    "breakdown": "文本构成",
+    "calls": "工具调用",
+    "connecting": "正在连接…",
+    "ended": "运行已结束",
+    "instructions": "指令",
+    "live": "实时更新中",
+    "note": "用量取自 Codex 最近一次输入。占比按可见文本的 UTF-8 字节数计算，不含图片和隐藏推理。",
+    "results": "工具返回",
+    "retry": "重试",
+    "title": "Codex 上下文",
+    "tokens": "{{input}} / {{limit}} tokens",
+    "unavailable": "暂时无法查看实时上下文",
+    "user": "用户消息"
+  },
   "appShell": {
     "pwaNavigation": {
       "back": "返回",

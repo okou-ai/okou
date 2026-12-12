@@ -12,6 +12,7 @@ import {
 } from "@okouai/core/node-tunnel/host";
 import { RelayLink, type TunnelLink } from "@okouai/core/node-tunnel/links";
 import { offerSandbox, releaseSandbox } from "../api/domains/node-tunnel";
+import { contextService } from "./agent-context";
 import { bridge } from "./tunnel-forward";
 
 declare const __CLI_VERSION__: string;
@@ -38,8 +39,11 @@ function decode(segment: string): unknown {
 function registration(
   offer: SandboxOffer,
   services: ReadonlyMap<string, NodeService>,
+  offerNodeContext: boolean,
 ): NodeRegistration {
-  const nodeId = "sandbox:" + offer.runId + ":" + offer.nodeId;
+  const nodeId = offerNodeContext
+    ? `context:${offer.runId}:${offer.nodeId}:${offer.grant.pipeId}`
+    : "sandbox:" + offer.runId + ":" + offer.nodeId;
   const keys = new Map(
     offer.keys.map(({ kid, publicKey }) => {
       return [
@@ -117,6 +121,7 @@ function loopback(port: number, log: (message: string) => void): NodeService {
 }
 
 export interface SandboxPublication {
+  readonly context?: { home: string; thread: string };
   readonly ports: readonly number[];
   readonly agentPort?: number;
   readonly log: (message: string) => void;
@@ -135,11 +140,21 @@ export async function publishSandbox(
     services.set("tcp://127.0.0.1:" + port, loopback(port, options.log));
   if (options.agentPort !== undefined)
     services.set("svc:agent", loopback(options.agentPort, options.log));
+  if (options.context) {
+    if (services.size)
+      throw new Error("Context requires an isolated publisher");
+    services.set(
+      "svc:agent",
+      contextService(options.context.home, options.context.thread),
+    );
+  }
   if (!services.size)
     throw new Error(
       "Specify --port or --agent-port to publish a local service.",
     );
-  const targets = [...services.keys()];
+  const targets = options.context
+    ? ["svc:agent:context"]
+    : [...services.keys()];
   const instance = randomUUID();
   const sessions = new Set<TunnelLink>();
   const expired = new AbortController();
@@ -186,7 +201,7 @@ export async function publishSandbox(
             sessions.delete(session);
           };
           void session.closed.then(forget, forget);
-          serveNode(session, registration(offer, services));
+          serveNode(session, registration(offer, services, !!options.context));
         },
         (error: unknown) => {
           if (!waiting.aborted) throw error;
