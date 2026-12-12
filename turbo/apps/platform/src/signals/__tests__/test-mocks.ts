@@ -480,6 +480,12 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       userAgent: (ua: string): void => {
         vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
       },
+      secureContext: (): void => {
+        const original = defineWindowProperty(window, "isSecureContext", true);
+        restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(window, "isSecureContext", original);
+        });
+      },
       fedCm: (options: BrowserFedCmOptions = {}): void => {
         const secureContextDescriptor = defineWindowProperty(
           window,
@@ -1877,6 +1883,10 @@ function mockCanvasRendering(
     },
     fill() {},
     fillRect() {},
+    getImageData(_x: number, _y: number, width: number, height: number) {
+      return new ImageData(width, height);
+    },
+    putImageData() {},
     fillText() {},
     lineTo() {},
     measureText() {

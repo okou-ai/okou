@@ -16,7 +16,9 @@ export interface RelayLinkOptions {
 }
 
 export interface TunnelLink {
-  readonly mux: StreamMuxer;
+  readonly mux: StreamMuxer & {
+    ping(options: { signal: AbortSignal }): Promise<number>;
+  };
   readonly closed: Promise<string>;
   close(reason: string): void;
 }

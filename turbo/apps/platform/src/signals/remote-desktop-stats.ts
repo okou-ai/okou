@@ -1,0 +1,140 @@
+import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
+import { monotonicNow } from "../lib/time.ts";
+import { onDomEventFn, setLoop, waitForAnimationFrame } from "./utils.ts";
+
+interface Traffic {
+  readonly received: number;
+  readonly sent: number;
+}
+
+interface Point {
+  readonly at: number;
+  readonly mbps: number;
+}
+
+export interface DesktopStats extends Traffic {
+  readonly latency: number | null;
+  readonly fps: number | null;
+  readonly download: number | null;
+  readonly upload: number | null;
+  readonly history: readonly Point[];
+}
+
+const SAMPLE_MS = 1000;
+const STALE_MS = 3 * SAMPLE_MS;
+
+// The viewer owns both loops. Waiting for a slow tunnel ping must never
+// delay paint/traffic sampling or create overlapping probes.
+export function monitorDesktop(
+  element: HTMLElement,
+  session: NodeTunnelSession,
+  traffic: Traffic,
+  signal: AbortSignal,
+  publish: (stats: DesktopStats) => void,
+) {
+  let baseline = monotonicNow();
+  let received = traffic.received;
+  let sent = traffic.sent;
+  let history: Point[] = [];
+  let frames = 0;
+  let generation = 0;
+  let pending = false;
+  let lastPing: { at: number; ms: number } | undefined;
+
+  // The noVNC patch fires after a nonempty remote flip, including deferred
+  // image decodes. Several flips before the next browser paint count once.
+  element.addEventListener(
+    "novnc-frame",
+    onDomEventFn(async () => {
+      if (pending || document.hidden) {
+        return;
+      }
+      const start = generation;
+      pending = true;
+      await waitForAnimationFrame(signal);
+      if (start !== generation) {
+        return;
+      }
+      pending = false;
+      if (!document.hidden) {
+        frames++;
+      }
+    }),
+    { signal },
+  );
+
+  function reset() {
+    generation++;
+    pending = false;
+    baseline = monotonicNow();
+    received = traffic.received;
+    sent = traffic.sent;
+    frames = 0;
+    history = [];
+    lastPing = undefined;
+    publish({
+      received,
+      sent,
+      history,
+      latency: null,
+      fps: null,
+      download: null,
+      upload: null,
+    });
+  }
+  document.addEventListener("visibilitychange", reset, { signal });
+  reset();
+
+  setLoop(
+    async () => {
+      if (!document.hidden) {
+        const start = generation;
+        const at = monotonicNow();
+        const [result] = await Promise.allSettled([session.ping()]);
+        if (
+          start === generation &&
+          result.status === "fulfilled" &&
+          result.value >= 0
+        ) {
+          lastPing = { at, ms: result.value };
+        }
+      }
+      return false;
+    },
+    SAMPLE_MS,
+    signal,
+    { testIntervalMs: 10 },
+  );
+
+  setLoop(
+    () => {
+      const at = monotonicNow();
+      const elapsed = at - baseline;
+      if (document.hidden || elapsed < SAMPLE_MS) {
+        return false;
+      }
+      if (elapsed > STALE_MS) {
+        reset();
+        return false;
+      }
+      const download = ((traffic.received - received) * 8) / (elapsed * 1000);
+      const upload = ((traffic.sent - sent) * 8) / (elapsed * 1000);
+      const fps = Math.round((frames * 1000) / elapsed);
+      const latency =
+        lastPing && at - lastPing.at <= STALE_MS ? lastPing.ms : null;
+      history = history.filter((point) => {
+        return point.at > at - 60_000;
+      });
+      history.push({ at, mbps: download });
+      baseline = at;
+      received = traffic.received;
+      sent = traffic.sent;
+      frames = 0;
+      publish({ received, sent, history, latency, fps, download, upload });
+      return false;
+    },
+    SAMPLE_MS,
+    signal,
+    { testIntervalMs: 10 },
+  );
+}

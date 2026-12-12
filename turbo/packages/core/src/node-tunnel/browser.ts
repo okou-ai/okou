@@ -136,6 +136,9 @@ export async function secureDesktopStream(
     false,
     ["decrypt"],
   );
+  // Count only successfully transferred RFB payload, excluding pairing and AEAD framing.
+  let sent = 0;
+  let received = 0;
   const nextWrite = counter();
   const nextRead = counter();
   async function send(bytes: Uint8Array<ArrayBuffer>) {
@@ -144,17 +147,30 @@ export async function secureDesktopStream(
     new DataView(record.buffer).setUint16(0, encrypted.byteLength);
     record.set(new Uint8Array(encrypted), 2);
     await writer.write(record);
+    sent += bytes.byteLength;
   }
   async function receive() {
     const length = new DataView((await read(2)).buffer).getUint16(0);
     if (length < TAG || length > MAX_RECORD + TAG)
       throw new Error("Invalid desktop record");
-    return crypto.subtle.decrypt(nextRead(), rx, await read(length));
+    const bytes = await crypto.subtle.decrypt(
+      nextRead(),
+      rx,
+      await read(length),
+    );
+    received += bytes.byteLength;
+    return bytes;
   }
   await send(new Uint8Array());
   if ((await receive()).byteLength !== 0)
     throw new Error("Invalid desktop confirmation");
   return {
+    get sent() {
+      return sent;
+    },
+    get received() {
+      return received;
+    },
     receive,
     async write(bytes: Uint8Array<ArrayBuffer>) {
       for (let start = 0; start < bytes.length; start += MAX_RECORD) {
