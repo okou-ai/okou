@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -26,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -135,8 +137,10 @@ class ConversationHistoryModel(
     private var readingWrite: Job? = null
 
     internal suspend fun restoreReadingAnchor(threadId: String): ConversationAnchor? {
+        if (threadId in accessEvictions || cache.isRemovingHistory(threadId)) return null
         if (reading.containsKey(threadId)) return reading[threadId]
         val stored = cache.loadReadingAnchor(threadId)
+        if (threadId in accessEvictions || cache.isRemovingHistory(threadId)) return null
         if (reading.containsKey(threadId)) return reading[threadId]
         reading[threadId] = stored
         if (reading.size > 4) reading.remove(reading.keys.first())
@@ -666,10 +670,26 @@ class ConversationHistoryModel(
         runUsage?.forget(threadId)
         recent.remove(threadId)
         dirty.remove(threadId)
-        // Hide cached content immediately, but a late denial must not erase the position
-        // of a newer foreground read that Room kept.
-        val removed = cache.clearWarmedHistory(threadId, baseline) { mutable.value.thread?.id }
-        if (removed && !retired && authorized()) forgetReadingAnchor(threadId)
+        // Once accepted, a denial belongs to the workspace. Selecting the chat or
+        // stopping the warmer cannot restore access. Only a newer read can do that.
+        scope
+            .async(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    val removed = cache.clearWarmedHistory(threadId, baseline)
+                    if (removed && !retired && authorized()) forgetReadingAnchor(threadId)
+                    Result.success(Unit)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // A rollback leaves the denied rows on disk. Keep the same access barrier
+                    // as a foreground denial until the next successful network read.
+                    if (!retired && authorized())
+                        accessEvictions.putIfAbsent(threadId, coroutineContext.job)
+                    Result.failure(error)
+                }
+            }
+            .await()
+            .getOrThrow()
     }
 
     fun refreshAfterSend(threadId: String) {

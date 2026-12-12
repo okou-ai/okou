@@ -307,7 +307,7 @@ internal constructor(
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
         // Each outstanding removal contributes one entry, including overlapping requests
         // for the same thread from foreground and push warming.
-        private val pendingHistoryRemovals = mutableListOf<String>()
+        private val pendingHistoryRemovals = MutableStateFlow(emptyList<String>())
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -637,10 +637,11 @@ internal constructor(
                 }
             }
 
+        internal fun isRemovingHistory(threadId: String) = threadId in pendingHistoryRemovals.value
+
         internal suspend fun loadHistory(threadId: String): CachedHistory? {
-            // Check before dispatch. A new selection can cancel a queued eviction, and WAL
-            // readers can still see the denied rows until a running delete commits.
-            if (synchronized(leaseGuard) { threadId in pendingHistoryRemovals }) {
+            // WAL readers could still see denied rows until a queued delete commits.
+            if (isRemovingHistory(threadId)) {
                 currentCoroutineContext().ensureActive()
                 checkCurrent()
                 return null
@@ -675,7 +676,14 @@ internal constructor(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
             baseline: CachedHistory? = null,
-        ): CachedHistory? = writeHistory(checkpoint, confirmedAt, baseline) { true }
+        ): CachedHistory? {
+            // A fresh read can start immediately. Commit it after any earlier denial,
+            // even if the server returns the same cursor.
+            if (isRemovingHistory(checkpoint.threadId)) {
+                pendingHistoryRemovals.first { checkpoint.threadId !in it }
+            }
+            return writeHistory(checkpoint, confirmedAt, baseline) { true }
+        }
 
         suspend fun saveWarmedHistory(
             checkpoint: HistoryCheckpoint,
@@ -760,14 +768,9 @@ internal constructor(
                 }
             }
 
-        suspend fun clearWarmedHistory(
-            threadId: String,
-            expected: HistoryCursor?,
-            selected: () -> String?,
-        ) =
+        internal suspend fun clearWarmedHistory(threadId: String, expected: HistoryCursor?) =
             removeHistory(threadId) { dao ->
-                selected() != threadId &&
-                    usableHistoryCursor(dao.historyScope(key, threadId)) == expected
+                usableHistoryCursor(dao.historyScope(key, threadId)) == expected
             }
 
         private suspend fun writeHistory(
@@ -883,7 +886,7 @@ internal constructor(
             threadId: String,
             accepts: suspend (ChatCacheDao) -> Boolean,
         ): Boolean {
-            synchronized(leaseGuard) { pendingHistoryRemovals.add(threadId) }
+            pendingHistoryRemovals.update { it + threadId }
             try {
                 return withContext(dispatcher) {
                     persist(
@@ -899,7 +902,7 @@ internal constructor(
                     }
                 }
             } finally {
-                synchronized(leaseGuard) { pendingHistoryRemovals.remove(threadId) }
+                pendingHistoryRemovals.update { it - threadId }
             }
         }
 

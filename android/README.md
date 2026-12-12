@@ -931,20 +931,24 @@ cleanup completes, so the bound also covers decoded checkpoints waiting to be
 written. The selected conversation reads independently of those slots. A
 recoverable snapshot failure preserves successful siblings. Authorization and
 update failures cancel the batch.
-Warming never marks content read or drives list loading. Conditional transactions
-reject an obsolete baseline or a now-selected target, preserving newer foreground
-history and its reading position. After a warming request returns 403/404,
-opening that conversation while deletion is queued or in progress skips the
-cached transcript and starts a fresh read. Other conversations still use the
-cache. STOP/retirement cancels the worker, and failures remain owned separately
-from visible reads. Every conversation remains fully readable on demand regardless
-of warming eligibility; the cohort is not a row, content or history-size limit.
+Warming never marks content read or drives list loading. Warming writes skip
+the selected conversation. The workspace accepts a warming 403/404 only while
+the conversation is unselected. Once accepted, cleanup survives STOP and a
+subsequent selection. Room checks the original cursor before deleting, preserving
+newer foreground history and its reading position. Opening the conversation
+during cleanup skips the cached transcript and reading position. The fresh
+read starts immediately and its commit waits for cleanup, even at the same
+cursor. If deletion fails, the history owner withholds cached content until a
+successful network read or workspace retirement. Other conversations still use
+the cache. Every conversation remains fully readable on demand regardless of
+warming eligibility; the cohort is not a row, content or history-size limit.
 
 `HistoryWarmingTest` exercises actual batch HTTPS/tuple codecs, cursor reuse,
 large Unicode rows and disk reopen, bounded snapshot recovery and missing threads,
 held-background independence, stale foreground/background publication and
-stop/restart/retirement. The warming owner cancels both active and queued
-recoveries on STOP or retirement.
+stop/restart/retirement. STOP or retirement cancels active and queued recovery
+requests. `HistoryCacheRevisionTest` covers opening a denied chat during cleanup,
+offline retries, stopping prefetch, deletion rollback and renewed access.
 
 The native conversation uses canonical history to show reading progress. Once
 history sync progress appears, it stays visible through retries and task
