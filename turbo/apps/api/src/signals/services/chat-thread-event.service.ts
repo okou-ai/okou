@@ -8,6 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { and, asc, eq, gt, notExists, sql, type SQL } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
+import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
 import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import type {
   ChatThreadEvent,
@@ -30,7 +31,6 @@ const cursorChatThreadEvent = alias(
   chatThreadEvents,
   "cursor_chat_thread_event",
 );
-const pageChatThreadEvent = alias(chatThreadEvents, "page_chat_thread_event");
 
 interface ChatThreadEventAppend {
   readonly projectId?: string | null;
@@ -222,24 +222,6 @@ export function getChatThreadSnapshot(args: {
   );
 }
 
-type ChatThreadEventRow = {
-  readonly id: string;
-  readonly seqId: number;
-  readonly kind: ChatThreadEventKind;
-  readonly projectId: string | null;
-  readonly chatThreadId: string;
-  readonly title: string | null;
-  readonly pinOrder: string | null;
-  readonly muted: boolean | null;
-  readonly hidden: boolean | null;
-  readonly selectedModel: string | null;
-  readonly modelSettings: ModelSettings | null;
-  readonly modelSettingsPatch: ModelSettingsPatch | null;
-  readonly serviceTier: ChatThreadServiceTier | "ultrafast" | null;
-  readonly workspace: ChatThreadWorkspace | null;
-  readonly createdAt: Date;
-};
-
 const chatThreadEventSelection = Object.freeze({
   id: chatThreadEvents.id,
   seqId: chatThreadEvents.seqId,
@@ -258,23 +240,7 @@ const chatThreadEventSelection = Object.freeze({
   createdAt: chatThreadEvents.createdAt,
 });
 
-const pageChatThreadEventSelection = Object.freeze({
-  id: pageChatThreadEvent.id,
-  seqId: pageChatThreadEvent.seqId,
-  kind: pageChatThreadEvent.kind,
-  projectId: pageChatThreadEvent.projectId,
-  chatThreadId: pageChatThreadEvent.chatThreadId,
-  title: pageChatThreadEvent.title,
-  pinOrder: pageChatThreadEvent.pinOrder,
-  muted: pageChatThreadEvent.muted,
-  hidden: pageChatThreadEvent.hidden,
-  selectedModel: pageChatThreadEvent.selectedModel,
-  modelSettings: pageChatThreadEvent.modelSettings,
-  modelSettingsPatch: pageChatThreadEvent.modelSettingsPatch,
-  serviceTier: pageChatThreadEvent.serviceTier,
-  workspace: pageChatThreadEvent.workspace,
-  createdAt: pageChatThreadEvent.createdAt,
-});
+type ChatThreadEventRow = SelectResultFields<typeof chatThreadEventSelection>;
 
 export function chatThreadServiceTierFromCodex(
   codexServiceTier: CodexServiceTier | null,
@@ -389,17 +355,17 @@ function chatThreadEventRowsAfterCursor(args: {
       // cannot cross an append or compaction boundary between the two checks.
       const cursorRows = await db
         .with(validCursor)
-        .select({ event: pageChatThreadEventSelection })
+        .select({ event: chatThreadEventSelection })
         .from(validCursor)
         .leftJoin(
-          pageChatThreadEvent,
+          chatThreadEvents,
           and(
-            eq(pageChatThreadEvent.userId, args.userId),
-            eq(pageChatThreadEvent.orgId, args.orgId),
-            gt(pageChatThreadEvent.seqId, validCursor.seqId),
+            eq(chatThreadEvents.userId, args.userId),
+            eq(chatThreadEvents.orgId, args.orgId),
+            gt(chatThreadEvents.seqId, validCursor.seqId),
           ),
         )
-        .orderBy(asc(pageChatThreadEvent.seqId))
+        .orderBy(asc(chatThreadEvents.seqId))
         .limit(CHAT_THREAD_EVENTS_PAGE_SIZE + 1);
       if (cursorRows.length === 0) {
         return null;
