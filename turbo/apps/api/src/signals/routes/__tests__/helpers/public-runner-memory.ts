@@ -192,13 +192,14 @@ export function createPublicRunnerMemory(
   async function completePublication(
     execution: Awaited<ReturnType<typeof startExecution>>,
     versionId: string,
-    options: { readonly error?: string; readonly signal?: AbortSignal } = {},
+    error?: string,
+    signal?: AbortSignal,
   ) {
     return await webhooks.requestAgentComplete(
       {
         runId: execution.run.runId,
-        exitCode: options.error === undefined ? 0 : 1,
-        error: options.error,
+        exitCode: error === undefined ? 0 : 1,
+        error,
         completion: {
           cliAgentType: "claude-code",
           cliAgentSessionId: `memory-writer-${execution.run.runId}`,
@@ -216,7 +217,7 @@ export function createPublicRunnerMemory(
       },
       execution.headers,
       [200],
-      options.signal,
+      signal,
     );
   }
   async function cancel(execution: Awaited<ReturnType<typeof startExecution>>) {

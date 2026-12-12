@@ -155,9 +155,8 @@ test(
       const completed = await owner.completePublication(
         run,
         prepared.versionId,
-        {
-          signal: controller.signal,
-        },
+        undefined,
+        controller.signal,
       );
       expect(completed.body).toMatchObject({ status: "completed" });
       const peerSignal = await peerRequest.promise;
@@ -275,9 +274,7 @@ test(
       const completion = await owner.completePublication(
         failed,
         revision.versionId,
-        {
-          error: "Run failed after writing Memory",
-        },
+        "Run failed after writing Memory",
       );
       expect(completion.body).toMatchObject({ status: "failed" });
       await flushWaitUntilForTest();
