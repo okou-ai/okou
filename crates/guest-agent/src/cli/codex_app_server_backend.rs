@@ -297,6 +297,7 @@ async fn run_codex_app_server(
         ..CodexNotificationState::default()
     };
     let mut active_turn = None;
+    let mut inputs = super::codex_voice::CodexInputs::new(runtime, workload_containment);
     let mut client = CodexAppServerClient::spawn(codex_app_server_config(
         runtime,
         workload_containment.cloned(),
@@ -312,71 +313,74 @@ async fn run_codex_app_server(
     };
 
     let run = async {
-        race_with_heartbeat(client.initialize(), heartbeat_monitor).await?;
-        let (thread_response, native_resumed) = race_with_heartbeat(
-            start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime),
+        let startup = async {
+            client.initialize().await?;
+            let (thread_response, native_resumed) =
+                start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime).await?;
+            let thread_identity = thread_identity_from_response(&thread_response)?;
+            validate_resumed_thread_id(
+                &thread_identity.canonical_id,
+                if native_resumed {
+                    resume_thread_id.as_deref()
+                } else {
+                    None
+                },
+            )?;
+            notification_state.allow_historical_usage = native_resumed;
+            while let Some(notification) = client.pop_notification() {
+                ingest_notification(
+                    notification,
+                    &mut sink,
+                    &thread_identity.canonical_id,
+                    "",
+                    None,
+                    &mut notification_state,
+                )
+                .await?;
+            }
+
+            if !notification_state.thread_started_emitted {
+                ingest_event(
+                    synthesize_thread_started_event(&thread_identity.canonical_id),
+                    &mut sink,
+                )
+                .await?;
+                notification_state.thread_started_emitted = true;
+            }
+
+            if native_resumed
+                && user_env_value(runtime.user_env, "OKOU_CODEX_IMAGE_MODEL_CHANGED") == "1"
+                && let Some(model) = runtime.user_env.get("OKOU_RUN_IMAGE_MODEL")
+            {
+                let text = format!(
+                    "The built-in image model changed to `{model}` for this run. Read `printenv OKOU_RUN_IMAGE_MODEL` for the current selection."
+                );
+                client
+                    .request_value(
+                        "thread/inject_items",
+                        json!({
+                            "threadId": thread_identity.wire_id,
+                            "items": [{
+                                "type": "message",
+                                "role": "developer",
+                                "content": [{ "type": "input_text", "text": text }],
+                            }],
+                        }),
+                    )
+                    .await?;
+            }
+            Ok(thread_identity)
+        };
+        let (thread_identity, input) = prepare_initial_turn(
+            startup,
+            inputs.prepare(&runtime.prompt, runtime.voice),
             heartbeat_monitor,
         )
         .await?;
-        let thread_identity = thread_identity_from_response(&thread_response)?;
-        validate_resumed_thread_id(
-            &thread_identity.canonical_id,
-            if native_resumed {
-                resume_thread_id.as_deref()
-            } else {
-                None
-            },
-        )?;
-        notification_state.allow_historical_usage = native_resumed;
-        while let Some(notification) = client.pop_notification() {
-            ingest_notification(
-                notification,
-                &mut sink,
-                &thread_identity.canonical_id,
-                "",
-                None,
-                &mut notification_state,
-            )
-            .await?;
-        }
-
-        if !notification_state.thread_started_emitted {
-            ingest_event(
-                synthesize_thread_started_event(&thread_identity.canonical_id),
-                &mut sink,
-            )
-            .await?;
-            notification_state.thread_started_emitted = true;
-        }
-
-        if native_resumed
-            && user_env_value(runtime.user_env, "OKOU_CODEX_IMAGE_MODEL_CHANGED") == "1"
-            && let Some(model) = runtime.user_env.get("OKOU_RUN_IMAGE_MODEL")
-        {
-            let text = format!(
-                "The built-in image model changed to `{model}` for this run. Read `printenv OKOU_RUN_IMAGE_MODEL` for the current selection."
-            );
-            race_with_heartbeat(
-                client.request_value(
-                    "thread/inject_items",
-                    json!({
-                        "threadId": thread_identity.wire_id,
-                        "items": [{
-                            "type": "message",
-                            "role": "developer",
-                            "content": [{ "type": "input_text", "text": text }],
-                        }],
-                    }),
-                ),
-                heartbeat_monitor,
-            )
-            .await?;
-        }
-
-        let turn_response = race_with_heartbeat(
+        let turn_response = app_server_with_heartbeat(
             client.request_value(
                 "turn/start",
-                turn_start_params(&thread_identity.wire_id, runtime),
+                turn_start_params(&thread_identity.wire_id, runtime, input),
             ),
             heartbeat_monitor,
         )
@@ -443,6 +447,11 @@ async fn run_codex_app_server(
                     let steer_outcome = steer_active_input(
                         &mut client,
                         &active_input,
+                        prepare_input(
+                            inputs.prepare(&frame.text, frame.voice.as_ref()),
+                            heartbeat_monitor,
+                        )
+                        .await?,
                         frame,
                         &steer_scope,
                         heartbeat_monitor,
@@ -695,17 +704,10 @@ fn thread_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
     params
 }
 
-fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>) -> Value {
+fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>, input: Value) -> Value {
     let mut params = execution_param_fields(runtime);
     params.insert("threadId".to_string(), Value::String(thread_id.to_string()));
-    params.insert(
-        "input".to_string(),
-        Value::Array(vec![json!({
-            "type": "text",
-            "text": runtime.prompt.as_ref(),
-            "text_elements": [],
-        })]),
-    );
+    params.insert("input".to_string(), input);
     params.insert(
         "sandboxPolicy".to_string(),
         json!({ "type": "dangerFullAccess" }),
@@ -758,13 +760,14 @@ fn can_read_active_input(active_input_open: bool, active_input_ready: bool) -> b
 async fn steer_active_input(
     client: &mut CodexAppServerClient,
     active_input: &ActiveInputWriter,
+    input: Value,
     frame: ActiveInputFrame,
     target: &CodexTurnScope<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<CodexSteerOutcome, NativeRunError> {
     let thread_id = target.thread_id;
     let turn_id = target.turn_id;
-    let params = turn_steer_params(thread_id, turn_id, &frame);
+    let params = turn_steer_params(thread_id, turn_id, &frame, input);
     log_info!(
         LOG_TAG,
         "Codex active input steer: target_thread_id={thread_id} captured_active_turn_id={turn_id} expected_turn_id={turn_id} input_uuid={} outcome=attempt",
@@ -780,7 +783,7 @@ async fn steer_active_input(
             Err(error) => Err(error),
         }
     };
-    let result = race_with_heartbeat(request, heartbeat_monitor).await;
+    let result = app_server_with_heartbeat(request, heartbeat_monitor).await;
     match result {
         Ok(CodexSteerOutcome::Accepted) => {
             active_input.mark_backend_accepted_without_replay(&frame)?;
@@ -861,7 +864,7 @@ async fn wait_for_rejected_steer_completion(
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<i32, NativeRunError> {
     loop {
-        let notification = race_with_heartbeat(
+        let notification = app_server_with_heartbeat(
             client.next_notification(TURN_NOTIFICATION_LABEL),
             heartbeat_monitor,
         )
@@ -881,30 +884,59 @@ async fn wait_for_rejected_steer_completion(
     }
 }
 
-fn turn_steer_params(thread_id: &str, turn_id: &str, frame: &ActiveInputFrame) -> Value {
+fn turn_steer_params(
+    thread_id: &str,
+    turn_id: &str,
+    frame: &ActiveInputFrame,
+    input: Value,
+) -> Value {
     json!({
         "threadId": thread_id,
         "expectedTurnId": turn_id,
         "clientUserMessageId": frame.uuid.as_str(),
-        "input": [{
-            "type": "text",
-            "text": frame.text.as_str(),
-            "text_elements": [],
-        }],
+        "input": input,
     })
 }
 
-async fn race_with_heartbeat<T>(
+// Keep both futures scoped to this run so startup failure, cancellation or
+// heartbeat loss drops any in-flight recording downloads before turn/start.
+async fn prepare_initial_turn(
+    startup: impl Future<Output = Result<ThreadIdentity, AgentError>>,
+    input: impl Future<Output = Value>,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+) -> Result<(ThreadIdentity, Value), NativeRunError> {
+    let ready = async { tokio::try_join!(startup, async { Ok(input.await) }) };
+    with_heartbeat(ready, heartbeat_monitor).await
+}
+
+async fn prepare_input(
+    prepare: impl Future<Output = Value>,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+) -> Result<Value, NativeRunError> {
+    with_heartbeat(async { Ok(prepare.await) }, heartbeat_monitor).await
+}
+
+async fn app_server_with_heartbeat<T>(
     app_server_wait: impl Future<Output = Result<T, CodexAppServerError>>,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+) -> Result<T, NativeRunError> {
+    with_heartbeat(
+        async { app_server_wait.await.map_err(app_server_error) },
+        heartbeat_monitor,
+    )
+    .await
+}
+
+async fn with_heartbeat<T>(
+    operation: impl Future<Output = Result<T, AgentError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<T, NativeRunError> {
     // If heartbeat wins, the caller exits the run and shuts the app-server
     // down. We intentionally do not try to reuse a possibly half-read JSON-RPC
-    // stream after cancelling `app_server_wait`.
+    // stream after cancelling the operation.
     tokio::select! {
         biased;
-        result = app_server_wait => result
-            .map_err(|error| NativeRunError::Execution(app_server_error(error))),
+        result = operation => result.map_err(NativeRunError::Execution),
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(NativeRunError::from_heartbeat(heartbeat_result, CODEX_APP_SERVER_LABEL))
         }

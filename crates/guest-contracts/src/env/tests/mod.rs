@@ -157,6 +157,7 @@ fn run_payload_uses_camel_case_wire_keys() {
         codex_runtime_config: r#"{"providerId":"openrouter-codex"}"#.to_string(),
         pi_launch_config: r#"{"schemaVersion":2}"#.to_string(),
         pi_model_config: r#"{"provider":"openrouter-codex"}"#.to_string(),
+        voice: None,
         pi_session_id: "22222222-2222-4222-8222-222222222222".to_string(),
     };
 
@@ -188,6 +189,7 @@ fn run_payload_fields_returns_logical_names_and_values() {
         codex_runtime_config: r#"{"providerId":"openrouter-codex"}"#.to_string(),
         pi_launch_config: r#"{"schemaVersion":2}"#.to_string(),
         pi_model_config: r#"{"provider":"openrouter-codex"}"#.to_string(),
+        voice: None,
         pi_session_id: "22222222-2222-4222-8222-222222222222".to_string(),
     };
 

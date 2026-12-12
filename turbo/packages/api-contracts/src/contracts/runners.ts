@@ -1,3 +1,4 @@
+import { MAX_VOICE_CLIPS } from "./voice-clips";
 import { executionContentBundlesSchema } from "./content-bundle";
 import {
   array,
@@ -751,6 +752,13 @@ const preparedExecutionContextObjectSchema = object({
 export const preparedExecutionContextSchema =
   preparedExecutionContextObjectSchema.superRefine(requireCompletePiFields);
 
+const voiceInputSchema = object({
+  fileIds: array(uuid()).min(1).max(MAX_VOICE_CLIPS),
+  transcribePrompt: string().min(1),
+});
+
+export type VoiceInput = zInfer<typeof voiceInputSchema>;
+
 /**
  * Complete execution context sent directly to the selected Runner.
  *
@@ -771,6 +779,7 @@ const executionContextObjectSchema = object({
   runId: uuid(),
   reuseKey: string().nullable().optional(),
   prompt: string(),
+  voice: voiceInputSchema.optional(),
   appendSystemPrompt: string().nullable(),
   vars: record(string(), string()).nullable(),
   sandboxToken: string(),
@@ -931,6 +940,7 @@ export const runnerNextSteerableInputResponseSchema = object({
   input: object({
     eventId: uuid(),
     prompt: string().min(1),
+    voice: voiceInputSchema.optional(),
   }).nullable(),
 });
 

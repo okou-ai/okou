@@ -6,7 +6,10 @@ import {
   WechatLaunchUnavailableError,
 } from "./wechat-context.service";
 import { command } from "ccstate";
-import { ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES } from "@okouai/api-contracts/contracts/runners";
+import {
+  ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
+  type VoiceInput,
+} from "@okouai/api-contracts/contracts/runners";
 import {
   chatEvents,
   type ChatEventUserMessage,
@@ -92,11 +95,13 @@ const CONTEXT_BACKED_CONTEXT_TYPES: readonly ContextBackedContextType[] = [
 export function activeInputDeliveryPromptFitsControlPayload(
   deliveryId: string,
   prompt: string,
+  voice?: VoiceInput,
 ): boolean {
   return activeInputControlPayloadFits({
     type: "active-input",
     deliveryId,
     text: prompt,
+    voice,
   });
 }
 

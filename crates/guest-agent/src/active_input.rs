@@ -25,6 +25,8 @@ pub struct ActiveInputFrame {
     pub uuid: String,
     /// Follow-up user text to deliver to the running CLI process.
     pub text: String,
+    /// Optional voice clips to deliver with this frame.
+    pub voice: Option<guest_contracts::env::VoiceInput>,
 }
 
 impl ActiveInputFrame {
@@ -324,8 +326,20 @@ fn active_input_decode_rejection(error: ActiveInputDecodeError) -> ActiveInputCo
     ActiveInputControlOutcome::Rejected { diagnostic }
 }
 
-fn active_input_text_digest(text: &str) -> [u8; 32] {
-    Sha256::digest(text.as_bytes()).into()
+fn active_input_text_digest(
+    text: &str,
+    voice: Option<&guest_contracts::env::VoiceInput>,
+) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(text.len().to_le_bytes());
+    digest.update(text);
+    if let Some(voice) = voice {
+        for field in std::iter::once(&voice.transcribe_prompt).chain(&voice.file_ids) {
+            digest.update(field.len().to_le_bytes());
+            digest.update(field);
+        }
+    }
+    digest.finalize().into()
 }
 
 fn user_message_role_allows_replay(event: &Value) -> bool {
@@ -485,12 +499,13 @@ impl ActiveInputController {
     /// [`ACTIVE_INPUT_CLOSED_DIAGNOSTIC`], which Runner uses to classify the
     /// expected closed-lifecycle race for logging.
     pub fn handle_control_payload(&self, payload: &[u8]) -> ActiveInputControlOutcome {
-        let payload = match decode_active_input(payload) {
+        let mut payload = match decode_active_input(payload) {
             Ok(payload) => payload,
             Err(error) => return active_input_decode_rejection(error),
         };
+        let voice = payload.take_voice();
         let (event_id, text) = payload.into_parts();
-        let text_digest = active_input_text_digest(&text);
+        let text_digest = active_input_text_digest(&text, voice.as_ref());
 
         let mut state = self
             .inner
@@ -536,6 +551,7 @@ impl ActiveInputController {
         let frame = ActiveInputFrame {
             uuid: uuid.clone(),
             text: text.clone(),
+            voice,
         };
         state.insert_pending(
             uuid.clone(),

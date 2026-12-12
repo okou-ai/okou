@@ -804,6 +804,7 @@ pub(super) fn prepare_run_payload_for_run(
 
     let payload = guest_contracts::env::RunPayload {
         prompt: context.prompt.clone(),
+        voice: context.voice.clone(),
         append_system_prompt: context.append_system_prompt.clone().unwrap_or_default(),
         native_continuation: context
             .native_continuation

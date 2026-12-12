@@ -35,6 +35,7 @@ mod codex_event_delivery;
 mod codex_runtime_config;
 mod codex_setup;
 mod codex_startup;
+mod codex_voice;
 mod command;
 mod debug_events;
 mod diagnostics;
@@ -305,6 +306,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     framework: env::Framework,
     run_id: Cow<'a, str>,
     prompt: Cow<'a, str>,
+    voice: Option<&'a guest_contracts::env::VoiceInput>,
     resume_session_id: Cow<'a, str>,
     append_system_prompt: Cow<'a, str>,
     native_continuation: Option<&'a guest_contracts::env::NativeContinuation>,
@@ -400,6 +402,7 @@ impl<'a> CliRuntimeConfig<'a> {
             framework: config.framework,
             run_id: Cow::Borrowed(&config.run_id),
             prompt: Cow::Borrowed(&config.prompt),
+            voice: config.voice.as_ref(),
             resume_session_id: Cow::Borrowed(&config.resume_session_id),
             append_system_prompt: Cow::Borrowed(&config.append_system_prompt),
             native_continuation: config.native_continuation.as_ref(),

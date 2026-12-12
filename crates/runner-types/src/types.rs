@@ -85,6 +85,9 @@ pub struct ExecutionContext {
     #[serde(default)]
     pub reuse_key: Option<String>,
     pub prompt: String,
+    /// Ordered audio accompanying the user prompt.
+    #[serde(default)]
+    pub voice: Option<guest_contracts::env::VoiceInput>,
     #[serde(default)]
     pub append_system_prompt: Option<String>,
     /// Managed-file application metadata supplied by the publication normalizer.

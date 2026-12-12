@@ -179,7 +179,10 @@ import {
   prepareChatEventReplacement,
   type LoadedChatEventReplacementTarget,
 } from "./chat-event.service";
-import { withRunModelAnnotation } from "./chat-user-message.service";
+import {
+  projectLeadingVoice,
+  withRunModelAnnotation,
+} from "./chat-user-message.service";
 import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
@@ -3643,6 +3646,8 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       chatThreadId: rows.chatThreadId,
       framework: rows.launchSnapshot.framework,
       prompt: rows.content.prompt,
+      voice: projectLeadingVoice(args.input.context.inputEvent.userMessage)
+        ?.voice,
       appendSystemPrompt: rows.content.appendSystemPrompt,
       vars: rows.content.vars,
       modelProvider: rows.modelSelection.modelProviderType,

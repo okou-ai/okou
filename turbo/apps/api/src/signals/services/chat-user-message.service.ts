@@ -704,13 +704,23 @@ function isIgnoredProjectionPart(
   );
 }
 
-function projectLeadingVoice(document: UserMessageDocument) {
+export function projectLeadingVoice(document: UserMessageDocument) {
   const voiceClips = document.parts.flatMap((part) => {
     return part.type === "voice" ? part.clips : [];
   });
-  return voiceClips.length > 0
-    ? projectAttachment({ type: "voice", clips: voiceClips })
-    : null;
+  if (!voiceClips.length) {
+    return null;
+  }
+  const attachment = projectAttachment({ type: "voice", clips: voiceClips });
+  return {
+    ...attachment,
+    voice: {
+      fileIds: voiceClips.map((clip) => {
+        return clip.fileId;
+      }),
+      transcribePrompt: attachment.prompt,
+    },
+  };
 }
 
 /**

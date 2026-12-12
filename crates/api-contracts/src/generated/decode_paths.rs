@@ -88,7 +88,7 @@ pub mod runners {
     /// Generated decode-path schemas under `runners::execution_publication`.
     pub mod execution_publication {
         const NODES: &[crate::decode_path::DecodePathNode] = &[
-            crate::decode_path::DecodePathNode::Object(102, 35),
+            crate::decode_path::DecodePathNode::Object(104, 36),
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::Sequence(4),
@@ -255,6 +255,10 @@ pub mod runners {
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::DynamicMap(166),
             crate::decode_path::DecodePathNode::Leaf,
+            crate::decode_path::DecodePathNode::Object(102, 2),
+            crate::decode_path::DecodePathNode::Sequence(169),
+            crate::decode_path::DecodePathNode::Leaf,
+            crate::decode_path::DecodePathNode::Leaf,
         ];
 
         const FIELDS: &[crate::decode_path::DecodePathField] = &[
@@ -360,6 +364,8 @@ pub mod runners {
             crate::decode_path::DecodePathField::new("orgId", 161),
             crate::decode_path::DecodePathField::new("providerType", 162),
             crate::decode_path::DecodePathField::new("userId", 163),
+            crate::decode_path::DecodePathField::new("fileIds", 168),
+            crate::decode_path::DecodePathField::new("transcribePrompt", 170),
             crate::decode_path::DecodePathField::new("apiStartTime", 1),
             crate::decode_path::DecodePathField::new("appendSystemPrompt", 2),
             crate::decode_path::DecodePathField::new("billableFirewalls", 3),
@@ -398,6 +404,7 @@ pub mod runners {
             crate::decode_path::DecodePathField::new("subscriptionUsageIdentity", 159),
             crate::decode_path::DecodePathField::new("userTimezone", 164),
             crate::decode_path::DecodePathField::new("vars", 165),
+            crate::decode_path::DecodePathField::new("voice", 167),
         ];
 
         /// Decode-path schema for complete Runner execution input.
@@ -593,15 +600,22 @@ pub mod runners {
                 /// Generated decode-path schemas under `runners::runs::by_run_id::steerable_inputs::next`.
                 pub mod next {
                     const NODES: &[crate::decode_path::DecodePathNode] = &[
-                        crate::decode_path::DecodePathNode::Object(2, 1),
+                        crate::decode_path::DecodePathNode::Object(5, 1),
+                        crate::decode_path::DecodePathNode::Object(2, 3),
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
                         crate::decode_path::DecodePathNode::Object(0, 2),
+                        crate::decode_path::DecodePathNode::Sequence(6),
                         crate::decode_path::DecodePathNode::Leaf,
                         crate::decode_path::DecodePathNode::Leaf,
                     ];
 
                     const FIELDS: &[crate::decode_path::DecodePathField] = &[
+                        crate::decode_path::DecodePathField::new("fileIds", 5),
+                        crate::decode_path::DecodePathField::new("transcribePrompt", 7),
                         crate::decode_path::DecodePathField::new("eventId", 2),
                         crate::decode_path::DecodePathField::new("prompt", 3),
+                        crate::decode_path::DecodePathField::new("voice", 4),
                         crate::decode_path::DecodePathField::new("input", 1),
                     ];
 

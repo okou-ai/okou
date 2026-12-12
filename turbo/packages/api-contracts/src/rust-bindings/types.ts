@@ -534,6 +534,17 @@ export const rustTypeBindings = [
         fields: {
           eventId: ["Source chat-event identity to declare steered."],
           prompt: ["Materialized prompt sent to the active Guest."],
+          voice: ["Ordered voice attachment metadata for native audio input."],
+        },
+      },
+      {
+        rustTypeName: "ResponseInputVoice",
+        rustDoc: ["Voice attachment metadata for one user input."],
+        fields: {
+          fileIds: ["Private voice clip IDs in recording order."],
+          transcribePrompt: [
+            "Exact generated block replaced when audio is attached.",
+          ],
         },
       },
     ],
