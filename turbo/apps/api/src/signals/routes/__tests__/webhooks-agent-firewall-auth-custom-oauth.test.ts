@@ -14,6 +14,7 @@ import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { createBddApi } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
@@ -89,7 +90,10 @@ function failThenIssue(
 
 async function ownedOrganization(): Promise<PublicFirewallFixture> {
   const fixture = createPublicFirewallFixture(context);
-  await fixture.fund();
+  createFirewallApi(context).seedClerkDirectory(fixture.actor);
+  await fixture.run(() => {
+    return createBddApi(context).bootstrapLimitedFreeOnboarding(fixture.actor);
+  });
   return fixture;
 }
 
@@ -296,13 +300,17 @@ async function connectorRun(
   runs.acceptStorageDownloads();
   runs.acceptTelemetryIngest();
   const group = await runs.configureRunnerGroup();
-  await runs.ensurePersonalSubscriptionModel(fixture.actor);
-  const created = await runs.createThreadRun(fixture.actor, {
-    prompt: "Read today's records through the workspace connector",
-  });
-  await runs.heartbeatRunner(group);
-  const execution = await runs.executionInput(created.runId);
-  fixture.registerExecution(created.runId, execution.sandboxToken);
+  await createChatFilesBddApi(context).requestSendEvent(
+    fixture.actor,
+    {
+      prompt: "Read today's records through the workspace connector",
+      clientEventId: randomUUID(),
+      model: null,
+    },
+    [201],
+  );
+  const execution = await runs.nextReceivedExecution(group);
+  fixture.registerExecution(execution.runId, execution.sandboxToken);
 
   const entry = execution.firewalls?.find((candidate) => {
     return (
