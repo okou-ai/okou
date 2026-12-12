@@ -518,7 +518,15 @@ pub(super) fn build_user_env_json(context: &ExecutionContext) -> HashMap<String,
     let mut env = HashMap::new();
 
     for_each_guest_user_env_entry(context, |key, value| {
-        env.insert(key.to_string(), value.to_string());
+        // CLI discovery and cache scoping decode the claims locally. Only the
+        // host proxy may supply the signature to the bound platform API.
+        if key == "OKOU_TOKEN" {
+            if let Some((claims, _)) = value.rsplit_once('.') {
+                env.insert(key.to_string(), format!("{claims}.proxy"));
+            }
+        } else {
+            env.insert(key.to_string(), value.to_string());
+        }
     });
 
     env

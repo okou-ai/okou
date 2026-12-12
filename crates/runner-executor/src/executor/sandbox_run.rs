@@ -2317,6 +2317,10 @@ pub(super) async fn register_proxy(
         run_id: &run_id_str,
         cli_agent_type,
         sandbox_token: &context.sandbox_token,
+        okou_token: context
+            .platform_environment
+            .get("OKOU_TOKEN")
+            .map(String::as_str),
         firewall_token: context.firewall_token.as_deref(),
         network_log_path: &network_log_path,
         proxy_log_path: &proxy_log_path,

@@ -32,9 +32,14 @@ obtain more powerful or longer-lived credentials. A Run claim binds identity
 but does not replace endpoint-owned resource, account, permission, status or
 finalization checks.
 
-The existing `OKOU_TOKEN` and `sandboxToken`/`OKOU_API_TOKEN` are distinct
-identities and may retain their direct Guest delivery, current grants and
-expiry. Do not infer that they are interchangeable or that every endpoint
+Runner keeps the signed `OKOU_TOKEN` on the host. The Guest gets the JWT
+header and claims with a literal `proxy` signature placeholder for local CLI
+discovery. Host MITM replaces a single matching Bearer header only for the
+registered Run's exact HTTPS API origin after upstream admission. Sandbox
+code can still use the Run's API grants through that proxy.
+
+The distinct `sandboxToken`/`OKOU_API_TOKEN` retains direct Guest delivery.
+Do not infer that the identities are interchangeable or that every endpoint
 revokes them immediately when a Run ends. Preserve the authorization and
 lifecycle checks owned by each endpoint. Guest possession of either identity
 must not, by itself, authorize raw upstream-secret resolution.
