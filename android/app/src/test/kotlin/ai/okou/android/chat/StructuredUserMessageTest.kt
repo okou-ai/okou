@@ -385,7 +385,7 @@ class StructuredUserMessageTest {
                 "[docs](https://example.org/files(v2(draft))$path)" to false,
                 "[docs](https://example.org/v2\\)$path)" to false,
                 "$external[report]($path)" to true,
-                "$external[View file]($upload)" to true,
+                "https://example.org[View file]($upload)" to true,
                 "['https://example.org/?q=','$path']" to true,
             )) {
             val project =
