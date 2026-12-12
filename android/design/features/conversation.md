@@ -1372,8 +1372,11 @@ accounts checked. Disable `Allow access` until at least one account is checked.
 Keep the selection and duration in the open editor through refresh, grant
 replacement and expiry. Remove unavailable accounts from the selection.
 New, repaired and returning accounts stay unchecked until selected, even
-before the first checkbox interaction. Submit only checked accounts that
-remain eligible. `Cancel` and Back return focus to the originating card action.
+before the first checkbox interaction. Apply edits in order. If the user
+unchecks an account and immediately taps `Allow access`, exclude that
+account. Submit only the remaining checked, eligible accounts. An empty
+selection never submits. `Cancel` and Back return focus to the originating
+card action.
 
 `Allow access` waits for confirmation before showing the active account count
 and local expiry. Changing access preserves the draft on failure. `Revoke` uses

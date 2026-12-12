@@ -405,11 +405,21 @@ class BankingActionCardTest {
                 compose.onNodeWithText("Savings").assertIsOff()
                 compose.onNodeWithText("Allow access").assertIsNotEnabled()
                 compose.onNodeWithText("Business checking").assertIsOff().performClick()
-                compose.onNodeWithText("Allow access").performClick()
+                compose.onNodeWithText("Savings").performClick()
+                compose.onNodeWithText("Savings").assertIsOn()
+                clickBeforeNextFrame("Savings", "Allow access")
                 compose.waitUntil(5_000) { enteredSave.count == 0L }
                 compose.onNodeWithText("Saving…").assertIsNotEnabled()
                 compose.onNodeWithText("Cancel").assertIsNotEnabled()
                 releaseSave.countDown()
+                assertEquals(
+                    SaveBankingGrantRequest(
+                        listOf(BANK_ACCOUNT),
+                        SaveBankingGrantRequestDuration.VALUE_24H,
+                        BANK_REASON,
+                    ),
+                    api.savedGrant(),
+                )
                 compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
                 assertTrue(api.composer.inputs.isEmpty())
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
@@ -423,19 +433,24 @@ class BankingActionCardTest {
                 compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
                 assertTrue(compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isEmpty())
                 assertEquals(1, api.composer.inputs.size)
-                assertEquals(
-                    SaveBankingGrantRequest(
-                        listOf(BANK_ACCOUNT),
-                        SaveBankingGrantRequestDuration.VALUE_24H,
-                        BANK_REASON,
-                    ),
-                    api.savedGrant(),
-                )
             } finally {
                 releaseSave.countDown()
                 compose.runOnIdle { store.clear() }
             }
         }
+    }
+
+    private fun clickBeforeNextFrame(vararg labels: String) {
+        val clicks = labels.map { label ->
+            val node =
+                compose
+                    .onNodeWithText(label)
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                    .fetchSemanticsNode()
+            checkNotNull(node.config[SemanticsActions.OnClick].action)
+        }
+        compose.runOnIdle { clicks.forEach { assertTrue(it()) } }
     }
 
     private fun BankingApiFixture.savedGrant(): SaveBankingGrantRequest =
@@ -864,10 +879,17 @@ class BankingActionCardTest {
                 render(api, store, changes)
                 compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
                 compose.onNodeWithText("Select accounts").performClick()
-                compose.onNodeWithText("Business checking").assertIsOff().performClick()
+                compose.onNodeWithText("Second checking").assertIsOff().performClick()
+                compose.onNodeWithText("Second checking").assertIsOn()
+                clickBeforeNextFrame("Second checking", "Business checking")
+                compose.onNodeWithText("Business checking").assertIsOn()
                 compose.onNodeWithText("Second checking").assertIsOff()
+                clickBeforeNextFrame("Business checking", "Allow access")
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff().performClick()
                 compose.onNodeWithText("Allow access").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
+                assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
                 api.status =
                     api.status.copy(
                         grant =

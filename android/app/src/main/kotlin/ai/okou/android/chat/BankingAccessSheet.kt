@@ -40,7 +40,9 @@ internal fun BankingAccessSheet(
     var confirmingRevoke by remember(model, key, state.activeGrant) { mutableStateOf(false) }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
-    val ids = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
+    // Two actions can arrive before the next frame. Read the draft again on each action.
+    fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
+    val ids = selectedAccounts()
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
     val continuation = state.continuations[key.clientEventId]
     val needsCheck =
@@ -78,7 +80,8 @@ internal fun BankingAccessSheet(
                     confirm = {
                         when {
                             needsCheck -> model.refresh()
-                            showEditor -> model.saveGrant(key, request, ids, duration)
+                            showEditor ->
+                                model.saveGrant(key, request, selectedAccounts(), duration)
                             else -> model.continueRequest(key, request)
                         }
                     },
@@ -159,7 +162,8 @@ internal fun BankingAccessSheet(
                     enabled = enabled,
                     supportingText = details.takeIf { it.isNotEmpty() },
                 ) { next ->
-                    draft = if (next) ids + choice else ids - choice
+                    val current = selectedAccounts()
+                    draft = if (next) current + choice else current - choice
                 }
             }
             ConnectorPolicyMenuRow(
