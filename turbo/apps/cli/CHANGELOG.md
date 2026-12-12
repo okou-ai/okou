@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.10.0](https://github.com/okou-ai/okou/compare/cli-v11.9.6...cli-v11.10.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.21.0
+    * @okouai/core bumped to 8.945.0
+    * @okouai/pi-agent-runtime bumped to 1.54.35
+
 ## [11.9.6](https://github.com/okou-ai/okou/compare/cli-v11.9.5...cli-v11.9.6) (2026-12-11)
 
 

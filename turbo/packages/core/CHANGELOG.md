@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.945.0](https://github.com/okou-ai/okou/compare/core-v8.944.3...core-v8.945.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.21.0
+
 ## [8.944.3](https://github.com/okou-ai/okou/compare/core-v8.944.2...core-v8.944.3) (2026-12-11)
 
 
