@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -13,6 +14,7 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAud
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import java.util.BitSet
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 interface ConversationShareService {
     suspend fun createConversationShare(
@@ -106,6 +109,95 @@ internal data class ConversationShareState(
                 progress == null &&
                 selected.isNotEmpty() &&
                 problem != ConversationShareProblem.TooLarge
+}
+
+private val HistoryBlock.sharedFileId: String?
+    get() = annotatedFileId ?: attachment?.id
+
+internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? {
+    val id = sharedFileId
+    if (id != null)
+        names[id]?.let {
+            return it
+        }
+    val name = title ?: return null
+    if (annotatedFileId == null) return name
+    // Match annotatedImageFilename, including extensionless files and leading dots.
+    val stem = name.substringBeforeLast('.').ifEmpty { name }
+    return "$stem.annotated.png"
+}
+
+// The server reuses the first selected copy of each file in event order, even across turns.
+internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
+    val first = mutableMapOf<String, Long>()
+    val names = mutableMapOf<String, String>()
+    for ((message) in this) {
+        val seq = message.sourceSeqId ?: continue
+        for (block in message.blocks) {
+            val id = block.sharedFileId ?: continue
+            val previous = first[id]
+            if (previous != null && previous <= seq) continue
+            names[id] = block.sharedFilename() ?: continue
+            first[id] = seq
+        }
+    }
+    return names
+}
+
+internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
+
+// Match the API's ARTIFACT_REFERENCE_PATTERN, including ECMAScript whitespace on the JVM.
+private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
+
+private fun List<HistoryBlock>.needsPreviewWarning(): Boolean {
+    var hasLabel = false
+    for (block in this) {
+        when (block.kind) {
+            HistoryBlockKind.Unsupported -> return true
+            HistoryBlockKind.Attachment -> if (block.title.isNullOrBlank()) return true
+            HistoryBlockKind.Feedback ->
+                if (block.feedback?.note?.needsPreviewWarning() == true) return true
+            HistoryBlockKind.Reference -> {
+                if (block.inlineReference == null || block.title == null) return true
+                hasLabel = true
+            }
+            else -> Unit
+        }
+    }
+    if (!hasLabel) return false
+
+    // The snapshot scans joined text after removing files. A rewrite can consume a
+    // label anywhere in the link, including the query or fragment of an uploaded file.
+    val text = StringBuilder()
+    val labels = BitSet()
+    for (block in this) {
+        when (block.kind) {
+            HistoryBlockKind.Text -> text.append(block.text)
+            HistoryBlockKind.Reference -> {
+                // Public titles have a space before the title and a closing bracket
+                // after it. Both terminate URLs. Workspace labels stay inline.
+                val bracketed = block.inlineReference == HistoryInlineReference.Title
+                if (bracketed) text.append(' ')
+                val start = text.length
+                text.append(block.title)
+                labels.set(start, text.length)
+                if (bracketed) text.append(']')
+            }
+            HistoryBlockKind.Attachment -> Unit
+            else -> text.append('\n')
+        }
+    }
+    return snapshotLink.findAll(text).any { match ->
+        if (match.range.none { labels[it] }) return@any false
+        // The API accepts hostless artifact paths but resolves uploads and storage
+        // URLs by normalized pathname and hostname, never by query contents.
+        val link = match.value.trimEnd('.', ',', ';', '!')
+        if (link.startsWith('/')) return@any link.startsWith("/artifacts/")
+        val url = link.toHttpUrlOrNull() ?: return@any false
+        url.encodedPath.startsWith("/artifacts/") ||
+            url.encodedPath == ApiHeaders.CHAT_UPLOADED_FILE_PATH ||
+            url.host.endsWith(".r2.cloudflarestorage.com")
+    }
 }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =

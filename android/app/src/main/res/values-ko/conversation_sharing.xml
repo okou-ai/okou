@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">선택한 메시지만 공유됩니다. 새 메시지는 추가되지 않습니다.</string>
+    <string name="conversation_share_snapshot_hint">선택한 메시지만 공유되며 새 메시지는 추가되지 않습니다. 워크스페이스 경로와 스킬 이름은 텍스트로 표시됩니다. 보는 사람에게는 첨부 파일과 본문 어디에서든 링크된 아티팩트 파일 중 복사 가능한 파일의 사본이 표시됩니다. 다른 링크는 그대로 유지됩니다.</string>
+    <string name="conversation_share_incomplete">링크에 미리 볼 수 없는 내용이 포함될 수 있습니다.</string>
     <string name="conversation_share_title">대화 공유</string>
     <string name="conversation_share_all">모두 선택</string>
     <string name="conversation_share_clear">모두 선택 해제</string>

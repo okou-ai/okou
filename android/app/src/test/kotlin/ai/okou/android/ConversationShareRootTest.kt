@@ -141,6 +141,69 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun bothPreviewsDiscloseWorkspaceLabelsCopiesAndOnlySelectedIncompleteContent() {
+        val sharing = ConversationShareApiFixture(app.fixture)
+        val part =
+            """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"directory","path":"Design docs"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","scope":"workspace","path":"internal/SKILL.md","name":"review"}"""
+        val feedback =
+            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    SHARE_QUESTION_ID,
+                    1,
+                    type = "input.prompt",
+                    payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}""",
+                ),
+                historyEventWire(SHARE_ANSWER_ID, 2, payload = """{"content":"$SHARE_ANSWER"}"""),
+                historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
+            ),
+        )
+        openConversation()
+        compose.onNodeWithText("@Design docs").assertIsDisplayed()
+        compose.onNodeWithText("Use /review").assertIsDisplayed()
+        val warning = compose.onNodeWithText(app.getString(R.string.conversation_share_incomplete))
+        val preview = compose.onNodeWithTag("conversation_share_review_content")
+        fun checkPreview() {
+            awaitText("Who can view")
+            compose.onNodeWithText("Only me").assertIsSelected()
+            warning.assertIsDisplayed()
+            for (label in
+                listOf(
+                    app.getString(R.string.conversation_share_snapshot_hint),
+                    "@Design docs",
+                    "Use /review",
+                )) {
+                preview.performScrollToNode(hasText(label))
+                previewMessage(label).assertIsDisplayed()
+            }
+            compose.onNodeWithText("internal/SKILL.md", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("hidden", substring = true).assertDoesNotExist()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasTestTag("conversation_share_panel")),
+                )
+                .performClick()
+        }
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        checkPreview()
+        startShareSelection()
+        compose.onNodeWithText("Select all").performClick()
+        val review = compose.onNodeWithTag("conversation_share_preview")
+        review.performClick()
+        checkPreview()
+        compose.onNodeWithTag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
+        review.performClick()
+        awaitText("Who can view")
+        warning.assertDoesNotExist()
+        assertTrue(sharing.creates.isEmpty())
+    }
+
+    @Test
     fun closingSingleReplyShareReturnsKeyboardFocusToShareReply() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)

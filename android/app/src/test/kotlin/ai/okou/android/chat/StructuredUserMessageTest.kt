@@ -193,7 +193,252 @@ class StructuredUserMessageTest {
     }
 
     @Test
-    fun feedbackNoteProjectsAllSupportedPartsAndSkipsUnknownDiscriminants() {
+    fun workspaceLabelsMatchPublicTextForReferencesOnlyAndMixedFeedback() {
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/计划 [v1].md","entryKind":"file"}"""
+        val directory =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/","entryKind":"directory"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"\ufeff review ","scope":"personal"}"""
+        for ((part, label) in
+            listOf(file to "@Docs/计划 [v1].md", directory to "@Docs/", skill to "/review")) {
+            val prompt = message(eventParts(part))
+            assertEquals(label, prompt.blocks.userSummaryText())
+            assertNull(prompt.blocks.single().attachment)
+            assertTrue(prompt.visibleInConversation())
+            assertTrue(
+                prompt.eligibleForConversationShare(
+                    HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0),
+                ),
+            )
+        }
+        val inline =
+            """{"type":"text","text":"Read "},$file,{"type":"text","text":" in "},$directory,{"type":"text","text":" with "},$skill,{"type":"text","text":"."}"""
+        val fork =
+            """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Private source","eventId":"$projectId"}"""
+        val event =
+            eventParts(
+                fork,
+                """{"type":"additional_info","text":"Hidden context"}""",
+                """{"type":"model","selectedModel":"hidden"}""",
+                inline,
+                """{"type":"feedback","quote":"Quote","note":[$inline]}""",
+                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
+            )
+        val mixed = message(event)
+        val expected = "Read @Docs/计划 [v1].md in @Docs/ with /review."
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(projectId, false)),
+            mixed.trigger?.origin?.destination(),
+        )
+        assertEquals("$expected\nQuote\n$expected\nbrief.pdf", mixed.blocks.userSummaryText())
+        assertFalse(mixed.hasIncompleteSharePreview())
+        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+
+        val invalid = message(eventParts(fork.replace(projectId, "invalid"), inline))
+        assertNull(invalid.trigger)
+        assertEquals(expected, invalid.blocks.userSummaryText())
+        assertTrue(invalid.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun workspaceAndSuggestionLimitsCountSupplementaryCharactersOnce() {
+        val path = "x".repeat(4095) + "🚀"
+        val skillPath = "s".repeat(2047) + "🚀"
+        val name = "a".repeat(119) + "🚀"
+        val rationale = "b".repeat(199) + "🚀"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"$skillPath","name":" $name ","scope":"personal"}"""
+        val feedback = """{"type":"feedback","quote":"Original","note":[$skill]}"""
+        val context = suggestionContextPart(title = name, rationale = rationale)
+        val valid = message(eventParts(file, context, feedback))
+        assertEquals("@$path\n$name\n$rationale\n/$name", valid.blocks.userSummaryText())
+        assertFalse(valid.hasIncompleteSharePreview())
+
+        for (part in
+            listOf(
+                file.replace(path, "${path}x"),
+                feedback.replace(skillPath, "${skillPath}x"),
+                feedback.replace(name, "${name}x"),
+            )) {
+            assertTrue(message(eventParts(part)).hasIncompleteSharePreview())
+        }
+        for (invalid in
+            listOf(
+                suggestionContextPart(title = "${name}x"),
+                suggestionContextPart(rationale = "${rationale}x"),
+            )) {
+            val quote = message(eventParts(invalid, feedback))
+            assertEquals("Original\n/$name", quote.blocks.userSummaryText())
+        }
+    }
+
+    @Test
+    fun shareWarnsWhenAnArtifactLinkMayBeRewrittenInsideALiteralLabel() {
+        val path = "Reports/artifacts/ab12cd34ef.pdf"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
+        val prompt = message(eventParts(file))
+        assertEquals("@$path", prompt.blocks.userSummaryText())
+        assertTrue(prompt.hasIncompleteSharePreview())
+        val note = message(eventParts("""{"type":"feedback","quote":"Quote","note":[$file]}"""))
+        assertEquals("Quote\n@$path", note.blocks.userSummaryText())
+        assertTrue(note.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun shareChecksLinksAcrossInlinePartsWithoutFlaggingSeparateLinks() {
+        val directory =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts","entryKind":"directory"}"""
+        val suffix = """{"type":"text","text":"/ab12cd34ef.pdf"}"""
+        val file =
+            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"ab12cd34ef.pdf","scope":"workspace"}"""
+        val separate = """{"type":"text","text":" /artifacts/ab12cd34ef.pdf"}"""
+        for (parts in
+            listOf(
+                "$directory,$suffix",
+                """{"type":"text","text":"@Reports/artifacts"},$skill""",
+            )) {
+            val prompt = message(eventParts(parts))
+            assertEquals("@Reports/artifacts/ab12cd34ef.pdf", prompt.blocks.userSummaryText())
+            assertTrue(prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$parts]}"""))
+            assertTrue(note.hasIncompleteSharePreview())
+        }
+        assertTrue(message(eventParts(directory, file, suffix)).hasIncompleteSharePreview())
+        assertFalse(message(eventParts(directory, separate)).hasIncompleteSharePreview())
+        val feedback = """{"type":"feedback","quote":"Quote","note":[$suffix]}"""
+        assertFalse(message(eventParts(directory, feedback)).hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun shareKeepsBracketedTitlesSeparateFromWorkspaceLabelsWhenCheckingLinks() {
+        val project =
+            """{"type":"project","projectId":"$projectId","nameSnapshot":"https://example.org/docs"}"""
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts/ab12cd34ef.pdf","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"workspace"}"""
+        val partial = project.replace("https://example.org/docs", "Reports/artifacts")
+        for ((parts, warning) in listOf("$project,$file" to true, "$partial,$skill" to false)) {
+            assertEquals(warning, message(eventParts(parts)).hasIncompleteSharePreview())
+            val note = """{"type":"feedback","quote":"Quote","note":[$parts]}"""
+            assertEquals(warning, message(eventParts(note)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareWarnsWhenTheSnapshotCanConsumeALabelAtTheEndOfAnUploadLink() {
+        val upload = "https://api.example.test/api/web/file-url?file_id=$artifactId"
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"personal"}"""
+        val file =
+            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        for (prefix in
+            listOf(
+                "$upload#",
+                "$upload&filename=",
+                upload.replace("/web/", "/web/./") + "#",
+                "https://account.r2.cloudflarestorage.com:443/bucket/private-artifacts/$artifactId/brief.pdf?name=",
+            )) {
+            val text = """{"type":"text","text":"$prefix"}"""
+            val prompt = message(eventParts(text, file, skill))
+            assertEquals("$prefix/review\nbrief.pdf", prompt.blocks.userSummaryText())
+            assertTrue(prompt.hasIncompleteSharePreview())
+            val note = """{"type":"feedback","quote":"Quote","note":[$text,$skill]}"""
+            assertTrue(message(eventParts(note)).hasIncompleteSharePreview())
+        }
+        for (prefix in
+            listOf(
+                "$upload ",
+                "$upload\u00a0",
+                "($upload)",
+                "https://example.org",
+                "https://example.org/browse?next=/artifacts/info#",
+            )) {
+            val text = """{"type":"text","text":"$prefix"}"""
+            assertFalse(message(eventParts(text, skill)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
+        val original =
+            """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+        val later =
+            """{"type":"file","fileId":"marked","filenameSnapshot":"updated.png","contentType":"image/png"}"""
+        val first = message(eventParts(original, id = "first", seq = 1))
+        val second = message(eventParts(later, id = "second", seq = 2))
+        assertEquals(".photo", first.blocks.userSummaryText())
+        val rows = listOf(ConversationMessage(second), ConversationMessage(first))
+        val both = rows.sharedAttachmentNames()
+        assertEquals(".photo.annotated.png", second.blocks.single().sharedFilename(both))
+        val single = rows.take(1).sharedAttachmentNames()
+        assertEquals("updated.png", second.blocks.single().sharedFilename(single))
+        val malformed = message(eventParts(original.replace("\"marked\"", "123")))
+        assertTrue(malformed.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun partialPreviewsFlagUnsupportedBodyAndNotePartsWithoutExposingTheirFields() {
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"hidden","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"hidden","name":"review","scope":"workspace"}"""
+        val text = """{"type":"text","text":"Visible"}"""
+        for (part in
+            listOf(
+                file.replace(projectId, "bad-id"),
+                file.replace(projectId, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
+                file.replace("hidden", ""),
+                file.replace("\"file\"", "\"link\""),
+                skill.replace("\"review\"", "42"),
+                skill.replace("review", "  "),
+                skill.replace("review", "\uFEFF"),
+                skill.replace("\"workspace\"", "\"unknown\""),
+                """{"type":"future","secret":"hidden"}""",
+            )) {
+            val prompt = message(eventParts(text, part))
+            assertTrue(part, prompt.hasIncompleteSharePreview())
+            assertEquals("Visible", prompt.blocks.userSummaryText())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$part,$text]}"""))
+            assertTrue(part, note.hasIncompleteSharePreview())
+            assertEquals("Quote\nVisible", note.blocks.userSummaryText())
+        }
+        val automation = """{"type":"automation","workflowName":"Review"}"""
+        assertTrue(
+            message(
+                    eventParts(
+                        automation,
+                        text,
+                        """{"type":"future"}""",
+                        type = "input.automation",
+                    ),
+                )
+                .hasIncompleteSharePreview(),
+        )
+        val trigger =
+            message(
+                eventParts(
+                    automation,
+                    file,
+                    """{"type":"text","text":" "}""",
+                    skill,
+                    type = "input.automation",
+                ),
+            )
+        assertEquals("@hidden /review", trigger.blocks.userSummaryText())
+        assertFalse(trigger.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun feedbackNoteProjectsSupportedPartsAndFlagsUnknownContent() {
         val feedback =
             """
             {
@@ -236,11 +481,16 @@ class StructuredUserMessageTest {
                 HistoryBlockKind.Reference,
                 HistoryBlockKind.Text,
                 HistoryBlockKind.Reference,
+                HistoryBlockKind.Unsupported,
             ),
             fb.note.map { it.kind },
         )
         assertTrue(
-            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.inlineReference },
+            fb.note
+                .filter { it.kind == HistoryBlockKind.Reference }
+                .all {
+                    it.inlineReference == HistoryInlineReference.Title
+                },
         )
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",
@@ -447,6 +697,7 @@ class StructuredUserMessageTest {
         val feedback = checkNotNull(message(malformedNotes).blocks.single().feedback)
         assertEquals(
             listOf(
+                HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,

@@ -200,6 +200,7 @@ internal fun ConversationTriggerBody(
     template: HistoryTriggerTemplate?,
     style: TextStyle,
     color: Color,
+    wrap: Boolean,
 ) {
     val localized =
         when (template) {
@@ -217,7 +218,9 @@ internal fun ConversationTriggerBody(
                 R.string.conversation_trigger_body_chat_cancelled
             null -> null
         }
-    SingleLineTriggerText(localized?.let { stringResource(it) } ?: original, style, color)
+    val text = localized?.let { stringResource(it) } ?: original
+    if (wrap) Text(text, style = style, color = color)
+    else SingleLineTriggerText(text, style, color)
 }
 
 @Composable

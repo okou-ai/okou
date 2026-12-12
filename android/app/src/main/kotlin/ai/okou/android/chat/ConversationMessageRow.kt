@@ -802,6 +802,7 @@ internal fun UserMessageBlocks(
     mutedForeground: Color,
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
+    forShare: Boolean = false,
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -828,6 +829,7 @@ internal fun UserMessageBlocks(
                 }
                 UserFeedbackGroup(
                     items = group,
+                    forShare = forShare,
                     bodyStyle = style,
                     foreground = foreground,
                     mutedForeground = mutedForeground,
@@ -852,6 +854,7 @@ internal fun UserMessageBlocks(
                         trigger.template,
                         style,
                         foreground,
+                        wrap = forShare,
                     )
                 } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
                     Text(run.single().text, style = style, color = foreground)
@@ -897,16 +900,26 @@ internal fun UserMessageBlocks(
 @Composable
 private fun UserFeedbackGroup(
     items: List<HistoryFeedback>,
+    forShare: Boolean,
     bodyStyle: TextStyle,
     foreground: Color,
     mutedForeground: Color,
     borderColor: Color,
 ) {
-    val heading = feedbackGroupHeading(items)
+    val first = items.first()
+    val heading =
+        when {
+            !forShare -> feedbackGroupHeading(items)
+            items.any { it.suggestionTitle != null } ->
+                stringResource(R.string.conversation_feedback_suggestion)
+            first.source == HistoryFeedbackSource.Reply && first.forwardedChatTitle == null ->
+                feedbackGroupHeading(items)
+            else -> null
+        }
     val headingStyle = MaterialTheme.typography.bodySmall
     val quoteStyle = MaterialTheme.typography.bodyMedium
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(heading, style = headingStyle, color = mutedForeground)
+        if (heading != null) Text(heading, style = headingStyle, color = mutedForeground)
         for ((index, item) in items.withIndex()) {
             if (index > 0) HorizontalDivider(color = borderColor)
             Box(
@@ -919,7 +932,9 @@ private fun UserFeedbackGroup(
                     }
                     .padding(start = 12.dp),
             ) {
-                if (item.mayRenderMath()) {
+                if (forShare && item.suggestionTitle != null) {
+                    Text(item.sharedQuote, style = quoteStyle, color = mutedForeground)
+                } else if (item.mayRenderMath()) {
                     QuotedMathText(item.displayQuote, quoteStyle.copy(color = mutedForeground))
                 } else {
                     Text(item.displayQuote, style = quoteStyle, color = mutedForeground)

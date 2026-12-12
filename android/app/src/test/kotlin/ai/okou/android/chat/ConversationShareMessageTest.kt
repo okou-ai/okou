@@ -1,8 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -30,6 +34,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp", application = TestOkouApplication::class)
@@ -226,7 +233,7 @@ class ConversationShareMessageTest {
                             HistoryBlockKind.Reference,
                             "",
                             title = "spec.md",
-                            inlineReference = true,
+                            inlineReference = HistoryInlineReference.Title,
                         ),
                         HistoryBlock(HistoryBlockKind.Text, " before release"),
                         HistoryBlock(HistoryBlockKind.Reference, "", title = null),
@@ -299,7 +306,7 @@ class ConversationShareMessageTest {
     }
 
     @Test
-    fun userFeedbackGroupsMatchTranscriptHierarchyAndAdaptSelectionColors() {
+    fun sharedFeedbackOmitsPrivateSourceAndAdaptsSelectionColors() {
         val message =
             HistoryMessage(
                 id = "user-feedback",
@@ -321,7 +328,7 @@ class ConversationShareMessageTest {
                                                 HistoryBlockKind.Reference,
                                                 "",
                                                 title = "checklist.md",
-                                                inlineReference = true,
+                                                inlineReference = HistoryInlineReference.Title,
                                             ),
                                             HistoryBlock(HistoryBlockKind.Text, " first."),
                                         ),
@@ -367,17 +374,9 @@ class ConversationShareMessageTest {
             val expectedMuted =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
-            val heading =
-                textLayout(
-                    compose
-                        .onNodeWithText(
-                            "Quoted 2 parts from launch-plan.md",
-                            useUnmergedTree = true,
-                        )
-                        .assertIsDisplayed(),
-                )
-            assertEquals(12.sp, heading.layoutInput.style.fontSize)
-            assertEquals(expectedMuted, heading.layoutInput.style.color)
+            compose
+                .onNodeWithText("launch-plan.md", substring = true, useUnmergedTree = true)
+                .assertDoesNotExist()
 
             val quote =
                 textLayout(
@@ -416,6 +415,127 @@ class ConversationShareMessageTest {
         compose.runOnIdle { selected = false }
         row.assertIsOff()
         assertHierarchyAndColors(isDark = true, isSelected = false)
+    }
+
+    @Test
+    fun shareUsesPublicSuggestionAndAnnotatedImageWithoutChangingTheChat() {
+        val context =
+            """{"suggestionId":"$CHAT_PERSONAL","draftId":"$HISTORY_RUN","optionId":"custom","titleSnapshot":"Review plan","rationaleSnapshot":"Before publishing","contextVersion":"active","attachmentIds":[]}"""
+        val metadata = JsonPrimitive("Okou suggestion context v1:\n$context")
+        val file =
+            """{"type":"file","fileId":"original","filenameSnapshot":"plan.v2.jpg","contentType":"image/jpeg","annotatedFileId":"marked","annotations":{"marks":[{"id":"hide","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.3,"height":0.4}}]}}"""
+        val note =
+            """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","name":"review","scope":"personal","path":"private/SKILL.md"}"""
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"additional_info","text":$metadata},$file,{"type":"feedback","quote":"Original quote","note":[$note]}]}""",
+            )
+        val blocks = projectUserMessageBlocks(document)
+        val message = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks)
+        assertEquals("Original quote\n/review\nplan.v2.jpg", blocks.userSummaryText())
+        assertEquals("original", blocks.first().attachment?.id)
+        assertFalse(message.hasIncompleteSharePreview())
+        var selecting by mutableStateOf(true)
+        compose.setContent {
+            OkouTheme {
+                if (selecting) ConversationShareChoice(message, false, { selecting = false })
+                else ConversationShareMessage(message)
+            }
+        }
+        fun checkContent() {
+            for (label in
+                listOf("Review plan\nBefore publishing", "/review", "plan.v2.annotated.png")) {
+                compose
+                    .onNodeWithText(label, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .assertHasNoClickAction()
+            }
+            for (privateValue in
+                listOf("Original quote", "plan.v2.jpg", "marked", "redact", "private/SKILL.md")) {
+                compose
+                    .onNodeWithText(privateValue, substring = true, useUnmergedTree = true)
+                    .assertDoesNotExist()
+            }
+        }
+        checkContent()
+        compose.onNodeWithTag("conversation_share_choice_input").performClick()
+        checkContent()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shareShowsTheEntireTriggerAndOnlyTheWorkflowNameUsedInTheSnapshot() {
+        fun trigger(name: String, body: String): HistoryMessage {
+            val payload =
+                """{"userMessage":{"version":1,"parts":[$body,{"type":"automation","workflowName":"$name"}]}}"""
+            val event =
+                HistoryEvent.decode(
+                    historyEventWire(HISTORY_RUN, 1, type = "input.automation", payload = payload),
+                )
+            val history =
+                projectHistory(
+                    HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, 1)),
+                )
+            return history.messages.single()
+        }
+        val subject =
+            """A new email arrived from team@example.test with subject "December planning and review for the launch of the new project - private budget"."""
+        val mail = trigger("Private source", """{"type":"text","text":${JsonPrimitive(subject)}}""")
+        val attachment =
+            trigger(
+                "Weekly report",
+                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
+            )
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    ConversationShareChoice(mail, selected = true, onClick = {})
+                    ConversationShareMessage(attachment)
+                }
+            }
+        }
+        val text = compose.onNodeWithText(subject, useUnmergedTree = true).assertIsDisplayed()
+        val layout = textLayout(text.assertHasNoClickAction())
+        assertTrue(layout.lineCount > 1)
+        assertFalse(layout.hasVisualOverflow)
+        compose
+            .onNodeWithText("Private source", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+        compose.onNodeWithText("Weekly report").assertIsDisplayed()
+        compose.onNodeWithText("brief.pdf").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longWorkspacePathWrapsLiterallyWithoutTakingOverTheSelectionGesture() {
+        val path = "notes/" + "abcdefghij".repeat(6) + "/[draft].md"
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"workspace_file","workspaceId":"12345678-1234-4234-8234-123456789abc","path":"$path","entryKind":"file"}]}""",
+            )
+        val message =
+            HistoryMessage("path", "run", HistoryRole.User, projectUserMessageBlocks(document))
+        var selected by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                OkouTheme(dark = selected) {
+                    ConversationShareChoice(message, selected, onClick = { selected = !selected })
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("conversation_share_choice_path")
+        row.assertIsOff()
+        val label = compose.onNodeWithText("@$path", useUnmergedTree = true)
+        val layout = textLayout(label.assertIsDisplayed().assertHasNoClickAction())
+        assertTrue(layout.lineCount > 1)
+        assertFalse(layout.hasVisualOverflow)
+        assertTrue(layout.layoutInput.text.getLinkAnnotations(0, path.length + 1).isEmpty())
+        row.performClick().assertIsOn()
+        label.assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test
