@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.950.0](https://github.com/okou-ai/okou/compare/core-v8.949.0...core-v8.950.0) (2026-12-12)
+
+
+### Features
+
+* **app:** add a beta connections sidebar to chat ([#55920](https://github.com/okou-ai/okou/issues/55920)) ([11cc08b](https://github.com/okou-ai/okou/commit/11cc08b6ab7a7a179e9739446689eab187780570))
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.25.0
+
 ## [8.949.0](https://github.com/okou-ai/okou/compare/core-v8.948.0...core-v8.949.0) (2026-12-12)
 
 

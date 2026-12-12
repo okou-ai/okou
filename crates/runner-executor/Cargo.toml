@@ -1,6 +1,6 @@
 [package]
 name = "runner-executor"
-version = "0.30.18"
+version = "0.31.0"
 edition.workspace = true
 description = "Claimed-run sandbox execution, session history, results, and telemetry"
 
