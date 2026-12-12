@@ -2,9 +2,8 @@ import {
   personalModelProviderAccountsByIdContract,
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq } from "drizzle-orm";
 
 import { isNotFoundResponse, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -16,8 +15,7 @@ import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   activatePersonalModelProviderAccount$,
   disconnectPersonalModelProviderAccounts$,
-  personalModelProviderAccountWithUsageCacheById,
-  personalSubscriptionAccountAccessCondition,
+  connectedPersonalAccounts,
 } from "../services/model-provider-account.service";
 import {
   consumePersonalCodexRateLimitResetCredit$,
@@ -29,41 +27,16 @@ const resetMemberModelSelection$ = resetDisconnectedMemberModelSelection(
   organizationAuthContext$,
 );
 
-function managedPersonalAccountCondition(args: {
-  readonly id: string;
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(modelProviderAccounts.id, args.id),
-    personalSubscriptionAccountAccessCondition(),
-    eq(modelProviderAccounts.orgId, args.orgId),
-    eq(modelProviderAccounts.userId, args.userId),
-  );
-}
-
-const subscriptionResponse$ = personalModelProviderAccountWithUsageCacheById(
-  computed((get) => {
-    const auth = get(organizationAuthContext$);
-    const params = get(pathParamsOf(personalSubscriptionsContract.get));
-    return { orgId: auth.orgId, userId: auth.userId, id: params.id };
-  }),
-);
-
 const getSubscriptionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const account = await get(subscriptionResponse$);
-    signal.throwIfAborted();
-    if (!account) {
-      return notFound("Resource not found");
-    }
+    const params = get(pathParamsOf(personalSubscriptionsContract.get));
     const refreshed = await set(
       refreshPersonalModelProviderSubscriptionUsage$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        ...account,
+        accountId: params.id,
         forceRefresh: true,
       },
       signal,
@@ -135,13 +108,7 @@ const resetInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [account] = await get(db$)
     .select()
     .from(modelProviderAccounts)
-    .where(
-      managedPersonalAccountCondition({
-        orgId: auth.orgId,
-        userId: auth.userId,
-        id: params.id,
-      }),
-    )
+    .where(connectedPersonalAccounts(auth, params.id))
     .limit(1);
   signal.throwIfAborted();
   if (!account || account.type !== "codex-oauth-token") {

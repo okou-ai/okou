@@ -5,10 +5,12 @@ import {
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
+import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string, enum as zEnum } from "zod";
 
-import type { StoredSubscriptionUsageCache } from "./model-provider-account.service";
+import { accountResponse } from "./model-provider-account.service";
 
+type AccountRow = typeof modelProviderAccounts.$inferSelect;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
@@ -72,54 +74,49 @@ export function subscriptionResetFields(
     : { subscriptionResetPeriod: null, subscriptionNextResetAt: null };
 }
 
-export interface SubscriptionResult {
-  readonly provider: ModelProviderResponse;
-  readonly snapshot?: ModelProviderSubscriptionUsageCache;
-  readonly cachedAt?: Date | null;
-  readonly hasUsage: boolean;
-}
-
-// A completed read can still supply one window after another has reset.
-// subscriptionResponse checks each reading at the time the list returns.
-export function storedSubscriptionUsage(
-  provider: ModelProviderResponse,
-  cached: StoredSubscriptionUsageCache,
-  nowMs: number,
-) {
-  if (!cached.cachedAt || !fresh(cached.cachedAt.getTime(), nowMs)) {
-    return null;
-  }
-  const data = storedSubscriptionUsageCacheSchema.safeParse(
-    cached.snapshot,
-  ).data;
-  const usage = data?.subscriptionUsage;
-  if (!usage || (!usage.fiveHour && !usage.weekly)) {
-    return null;
-  }
+// Keep the raw row for conditional writes. Only validated quota fields enter
+// a response or carry over to another observation.
+export function storedSubscription(account: AccountRow) {
+  const snapshot = account.subscriptionUsageCache
+    ? storedSubscriptionUsageCacheSchema.safeParse(
+        account.subscriptionUsageCache,
+      ).data
+    : undefined;
   return {
-    provider: {
-      ...provider,
-      accountEmail: data.accountEmail ?? provider.accountEmail,
-      workspaceName: data.workspaceName ?? provider.workspaceName,
-      planType: provider.planType ?? data.planType,
-    },
-    snapshot: data,
-    cachedAt: cached.cachedAt,
-    hasUsage: true,
+    account,
+    snapshot,
+    cachedAtMs: account.subscriptionUsageCachedAt?.getTime(),
   };
 }
 
+type StoredSubscription = ReturnType<typeof storedSubscription>;
+
 // Before starting a read, any elapsed window makes the account due again.
-export function subscriptionWindowsCurrent(
-  snapshot: ModelProviderSubscriptionUsageCache,
+export function subscriptionUsageDue(
+  { account, snapshot, cachedAtMs }: StoredSubscription,
   nowMs: number,
-) {
-  const usage = snapshot.subscriptionUsage;
-  const retained = snapshot.retainedExhaustion;
+  forceRefresh: boolean,
+): boolean {
+  if (account.needsReconnect) {
+    return false;
+  }
+  if (forceRefresh) {
+    return true;
+  }
+  if (
+    account.type === "antigravity" &&
+    (account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs ?? 0) > nowMs
+  ) {
+    return false;
+  }
+  const usage = snapshot?.subscriptionUsage;
+  const retained = snapshot?.retainedExhaustion;
   return (
-    (!usage?.fiveHour || usableWindow(usage.fiveHour, nowMs) !== null) &&
-    (!usage?.weekly || usableWindow(usage.weekly, nowMs) !== null) &&
-    (!retained || activeExhaustion(retained, nowMs))
+    !fresh(cachedAtMs, nowMs) ||
+    (!usage?.fiveHour && !usage?.weekly) ||
+    (usage.fiveHour !== null && !usableWindow(usage.fiveHour, nowMs)) ||
+    (usage.weekly !== null && !usableWindow(usage.weekly, nowMs)) ||
+    (retained !== undefined && !activeExhaustion(retained, nowMs))
   );
 }
 
@@ -246,10 +243,10 @@ type CreditReadings = ReturnType<typeof creditReadings>;
 // A cold or failed read still belongs to a provider with known capabilities.
 // Clients use null for an unavailable balance and omission for no support.
 function subscriptionCredits(
-  provider: ModelProviderResponse,
+  providerType: string,
   balance?: CreditReadings["balance"],
 ) {
-  return provider.type === "codex-oauth-token"
+  return providerType === "codex-oauth-token"
     ? (balance?.value ?? null)
     : undefined;
 }
@@ -273,7 +270,7 @@ function mergeBalance(
 }
 
 function mergeCredits(
-  provider: ModelProviderResponse,
+  providerType: string,
   current: CreditReadings,
   previous: CreditReadings,
   quotaAtMs: number | undefined,
@@ -284,7 +281,7 @@ function mergeCredits(
     count?.value === 0 ? undefined : (current.detail ?? previous.detail);
   return {
     subscriptionCredits: subscriptionCredits(
-      provider,
+      providerType,
       balance?.cachedAtMs === quotaAtMs ? balance : undefined,
     ),
     separateBalance: balance?.cachedAtMs !== quotaAtMs ? balance : undefined,
@@ -296,48 +293,46 @@ function mergeCredits(
   };
 }
 
-interface SubscriptionRead {
-  readonly provider: ModelProviderResponse;
-  readonly previous?: StoredSubscriptionUsageCache;
+// Only a completed provider attempt writes the cache. A partial response
+// may establish a new tier or credit count without advancing the quota age.
+export function subscriptionCacheUpdate(args: {
+  readonly account: AccountRow;
+  readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
   readonly retryAfterMs?: number;
-}
-
-export function subscriptionReadResult(args: SubscriptionRead) {
-  const { provider, previous, observed, nowMs } = args;
-  const prior =
-    previous &&
-    storedSubscriptionUsageCacheSchema.safeParse(previous.snapshot).data;
-  const previousMs = previous?.cachedAt?.getTime();
+}) {
+  const { account, observed, nowMs } = args;
+  const { snapshot: prior, cachedAtMs: previousMs } =
+    storedSubscription(account);
   const usage = observed && mergeUsage(observed, prior, previousMs);
-  const cachedAt = usage ? observed.cachedAt : previous?.cachedAt;
+  const cachedAt = usage
+    ? observed.cachedAt
+    : account.subscriptionUsageCachedAt;
   const credits =
     observed &&
     mergeCredits(
-      provider,
+      account.type,
       creditReadings(observed.snapshot, observed.cachedAt.getTime(), nowMs),
       creditReadings(prior, previousMs, nowMs),
       cachedAt?.getTime(),
     );
   const snapshot = usage
-    ? { ...observed.snapshot, ...credits, ...usage }
-    : { ...retainUsageSnapshot(args, prior), ...credits };
-  return { provider, cachedAt, snapshot, hasUsage: Boolean(usage) };
-}
-
-// A partial response can establish a new tier or a zero credit count
-// without replacing the last good quota or moving its timestamp.
-function retainUsageSnapshot(
-  { previous, observed, retryAfterMs }: SubscriptionRead,
-  prior: ModelProviderSubscriptionUsageCache | undefined,
-): ModelProviderSubscriptionUsageCache {
-  const planType = observed?.snapshot.planType;
+    ? { ...observed.snapshot, ...usage }
+    : {
+        ...prior,
+        antigravityQuotaRetryAfterMs:
+          args.retryAfterMs ??
+          account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs,
+        planType: observed?.snapshot.planType ?? prior?.planType,
+      };
   return {
-    ...prior,
-    antigravityQuotaRetryAfterMs:
-      retryAfterMs ?? previous?.snapshot.antigravityQuotaRetryAfterMs,
-    ...(planType ? { planType } : {}),
+    subscriptionUsageCache: {
+      ...snapshot,
+      ...credits,
+      lastRead: { id: args.readId, hasUsage: Boolean(usage) },
+    },
+    subscriptionUsageCachedAt: cachedAt,
   };
 }
 
@@ -362,30 +357,35 @@ function quotaFields(
 // One account can cross its reset or TTL while another is loading. Project
 // the whole list at the same instant, without retrying any provider reads.
 export function subscriptionResponse(
-  { provider, cachedAt, snapshot, hasUsage }: SubscriptionResult,
+  { account, cachedAtMs, snapshot }: StoredSubscription,
+  allowUsage: boolean,
   nowMs: number,
 ): ModelProviderResponse {
-  if (!snapshot) {
+  const provider = accountResponse(account);
+  if (account.needsReconnect) {
     return {
       ...provider,
       ...subscriptionResetFields(provider, nowMs),
-      subscriptionCredits: subscriptionCredits(provider),
+      subscriptionCredits: subscriptionCredits(account.type),
       subscriptionUsageCachedAt: null,
     };
   }
-  const cachedAtMs = cachedAt?.getTime();
   const credits = creditReadings(snapshot, cachedAtMs, nowMs);
+  const usage = allowUsage && fresh(cachedAtMs, nowMs) ? snapshot : undefined;
   return {
     ...provider,
+    accountEmail: usage?.accountEmail ?? provider.accountEmail,
+    workspaceName: usage?.workspaceName ?? provider.workspaceName,
+    planType: account.planType ?? usage?.planType ?? null,
     ...subscriptionResetFields(
-      hasUsage && snapshot.subscriptionNextResetAt ? snapshot : provider,
+      usage?.subscriptionNextResetAt ? usage : provider,
       nowMs,
     ),
     ...quotaFields(
-      quotaReading(snapshot, "fiveHour", cachedAtMs, nowMs, hasUsage),
-      quotaReading(snapshot, "weekly", cachedAtMs, nowMs, hasUsage),
+      quotaReading(snapshot, "fiveHour", cachedAtMs, nowMs, allowUsage),
+      quotaReading(snapshot, "weekly", cachedAtMs, nowMs, allowUsage),
     ),
-    subscriptionCredits: subscriptionCredits(provider, credits.balance),
+    subscriptionCredits: subscriptionCredits(account.type, credits.balance),
     subscriptionResetCredits: credits.count?.value,
     subscriptionResetCreditsNextExpiresAt: credits.detail?.expiry ?? null,
   };

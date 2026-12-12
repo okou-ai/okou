@@ -615,9 +615,14 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
-  it.each(["activate", "disconnect"] as const)(
-    "keeps one active account when a list joins a read during %s",
-    async (action) => {
+  it.each([
+    ["activate", "pending"],
+    ["disconnect", "pending"],
+    ["activate", "cached"],
+    ["disconnect", "cached"],
+  ] as const)(
+    "returns the current selection after %s while a sibling loads and the first read is %s",
+    async (action, firstRead) => {
       const actor = createBddApi(context).user();
       const first = randomUUID();
       const second = randomUUID();
@@ -635,7 +640,9 @@ describe("DB-backed subscription usage cache", () => {
             requests.push(account);
             const isFirst = account === first;
             (isFirst ? firstStarted : secondStarted).resolve();
-            await release.promise;
+            if (!isFirst || firstRead === "pending") {
+              await release.promise;
+            }
             return HttpResponse.json({
               rate_limit: {
                 primary_window: {
@@ -655,6 +662,9 @@ describe("DB-backed subscription usage cache", () => {
         [200, 404],
       );
       await firstStarted.promise;
+      if (firstRead === "cached") {
+        await detail;
+      }
       const list = accept(
         app()(thirdPartySubscriptionsMainContract).list({ headers }),
         [200],
@@ -673,8 +683,7 @@ describe("DB-backed subscription usage cache", () => {
         );
       }
       release.resolve();
-      const [single, joined] = await Promise.all([detail, list]);
-      expect(single.status).toBe(action === "activate" ? 200 : 404);
+      const [single, listed] = await Promise.all([detail, list]);
       const active = {
         id: secondId,
         isActive: true,
@@ -686,7 +695,17 @@ describe("DB-backed subscription usage cache", () => {
         subscriptionUsage: { fiveHour: { remainingPercent: 20 } },
       };
       const expected = action === "activate" ? [active, inactive] : [active];
-      expect(joined.body.subscriptions).toMatchObject(expected);
+      expect(listed.body.subscriptions).toMatchObject(expected);
+      if (firstRead === "cached") {
+        expect(single).toMatchObject({
+          status: 200,
+          body: { id: firstId, isActive: true },
+        });
+      } else if (action === "activate") {
+        expect(single).toMatchObject({ status: 200, body: inactive });
+      } else {
+        expect(single.status).toBe(404);
+      }
       const cached = await accept(
         app()(personalModelProvidersMainContract).list({ headers }),
         [200],
@@ -695,6 +714,71 @@ describe("DB-backed subscription usage cache", () => {
       expect(requests).toStrictEqual([first, second]);
     },
   );
+
+  it("shows a newly activated account without probing it mid-list", async () => {
+    const actor = createBddApi(context).user();
+    const first = randomUUID();
+    const second = randomUUID();
+    const firstId = await connectCodexAccount(actor, first);
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const requests: string[] = [];
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          const account = request.headers.get("chatgpt-account-id") ?? "";
+          requests.push(account);
+          if (account === first) {
+            entered.resolve();
+            await release.promise;
+          }
+          return HttpResponse.json({
+            rate_limit: {
+              primary_window: {
+                limit_window_seconds: 18_000,
+                used_percent: account === first ? 80 : 30,
+              },
+            },
+          });
+        },
+      ),
+    );
+
+    const listing = accept(
+      app()(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    await entered.promise;
+    expect(requests).toStrictEqual([first]);
+    const secondId = await connectCodexAccount(actor, second);
+    // Device sign-in can fetch its own metadata before activation.
+    const afterSignIn = [...requests];
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).activate({
+        headers,
+        params: { id: secondId },
+        body: {},
+      }),
+      [200],
+    );
+    release.resolve();
+    expect((await listing).body.modelProviders).toMatchObject([
+      { id: secondId, isActive: true, subscriptionUsageCachedAt: null },
+      {
+        id: firstId,
+        isActive: false,
+        subscriptionUsage: { fiveHour: { remainingPercent: 20 } },
+      },
+    ]);
+    expect(requests).toStrictEqual(afterSignIn);
+    await expect(firstSubscription()).resolves.toMatchObject({
+      id: secondId,
+      isActive: true,
+      subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+    });
+    expect(requests).toStrictEqual([...afterSignIn, second]);
+  });
 
   it("keeps the weekly quota when a joined five-hour window resets while a sibling loads", async () => {
     const start = Date.UTC(2030, 0, 1);
