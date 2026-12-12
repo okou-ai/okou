@@ -15,7 +15,6 @@ import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { command, computed, type Computed } from "ccstate";
 import {
   type ChatThreadDraft,
-  type ChatThreadDetail,
   type ChatThreadWorkspace,
   type CodexServiceTier,
   type PersistedAttachment,
@@ -70,10 +69,6 @@ import {
 } from "./chat-thread-create.service";
 import { initialRemoteAccessOwnershipPredicate } from "./chat-remote-access.service";
 
-type ChatThreadDetailRow = {
-  readonly lastReadAt: Date | null;
-};
-
 export function chatThreadDraft(args: {
   readonly legacyMemberDraft?: boolean;
   readonly orgId: string;
@@ -127,53 +122,6 @@ const INDICATOR_UNREAD_LIMIT = 50;
 export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
 export const INDICATOR_UNREAD_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
-function ownedChatThreadDetail(
-  orgId: string,
-  threadId: string,
-  userId: string,
-): Computed<Promise<ChatThreadDetailRow | null>> {
-  return computed(async (get): Promise<ChatThreadDetailRow | null> => {
-    const [thread] = await get(db$)
-      .select({
-        lastReadAt: chatThreads.lastReadAt,
-      })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, userId),
-          chatThreadOrganizationPredicate(orgId),
-        ),
-      )
-      .limit(1);
-
-    if (!thread) {
-      return null;
-    }
-
-    return {
-      lastReadAt: thread.lastReadAt,
-    };
-  });
-}
-
-export function chatThreadDetail(args: {
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly userId: string;
-}): Computed<Promise<ChatThreadDetail | null>> {
-  const thread$ = ownedChatThreadDetail(args.orgId, args.threadId, args.userId);
-  return computed(async (get): Promise<ChatThreadDetail | null> => {
-    const thread = await get(thread$);
-    if (!thread) {
-      return null;
-    }
-
-    return {
-      lastReadAt: thread.lastReadAt?.toISOString() ?? null,
-    };
-  });
-}
 type IndicatorScope = {
   readonly userId: string;
   readonly orgId: string;
