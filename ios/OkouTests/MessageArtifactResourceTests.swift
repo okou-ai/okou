@@ -32,11 +32,17 @@ final class MessageArtifactResourceTests: XCTestCase {
     let source = "[First](/artifacts/image00001.png) [Next](/artifacts/image00002)"
     viewer.open(fixture.artifact(), group: .transcript(id: "gallery", sources: [source]))
     let preview = try XCTUnwrap(viewer.preview)
+    XCTAssertNil(preview.pendingImageStack)
     await fulfillment(of: [entered], timeout: 3)
     viewer.reads.reduceMemory()
     gate.open()
     let content = try await artifactPreviewTask(viewer).value
     viewer.navigateImage(1, content: content, previewID: preview.id)
+    let selected = try XCTUnwrap(viewer.preview)
+    XCTAssertEqual(selected.galleryID, preview.galleryID)
+    let pending = try XCTUnwrap(selected.pendingImageStack)
+    XCTAssertEqual(pending.artifact.source, .reference("image00002", fragment: ""))
+    XCTAssertEqual(pending.image(-1)?.source, preview.artifact.source)
     let next = try await artifactPreviewTask(viewer).value
     XCTAssertEqual(next.artifact.source, .reference("image00002", fragment: ""))
     XCTAssertNotNil(next.file)
