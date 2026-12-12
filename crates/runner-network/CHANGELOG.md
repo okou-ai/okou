@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.5](https://github.com/okou-ai/okou/compare/runner-network-v0.10.4...runner-network-v0.10.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
 ## [0.10.4](https://github.com/okou-ai/okou/compare/runner-network-v0.10.3...runner-network-v0.10.4) (2026-12-11)
 
 ## [0.10.3](https://github.com/okou-ai/okou/compare/runner-network-v0.10.2...runner-network-v0.10.3) (2026-12-11)

@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.11.1](https://github.com/okou-ai/okou/compare/cli-v11.11.0...cli-v11.11.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* restrict sandbox nodes to outbound registration ([#55839](https://github.com/okou-ai/okou/issues/55839)) ([7e9ed87](https://github.com/okou-ai/okou/commit/7e9ed875174708db3fb29499ea0940a7fc58f808))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.22.1
+    * @okouai/connectors bumped to 3.32.3
+    * @okouai/core bumped to 8.947.1
+    * @okouai/pi-agent-runtime bumped to 1.54.39
+
 ## [11.11.0](https://github.com/okou-ai/okou/compare/cli-v11.10.2...cli-v11.11.0) (2026-12-12)
 
 

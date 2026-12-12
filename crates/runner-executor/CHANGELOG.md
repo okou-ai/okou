@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.18](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.17...runner-executor-v0.30.18) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
 ## [0.30.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.16...runner-executor-v0.30.17) (2026-12-11)
 
 ## [0.30.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.15...runner-executor-v0.30.16) (2026-12-11)
