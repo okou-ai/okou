@@ -341,6 +341,7 @@ fn guest_config_from_raw_loads_run_payload_and_removes_private_file() {
         codex_runtime_config: r#"{"providerId":"openrouter-codex"}"#.to_string(),
         pi_launch_config: r#"{"schemaVersion":2}"#.to_string(),
         pi_model_config: r#"{"provider":"openrouter"}"#.to_string(),
+        voice: None,
         pi_session_id: "22222222-2222-4222-8222-222222222222".to_string(),
     };
     let path = write_run_payload_fixture(&runtime_dir, &payload);
