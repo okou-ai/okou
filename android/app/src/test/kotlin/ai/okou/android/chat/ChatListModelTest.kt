@@ -494,6 +494,106 @@ internal abstract class ChatListModelTestFixture {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListModelTest : ChatListModelTestFixture() {
     @Test
+    fun aRemoteDeletionClearsTheOpenChatAndItsPosition() = runTest {
+        checkRemovalOnRefresh(localRequest = false)
+    }
+
+    @Test
+    fun theFeedCanConfirmADeletionBeforeTheRequestReturns() = runTest {
+        checkRemovalOnRefresh(localRequest = true)
+    }
+
+    private suspend fun TestScope.checkRemovalOnRefresh(localRequest: Boolean) {
+        var snapshot: ChatSnapshot? = null
+        var deletion: String? = null
+        val response = CompletableDeferred<Unit>()
+        val service =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(emptyList(), cursor, false)
+
+                override suspend fun chatSnapshot() = snapshot ?: super.chatSnapshot()
+
+                override suspend fun chatArchive(url: String) = ChatArchive(emptyList())
+
+                override suspend fun chatEvents(since: Long?) =
+                    when {
+                        since == null -> page()
+                        since == 17L && snapshot != null ->
+                            throw ApiFailure.Http(410, null, null, null)
+                        since < 19 -> page(listOfNotNull(deletion))
+                        else -> page(emptyList())
+                    }
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    deletion = chatEventWire(id = eventId, seq = 19, kind = "deleted")
+                    response.await()
+                }
+            }
+        val root = temporary.newFolder()
+        val disk = cache(root, StandardTestDispatcher(testScheduler))
+        val position = ConversationAnchor("event", 24f)
+        withCatchUpModel(service, chatCache = disk) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            model.cache.saveHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(HistoryEvent.decode(historyEventWire())),
+                    HistoryCursor(HISTORY_LAST_EVENT, 37),
+                ),
+                1234,
+            )
+            model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
+            model.cache.saveReadingAnchor(CHAT_IN_PROJECT, position)
+            model.history.open(model.uiState.value.threads.single())
+            assertNotNull(model.history.uiState.first { it.phase == HistoryPhase.Ready }.transcript)
+            assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
+
+            try {
+                if (localRequest) {
+                    assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+                    runCurrent()
+                    assertNotNull(deletion)
+                } else {
+                    // A snapshot omits hidden chats without revoking access.
+                    snapshot =
+                        ChatSnapshotVariant1(
+                            "https://fixture.test/archive",
+                            60,
+                            HISTORY_LAST_EVENT,
+                            18,
+                        )
+                    model.refreshList()
+                    advanceUntilIdle()
+                    assertTrue(model.uiState.value.threads.isEmpty())
+                    deletion = chatEventWire(id = CHAT_PROJECT, seq = 19, kind = "deleted")
+                }
+                assertNotNull(model.history.uiState.value.transcript)
+                assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
+                model.refreshList()
+                advanceUntilIdle()
+                assertTrue(model.uiState.value.threads.isEmpty())
+                assertNull(model.history.uiState.value.transcript)
+                assertNull(model.history.restoreReadingAnchor(CHAT_PERSONAL))
+            } finally {
+                response.complete(Unit)
+            }
+            advanceUntilIdle()
+        }
+        disk.close()
+        cache(root, StandardTestDispatcher(testScheduler))
+            .open(identity) { true }
+            .use {
+                assertNull(it.loadHistory(CHAT_PERSONAL))
+                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+            }
+    }
+
+    @Test
     fun aFailedRenameAllowsANewSaveBeforeTheOriginalEventArrives() = runTest {
         val latest = CompletableDeferred<Unit>()
         val writes = mutableListOf<String>()
@@ -2236,17 +2336,31 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun deleteReconcilesExplicitRejectionLostResponseAndConcurrentDeletion() = runTest {
-        for (status in listOf(400, 404, null)) {
+    fun deleteReconcilesAcknowledgementRejectionLostResponseAndConcurrentDeletion() = runTest {
+        for (status in listOf(204, 400, 404, null)) {
             var deletion: String? = null
+            var readbackUnavailable = false
+            val readbackStarted = CompletableDeferred<Unit>()
+            val releaseReadback = CompletableDeferred<Unit>()
             val source =
                 object : Service() {
-                    override suspend fun chatEvents(since: Long?) =
-                        when {
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                        HistoryPage(emptyList(), cursor, false)
+
+                    override suspend fun chatEvents(since: Long?): ChatEvents {
+                        if (deletion != null) {
+                            readbackStarted.complete(Unit)
+                            releaseReadback.await()
+                        }
+                        return when {
+                            readbackUnavailable -> throw IOException("List readback unavailable")
                             since == null -> page()
                             since < 18 -> page(listOfNotNull(deletion))
                             else -> page(emptyList())
                         }
+                    }
 
                     override suspend fun deleteThread(threadId: String, eventId: String) {
                         if (status != 400) {
@@ -2260,29 +2374,83 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                                     kind = "deleted",
                                 )
                         }
-                        if (status == null) throw IOException("Unavailable response")
-                        throw ApiFailure.Http(status, null, null, null)
+                        when (status) {
+                            204 -> readbackUnavailable = true
+                            null -> throw IOException("Unavailable response")
+                            else -> throw ApiFailure.Http(status, null, null, null)
+                        }
                     }
                 }
-            withCatchUpModel(source) { model ->
+            val cache = cache(temporary.newFolder(), StandardTestDispatcher(testScheduler))
+            val position = ConversationAnchor("event", 24f)
+            val history =
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(HistoryEvent.decode(historyEventWire(thread = CHAT_PERSONAL))),
+                    HistoryCursor(HISTORY_LAST_EVENT, 37),
+                )
+            cache
+                .open(identity) { true }
+                .use {
+                    it.saveReadingAnchor(CHAT_PERSONAL, position)
+                    it.saveHistory(history, 1234)
+                }
+            withCatchUpModel(source, chatCache = cache) { model ->
                 model.refresh()
                 advanceUntilIdle()
+                model.history.open(model.uiState.value.threads.single())
+                model.history.uiState.first { it.phase == HistoryPhase.Ready }
+                assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
                 model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete)
+                if (status != 400) {
+                    readbackStarted.await()
+                    try {
+                        assertEquals(
+                            if (status == 204) null else position,
+                            model.history.restoreReadingAnchor(CHAT_PERSONAL),
+                        )
+                        assertEquals(status == 204, model.history.uiState.value.transcript == null)
+                    } finally {
+                        releaseReadback.complete(Unit)
+                    }
+                }
                 advanceUntilIdle()
                 val state = model.uiState.value
+                assertEquals(status == 400, model.history.uiState.value.transcript != null)
+                if (status == 204) {
+                    assertEquals(ChatReadPhase.Failed, state.listPhase)
+                    readbackUnavailable = false
+                }
+                assertEquals(
+                    if (status == 400) position else null,
+                    model.history.restoreReadingAnchor(CHAT_PERSONAL),
+                )
                 assertTrue(state.pendingRowActions.isEmpty())
                 assertNull(state.rowUndo)
                 if (status == 400) {
                     assertEquals(CHAT_PERSONAL, state.threads.single().id)
                     assertEquals(ChatRowAction.Delete, state.failedRowAction?.action)
                 } else {
-                    assertTrue(state.threads.isEmpty())
+                    if (status == 204) assertTrue(state.threads.single().hidden == true)
+                    else assertTrue(state.threads.isEmpty())
                     assertNull(state.failedRowAction)
                     model.refresh()
                     advanceUntilIdle()
                     assertTrue(model.uiState.value.threads.isEmpty())
                 }
             }
+            cache
+                .open(identity) { true }
+                .use {
+                    assertEquals(
+                        if (status == 400) position else null,
+                        it.loadReadingAnchor(CHAT_PERSONAL),
+                    )
+                    assertEquals(
+                        if (status == 400) history else null,
+                        it.loadHistory(CHAT_PERSONAL)?.checkpoint,
+                    )
+                }
         }
     }
 

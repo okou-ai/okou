@@ -321,10 +321,11 @@ for headings, quotes, borders, and fallback text inside the highlighted bubble.
 
 ## Reading and live history
 
-Store the last message ID and viewport offset by local account,
-workspace and chat. Reopen a whole chat at that position, otherwise at
-latest if absent, unavailable or on another device. Clear a saved old
-position when reaching the end. A direct message link, notification or
+Keep the last message ID and viewport offset for up to 200 recently used
+chats per local account and workspace. Reopen a whole chat at that position,
+otherwise at latest if absent, evicted, unavailable or on another device.
+Clear a saved position on reaching the end, confirmed deletion or loss of
+access. A direct message link, notification or
 result takes priority and loads its target. Center a fitting target and
 show a tall target at its start. On target failure explain the reason
 and show the latest accessible result.
@@ -335,8 +336,18 @@ and a 4dp shape with 2dp matching outer outline. Preserve original type,
 leading and spacing. Image targets use the [image outline](#inline-images-and-video).
 Clear the marker without moving the anchor.
 
-Show matching local history immediately. Open, foreground sync, explicit
-target load and older-page reads use the current chat. Persist confirmed
+Show matching local history immediately. After confirmed deletion or loss of access,
+withhold the old history and reading position even if local removal fails.
+Clear both as soon as the server acknowledges deletion, even while the list
+is refreshing. If deletion returns 404 or the response is lost, wait for
+the list to confirm the chat is gone. A deletion event from another client
+or a later sync also clears the chat. A list snapshot can omit hidden chats,
+so its omission alone does not establish deletion. Start the next sync from the beginning.
+A late background result cannot undo a newer access decision, even when
+there are no new messages. A pending local save cannot override a later
+denial.
+Open, foreground sync, explicit target load and older-page reads use the
+current chat. Persist confirmed
 events with it. First no-cache wait uses the common two-turn skeleton.
 Recoverable read errors follow ongoing retry while the scope is needed.
 Above the first loaded message request one earlier batch if available,
@@ -2257,6 +2268,13 @@ are reached through Find.
 - Exercise cached open, history paging and direct hits in collapsed
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
+- With 200 saved positions, revisit an older chat and save a position in
+  another chat. Verify the revisited position survives and the least recently
+  used one opens at latest. A rejected delete keeps its position.
+- Open a cached chat and delete it on another device. When the deletion
+  arrives, verify that both the open transcript and the saved position
+  disappear and remain absent after restart. A list refresh that merely
+  omits a hidden chat preserves its history and position.
 - Collapse an earlier reply containing an image artifact link in a table.
   Verify its card remains available. Show the same artifact in the latest
   reply's table and verify a duplicate earlier card does not appear.

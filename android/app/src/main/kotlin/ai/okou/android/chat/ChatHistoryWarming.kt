@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,7 +33,8 @@ data class HistoryWarmingState(
 )
 
 /** Foreground prefetch owns no visible history, read receipt or list-loading state. */
-class ChatHistoryWarming(
+class ChatHistoryWarming
+internal constructor(
     private val service: ChatListService,
     private val cache: ChatCacheStore.Lease,
     private val scope: CoroutineScope,
@@ -42,7 +44,7 @@ class ChatHistoryWarming(
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher,
     private val monotonicMillis: () -> Long,
-    private val onUnavailable: (String) -> Unit,
+    private val onUnavailable: suspend (HistoryWarmBaseline, ApiFailure.Http) -> Unit,
 ) {
     private val mutable = MutableStateFlow(HistoryWarmingState())
     val state = mutable.asStateFlow()
@@ -122,21 +124,23 @@ class ChatHistoryWarming(
      */
     internal suspend fun warmThread(threadId: String) {
         if (closed || !authorized() || selected() == threadId) return
-        val cached = cache.historyCursors(listOf(threadId))
+        val cached = cache.historyBaselines(listOf(threadId))
         currentCoroutineContext().ensureActive()
         if (closed || !authorized() || selected() == threadId) return
-        val baseline = cached[threadId]
-        val cursors = mapOf(threadId to (baseline ?: HistoryCursor()))
+        val baseline = cached.getValue(threadId)
+        val cursors = mapOf(threadId to (baseline.cursor ?: HistoryCursor()))
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         currentCoroutineContext().ensureActive()
-        if (closed || !authorized() || selected() == threadId) return
+        if (closed || !authorized()) return
+        // Selection stops further requests. The cache still needs a completed result to
+        // supersede older denials, even when it skips writing the selected conversation.
         cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
-        if (threadId !in batch.notFoundThreads) return
+        if (threadId !in batch.notFoundThreads || selected() == threadId) return
         try {
             val checkpoint = history.synchronize(threadId, null)
             currentCoroutineContext().ensureActive()
-            if (closed || !authorized() || selected() == threadId) return
+            if (closed || !authorized()) return
             cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -148,8 +152,7 @@ class ChatHistoryWarming(
                     error is ApiFailure.Http &&
                     error.status in setOf(403, 404)
             ) {
-                scope.launch { onUnavailable(threadId) }
-                cache.clearWarmedHistory(threadId, baseline, selected)
+                withContext(Dispatchers.Main.immediate) { onUnavailable(baseline, error) }
             } else {
                 throw error
             }
@@ -157,9 +160,9 @@ class ChatHistoryWarming(
     }
 
     private suspend fun warm(ids: List<String>, ticket: Long) {
-        val cached = cache.historyCursors(ids)
+        val cached = cache.historyBaselines(ids)
         requireCurrent(ticket)
-        val cursors = ids.associateWith { cached[it] ?: HistoryCursor() }
+        val cursors = cached.mapValues { it.value.cursor ?: HistoryCursor() }
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         requireCurrent(ticket)
@@ -170,7 +173,7 @@ class ChatHistoryWarming(
             val slots = Semaphore(MAX_CONCURRENT_SNAPSHOT_RECOVERIES)
             batch.notFoundThreads
                 .map { id ->
-                    async { slots.withPermit { recoverHistory(id, cached[id], ticket) } }
+                    async { slots.withPermit { recoverHistory(id, cached.getValue(id), ticket) } }
                 }
                 .awaitAll()
         }
@@ -179,7 +182,7 @@ class ChatHistoryWarming(
 
     private suspend fun recoverHistory(
         threadId: String,
-        baseline: HistoryCursor?,
+        baseline: HistoryWarmBaseline,
         ticket: Long,
     ): Exception? {
         requireCurrent(ticket)
@@ -195,8 +198,7 @@ class ChatHistoryWarming(
             requireCurrent(ticket)
             when {
                 error is ApiFailure.Http && error.status in setOf(403, 404) -> {
-                    onUnavailable(threadId)
-                    cache.clearWarmedHistory(threadId, baseline, selected)
+                    onUnavailable(baseline, error)
                     null
                 }
                 error.isWorkspaceSessionFailure() -> throw error

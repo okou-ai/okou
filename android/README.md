@@ -206,14 +206,39 @@ canonical cursor and cached display alone never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation
 time in `history_scopes`, and lossless raw event JSON, identity and sequence in
 `history_events`. Version 2 caches upgrade in place. Rebuildable v1 databases
-are recreated. Snapshot replacement and tail appends commit atomically,
-and disk readback precedes publication when storage succeeds. A failed write keeps
-the confirmed network result available and retries it on refresh. Thread-local
-403/404 clears that history without retiring the workspace.
+are recreated. Snapshot replacement and tail appends commit atomically.
+A save that confirms the full history prefix returns the checkpoint directly.
+If Room may hold a different prefix or a newer cursor, the reader reloads it
+before publication. A failed write keeps
+the confirmed network result available and retries it on refresh.
 
-History cache reads page by sequence within one transaction. Writes serialize
-and insert records in batches within one transaction. These batches limit
-transient memory while preserving the complete history checkpoint.
+Warming requests register each chat before reading the cache, even for a
+chat with no stored rows. A successful catch-up retires older requests for
+that chat even when it returns no events. A foreground network confirmation
+retires all outstanding warming requests for the chat even if the cursor and
+timestamp stay the same or the save fails. Finishing a local save cannot
+override a later denial. A local read failure only invalidates the incremental cursor.
+Selecting a chat does not reconfirm access.
+
+Confirmed deletion and thread-local 403/404 retire earlier requests and
+clear the timeline and reading position together. A successful DELETE takes
+effect before list readback. A DELETE that returns 404 or loses its response
+requires confirmation from the list. A new `deleted` event also clears
+history when another device deleted the chat or a local response was lost
+and the first readback was inconclusive. A snapshot alone can omit hidden
+chats. The cache blocks reads before queuing
+the delete. It records an empty file under `history-removals/` in private
+storage before the database transaction. The marker stays until the old
+position is cleared and Room has deleted or fully replaced the history.
+Reopening the store after either step fails keeps old data hidden. If the
+marker cannot be written, protection for any remaining data lasts until
+the application-owned store closes. Older app builds ignore these markers.
+
+History cache reads page by sequence within one transaction. Write-ahead logging
+lets readers see committed data during a background write. Writes serialize
+and insert records in batches within one transaction. A replacement workspace
+waits for the previous writer to finish rollback or cleanup. Database recovery
+and close drain active operations before replacing or closing the database.
 
 The reader streams gzip NDJSON snapshots and follows canonical paired-cursor raw
 rows, including valid zero cold start, missing snapshot fallback, gap-tolerant
@@ -253,9 +278,11 @@ timestamp withdraws the earlier projection as soon as its history arrives.
 A success applies the server's receipt for the requested terminal's sequence
 prefix and refreshes independent indicators.
 
-An older reading position is stored as a message identifier and viewport offset
-for the local account, workspace and conversation. Returning to the latest
-content clears that anchor.
+Each workspace keeps up to 200 recently used reading positions in one private
+file. Each position stores a message identifier and viewport offset. Returning
+to the latest content, a confirmed deletion or loss of access clears that
+position. Startup removes older per-thread position files, so the first visit
+after upgrading can start at the default position.
 
 ## Prerequisites and Setup
 
@@ -326,6 +353,9 @@ Compose suites hold real HTTP responses while exercising native navigation. `Nat
 runs list → history → Back, Settings and recreation on the existing API 35 managed
 device. History tests cover real gzip transport, malformed archives, paired
 cursors, disk reopen, dirty retry, retired results and visible read confirmation.
+The shared test fixture closes the store before saving or restoring the entire
+cache directory, including outstanding removal markers. The next open reads
+the restored markers together with the restored data.
 
 Instructions suites exercise conditional HTTP saves, owner validation, durable
 draft reopening/isolation, local IO failures and uncertain-write reconciliation.
@@ -809,8 +839,11 @@ The native text composer reads and saves the same server draft as Web. Existing
 conversations use their thread ID; My Okou and Project new-chat editors share the
 workspace composer draft. Project selection only changes the new conversation context.
 Draft GET does not delay the initial screen. Hydration and synchronization leave
-the editor layout in place. Edits persist locally before PATCH, with Web's 500ms
-debounce and immediate explicit clears. Requests are serialized
+the editor layout in place. The local journal coalesces ordinary typing for
+250 ms. Structural changes, journal loads, Activity pause or stop and store
+shutdown expedite pending writes. A hard process exit can lose edits still
+awaiting persistence. Server synchronization verifies the saved draft before
+PATCH and keeps Web's 500 ms debounce and immediate explicit clears. Requests are serialized
 per target, and delayed hydration/save completions cannot replace newer local
 input. Independent clients retain Web's existing unconditional last-writer
 behavior; no server compare-and-swap or revision protocol is added.
@@ -930,17 +963,21 @@ cleanup completes, so the bound also covers decoded checkpoints waiting to be
 written. The selected conversation reads independently of those slots. A
 recoverable snapshot failure preserves successful siblings. Authorization and
 update failures cancel the batch.
-Warming never marks content read or drives list loading. Conditional transactions
-reject an obsolete baseline or a now-selected target, preserving newer foreground
-history. STOP/retirement cancels the worker, and failures remain owned separately
-from visible reads. Every conversation remains fully readable on demand regardless
-of warming eligibility; the cohort is not a row, content or history-size limit.
+Warming never marks content read or drives list loading. Warming writes skip
+the selected conversation. A current warming 403/404 clears the cached
+conversation even if the user selected it while the request was in flight.
+A newer foreground confirmation invalidates that request. Accepted cleanup
+survives STOP. Opening the conversation during cleanup starts a fresh read
+immediately. Only its commit waits for cleanup. Other conversations still
+use the cache. Every conversation remains fully readable on demand regardless
+of warming eligibility.
 
 `HistoryWarmingTest` exercises actual batch HTTPS/tuple codecs, cursor reuse,
 large Unicode rows and disk reopen, bounded snapshot recovery and missing threads,
 held-background independence, stale foreground/background publication and
-stop/restart/retirement. The warming owner cancels both active and queued
-recoveries on STOP or retirement.
+stop/restart/retirement. STOP or retirement cancels active and queued recovery
+requests. `HistoryAccessTest` covers opening a denied chat during cleanup,
+offline retries, stopping prefetch, deletion rollback and renewed access.
 
 The native conversation uses canonical history to show reading progress. Once
 history sync progress appears, it stays visible through retries and task

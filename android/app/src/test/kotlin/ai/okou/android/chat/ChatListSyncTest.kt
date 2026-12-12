@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.api.ApiFailure
@@ -228,6 +229,37 @@ class ChatListSyncTest {
     }
 
     @Test
+    fun rebaseReportsOnlyDeletionsBeyondThePublishedCursor() = runTest {
+        ChatListApiFixture().use { fixture ->
+            val earlier = chatEventWire(id = eventId(103), seq = 103, kind = "deleted")
+            val later =
+                chatEventWire(
+                    id = eventId(104),
+                    seq = 104,
+                    thread = CHAT_IN_PROJECT,
+                    kind = "deleted",
+                )
+            fixture.events = { request ->
+                val events =
+                    if (request.requestUrl?.queryParameter("sinceSeqId") == "101") earlier
+                    else "$earlier,$later"
+                jsonResponse("""{"events":[$events],"hasMore":false}""")
+            }
+            fixture.snapshot = {
+                jsonResponse(
+                    """{"url":"${fixture.server.url("/archive")}","expiresInSeconds":60,"latestEventId":"${eventId(102)}","latestSeqId":102}""",
+                )
+            }
+            fixture.archive = { jsonResponse(Json.encodeToString(ChatArchive(emptyList()))) }
+            val sync = ChatListSync(fixture.service)
+            val original = sync.synchronize(longTail())
+            assertEquals(setOf(CHAT_PERSONAL), original.deletedThreadIds)
+            val rebased = checkNotNull(sync.rebase(original.checkpoint))
+            assertEquals(setOf(CHAT_IN_PROJECT), rebased.deletedThreadIds)
+        }
+    }
+
+    @Test
     fun optionalRebaseSkipsDownloadingTheCurrentSnapshot() = runTest {
         ChatListApiFixture().use { fixture ->
             val full = longTail(lastSeqId = 102)
@@ -364,6 +396,16 @@ class ChatListSyncTest {
             fixture.events = { request ->
                 when (val seq = request.requestUrl?.queryParameter("sinceSeqId")?.toInt()) {
                     17 -> MockResponse().setResponseCode(410)
+                    20 -> {
+                        val deleted =
+                            chatEventWire(
+                                id = eventId(21),
+                                seq = 21,
+                                thread = CHAT_IN_PROJECT,
+                                kind = "deleted",
+                            )
+                        jsonResponse("""{"events":[$deleted],"hasMore":true}""")
+                    }
                     21 -> {
                         snapshotSeq = 40
                         MockResponse().setResponseCode(410)
@@ -371,14 +413,16 @@ class ChatListSyncTest {
                     else -> {
                         val next = checkNotNull(seq) + 1
                         jsonResponse(
-                            """{"events":[${chatEventWire(id = eventId(next), seq = next.toLong(), kind = "renamed", title = "Title $next")}],"hasMore":${next == 21}}""",
+                            """{"events":[${chatEventWire(id = eventId(next), seq = next.toLong(), kind = "renamed", title = "Title $next")}],"hasMore":false}""",
                         )
                     }
                 }
             }
             val cursor = ChatCursor(CHAT_EVENT, 17)
             val previous = ChatCheckpoint(original, cursor, emptyList(), cursor)
-            val confirmed = ChatListSync(fixture.service).synchronize(previous).checkpoint
+            val result = ChatListSync(fixture.service).synchronize(previous)
+            assertEquals(setOf(CHAT_IN_PROJECT), result.deletedThreadIds)
+            val confirmed = result.checkpoint
             assertEquals(41L, confirmed.cursor.seqId)
             assertEquals("Title 41", replayChats(confirmed).single().title)
         }

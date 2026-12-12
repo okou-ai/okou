@@ -13,7 +13,6 @@ import ai.okou.android.artifacts.ConfirmedRelatedChatRead
 import ai.okou.android.artifacts.ConfirmedRelatedChats
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import android.content.Context
 import android.database.SQLException
@@ -21,6 +20,7 @@ import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.util.AtomicFile
 import android.util.Log
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.room.deferredTransaction
 import androidx.room.immediateTransaction
 import androidx.room.useReaderConnection
@@ -33,11 +33,16 @@ import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +51,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 private const val HISTORY_RECORD_BATCH_SIZE = 128
+private const val MAX_READING_ANCHORS = 200
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
 data class CachedChats(
@@ -78,6 +84,16 @@ internal data class PreparedChatList(
 
 internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
+// Even a chat with no stored rows belongs to a request. Local read failures and database
+// recovery can invalidate an incremental cursor, but cannot reconfirm access.
+internal class HistoryWarmBaseline(
+    val threadId: String,
+    val cursor: HistoryCursor?,
+    val request: Request,
+) {
+    class Request(val order: Long)
+}
+
 /** The message can start past the reading edge when a status row is partially visible below it. */
 @Serializable internal data class ConversationAnchor(val eventId: String, val offsetDp: Float)
 
@@ -109,9 +125,19 @@ internal constructor(
         chatDatabaseFactory(context.applicationContext, dispatcher),
     )
 
-    private val lock = Mutex()
+    private val lifecycle = Mutex()
+    private val databaseUsers = MutableStateFlow(0)
+    private val writeLock = Mutex()
+
+    private class PendingWrite(val lease: Lease) {
+        val finished = CompletableDeferred<Unit>()
+    }
+
+    @Volatile private var writer: PendingWrite? = null
     private val unreadLock = Mutex()
     private val readingLock = Mutex()
+    private val removalDirectory = directory.resolve("history-removals")
+    @Volatile private var removals = HistoryRemovals(removalDirectory)
     private val active = AtomicReference<Lease?>()
     private var database: ChatCacheDatabase? = null
     @Volatile private var databaseEpoch = 0L
@@ -122,35 +148,73 @@ internal constructor(
         encodeDefaults = true
     }
 
+    internal fun removeLegacyReadingAnchors() {
+        val legacy = Regex("""[0-9a-f]{64}-reading\.json(?:\.(?:bak|new))?""")
+        directory.listFiles()?.forEach { if (legacy.matches(it.name) && it.isFile) it.delete() }
+    }
+
     private fun ensureDirectory() {
         if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory)
             throw IOException("Cannot create chat cache")
     }
 
-    // Called only under the IO mutex. Never open SQLite during construction or on Main.
-    private fun database(): ChatCacheDatabase {
-        database?.let {
-            return it
+    // Admission is short. Close and recovery stop new admissions while existing users drain.
+    private suspend fun <T> withDatabase(
+        lease: Lease? = null,
+        create: Boolean = false,
+        operation: suspend (ChatCacheDatabase) -> T,
+    ): T? {
+        var retried = false
+        while (true) {
+            var epoch = databaseEpoch
+            try {
+                val db = lifecycle.withLock {
+                    lease?.checkCurrent()
+                    epoch = databaseEpoch
+                    val opened =
+                        database
+                            ?: run {
+                                if (!create && !retried && !file.exists()) return null
+                                ensureDirectory()
+                                createDatabase(file).also { database = it }
+                            }
+                    databaseUsers.update { it + 1 }
+                    opened
+                }
+                try {
+                    return operation(db)
+                } finally {
+                    databaseUsers.update { it - 1 }
+                }
+            } catch (error: Exception) {
+                if (retried || !isCorruptDatabaseError(error)) throw error
+                currentCoroutineContext().ensureActive()
+                lifecycle.withLock {
+                    if (databaseEpoch == epoch) {
+                        databaseUsers.first { it == 0 }
+                        resetCorruptDatabase()
+                    }
+                }
+                retried = true
+            }
         }
-        ensureDirectory()
-        return createDatabase(file).also { database = it }
     }
 
-    // The caller holds the IO mutex across the operation, reset, and retry.
-    private suspend inline fun <T> withDatabase(operation: () -> T): T =
-        try {
-            operation()
-        } catch (error: Exception) {
-            if (!isCorruptDatabaseError(error)) throw error
-            currentCoroutineContext().ensureActive()
-            withContext(NonCancellable) { resetCorruptDatabase() }
-            currentCoroutineContext().ensureActive()
-            operation()
-        }
+    private suspend fun <T> readDatabase(
+        lease: Lease?,
+        read: suspend (ChatCacheDatabase) -> T,
+    ): T? {
+        // A replacement must not see a retired writer's commit before its cleanup. Wait
+        // outside admission so the writer can still drain the database for recovery.
+        writer?.takeUnless { it.lease === lease }?.finished?.await()
+        val result = withDatabase(lease, operation = read)
+        currentCoroutineContext().ensureActive()
+        lease?.checkCurrent()
+        return result
+    }
 
-    private suspend inline fun <T> readSnapshot(crossinline read: suspend (ChatCacheDao) -> T): T =
-        withDatabase {
-            val db = database()
+    private suspend fun <T> readSnapshot(lease: Lease?, read: suspend (ChatCacheDao) -> T): T? =
+        readDatabase(lease) { db ->
             db.useReaderConnection { connection ->
                 connection.deferredTransaction { read(db.chats()) }
             }
@@ -185,16 +249,15 @@ internal constructor(
     /** Initialize the existing database without reading any workspace data. */
     internal suspend fun warmConnection() =
         withContext(dispatcher) {
-            lock.withLock {
-                if (database == null && file.exists()) {
-                    withDatabase { database().useReaderConnection {} }
-                }
-            }
+            withDatabase { it.useReaderConnection {} }
         }
 
-    // Called only under the store mutex. A read never changes the active lease.
-    private suspend fun readChats(key: String, authorization: String): CachedChats? =
-        readSnapshot { dao ->
+    private suspend fun readChats(
+        key: String,
+        authorization: String,
+        lease: Lease? = null,
+    ): CachedChats? =
+        readSnapshot(lease) { dao ->
             val scope = dao.scope(key) ?: return@readSnapshot null
             if (scope.authorization != authorization) return@readSnapshot null
             val archive =
@@ -215,24 +278,39 @@ internal constructor(
     ): PreparedChatList? {
         val saved =
             withContext(dispatcher) {
-                lock.withLock {
-                    if (database == null && !file.exists()) null
-                    else readChats(identity.workspaceStorageKey(), identity.authorizationScope)
-                }
+                readChats(identity.workspaceStorageKey(), identity.authorizationScope)
             } ?: return null
         val rows = withContext(projectionDispatcher) { replayChatList(saved.checkpoint) }
         return PreparedChatList(identity, saved, rows)
     }
 
     /** Close the application resource after its consumers stop (also used by test teardown). */
-    suspend fun close() =
+    suspend fun close(): Unit =
         withContext(Dispatchers.IO) {
-            active.getAndSet(null)?.retired = true
-            lock.withLock {
+            lifecycle.withLock {
+                active.getAndSet(null)?.retired = true
+                databaseUsers.first { it == 0 }
                 database?.close()
                 database = null
+                databaseEpoch++
+                // Files may be restored while the store is closed. Rebuild the removal
+                // index lazily from the same files that the next user will open.
+                removals = HistoryRemovals(removalDirectory)
             }
         }
+
+    private sealed interface Dataset {
+        data object Chats : Dataset
+
+        data object Projects : Dataset
+
+        data class History(val threadId: String) : Dataset
+    }
+
+    private class SnapshotReads {
+        var active = 0
+        var failed = false
+    }
 
     inner class Lease
     internal constructor(
@@ -241,9 +319,12 @@ internal constructor(
         private val authorized: () -> Boolean,
     ) : AutoCloseable {
         @Volatile internal var retired = false
-        private var rebuild = false
-        private var rebuildProjects = false
-        private val rebuildHistories = hashSetOf<String>()
+        private val leaseGuard = Any()
+        private val reads = mutableMapOf<Dataset, SnapshotReads>()
+        // Each request owns its registration. Invalidating a chat touches one set per
+        // live batch, without scanning the other chats or retaining past requests.
+        private var warmRequestOrder = 0L
+        private val warmReads = WeakHashMap<HistoryWarmBaseline.Request, MutableSet<String>>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -256,11 +337,36 @@ internal constructor(
 
         private fun current() = !retired && active.get() === this && authorized()
 
-        private fun checkCurrent() {
+        internal fun checkCurrent() {
             if (!current()) throw CancellationException("Chat cache owner retired")
         }
 
-        // Called only under the store mutex, together with the corresponding database operation.
+        // A commit detaches the old readers for just this dataset. A late error from their
+        // WAL snapshot must not let an older checkpoint overwrite a newer, healthy one.
+        private suspend fun <T> readCheckpoint(dataset: Dataset, read: suspend () -> T): T {
+            val snapshot =
+                synchronized(leaseGuard) {
+                    reads.getOrPut(dataset) { SnapshotReads() }.also { it.active++ }
+                }
+            var failed = false
+            try {
+                return read()
+            } catch (error: Exception) {
+                failed = error !is CancellationException
+                throw error
+            } finally {
+                synchronized(leaseGuard) {
+                    if (failed) snapshot.failed = true
+                    snapshot.active--
+                    if (snapshot.active == 0 && !snapshot.failed) reads.remove(dataset, snapshot)
+                }
+            }
+        }
+
+        private fun needsRebuild(dataset: Dataset) =
+            synchronized(leaseGuard) { reads[dataset]?.failed == true }
+
+        // Revision membership and rebuild flags are protected by leaseGuard, never held over IO.
         private fun isCurrentHistoryRevision(threadId: String, revision: HistoryCacheRevision?) =
             revision != null &&
                 revision.databaseEpoch == databaseEpoch &&
@@ -273,30 +379,24 @@ internal constructor(
 
         internal suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
             withContext(dispatcher) {
-                lock.withLock {
-                    checkCurrent()
-                    if (database == null && !file.exists()) return@withLock null
-                    val snapshot = readSnapshot { dao ->
-                        val catalog = dao.artifactCatalog(key, threadId)
-                        if (catalog?.authorization != authorization) {
-                            return@readSnapshot null
-                        }
-                        val items =
-                            dao.artifactItems(key, threadId).map {
-                                ArtifactItem(
-                                    it.id,
-                                    it.title,
-                                    ArtifactKind.valueOf(it.kind),
-                                    it.createdAt,
-                                )
-                            }
-                        ConfirmedArtifactCatalog(
-                            ArtifactPage(items, catalog.nextCursor),
-                            catalog.confirmedAt,
-                        )
+                readSnapshot(this@Lease) { dao ->
+                    val catalog = dao.artifactCatalog(key, threadId)
+                    if (catalog?.authorization != authorization) {
+                        return@readSnapshot null
                     }
-                    checkCurrent()
-                    snapshot
+                    val items =
+                        dao.artifactItems(key, threadId).map {
+                            ArtifactItem(
+                                it.id,
+                                it.title,
+                                ArtifactKind.valueOf(it.kind),
+                                it.createdAt,
+                            )
+                        }
+                    ConfirmedArtifactCatalog(
+                        ArtifactPage(items, catalog.nextCursor),
+                        catalog.confirmedAt,
+                    )
                 }
             }
 
@@ -371,13 +471,7 @@ internal constructor(
 
         private suspend fun loadChatRelations(threadId: String): CachedChatRelations? =
             withContext(dispatcher) {
-                lock.withLock {
-                    checkCurrent()
-                    if (database == null && !file.exists()) return@withLock null
-                    val record = withDatabase { readChatRelations(database().chats(), threadId) }
-                    checkCurrent()
-                    record
-                }
+                readDatabase(this@Lease) { db -> readChatRelations(db.chats(), threadId) }
             }
 
         private suspend fun readChatRelations(dao: ChatCacheDao, threadId: String) =
@@ -429,55 +523,94 @@ internal constructor(
                 }
             }
 
-        private fun readingFile(threadId: String) =
-            AtomicFile(directory.resolve("${scopeHash(listOf(key, threadId))}-reading.json"))
+        private val readingFile = AtomicFile(directory.resolve("reading-$key.json"))
+        private var readingAnchors: LinkedHashMap<String, ConversationAnchor>? = null
+
+        // Access order is persisted on the next change, without writing on every read.
+        private fun anchors(): LinkedHashMap<String, ConversationAnchor>? {
+            readingAnchors?.let {
+                return it
+            }
+            val positions = LinkedHashMap<String, ConversationAnchor>(16, 0.75f, true)
+            try {
+                val saved =
+                    json.decodeFromString<Map<String, ConversationAnchor>>(
+                        readingFile.readFully().decodeToString(),
+                    )
+                for ((id, anchor) in saved) {
+                    if (anchor.offsetDp.isFinite() && anchor.eventId.isNotEmpty())
+                        positions[id] = anchor
+                }
+                while (positions.size > MAX_READING_ANCHORS) positions.remove(
+                    positions.keys.first(),
+                )
+            } catch (_: FileNotFoundException) {
+                if (readingFile.baseFile.exists()) return null
+            } catch (_: IOException) {
+                Log.w("ChatCacheStore", "Could not read conversation positions")
+                return null
+            } catch (_: SerializationException) {
+                Log.w("ChatCacheStore", "Could not decode conversation positions")
+            }
+            readingAnchors = positions
+            return positions
+        }
 
         internal suspend fun loadReadingAnchor(threadId: String): ConversationAnchor? =
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val anchor =
-                        try {
-                            json.decodeFromString<ConversationAnchor>(
-                                readingFile(threadId).readFully().decodeToString(),
-                            )
-                        } catch (_: FileNotFoundException) {
-                            null
-                        } catch (_: IOException) {
-                            Log.w("ChatCacheStore", "Could not read the conversation position")
-                            null
-                        } catch (_: SerializationException) {
-                            Log.w("ChatCacheStore", "Could not decode the conversation position")
-                            null
-                        }
+                    val anchor = if (removal(threadId) == null) anchors()?.get(threadId) else null
                     checkCurrent()
-                    anchor?.takeIf { it.offsetDp.isFinite() && it.eventId.isNotEmpty() }
+                    anchor
                 }
             }
 
-        internal suspend fun saveReadingAnchor(threadId: String, anchor: ConversationAnchor?) =
+        private suspend fun deleteReadingAnchor(threadId: String) =
+            saveReadingAnchor(threadId, null)
+
+        internal suspend fun saveReadingAnchor(
+            threadId: String,
+            anchor: ConversationAnchor?,
+        ): Boolean =
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val file = readingFile(threadId)
+                    val positions = anchors() ?: return@withLock false
                     if (anchor == null) {
-                        file.delete()
+                        if (positions.remove(threadId) == null) return@withLock true
                     } else {
+                        positions[threadId] = anchor
+                        if (positions.size > MAX_READING_ANCHORS)
+                            positions.remove(positions.keys.first())
+                    }
+                    // A failed rewrite must not make a later removal look complete in memory.
+                    readingAnchors = null
+                    try {
+                        ensureDirectory()
+                        val bytes =
+                            json
+                                .encodeToString<Map<String, ConversationAnchor>>(positions)
+                                .encodeToByteArray()
+                        val output = readingFile.startWrite()
                         try {
-                            ensureDirectory()
-                            val output = file.startWrite()
-                            try {
-                                output.write(json.encodeToString(anchor).encodeToByteArray())
-                                currentCoroutineContext().ensureActive()
-                                checkCurrent()
-                                file.finishWrite(output)
-                            } catch (error: Exception) {
-                                file.failWrite(output)
-                                throw error
-                            }
-                        } catch (_: IOException) {
-                            Log.w("ChatCacheStore", "Could not save the conversation position")
+                            output.write(bytes)
+                            currentCoroutineContext().ensureActive()
+                            checkCurrent()
+                            readingFile.finishWrite(output)
+                        } catch (error: Exception) {
+                            readingFile.failWrite(output)
+                            throw error
                         }
+                        // AtomicFile can log a failed rename without throwing. Verify an
+                        // actual removal before lifting the history barrier.
+                        if (anchor == null && !readingFile.readFully().contentEquals(bytes))
+                            throw IOException("Could not remove conversation position")
+                        readingAnchors = positions
+                        true
+                    } catch (_: IOException) {
+                        Log.w("ChatCacheStore", "Could not save conversation positions")
+                        false
                     }
                 }
             }
@@ -534,50 +667,48 @@ internal constructor(
                 }
             }
 
-        internal suspend fun loadHistory(
-            threadId: String,
-            committed: CachedHistory? = null,
-        ): CachedHistory? =
+        private fun acceptsWarmRead(threadId: String, expected: HistoryWarmBaseline): Boolean =
+            synchronized(leaseGuard) {
+                expected.threadId == threadId && threadId in warmReads[expected.request].orEmpty()
+            }
+
+        // Decide on the network result, not on the order in which SQLite finishes writes.
+        // A warm success supersedes only older requests. A foreground confirmation or
+        // accepted removal retires every outstanding request for this chat.
+        private fun retireWarmReads(threadId: String, before: HistoryWarmBaseline? = null) =
+            synchronized(leaseGuard) {
+                if (before != null && !acceptsWarmRead(threadId, before)) return@synchronized
+                for ((request, ids) in warmReads) {
+                    if (before == null || request.order < before.request.order) ids.remove(threadId)
+                }
+            }
+
+        private fun removal(threadId: String) = removals.current(key, threadId)
+
+        internal suspend fun loadHistory(threadId: String): CachedHistory? =
             withContext(dispatcher) {
-                lock.withLock {
-                    checkCurrent()
-                    if (database == null && !file.exists()) return@withLock null
-                    try {
-                        readSnapshot { dao ->
-                            val stored = dao.historyScope(key, threadId) ?: return@readSnapshot null
-                            if (
-                                stored.authorization != authorization ||
-                                    stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION
+                checkCurrent()
+                // WAL readers could still see denied rows until a queued delete commits.
+                if (removal(threadId) != null) return@withContext null
+                readCheckpoint(Dataset.History(threadId)) {
+                    readSnapshot(this@Lease) { dao ->
+                        // Register before the first query pins the WAL snapshot. A replacement
+                        // at the same cursor must invalidate even a still-decoding reader.
+                        val revision = synchronized(leaseGuard) { historyRevision(threadId) }
+                        val stored = dao.historyScope(key, threadId) ?: return@readSnapshot null
+                        if (
+                            stored.authorization != authorization ||
+                                stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION
+                        )
+                            return@readSnapshot null
+                        val checkpoint =
+                            HistoryCheckpoint(
+                                threadId,
+                                dao.readHistoryRows(threadId),
+                                HistoryCursor(stored.eventId, stored.seqId),
                             )
-                                return@readSnapshot null
-                            val cursor = HistoryCursor(stored.eventId, stored.seqId)
-                            val reusable =
-                                committed?.checkpoint?.takeIf {
-                                    isCurrentHistoryRevision(threadId, committed.cacheRevision) &&
-                                        it.threadId == threadId &&
-                                        it.cursor == cursor
-                                }
-                            val checkpoint =
-                                reusable
-                                    ?: HistoryCheckpoint(
-                                            threadId,
-                                            dao.readHistoryRows(threadId),
-                                            cursor,
-                                        )
-                                        .also { it.validate() }
-                            currentCoroutineContext().ensureActive()
-                            checkCurrent()
-                            CachedHistory(
-                                checkpoint,
-                                stored.confirmedAt,
-                                historyRevision(threadId, committed?.cacheRevision),
-                            )
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        rebuildHistories.add(threadId)
-                        throw error
+                        checkpoint.validate()
+                        CachedHistory(checkpoint, stored.confirmedAt, revision)
                     }
                 }
             }
@@ -587,73 +718,97 @@ internal constructor(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
             baseline: CachedHistory? = null,
-        ): CachedHistory? = writeHistory(checkpoint, confirmedAt, baseline) { true }
+        ): CachedHistory? {
+            // The server has confirmed access even if the disk write later fails.
+            retireWarmReads(checkpoint.threadId)
+            return writeHistory(checkpoint, confirmedAt, baseline) { true }
+        }
 
-        suspend fun saveWarmedHistory(
+        internal suspend fun saveWarmedHistory(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
-            expected: HistoryCursor?,
+            expected: HistoryWarmBaseline,
             selected: () -> String?,
         ) {
+            retireWarmReads(checkpoint.threadId, expected)
             writeHistory(checkpoint, confirmedAt) { stored ->
-                selected() != checkpoint.threadId && usableHistoryCursor(stored) == expected
+                selected() != checkpoint.threadId &&
+                    acceptsWarmRead(checkpoint.threadId, expected) &&
+                    warmCursor(stored) == expected.cursor
             }
         }
 
-        private fun usableHistoryCursor(stored: HistoryScopeRecord?): HistoryCursor? {
-            if (
-                stored == null ||
-                    stored.authorization != authorization ||
-                    stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION ||
-                    stored.threadId in rebuildHistories
+        private fun warmCursor(stored: HistoryScopeRecord?): HistoryCursor? {
+            if (stored == null) return null
+            return if (
+                stored.authorization == authorization &&
+                    stored.eventVersion == ApiHeaders.CHAT_EVENT_SCHEMA_VERSION &&
+                    removal(stored.threadId) == null &&
+                    !needsRebuild(Dataset.History(stored.threadId))
             )
-                return null
-            return HistoryCursor(stored.eventId, stored.seqId).also { it.validate() }
+                HistoryCursor(stored.eventId, stored.seqId).also { it.validate() }
+            else null
         }
 
-        /** Read only cursor metadata; warming must not decode 100 complete histories per signal. */
-        suspend fun historyCursors(threadIds: List<String>): Map<String, HistoryCursor> =
+        /** Warming only needs scope metadata, even for a batch of 100 histories. */
+        internal suspend fun historyBaselines(
+            threadIds: List<String>,
+        ): Map<String, HistoryWarmBaseline> =
             withContext(dispatcher) {
-                lock.withLock {
-                    checkCurrent()
-                    if (database == null && !file.exists()) return@withLock emptyMap()
-                    readSnapshot { dao ->
-                        buildMap {
-                            for (id in threadIds) {
-                                usableHistoryCursor(dao.historyScope(key, id))?.let { put(id, it) }
-                            }
+                // Register before pinning the WAL snapshot, including on a cold database.
+                val activeIds = threadIds.toMutableSet()
+                val request =
+                    synchronized(leaseGuard) {
+                        activeIds.removeAll { removals.running(key, it) }
+                        HistoryWarmBaseline.Request(++warmRequestOrder).also {
+                            warmReads[it] = activeIds
                         }
-                            .also { checkCurrent() }
                     }
-                }
+                val cursors =
+                    readSnapshot(this@Lease) { dao ->
+                        threadIds.associateWith { warmCursor(dao.historyScope(key, it)) }
+                    }
+                threadIds.associateWith { HistoryWarmBaseline(it, cursors?.get(it), request) }
             }
 
         /** Compare the request baseline under the same transaction as the append. */
-        suspend fun appendWarmedHistories(
-            expected: Map<String, HistoryCursor>,
+        internal suspend fun appendWarmedHistories(
+            expected: Map<String, HistoryWarmBaseline>,
             events: Map<String, List<HistoryEvent>>,
             confirmedAt: Long,
             selected: () -> String?,
         ): Unit =
             withContext(dispatcher) {
                 require(confirmedAt > 0)
+                checkCurrent()
+                // A validated empty tail also confirms access. Missing threads are in a
+                // separate partition and still need their individual snapshot response.
+                for (id in events.keys) retireWarmReads(id, expected.getValue(id))
+                if (events.values.all { it.isEmpty() }) return@withContext
                 val written = hashSetOf<String>()
                 val replaced = hashSetOf<String>()
+                val repairs = mutableMapOf<String, CompletableDeferred<Unit>>()
                 persist(
                     clear = { dao -> written.forEach { dao.deleteHistory(key, it) } },
                     saved = {
                         if (replaced.isNotEmpty())
                             historyRevisions.removeAll { it.threadId in replaced }
-                        rebuildHistories.removeAll(written)
+                        written.forEach { reads.remove(Dataset.History(it)) }
                     },
                 ) { dao ->
                     written.clear()
                     replaced.clear()
+                    repairs.clear()
                     for ((threadId, rows) in events) {
                         if (rows.isEmpty() || selected() == threadId) continue
+                        val baseline = expected.getValue(threadId)
+                        if (!acceptsWarmRead(threadId, baseline)) continue
                         val stored = dao.historyScope(key, threadId)
-                        if (usableHistoryCursor(stored) != expected[threadId]) continue
-                        if (expected[threadId] == null) {
+                        if (warmCursor(stored) != baseline.cursor) continue
+                        if (baseline.cursor == null) {
+                            removal(threadId)
+                                ?.takeIf { it.isCompleted }
+                                ?.let { repairs[threadId] = it }
                             if (stored != null) replaced.add(threadId)
                             dao.clearHistoryEvents(key, threadId)
                         }
@@ -674,17 +829,14 @@ internal constructor(
                     }
                     written.isNotEmpty()
                 }
+                for ((id, repair) in repairs) finishRepair(id, repair)
             }
 
-        suspend fun clearWarmedHistory(
-            threadId: String,
-            expected: HistoryCursor?,
-            selected: () -> String?,
-        ) =
-            removeHistory(threadId) { dao ->
-                selected() != threadId &&
-                    usableHistoryCursor(dao.historyScope(key, threadId)) == expected
-            }
+        private suspend fun finishRepair(threadId: String, repair: CompletableDeferred<Unit>) {
+            // An interrupted cleanup may have recorded the denial before removing the position.
+            if (deleteReadingAnchor(threadId))
+                removals.clear(HistoryRemovals.id(key, threadId), repair)
+        }
 
         private suspend fun writeHistory(
             checkpoint: HistoryCheckpoint,
@@ -696,6 +848,8 @@ internal constructor(
                 checkpoint.validate()
                 require(confirmedAt > 0)
                 val threadId = checkpoint.threadId
+                val repair = removal(threadId)
+                repair?.await()
                 var replacesPrefix = false
                 var canReuseRows = false
                 var committedRevision: HistoryCacheRevision? = null
@@ -703,7 +857,7 @@ internal constructor(
                     clear = { it.deleteHistory(key, threadId) },
                     saved = {
                         if (replacesPrefix) historyRevisions.removeAll { it.threadId == threadId }
-                        rebuildHistories.remove(threadId)
+                        reads.remove(Dataset.History(threadId))
                         if (canReuseRows)
                             committedRevision = historyRevision(threadId, baseline?.cacheRevision)
                     },
@@ -714,7 +868,8 @@ internal constructor(
                     if (!accepts(stored)) return@persist false
                     val replacement =
                         checkpoint.replaced ||
-                            threadId in rebuildHistories ||
+                            repair != null ||
+                            needsRebuild(Dataset.History(threadId)) ||
                             stored?.authorization != authorization ||
                             stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION
                     if (!replacement && stored.seqId > checkpoint.cursor.seqId) return@persist false
@@ -726,7 +881,9 @@ internal constructor(
                     canReuseRows =
                         replacement ||
                             (baseline != null &&
-                                isCurrentHistoryRevision(threadId, baseline.cacheRevision) &&
+                                synchronized(leaseGuard) {
+                                    isCurrentHistoryRevision(threadId, baseline.cacheRevision)
+                                } &&
                                 baseline.checkpoint.threadId == threadId &&
                                 baseline.checkpoint.cursor.seqId == stored.seqId &&
                                 baseline.checkpoint.cursor.eventId == stored.eventId)
@@ -745,13 +902,17 @@ internal constructor(
                         if (replacement) checkpoint.rows
                         else {
                             val start =
-                                firstHistoryRowAfter(checkpoint.rows, checkNotNull(stored).seqId)
+                                firstHistoryRowAfter(
+                                    checkpoint.rows,
+                                    checkNotNull(stored).seqId,
+                                )
                             checkpoint.rows.subList(start, checkpoint.rows.size)
                         }
                     dao.writeHistoryRows(threadId, toWrite.asSequence())
                     true
                 }
                 committedRevision?.let {
+                    if (repair != null) finishRepair(threadId, repair)
                     CachedHistory(checkpoint.withoutReplaced(), confirmedAt, it)
                 }
             }
@@ -788,83 +949,81 @@ internal constructor(
             }
         }
 
-        suspend fun deleteHistory(threadId: String) = removeHistory(threadId) { true }
-
-        private suspend fun removeHistory(
+        internal suspend fun deleteHistory(
             threadId: String,
-            accepts: suspend (ChatCacheDao) -> Boolean,
-        ): Unit =
-            withContext(dispatcher) {
-                persist(
-                    clear = { it.deleteHistory(key, threadId) },
-                    saved = {
-                        historyRevisions.removeAll { it.threadId == threadId }
-                        rebuildHistories.remove(threadId)
-                    },
-                ) { dao ->
-                    if (!accepts(dao)) return@persist false
-                    dao.deleteHistory(key, threadId)
-                    true
+            expected: HistoryWarmBaseline? = null,
+            precedingPositionWrite: Job? = null,
+            onAccepted: () -> Unit = {},
+        ) {
+            checkCurrent()
+            val id = HistoryRemovals.id(key, threadId)
+            val removal = CompletableDeferred<Unit>()
+            val previous =
+                synchronized(leaseGuard) {
+                    if (expected != null && !acceptsWarmRead(threadId, expected)) return
+                    retireWarmReads(threadId)
+                    removals.begin(id, removal)
                 }
+            try {
+                onAccepted()
+                withContext(NonCancellable + dispatcher) {
+                    previous?.await()
+                    removals.record(id)
+                }
+                // A queued scroll save must not recreate the old position after cleanup.
+                precedingPositionWrite?.join()
+                val positionCleared = deleteReadingAnchor(threadId)
+                withContext(dispatcher) {
+                    persist(
+                        clear = { it.deleteHistory(key, threadId) },
+                        saved = {
+                            historyRevisions.removeAll { it.threadId == threadId }
+                            reads.remove(Dataset.History(threadId))
+                        },
+                    ) { dao ->
+                        dao.deleteHistory(key, threadId)
+                        true
+                    }
+                    if (positionCleared) removals.clear(id, removal)
+                }
+            } finally {
+                // Keep failed removals blocked until fresh rows replace them.
+                removal.complete(Unit)
             }
+        }
 
         suspend fun load(): CachedChats? =
             withContext(dispatcher) {
-                lock.withLock {
-                    checkCurrent()
-                    if (database == null && !file.exists()) return@withLock null
-                    try {
-                        val saved = readChats(key, authorization)
-                        currentCoroutineContext().ensureActive()
-                        checkCurrent()
-                        saved
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        rebuild = true
-                        throw error
-                    }
-                }
+                readCheckpoint(Dataset.Chats) { readChats(key, authorization, this@Lease) }
             }
 
         suspend fun loadProjects(): CachedProjects? =
             withContext(dispatcher) {
-                lock.withLock {
-                    checkCurrent()
-                    if (database == null && !file.exists()) return@withLock null
-                    try {
-                        readSnapshot { dao ->
-                            val scope = dao.projectScope(key) ?: return@readSnapshot null
-                            if (scope.authorization != authorization) return@readSnapshot null
-                            val checkpoint =
-                                ProjectCheckpoint(
-                                    ProjectArchive(
-                                        dao.projects(key).map {
-                                            json.decodeFromString<ConfirmedProject>(it.payload)
-                                        },
-                                        scope.snapshotEventId,
-                                        scope.snapshotSeqId,
-                                    ),
-                                    dao.projectEvents(key).map {
-                                        json.decodeFromString<ProjectEventsEventsItem>(it.payload)
+                readCheckpoint(Dataset.Projects) {
+                    readSnapshot(this@Lease) { dao ->
+                        val scope = dao.projectScope(key) ?: return@readSnapshot null
+                        if (scope.authorization != authorization) return@readSnapshot null
+                        val checkpoint =
+                            ProjectCheckpoint(
+                                ProjectArchive(
+                                    dao.projects(key).map {
+                                        json.decodeFromString<ConfirmedProject>(it.payload)
                                     },
-                                )
-                            val rows = replayProjects(checkpoint)
-                            currentCoroutineContext().ensureActive()
-                            checkCurrent()
-                            CachedProjects(
-                                checkpoint,
-                                scope.confirmedAt,
-                                scope.hasArchiveMetadata,
-                                rows,
-                                databaseEpoch,
+                                    scope.snapshotEventId,
+                                    scope.snapshotSeqId,
+                                ),
+                                dao.projectEvents(key).map {
+                                    json.decodeFromString<ProjectEventsEventsItem>(it.payload)
+                                },
                             )
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        rebuildProjects = true
-                        throw error
+                        val rows = replayProjects(checkpoint)
+                        CachedProjects(
+                            checkpoint,
+                            scope.confirmedAt,
+                            scope.hasArchiveMetadata,
+                            rows,
+                            databaseEpoch,
+                        )
                     }
                 }
             }
@@ -881,7 +1040,7 @@ internal constructor(
                 persist(
                     clear = { it.deleteScope(key) },
                     saved = {
-                        rebuild = false
+                        reads.remove(Dataset.Chats)
                         committedEpoch = databaseEpoch
                     },
                 ) { dao ->
@@ -892,10 +1051,11 @@ internal constructor(
                         if (sameAuthorization)
                             dao.lastSeqId(key) ?: checkNotNull(stored).snapshotSeqId
                         else 0
-                    if (sameAuthorization && !rebuild && lastSeqId > checkpoint.cursor.seqId)
+                    val needsRebuild = needsRebuild(Dataset.Chats)
+                    if (sameAuthorization && !needsRebuild && lastSeqId > checkpoint.cursor.seqId)
                         return@persist false
                     val replacement =
-                        rebuild ||
+                        needsRebuild ||
                             !sameAuthorization ||
                             stored.snapshotEventId != checkpoint.snapshotCursor.eventId ||
                             stored.snapshotSeqId != checkpoint.snapshotCursor.seqId
@@ -974,7 +1134,7 @@ internal constructor(
                 persist(
                     clear = { it.deleteProjectScope(key) },
                     saved = {
-                        rebuildProjects = false
+                        reads.remove(Dataset.Projects)
                         committedEpoch = databaseEpoch
                     },
                 ) { dao ->
@@ -985,12 +1145,11 @@ internal constructor(
                         if (sameAuthorization)
                             dao.lastProjectSeqId(key) ?: checkNotNull(stored).snapshotSeqId
                         else 0
-                    if (
-                        sameAuthorization && !rebuildProjects && lastSeqId > checkpoint.cursor.seqId
-                    )
+                    val needsRebuild = needsRebuild(Dataset.Projects)
+                    if (sameAuthorization && !needsRebuild && lastSeqId > checkpoint.cursor.seqId)
                         return@persist false
                     val replacement =
-                        rebuildProjects ||
+                        needsRebuild ||
                             !sameAuthorization ||
                             !stored.hasArchiveMetadata ||
                             stored.snapshotEventId != checkpoint.snapshotCursor.eventId ||
@@ -1031,37 +1190,44 @@ internal constructor(
             clear: suspend (ChatCacheDao) -> Unit,
             saved: () -> Unit,
             write: suspend (ChatCacheDao) -> Boolean,
-        ): Boolean = lock.withLock {
+        ): Boolean = writeLock.withLock {
             checkCurrent()
             val caller = currentCoroutineContext()
-            val written = withDatabase {
+            val pending = PendingWrite(this)
+            writer = pending
+            try {
+                val written =
+                    withDatabase(this, create = true) { db ->
+                        caller.ensureActive()
+                        checkCurrent()
+                        withContext(NonCancellable) {
+                            val didWrite = db.useWriterConnection { connection ->
+                                connection.immediateTransaction {
+                                    caller.ensureActive()
+                                    checkCurrent()
+                                    val changed = write(db.chats())
+                                    caller.ensureActive()
+                                    checkCurrent()
+                                    changed
+                                }
+                            }
+                            if (didWrite) {
+                                try {
+                                    synchronized(leaseGuard) { saved() }
+                                } finally {
+                                    if (!current()) clear(db.chats())
+                                }
+                            }
+                            didWrite
+                        }
+                    }
                 caller.ensureActive()
                 checkCurrent()
-                val db = database()
-                withContext(NonCancellable) {
-                    val didWrite = db.useWriterConnection { connection ->
-                        connection.immediateTransaction {
-                            caller.ensureActive()
-                            checkCurrent()
-                            val changed = write(db.chats())
-                            caller.ensureActive()
-                            checkCurrent()
-                            changed
-                        }
-                    }
-                    if (didWrite) {
-                        try {
-                            saved()
-                        } finally {
-                            if (!current()) clear(db.chats())
-                        }
-                    }
-                    didWrite
-                }
+                checkNotNull(written)
+            } finally {
+                writer = null
+                pending.finished.complete(Unit)
             }
-            caller.ensureActive()
-            checkCurrent()
-            written
         }
 
         override fun close() {
@@ -1107,6 +1273,7 @@ private fun chatDatabaseFactory(
     Room.databaseBuilder(application, ChatCacheDatabase::class.java, file.absolutePath)
         // Native statements avoid CursorWindow's per-row limit for canonical metadata.
         .setDriver(BundledSQLiteDriver())
+        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .setQueryCoroutineContext(dispatcher)
         .addMigrations(chatCacheMigration2To3, chatCacheMigration3To4)
         // Only rebuildable server data belongs here, never drafts or credentials.

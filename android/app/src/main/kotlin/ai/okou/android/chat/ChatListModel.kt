@@ -569,6 +569,7 @@ class ChatListModel(
             ::publishRows,
         )
     private val pendingRenameIds = mutableMapOf<String, String>()
+    private val confirmedPendingDeletes = mutableSetOf<String>()
     private val rowMutations =
         ChatRowMutationOwner(
             service,
@@ -1148,6 +1149,14 @@ class ChatListModel(
                     return@launch
                 val rollback = rowMutations.discardRejected(submission)
                 val rolledBack = rollback != null
+                // Once DELETE succeeds, a slow list read or workspace retirement must not
+                // keep the old transcript available. A 404 or lost response still needs proof.
+                val verifyDeletion =
+                    action == ChatRowAction.Delete &&
+                        (rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete ||
+                            submission.uncertainEdit != null)
+                if (action == ChatRowAction.Delete && !rolledBack && !verifyDeletion)
+                    confirmDeletion(threadId)
                 val releaseLocksNow = submission.uncertainEdit == null
                 if (rolledBack) {
                     val state = mutable.value
@@ -1209,6 +1218,7 @@ class ChatListModel(
                             feedbackInSearch,
                         )
                     val failure = confirmation.failure
+                    if (verifyDeletion && failure == null) confirmDeletion(threadId)
                     if (undoRequest == null) {
                         if (failure != null) {
                             if (mayPublishFailure()) {
@@ -1242,6 +1252,7 @@ class ChatListModel(
                     else readMutations.failRowUndo(undoRequest)
                 }
             } finally {
+                if (action == ChatRowAction.Delete) confirmedPendingDeletes.remove(threadId)
                 if (current()) {
                     val releasePending =
                         renameEventId == null || pendingRenameIds.remove(threadId, renameEventId)
@@ -1259,6 +1270,17 @@ class ChatListModel(
             }
         }
         return true
+    }
+
+    // The feed and the local response can arrive in either order. Share one cleanup
+    // while the action is in flight, then let later feed events stand on their own.
+    private fun confirmDeletion(threadId: String) {
+        if (
+            mutable.value.pendingRowActions[threadId] == ChatRowAction.Delete &&
+                !confirmedPendingDeletes.add(threadId)
+        )
+            return
+        history.forgetDeletedHistory(threadId)
     }
 
     private fun publishRows(state: ChatListUiState = mutable.value) {
@@ -1829,6 +1851,7 @@ class ChatListModel(
         acknowledgedBeforeRead: Set<String>,
     ) {
         requireCurrent()
+        result.deletedThreadIds.forEach(::confirmDeletion)
         val previous = confirmed
         val checkpoint = result.checkpoint
         val baselineCheckpoint = projection.confirmedCheckpoint
