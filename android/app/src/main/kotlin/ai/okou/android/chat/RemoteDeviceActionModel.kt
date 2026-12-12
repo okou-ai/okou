@@ -189,6 +189,10 @@ internal constructor(
         return visible.keys.any { snapshot.requestPhase(it) != Phase.Unavailable }
     }
 
+    // An explicit Allow can still be waiting for the directory after the card leaves.
+    private fun needsDirectory(): Boolean =
+        hasVisibleRequest() || mutable.value.entries.values.any { it.phase.isSubmittingApproval }
+
     private fun prepare(request: RemoteDeviceRequest) {
         val phase = mutable.value.requestPhase(request)
         if (phase == Phase.Unavailable) return
@@ -226,14 +230,14 @@ internal constructor(
             do {
                 resolved =
                     try {
-                        val recorded =
-                            readWithBoundedRetry({ viewModelScope.isActive }) {
-                                continuation.isRecorded(request.threadId, request.actionId)
+                        readWithBoundedRetry({ viewModelScope.isActive }) {
+                            when {
+                                request !in visible.keys -> phase
+                                continuation.isRecorded(request.threadId, request.actionId) ->
+                                    Phase.Continued
+                                phase == Phase.ApprovalFailed -> phase
+                                else -> Phase.Ready
                             }
-                        when {
-                            recorded -> Phase.Continued
-                            phase == Phase.ApprovalFailed -> phase
-                            else -> Phase.Ready
                         }
                     } catch (failure: ApiFailure) {
                         reportSessionFailure(failure)
@@ -260,7 +264,7 @@ internal constructor(
                 val directory =
                     try {
                         readWithBoundedRetry({ viewModelScope.isActive }) {
-                            remoteDevices.remoteDeviceDirectory()
+                            if (needsDirectory()) remoteDevices.remoteDeviceDirectory() else null
                         }
                     } catch (failure: ApiFailure) {
                         reportSessionFailure(failure)

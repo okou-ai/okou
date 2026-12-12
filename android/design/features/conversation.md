@@ -1261,7 +1261,10 @@ fails, show the check failure and withhold Continue until a successful
 check. If the local approval result is uncertain, check the receipt when
 access is confirmed, including after reopening or when the grant arrives
 before the local approval returns. Keep the approval pending until it
-returns. Refresh alone never grants access or starts a follow-up.
+returns. Refresh alone never grants access or starts a follow-up. Stop
+retrying receipt reads when the last copy of the card leaves the screen.
+Retry a directory read only for visible requests or an approval in
+progress. Check again on return.
 
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
@@ -1339,7 +1342,8 @@ status and let the user close the review.
 
 Save a single or batch request without a follow-up. Show `Request saved`
 while all decisions still match. Recheck on permission changes, foreground
-return and reopening. At a timed grant's expiry, use the current default
+return and reopening. Skip policy read retries while the card is hidden.
+At a timed grant's expiry, use the current default
 for that permission. If any decision no longer matches, restore `Review`
 and let the user choose a new duration for an allow request. Keep the other
 active grants. Only an explicit confirmation may save new decisions.

@@ -480,6 +480,53 @@ class ConnectorConversationModelTest {
         }
 
     @Test
+    fun hidingASavedCardStopsPolicyRetriesUntilReentry() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val changes = MutableSharedFlow<ChatChanges>()
+                val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                val request = permissionRequest(listOf(calendar))
+                withModel(
+                    fixture.service,
+                    TestChatComposerService(),
+                    Clock.System,
+                    invalidations = changes,
+                ) { model ->
+                    model.activate("single", request)
+                    val first = model.state.first { it.entries["single"]?.phase == Phase.Ready }
+                    model.confirmPolicy("single", first.entries.getValue("single"))
+                    model.state.first { it.entries["single"]?.phase == Phase.Applied }
+
+                    val started = CountDownLatch(1)
+                    val release = CountDownLatch(1)
+                    val retry = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = started
+                    fixture.firewallCatalogGate = release
+                    fixture.failPermissionReads = true
+                    try {
+                        changes.emit(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(started.await(5, TimeUnit.SECONDS))
+                        }
+                        model.deactivate("single")
+                        fixture.firewallCatalogStarted = retry
+                    } finally {
+                        release.countDown()
+                    }
+                    model.state.first { it.entries["single"]?.phase != Phase.Reading }
+                    assertEquals(1L, retry.count)
+
+                    fixture.failPermissionReads = false
+                    fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
+                    model.activate("single", request)
+                    val review = model.state.first { it.entries["single"]?.phase == Phase.Ready }
+                    assertTrue(review.entries.getValue("single").needsPolicyChange)
+                    assertEquals(1, fixture.firewallWrites.size)
+                }
+            }
+        }
+
+    @Test
     fun savedSinglePermissionExpiresWithoutPollingOrReapplying() =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->

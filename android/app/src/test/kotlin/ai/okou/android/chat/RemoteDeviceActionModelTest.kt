@@ -690,6 +690,90 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun directoryRetriesStopAfterTheLastCardLeavesAndRecoverOnReentry() = runTest {
+        withFixture { fixture ->
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.readDirectory = { throw ApiFailure.Network(IOException("Offline")) }
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(2, fixture.directoryReads)
+            fixture.model.deactivate(request)
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            assertEquals(2, fixture.directoryReads)
+            assertEquals(1, fixture.observations.size)
+
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(request))
+            assertEquals(3, fixture.directoryReads)
+            assertEquals(2, fixture.observations.size)
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.grants.isEmpty())
+        }
+    }
+
+    @Test
+    fun aPendingAllowStillReceivesTheDirectoryAfterTheCardLeaves() = runTest {
+        withFixture { fixture ->
+            fixture.model.activate(request)
+            runCurrent()
+            val receipt = CompletableDeferred<Unit>()
+            fixture.beforeObservation = { receipt.await() }
+            fixture.model.allow(request)
+            runCurrent()
+            fixture.readDirectory = { throw ApiFailure.Network(IOException("Offline")) }
+            fixture.directoryChanges.emit(Unit)
+            receipt.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.CheckingBeforeApproval, fixture.phase(request))
+
+            fixture.model.deactivate(request)
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            assertEquals(3, fixture.directoryReads)
+            assertEquals(true, fixture.model.state.value.devices[request.deviceId]?.accessAllowed)
+            fixture.recorded += request.actionId
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.grants.isEmpty())
+        }
+    }
+
+    @Test
+    fun hidingTheCardStopsReceiptRetriesUntilReentry() = runTest {
+        withFixture { fixture ->
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
+            fixture.beforeObservation = { throw ApiFailure.Network(IOException("Offline")) }
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.Checking, fixture.phase(request))
+            val reads = fixture.observations.size
+
+            fixture.model.deactivate(request)
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            assertEquals(reads, fixture.observations.size)
+
+            fixture.beforeObservation = {}
+            fixture.recorded += request.actionId
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertEquals(reads + 1, fixture.observations.size)
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.grants.isEmpty())
+        }
+    }
+
+    @Test
     fun deviceChangesDuringTheInitialReceiptReadCoalesceAndIgnoreHiddenCallbacks() = runTest {
         withFixture { fixture ->
             val first = CompletableDeferred<Unit>()

@@ -294,6 +294,8 @@ internal constructor(
             try {
                 val loaded =
                     readWithBoundedRetry({ viewModelScope.isActive }) {
+                        // The last copy may have left during backoff. Recheck on activation.
+                        if (id !in visible.keys) return@readWithBoundedRetry entry
                         if (followupRecorded(id, request)) {
                             entry.copy(phase = Phase.Sent)
                         } else {
