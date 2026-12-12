@@ -193,10 +193,8 @@ class ConversationTurnFeedbackTest {
         compose.onNodeWithText("Bad request", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Continue").assertDoesNotExist()
 
-        for (reason in listOf("firewall_auth_failed", "provider_auth_failed")) {
-            show(failure(reason))
-            compose.onNodeWithText("This run couldn’t finish").assertExists()
-        }
+        show(failure("firewall_auth_failed"))
+        compose.onNodeWithText("This run couldn’t finish").assertExists()
 
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()

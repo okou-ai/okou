@@ -583,7 +583,6 @@ describe("agent completion failure reasons", () => {
       "provider_request_timeout",
       "provider_queue_timeout",
       "provider_server_error",
-      "provider_auth_failed",
       "firewall_auth_failed",
       "provider_bad_request",
       "response_connection_lost",

@@ -60,12 +60,12 @@ function observedRejectionReason(
     const body = record(JSON.parse(errorBody) as unknown);
     if (!body) return undefined;
     if (httpStatus === 401) {
-      // OpenRouter's numeric rejection identifies neither a member account nor a local auth failure.
+      // OpenRouter returns a numeric code for this authentication error.
       const error = record(body.error);
       return provider === "openrouter" &&
         error?.code === 401 &&
         error.message === "User not found."
-        ? "provider_auth_failed"
+        ? "invalid_credentials"
         : undefined;
     }
     if (Object.keys(body).length === 1 && body.detail === "Bad Request") {

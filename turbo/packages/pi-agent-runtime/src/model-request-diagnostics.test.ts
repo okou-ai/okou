@@ -192,16 +192,16 @@ describe("Pi model request diagnostics", () => {
       reason: undefined,
     },
     {
-      evidence: "a provider authentication code with the same message",
+      evidence: "an explicit key error with the same message",
       status: 401,
       body: {
         error: {
-          type: "authentication_error",
+          type: "invalid_api_key",
           code: 401,
           message: "User not found.",
         },
       },
-      reason: "invalid_credentials",
+      reason: "invalid_api_key",
     },
     {
       evidence: "the non-400 status",

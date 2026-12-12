@@ -286,7 +286,6 @@ const STRUCTURED_RECOVERY_KIND = Object.freeze({
   provider_queue_timeout: "provider-retryable",
   codex_access_program_unavailable: "provider-retryable",
   provider_server_error: "provider-retryable",
-  provider_auth_failed: null,
   firewall_auth_failed: null,
   provider_bad_request: "provider-retryable",
   response_connection_lost: "provider-retryable",

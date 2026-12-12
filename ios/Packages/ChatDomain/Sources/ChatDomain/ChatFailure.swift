@@ -167,7 +167,7 @@ public struct ChatFailure: Equatable, Sendable {
     case .unsupportedModel, .providerModelRestricted: kind = .unavailable
     case .usageLimit: kind = .usage
     case .unknown, .finalizationFailed, .providerStreamError, .accountVerificationRequired,
-      .providerAuthFailed, .firewallAuthFailed:
+      .firewallAuthFailed:
       kind = .unknown
     }
     // This framework describes the next retry's current route, not the failed account.

@@ -115,36 +115,6 @@ async function createAutoPiChatActor(
 }
 
 describe("chat-events-pi-activity", () => {
-  it("chat-events-pi-activity-002 preserves an upstream Auto authentication rejection in the conversation", async () => {
-    const chatActor = await createAutoPiChatActor(context);
-    const { actor, fixture } = chatActor;
-    const run = await chatActor.sendChatRun(actor, {
-      model: null,
-      prompt: "Summarize the latest status",
-    });
-    const { sandboxHeaders } = await chatActor.runExecution(run.runId);
-    await chatActor.run(() => {
-      return fixture.webhooks.requestAgentComplete(
-        {
-          runId: run.runId,
-          exitCode: 1,
-          failureReason: "provider_auth_failed",
-        },
-        sandboxHeaders,
-        [200],
-      );
-    });
-    await flushWaitUntilForTest();
-    const { events } = await fixture.chat.listThreadEvents(actor, run.threadId);
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        eventType: "run.failed",
-        runId: run.runId,
-        failureReason: "provider_auth_failed",
-      }),
-    );
-  });
-
   it(
     "chat-events-pi-activity-001 (3/5) clears resumable Pi generation after uninitialized failure and cancellation while keeping recovery guidance and prompts",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

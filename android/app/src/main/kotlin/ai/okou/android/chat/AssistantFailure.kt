@@ -165,7 +165,6 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.FINALIZATION_FAILED,
         KnownRunFailureReason.PROVIDER_STREAM_ERROR,
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED,
-        KnownRunFailureReason.PROVIDER_AUTH_FAILED,
         KnownRunFailureReason.FIREWALL_AUTH_FAILED -> FailureClassification(FailureKind.Unknown)
     }
 

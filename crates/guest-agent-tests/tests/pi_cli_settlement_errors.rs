@@ -908,7 +908,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         "00000000-0000-4000-8000-000000000191",
         &[auth_failure],
         ExpectedTerminalResult::Exact(r#"401: {"message":"User not found.","code":401}"#),
-        Some(FailureReason::ProviderAuthFailed),
+        Some(FailureReason::InvalidCredentials),
         None,
         &base_path,
         &original_directory,

@@ -12,7 +12,7 @@
       "details": {
         "transportAttempts": 1,
         "httpStatus": 401,
-        "failureReason": "provider_auth_failed"
+        "failureReason": "invalid_credentials"
       }
     }
   ]
