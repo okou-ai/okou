@@ -629,7 +629,6 @@ if [ -n "$selected_control_path" ]; then
 fi
 
 operation_pid=""
-cleanup_pid=""
 operation_signal=none
 operation_signal_epoch=unavailable
 operation_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -646,16 +645,7 @@ trap '
       "$TOOL" "$TARGET_HOST" "$operation_signal" "$operation_signal_epoch" \
       "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2 || true
   fi
-  cleanup_pid=$operation_pid
-  if [ -z "$cleanup_pid" ]; then
-    cleanup_pid=$(jobs -pr)
-  fi
-  if [ -n "$cleanup_pid" ]; then
-    kill -TERM -- "-${cleanup_pid}" 2>/dev/null || true
-    sleep "$SSH_KILL_AFTER_SECONDS"
-    kill -KILL -- "-${cleanup_pid}" 2>/dev/null || true
-    wait "$cleanup_pid" 2>/dev/null || true
-  fi
+  cloudflare_ssh_retire_child "$operation_pid"
   if [ "$operation_signal" != none ]; then
     emit_caller_events || true
     cloudflare_ssh_emit_master_diagnostics "$master_diagnostics_file" || true

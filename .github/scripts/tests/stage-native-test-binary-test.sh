@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-helper="$repo_root/.github/scripts/runner/stage-native-test-binary.sh"
+helper="$repo_root/.github/scripts/runner/run-native-test.py"
 system_timeout=$(command -v timeout)
 test_root=$(mktemp -d)
 destination="/tmp/okou-native-stage-test-$$"
@@ -13,7 +13,7 @@ cleanup() {
     kill -TERM -- "-$(cat "$pid_file")" 2>/dev/null || true
   done
   rm -rf -- "$destination" "$destination".upload.*
-  rm -f -- "$rootfs_destination"
+  rm -rf -- "$rootfs_destination" "$rootfs_destination".upload.*
   rm -rf -- "$test_root"
 }
 trap cleanup EXIT
@@ -49,7 +49,7 @@ assert_exited() {
   return 1
 }
 
-mkdir "$test_root/bin" "$test_root/retry-bin"
+mkdir "$test_root/bin"
 cat >"$test_root/test binary" <<'BINARY'
 #!/usr/bin/env bash
 echo native-test
@@ -75,6 +75,7 @@ await_cancellation() {
 
 # Exercise cancellation both before and after a caller can be submitted.
 if [ "${!#}" = true ]; then
+  if [ -e "$CASE_DIR/setup.stat" ]; then exit 0; fi
   case "$SCENARIO" in
     probe-cancelled) await_cancellation setup ;;
     recovery-cancelled) exit 255 ;;
@@ -90,6 +91,11 @@ if [ "$1" = -n ]; then
   shift 2
   if [ "$*" = "uname -m" ]; then echo x86_64; exit 0; fi
   # Run the real removal before simulating its acknowledgement.
+  if [[ "$*" == "rm -f -- "* ]]; then
+    echo cleanup >> "$CASE_DIR/releases"
+    if [ "$SCENARIO" = cleanup-failed ]; then exit 255; fi
+    exec sh -c "$*"
+  fi
   sh -c "$*"
   case "$SCENARIO" in
     mkdir-cancelled)
@@ -115,13 +121,14 @@ if [ "$SCENARIO" = mkdir-cancelled ]; then
   sh -c "$2"
   exit 0
 fi
-if [[ "$2" == *native-chunk* ]]; then
-  read -r _ index _ <<<"${2##*native-chunk }"
+if [[ "$2" == *" native-chunk /tmp/"* ]]; then
+  read -r path _ <<<"${2##* native-chunk }"
+  index=${path##*.}
   printf '%s\n' "$index" >> "$CASE_DIR/chunks"
   case "$SCENARIO" in
     chunk-corrupt) head -c 3 | sh -c "$2"; exit $? ;;
   esac
-  if [ "$index" = "'1'" ] && [ "$SCENARIO" = chunk-reset ]; then
+  if [ "$index" = 1 ] && [ "$SCENARIO" = chunk-reset ]; then
     tries=$(grep -Fxc -- "$index" "$CASE_DIR/chunks")
     if [ "$tries" -lt 3 ]; then
       head -c 1048576 | sh -c "$2" || true
@@ -141,15 +148,30 @@ if [ -f "$CASE_DIR/count" ]; then count=$(cat "$CASE_DIR/count"); fi
 count=$((count + 1))
 echo "$count" > "$CASE_DIR/count"
 case "$SCENARIO" in
-  rootfs-cancelled)
-    [[ "$2" == *native-test-stage* ]]
+  rootfs-cancelled | rootfs-handoff | cleanup-failed)
+    if [ "$2" = sh ]; then
+      cmp "$TEST_BIN" "$ROOTFS_DESTINATION"
+      echo submitted >> "$CASE_DIR/launches"
+      # The transport fails before the test can install its EXIT trap.
+      exit 255
+    fi
     sh -c "$2"
-    cmp "$TEST_BIN" "$ROOTFS_DESTINATION"
-    exit 143
+    if [[ "$2" == *" native-test-stage /tmp/"* || "$2" == *" native-publish /tmp/"* ]]; then
+      cmp "$TEST_BIN" "$ROOTFS_DESTINATION"
+      if [ "$SCENARIO" = rootfs-cancelled ]; then exit 143; fi
+      if [ "$SCENARIO" = cleanup-failed ]; then exit 17; fi
+    fi
+    exit 0
+    ;;
+  publish-cancelled)
+    sh -c "$2"
+    if [[ "$2" == *" native-publish /tmp/"* ]]; then await_cancellation transfer; fi
+    exit 0
     ;;
   permanent) exit 7 ;;
   exhausted) exit 255 ;;
   cancelled | guarded-cancelled)
+    if [ "$2" = sh ]; then touch "$CASE_DIR/launched"; exit 1; fi
     if [ "$SCENARIO" = guarded-cancelled ]; then
       # Require the guard to finish escalating its separate caller group.
       trap '' TERM
@@ -207,13 +229,6 @@ if [ "$SCENARIO" = lost-ack ] && [ "$count" -eq 1 ]; then exit 255; fi
 SSH
 chmod +x "$test_root/bin/ssh"
 
-# Retry cases observe transfer attempts and results without waiting out backoff.
-cat >"$test_root/retry-bin/sleep" <<'SLEEP'
-#!/usr/bin/env bash
-exit 0
-SLEEP
-chmod +x "$test_root/retry-bin/sleep"
-
 assert_checksum_rejection() {
   local log=$1 expected=$2
   if ! grep -Fxq -- "$expected" "$log"; then
@@ -231,8 +246,9 @@ for scenario in success pipe lost-ack late-writer corrupt permanent exhausted; d
   fi
   rm -f -- "$destination"
   status=0
-  PATH="$test_root/retry-bin:$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" \
-    bash "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
+  PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" \
+    python3 "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
+    touch "$case_dir/launched" \
     >"$case_dir/out" 2>&1 || status=$?
   case "$scenario" in
     corrupt)
@@ -267,34 +283,15 @@ for scenario in success pipe lost-ack late-writer corrupt permanent exhausted; d
     late-writer) assert_checksum_rejection "$case_dir/late.log" "native test binary checksum mismatch" ;;
   esac
   if [ "$status" -eq 0 ]; then
+    test -e "$case_dir/launched"
     cmp "$test_root/test binary" "$destination"
     test -x "$destination"
   else
+    test ! -e "$case_dir/launched"
     test ! -e "$destination"
   fi
   rm -f "$case_dir/writer.pid"
 done
-
-# Publication can succeed before cancellation reaches the caller. Exercise the
-# rootfs step that owns the executable when the remote test never starts.
-case_dir="$test_root/rootfs-cancelled"
-mkdir "$case_dir"
-rootfs_step=$(yq -r '.jobs.runner-rootfs-process-test.steps[] | select(.name == "Run rootfs process ownership tests on metal") | .run' \
-  "$repo_root/.github/workflows/crates.yml")
-status=0
-(
-  cd "$repo_root" || exit 1
-  PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO=rootfs-cancelled \
-    METAL_USER=metal AWS_METAL_RUNNER_HOSTS=host.vm3.ai RUNNER_HOST_GROUP_ID=x86_64 \
-    JOB_REF=fixture GITHUB_RUN_ID="0$$" GITHUB_RUN_ATTEMPT=1 TEST_BIN="$test_root/test binary" \
-    ROOTFS_DESTINATION="$rootfs_destination" bash -eo pipefail -c "$rootfs_step"
-) >"$case_dir/out" 2>&1 || status=$?
-if [ "$status" -ne 143 ] || [ -e "$rootfs_destination" ]; then
-  cat "$case_dir/out" >&2
-  echo "rootfs cancellation must release the published binary and return 143 (got $status)" >&2
-  exit 1
-fi
-test "$(cat "$case_dir/count")" -eq 1
 
 large="$test_root/large-binary"
 ln -s "$large" "$test_root/linked-binary"
@@ -305,15 +302,16 @@ cp "$test_root/test binary" "$large"
 size=$((129 * 1024 * 1024 + 37))
 truncate -s "$size" "$large"
 started=$SECONDS
-if ! PATH="$test_root/retry-bin:$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO=chunk-reset \
-  bash "$helper" "$test_root/linked-binary" metal@host.vm3.ai "$destination" >"$case_dir/out" 2>&1; then
+if ! PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO=chunk-reset \
+  python3 "$helper" "$test_root/linked-binary" metal@host.vm3.ai "$destination" \
+  cmp "$large" "$destination" >"$case_dir/out" 2>&1; then
   cat "$case_dir/out" >&2
   exit 1
 fi
 cmp "$large" "$destination"
 test -x "$destination"
 # The initial chunk must not be sent again when the second resets.
-printf "'%s'\n" 0 1 1 1 2 | cmp - "$case_dir/chunks"
+printf '%s\n' 0 1 1 1 2 | cmp - "$case_dir/chunks"
 expected_bytes=$((size + 2 * 1048576))
 test "$(awk '{bytes += $1} END {print bytes}' "$case_dir/bytes")" -eq "$expected_bytes"
 assert_stage_removed chunk-reset
@@ -325,7 +323,7 @@ case_dir="$test_root/chunk-corrupt"
 mkdir "$case_dir"
 status=0
 PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO=chunk-corrupt \
-  bash "$helper" "$large" metal@host.vm3.ai "$destination" >"$case_dir/out" 2>&1 || status=$?
+  python3 "$helper" "$large" metal@host.vm3.ai "$destination" false >"$case_dir/out" 2>&1 || status=$?
 if [ "$status" -ne 1 ]; then
   cat "$case_dir/out" >&2
   echo "corrupt chunk returned unexpected status: $status" >&2
@@ -336,31 +334,60 @@ assert_checksum_rejection "$case_dir/out" "native test chunk checksum mismatch"
 test ! -e "$destination"
 assert_stage_removed chunk-corrupt
 
-# Exercise the real guarded SSH caller, including its cancellation cleanup.
-# Shorten only the external upload deadline; retain GNU timeout and the real
-# kill-after intervals so a forced kill cannot masquerade as retryable timeout.
+# Failure on either side of publication must release the executable once.
+yq -r '.jobs.runner-rootfs-process-test.steps[] | select(.name == "Run rootfs process ownership tests on metal") | .run' \
+  "$repo_root/.github/workflows/crates.yml" > "$test_root/rootfs.sh"
+rootfs_step=(env METAL_USER=metal AWS_METAL_RUNNER_HOSTS=host.vm3.ai RUNNER_HOST_GROUP_ID=x86_64
+  JOB_REF=fixture GITHUB_RUN_ID="0$$" GITHUB_RUN_ATTEMPT=1 ROOTFS_DESTINATION="$rootfs_destination"
+  bash -eo pipefail "$test_root/rootfs.sh")
+cd "$repo_root"
+for scenario in rootfs-cancelled rootfs-handoff cleanup-failed; do
+  case_dir="$test_root/$scenario"
+  mkdir "$case_dir"
+  binary="$test_root/test binary"
+  expected=143
+  if [ "$scenario" = rootfs-handoff ]; then binary=$large; expected=255; fi
+  if [ "$scenario" = cleanup-failed ]; then expected=17; fi
+  status=0
+  PATH="$test_root/bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" TEST_BIN="$binary" \
+    "${rootfs_step[@]}" >"$case_dir/out" 2>&1 || status=$?
+  if [ "$status" -ne "$expected" ]; then
+    cat "$case_dir/out" >&2
+    echo "$scenario returned $status, expected $expected" >&2
+    exit 1
+  fi
+  test "$(wc -l < "$case_dir/releases")" -eq 1
+  if [ "$scenario" = rootfs-handoff ]; then
+    test "$(wc -l < "$case_dir/launches")" -eq 1
+    if compgen -G "$rootfs_destination.upload.*" >/dev/null; then
+      echo 'handoff leaked private staging files' >&2
+      exit 1
+    fi
+  else
+    test "$(cat "$case_dir/count")" -eq 1
+    test ! -e "$case_dir/launches"
+  fi
+  if [ "$scenario" = cleanup-failed ]; then
+    grep -Fq 'cleanup unconfirmed' "$case_dir/out"
+    rm -f -- "$rootfs_destination"
+  else
+    test ! -e "$rootfs_destination"
+  fi
+done
+
+# A real guard timeout must allow exactly one verified retry.
 case_dir="$test_root/guarded-timeout"
-mkdir -p "$case_dir/state" "$test_root/guard-bin" "$test_root/clock-bin"
+mkdir -p "$case_dir/state" "$test_root/guard-bin"
 mkfifo "$case_dir/hold"
 ln -s "$repo_root/.github/scripts/runner/cloudflare-ssh-command.sh" "$test_root/guard-bin/ssh"
-cat >"$test_root/clock-bin/timeout" <<'TIMEOUT'
-#!/usr/bin/env bash
-set -euo pipefail
-arguments=("$@")
-index=0
-while [[ "${arguments[$index]}" == --* ]]; do index=$((index + 1)); done
-if [ "${arguments[$((index + 1))]:-}" = ssh ]; then arguments[$index]=3s; fi
-exec "$STAGE_TEST_REAL_TIMEOUT" "${arguments[@]}"
-TIMEOUT
-chmod +x "$test_root/clock-bin/timeout"
 rm -f -- "$destination"
 status=0
 export OKOU_CLOUDFLARE_SSH_REAL_SSH="$test_root/bin/ssh"
 export OKOU_CLOUDFLARE_SSH_SCRIPTS_DIR="$repo_root/.github/scripts/runner"
-PATH="$test_root/clock-bin:$test_root/guard-bin:$PATH" \
-  CASE_DIR="$case_dir" SCENARIO=guarded-timeout STAGE_TEST_REAL_TIMEOUT="$system_timeout" \
+PATH="$test_root/guard-bin:$PATH" \
+  CASE_DIR="$case_dir" SCENARIO=guarded-timeout OKOU_CLOUDFLARE_SSH_OPERATION_TIMEOUT_SECONDS=2 \
   OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" RUNNER_TEMP="$case_dir" \
-  bash "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
+  python3 "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" true \
   >"$case_dir/out" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
   cat "$case_dir/out" >&2
@@ -371,32 +398,20 @@ test "$(cat "$case_dir/count")" -eq 2
 cmp "$test_root/test binary" "$destination"
 assert_exited "$case_dir" transfer
 
-# Hold the first local unlink so the owner's TERM reaches the foreground
-# process as well as staging. Let remote commands use the real rm.
-mkdir "$test_root/unlink-bin"
-ln -s "$test_root/bin/ssh" "$test_root/unlink-bin/ssh"
-cat >"$test_root/unlink-bin/rm" <<'RM'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "${!#}" == "$TMPDIR/"* && ! -e "$CASE_DIR/cleanup.stat" ]]; then
-  cat "/proc/$$/stat" > "$CASE_DIR/cleanup.stat"
-  cat "/proc/$PPID/stat" > "$CASE_DIR/supervisor.stat"
-  echo ready > "$CASE_DIR/ready"
-  read -r _ < "$CASE_DIR/hold"
-fi
-exec /bin/rm "$@"
-RM
-chmod +x "$test_root/unlink-bin/rm"
-
 # Cancellation retires the external transfer rather than submitting again.
 check_cancellation() {
   local scenario=$1 bin=$2 binary=$3 case_dir="$test_root/$1" owner ready_marker status=0
+  local -a command=(python3 "$helper" "$binary" metal@host.vm3.ai "$destination" touch "$case_dir/launched")
+  if [ "$scenario" = cancelled ]; then
+    # Signal the workflow entry PID, including the shell-to-owner handoff.
+    command=("${rootfs_step[@]}")
+  fi
   mkdir -p "$case_dir/state" "$case_dir/tmp"
   mkfifo "$case_dir/hold" "$case_dir/ready"
   rm -f -- "$destination"
   PATH="$test_root/$bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" TMPDIR="$case_dir/tmp" \
     OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" RUNNER_TEMP="$case_dir" \
-    bash "$helper" "$binary" metal@host.vm3.ai "$destination" \
+    TEST_BIN="$binary" "${command[@]}" \
     >"$case_dir/out" 2>&1 &
   owner=$!
   # read -t cannot bound the shell's preceding FIFO open if the child exits early.
@@ -407,12 +422,9 @@ check_cancellation() {
     echo "staging did not become ready for $scenario" >&2
     exit 1
   fi
+  kill -TERM "$owner"
   if [ "$scenario" = cleanup-cancelled ]; then
-    # Deliver TERM to staging before releasing the pending acknowledgement.
-    kill -TERM -- "-$owner"
     echo acknowledged 1<> "$case_dir/hold"
-  else
-    kill -TERM "$owner"
   fi
   wait "$owner" || status=$?
   if [ "$status" -ne 143 ]; then
@@ -421,10 +433,15 @@ check_cancellation() {
     exit 1
   fi
   assert_exited "$case_dir" supervisor
+  test ! -e "$case_dir/launched"
+  test ! -e "$rootfs_destination"
   case "$scenario" in
-    cleanup-cancelled | unlink-cancelled)
+    cleanup-cancelled)
       assert_exited "$case_dir" cleanup
-      cmp "$binary" "$destination"
+      test "$(wc -l < "$case_dir/releases")" -eq 1
+      ;;
+    publish-cancelled)
+      assert_exited "$case_dir" transfer
       ;;
     mkdir-cancelled)
       assert_exited "$case_dir" setup
@@ -448,9 +465,7 @@ check_cancellation() {
       fi
       ;;
   esac
-  if [[ "$scenario" != cleanup-cancelled && "$scenario" != unlink-cancelled ]]; then
-    test ! -e "$destination"
-  fi
+  test ! -e "$destination"
   assert_stage_removed "$scenario"
   rmdir "$case_dir/tmp"
 }
@@ -458,7 +473,7 @@ check_cancellation cancelled bin "$test_root/test binary"
 check_cancellation probe-cancelled guard-bin "$test_root/test binary"
 check_cancellation recovery-cancelled guard-bin "$test_root/test binary"
 check_cancellation mkdir-cancelled guard-bin "$large"
-check_cancellation unlink-cancelled unlink-bin "$large"
+check_cancellation publish-cancelled bin "$large"
 check_cancellation cleanup-cancelled bin "$large"
 check_cancellation guarded-cancelled guard-bin "$large"
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'

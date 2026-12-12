@@ -7,17 +7,17 @@ Native behavior scenarios and their fixtures belong to the
 [Runner behavior suite](../../../crates/runner/tests/behavior/) and the
 [sandbox native suite](../../../crates/sandbox-firecracker/tests/native/).
 
-| Responsibility                                                   | Commands or module                                                                                                                                                      |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Committed build inputs, digest, materialization and compilation  | `runner-binary-build/`                                                                                                                                                  |
-| Binary reuse, GitHub lookup, bounded downloads and R2 transport  | `runner-binary-cache-plan.sh`, `runner-binary-cache.sh`, `runner-binary-github.sh`, `runner-binary-r2.sh`, `runner-binary-download.sh`, `runner-binary-transport.sh`    |
-| Guest inventory and architecture selection                       | `runner-guest-binaries.sh`, `runner-image-target.sh`, `runner-host-architecture-groups.sh`                                                                              |
-| Image planning, preparation, manifests and readiness             | `runner-image-context.sh`, `runner-image-architecture.sh`, `prepare-runner-image.sh`, `runner-image-manifest.sh`, `wait-runner-image.sh`, `wait-runner-image-groups.sh` |
-| Image execution identity, result recovery and retirement         | `runner-image-operation.py`                                                                                                                                             |
-| Group reconciliation and startup                                 | `reconcile-runner-binary-groups.sh`, `reconcile-and-start-runner-groups.sh`                                                                                             |
+| Responsibility                                                   | Commands or module                                                                                                                                                         |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Committed build inputs, digest, materialization and compilation  | `runner-binary-build/`                                                                                                                                                     |
+| Binary reuse, GitHub lookup, bounded downloads and R2 transport  | `runner-binary-cache-plan.sh`, `runner-binary-cache.sh`, `runner-binary-github.sh`, `runner-binary-r2.sh`, `runner-binary-download.sh`, `runner-binary-transport.sh`       |
+| Guest inventory and architecture selection                       | `runner-guest-binaries.sh`, `runner-image-target.sh`, `runner-host-architecture-groups.sh`                                                                                 |
+| Image planning, preparation, manifests and readiness             | `runner-image-context.sh`, `runner-image-architecture.sh`, `prepare-runner-image.sh`, `runner-image-manifest.sh`, `wait-runner-image.sh`, `wait-runner-image-groups.sh`    |
+| Image execution identity, result recovery and retirement         | `runner-image-operation.py`                                                                                                                                                |
+| Group reconciliation and startup                                 | `reconcile-runner-binary-groups.sh`, `reconcile-and-start-runner-groups.sh`                                                                                                |
 | Lifecycle ownership and cleanup                                  | `with-runner-lifecycle-lock.sh`, `cleanup-metal-runners.py`, `cleanup-metal-resources.py`, `start-stripe-listener.sh`, `deploy-stripe-listener.py`, `prune-runner-idle.sh` |
-| Native test binary build and artifact transport                  | `runner-native-test-artifact.sh`                                                                                                                                        |
-| Cloudflare SSH setup, probes, guarded operations and diagnostics | `cloudflare-ssh-proxy.sh`, `cloudflare-ssh-preconnect.sh`, `cloudflare-ssh-command.sh`, `cloudflare-ssh-diagnostics.sh`                                                 |
+| Native test artifact transport, staging and execution            | `runner-native-test-artifact.sh`, `run-native-test.py`                                                                                                                     |
+| Cloudflare SSH setup, probes, guarded operations and diagnostics | `cloudflare-ssh-proxy.sh`, `cloudflare-ssh-preconnect.sh`, `cloudflare-ssh-command.sh`, `cloudflare-ssh-diagnostics.sh`                                                    |
 
 The target, guest inventory, binary R2/download/GitHub and SSH diagnostic files expose
 sourced helpers. Commands document arguments and required environment in their
@@ -64,41 +64,34 @@ The shard manifest registers those suites; native/image execution remains in the
 PR pipeline. Follow the [GitHub scripts standard](../../../docs/github-scripts.md)
 when changing callers, copied tools, hashed inputs, selectors or command contracts.
 
-`stage-native-test-binary.sh <local-executable> <user@host> </tmp/path>` owns
-native acceptance executable staging for rootfs-process, host CPU fairness and
-Guest RPC. It streams into a unique remote temporary sibling, verifies SHA-256,
-then publishes executable bytes by atomic rename. Only transport exits
-124/141/255 permit another staging attempt, with at most three 120-second calls
-inside a 400-second total deadline (plus a ten-second cancellation grace).
-On cancellation, staging waits for the transfer supervisor to exit. For
-single-request uploads its eight-second grace fits between the SSH guard's
-five-second cleanup and the owner's ten-second hard stop.
-Integrity/remote command failures propagate.
-A lost acknowledgement can publish the same verified bytes again; a late partial
-writer cannot become the executable. Remote EXIT cleans its own temporary file;
-an interrupted transport can delay that cleanup. Actual native execution remains
-outside this retry boundary. NBD-COW retains its own isolated-candidate protocol.
+`run-native-test.py <local-executable> <user@host> </tmp/path> <command> [args...]`
+owns the local lifetime of the rootfs process, host CPU fairness and Guest RPC
+tests. Use `exec python3` to give it the step PID. It requires Linux pidfds,
+Python 3.11+, SSH and remote Bash/coreutils. The destination must be unique
+to this run, attempt and target. The consumer gets the original stdin and
+runs once after publication. Its remote EXIT trap removes the executable.
+If staging or the consumer fails, the owner also requests removal, covering
+lost acknowledgements and failures before the remote trap was installed.
 
-Inputs above 128 MiB use a private upload directory and independently verified
-64 MiB chunks. A transport interruption retries the current chunk while keeping
-the previously accepted chunks. Finalization verifies the assembled executable
-against the original SHA-256 before the atomic rename. All requests share the
-400-second staging deadline. Staging waits for the local transfer supervisor to
-exit before requesting removal of the private directory. A disconnected host
-can still finish a request later.
-Chunked uploads give the SSH guard two seconds to terminate. The supervisor
-allows four seconds for the interrupted transfer to exit, then two seconds for
-removal plus three for its termination. Ordinary removal gets five seconds
-plus three for termination. If cancellation arrives during removal, staging
-finishes that request and returns the signal status. A missing acknowledgement
-leaves remote cleanup unconfirmed and produces a warning.
+The owner shares one monotonic 400 s budget across staging, including retries
+and backoff. Each request gets at most 120 s or the remaining budget. Only
+transport statuses 124, 141 and 255 allow another attempt (three total per
+request). Native execution retains its own limits outside this retry loop.
+NBD-COW retains its separate isolated-candidate protocol.
 
-The caller owns the published executable. If staging fails, the rootfs process
-step requests removal of its run-specific binary in case publication already
-succeeded. It allows five seconds for removal plus three for termination and
-preserves the staging status. After successful staging, the remote test handles
-removal. The local staging suite uses jq and yq v4 to exercise this workflow
-step with an isolated SSH fixture.
+A single request streams inputs up to 128 MiB. Larger inputs use independently
+verified 64 MiB chunks in a private directory. An anonymous local file keeps
+only the current chunk for retries. Each remote writer verifies SHA-256 and
+publishes by atomic rename. Final assembly also verifies the original digest.
+Staging requests removal of the private directory before execution.
+
+INT, TERM and HUP stop new work and return 128 plus the first signal number.
+The owner stops and waits for the active process group before retry or cleanup.
+Native commands give the SSH guard two seconds to terminate its own children
+and the owner escalates after three. A removal gets five seconds, shortened
+to two when already cancelled, plus termination time. A failed removal warns
+without replacing the original exit status. A disconnected host may still
+finish a request later. Run the local staging suite with Bash, jq and yq v4.
 
 ## Runner host architecture probe
 

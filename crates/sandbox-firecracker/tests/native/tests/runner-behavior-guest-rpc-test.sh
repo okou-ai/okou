@@ -10,13 +10,14 @@ mkdir -p "$TEST_ROOT/bin"
 cat >"$TEST_ROOT/bin/ssh" <<'SSH'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = -n ]; then shift; fi
 shift
 if [ "$#" -eq 1 ] && [[ "$1" == *native-test-stage* ]]; then
   command_source=${1//\/tmp\/runner-guest-rpc-${JOB_REF}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/"$RPC_CASE/remote-bin"}
   bash -c "$command_source"
   exit 0
 fi
-if [ "$1" = sudo ] && [ "$2" = rm ]; then
+if [ "$1" = "rm -f -- /tmp/runner-guest-rpc-${JOB_REF}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" ]; then
   rm -f -- "$RPC_CASE/remote-bin"
   exit 0
 fi
@@ -122,7 +123,7 @@ validation = native.fetch('steps').index { |step| step['run'] == 'bash .github/s
 ssh_setup = native.fetch('steps').index { |step| step['uses'] == './.github/actions/setup-ssh-tunnel' }
 raise 'native artifact must be validated before contacting metal' unless validation && ssh_setup && validation < ssh_setup
 %w[rootfs snapshot].each do |kind|
-  launch = native.fetch('steps').find { |step| step['run'] == 'bash crates/sandbox-firecracker/tests/native/runner-behavior-guest-rpc.sh' }
+  launch = native.fetch('steps').find { |step| step['run'] == 'exec bash crates/sandbox-firecracker/tests/native/runner-behavior-guest-rpc.sh' }
   expected = "${{ steps.manifest.outputs.selected-#{kind}-hash }}"
   raise "wrong #{kind} source" unless launch.fetch('env').fetch("DEFAULT_#{kind.upcase}_HASH") == expected
 end

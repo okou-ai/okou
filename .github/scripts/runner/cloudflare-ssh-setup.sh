@@ -10,12 +10,12 @@ cloudflare_ssh_kill_after_seconds() {
   printf '%s\n' "$seconds"
 }
 
-# A setup command is either a GNU timeout group or the preconnect script,
-# which owns its own timeouts. Retire it before releasing the transport lock.
-cloudflare_ssh_cancel_setup() {
-  trap '' HUP INT TERM
-  local pid=$setup_pid
-  # The signal can arrive between launch and assigning $!. Setup is serial.
+# The only active child is a GNU timeout group or the preconnect script,
+# which owns its own timeouts. Let timeout enforce --kill-after and stop
+# any remaining group members if its immediate client exits first.
+cloudflare_ssh_retire_child() {
+  local pid=$1
+  # The signal can arrive between launch and assigning $!.
   if [ -z "$pid" ]; then
     pid=$(jobs -pr)
   fi
@@ -24,6 +24,11 @@ cloudflare_ssh_cancel_setup() {
     wait "$pid" 2>/dev/null || true
     kill -KILL -- "-$pid" 2>/dev/null || true
   fi
+}
+
+cloudflare_ssh_cancel_setup() {
+  trap '' HUP INT TERM
+  cloudflare_ssh_retire_child "$setup_pid"
   exit "$1"
 }
 
