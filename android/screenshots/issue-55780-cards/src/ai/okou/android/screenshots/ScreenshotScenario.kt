@@ -113,6 +113,15 @@ class ScreenshotScenario {
     private fun text(value: String) =
         navigation.await(By.pkg(app.packageName).text(value)) { it.isEnabled }
 
+    private fun action(value: String) =
+        navigation.await(By.pkg(app.packageName).text(value)) { label ->
+            // Compose can expose an enabled label inside a disabled button during a read.
+            val target = generateSequence(label) { it.parent }.firstOrNull { it.isClickable }
+            target != null &&
+                target.isEnabled &&
+                target.visibleBounds.height() >= (48 * app.resources.displayMetrics.density).toInt()
+        }
+
     private fun overrideFor(key: String) =
         device
             .executeShellCommand("wm $key")
@@ -220,10 +229,10 @@ class ScreenshotScenario {
                     }
                 }
             }
-            if (deviceCard) text("Allow for 1 hour")
+            if (deviceCard) action("Allow for 1 hour")
             if (partial) {
-                text("Review").click()
-                text("Allow").click()
+                action("Review").click()
+                action("Allow").click()
                 text("Couldn’t save the request.")
                 ScreenshotCapture.capture("partial.png")
                 fixture.setFirewallGrant(mail.slug, mail.name, "allow")
@@ -236,21 +245,21 @@ class ScreenshotScenario {
                     check(policies.tryEmit(ChatChanges(connectorPermissions = true)))
                 }
                 text("Currently denied")
-                text("Access duration").click()
-                text("7 days").click()
-                text("Allow")
+                action("Access duration").click()
+                action("7 days").click()
+                action("Allow")
                 text("7 days")
                 ScreenshotCapture.capture("new-duration.png")
                 check(fixture.firewallWrites.size == 2)
             } else if (permissionCard) {
-                text("Review").click()
-                text("Allow").click()
+                action("Review").click()
+                action("Allow").click()
                 text("Request saved")
                 if (!large) ScreenshotCapture.capture("saved.png")
             }
             if (name == "resume") {
                 approval.complete(Unit)
-                text("Allow for 1 hour").click()
+                action("Allow for 1 hour").click()
                 text("Couldn’t confirm access. Ask for a new request.")
                 ScreenshotCapture.capture("unconfirmed.png")
                 scenario.moveToState(Lifecycle.State.STARTED)
@@ -266,7 +275,7 @@ class ScreenshotScenario {
                 check(approvals == 1)
                 ScreenshotCapture.capture("resumed.png")
             } else if (name == "overlap") {
-                text("Allow for 1 hour").click()
+                action("Allow for 1 hour").click()
                 text("Allowing access…")
                 scenario.onActivity {
                     granted = true
@@ -308,11 +317,11 @@ class ScreenshotScenario {
                 scenario.onActivity {
                     check(policies.tryEmit(ChatChanges(connectorSlugs = setOf(permission.slug))))
                 }
-                text("Review")
+                action("Review")
                 if (!large) ScreenshotCapture.capture("updated.png")
-                text("Review").click()
+                action("Review").click()
                 text("Currently denied")
-                text("Allow")
+                action("Allow")
                 ScreenshotCapture.capture(if (large) "review-large.png" else "review.png")
                 check(fixture.firewallWrites.size == 1)
             }
