@@ -224,7 +224,7 @@ private fun conversationControlErrors(
                 val queue =
                     if (failures.any { it.value.kind == RunControlKind.Revoke })
                         controlsState.visibleQueueIds(historyState, threadId)
-                    else emptyList()
+                    else emptySet()
                 failures.map { receipt ->
                     val intent = receipt.value
                     receipt to

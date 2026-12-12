@@ -130,16 +130,16 @@ private fun RunControlsState.hiddenQueueInputs(threadId: String): Set<String> =
             .map { it.targetId }
             .toSet()
 
-internal fun ConversationUiState.queuedAutomationIds(threadId: String): List<String> {
-    val transcript = transcript?.takeIf { thread?.id == threadId } ?: return emptyList()
-    if (transcript.pendingInputIds.isEmpty()) return emptyList()
-    return transcript.messages.mapNotNull { if (it.queued) it.id else null }
-}
-
 internal fun RunControlsState.visibleQueueIds(
     history: ConversationUiState,
     threadId: String,
-): List<String> = history.queuedAutomationIds(threadId) - hiddenQueueInputs(threadId)
+): Set<String> {
+    if (history.thread?.id != threadId) return emptySet()
+    val queued = history.transcript?.queuedAutomationIds.orEmpty()
+    if (queued.isEmpty()) return emptySet()
+    val hidden = hiddenQueueInputs(threadId)
+    return if (hidden.isEmpty()) queued else queued - hidden
+}
 
 @Composable
 internal fun rememberConversationQueueCount(
@@ -148,21 +148,10 @@ internal fun rememberConversationQueueCount(
     threadId: String,
 ): State<Int> {
     val controls = model.uiState.collectAsStateWithLifecycle()
-    val transcript = history.uiState.collectAsStateWithLifecycle()
-    val queue =
-        remember(transcript, threadId) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                transcript.value.queuedAutomationIds(threadId)
-            }
-        }
-    return remember(queue, controls, threadId) {
+    val read = history.uiState.collectAsStateWithLifecycle()
+    return remember(read, controls, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
-            val ids = queue.value
-            if (ids.isEmpty()) 0
-            else {
-                val hidden = controls.value.hiddenQueueInputs(threadId)
-                ids.count { it !in hidden }
-            }
+            controls.value.visibleQueueIds(read.value, threadId).size
         }
     }
 }
