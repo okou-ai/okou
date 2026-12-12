@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.18...runner-executor-v0.31.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
 ## [0.30.18](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.17...runner-executor-v0.30.18) (2026-12-12)
 
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.13.0](https://github.com/okou-ai/okou/compare/cli-v11.12.0...cli-v11.13.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.25.0
+    * @okouai/core bumped to 8.950.0
+    * @okouai/pi-agent-runtime bumped to 1.55.1
+
 ## [11.12.0](https://github.com/okou-ai/okou/compare/cli-v11.11.2...cli-v11.12.0) (2026-12-12)
 
 

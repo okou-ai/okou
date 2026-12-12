@@ -14,6 +14,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1270.0](https://github.com/okou-ai/okou/compare/app-v0.1269.0...app-v0.1270.0) (2026-12-12)
+
+
+### Features
+
+* **app:** add a beta connections sidebar to chat ([#55920](https://github.com/okou-ai/okou/issues/55920)) ([11cc08b](https://github.com/okou-ai/okou/commit/11cc08b6ab7a7a179e9739446689eab187780570))
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+
+### Bug Fixes
+
+* **chat:** deduplicate card follow-ups across web and android and preserve delivery outcomes ([#55806](https://github.com/okou-ai/okou/issues/55806)) ([9ea0dde](https://github.com/okou-ai/okou/commit/9ea0dded305a147df9bbb5b7e913d63d97cc5692))
+
+
+### Refactoring
+
+* **app:** serialize connector grants from the permission draft ([#55912](https://github.com/okou-ai/okou/issues/55912)) ([8785fcc](https://github.com/okou-ai/okou/commit/8785fccc3fa0546b7ae3c246fca24dd583a2a803))
+* **app:** share workflow automation form submission ([#55932](https://github.com/okou-ai/okou/issues/55932)) ([371c22c](https://github.com/okou-ai/okou/commit/371c22cf6f6b46e3087580e7be492e5961c9a94f))
+* **app:** simplify connector permission card state ([#55919](https://github.com/okou-ai/okou/issues/55919)) ([4289560](https://github.com/okou-ai/okou/commit/428956051d866437849582aff3fd4ea665b58e73))
+* **app:** simplify connector permission change detection ([#55914](https://github.com/okou-ai/okou/issues/55914)) ([dc3c33c](https://github.com/okou-ai/okou/commit/dc3c33cd305351d957f8223b870ed5af20037828))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.25.0
+    * @okouai/core bumped to 8.950.0
+    * @okouai/ui bumped to 1.29.1
+
 ## [0.1269.0](https://github.com/okou-ai/okou/compare/app-v0.1268.0...app-v0.1269.0) (2026-12-12)
 
 

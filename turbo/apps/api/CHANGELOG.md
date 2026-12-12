@@ -11,6 +11,37 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.29.0](https://github.com/okou-ai/okou/compare/api-v3.28.0...api-v3.29.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+
+### Bug Fixes
+
+* **api:** keep external urls intact during artifact discovery ([#55896](https://github.com/okou-ai/okou/issues/55896)) ([b13fb4e](https://github.com/okou-ai/okou/commit/b13fb4e94a08ac39570dc4435ac7f08996cec49f))
+
+
+### Refactoring
+
+* **api:** derive workflow automation creation from the request contract ([#55930](https://github.com/okou-ai/okou/issues/55930)) ([e8b9dc0](https://github.com/okou-ai/okou/commit/e8b9dc0d67257bd53c4bbccc61d2a47dd939def1))
+* **api:** dispatch run callbacks with the terminal status ([#55935](https://github.com/okou-ai/okou/issues/55935)) ([78fa6df](https://github.com/okou-ai/okou/commit/78fa6df184343bbadd7b7ecee00b5215ae9a1906))
+* **api:** select queued prompt delivery once during claim ([#55933](https://github.com/okou-ai/okou/issues/55933)) ([03fb527](https://github.com/okou-ai/okou/commit/03fb52753c041d0cf760a98824c4c6127e11b328))
+* **api:** share the owned chat thread read cursor lookup ([#55936](https://github.com/okou-ai/okou/issues/55936)) ([903ff5c](https://github.com/okou-ai/okou/commit/903ff5ce9f905d03bbe3c9f1cf9acf744710f533))
+* **api:** trim integration prompts for active run inputs ([#55934](https://github.com/okou-ai/okou/issues/55934)) ([d71631b](https://github.com/okou-ai/okou/commit/d71631bbbce837955c6192074bba7cc6429353b3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.25.0
+    * @okouai/core bumped to 8.950.0
+    * @okouai/db bumped to 3.12.0
+    * @okouai/pi-agent-runtime bumped to 1.55.1
+
 ## [3.28.0](https://github.com/okou-ai/okou/compare/api-v3.27.0...api-v3.28.0) (2026-12-12)
 
 
