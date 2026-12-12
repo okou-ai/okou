@@ -481,17 +481,31 @@ function replaceSnapshotReferences(
   content: SnapshotText,
   replacements: ReadonlyMap<string, string>,
 ): string {
-  if (typeof content !== "string") {
-    return content
-      .map(({ text, workspaceLabel }) => {
-        return replaceSnapshotReferences(text, replacements) + workspaceLabel;
-      })
-      .join("");
+  function replaceLinks(text: string, afterLabel = false, beforeLabel = false) {
+    return text.replace(REFERENCE_PATTERN, (match, offset: number) => {
+      const value = match.replace(/[.,;!]+$/u, "");
+      const url = replacements.get(value) ?? value;
+      const result = url + match.slice(value.length);
+      // Public readers linkify the final plain text. Without a boundary they
+      // can miss the scheme after a label or swallow the next label as a path.
+      const left = afterLabel && offset === 0;
+      const right = beforeLabel && offset + match.length === text.length;
+      if ((left || right) && /^https?:\/\//u.test(url)) {
+        return `${left ? " " : ""}${result}${right ? " " : ""}`;
+      }
+      return result;
+    });
   }
-  return content.replace(REFERENCE_PATTERN, (match) => {
-    const value = match.replace(/[.,;!]+$/u, "");
-    return `${replacements.get(value) ?? value}${match.slice(value.length)}`;
-  });
+  if (typeof content === "string") {
+    return replaceLinks(content);
+  }
+  return content
+    .map(({ text, workspaceLabel }, index) => {
+      return (
+        replaceLinks(text, index > 0, workspaceLabel !== "") + workspaceLabel
+      );
+    })
+    .join("");
 }
 
 function snapshotReferenceUrl(

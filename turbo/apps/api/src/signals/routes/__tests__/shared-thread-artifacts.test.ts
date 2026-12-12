@@ -825,7 +825,7 @@ describe("shared-thread-artifacts", () => {
   );
 
   it(
-    "shared-thread-artifacts-027 shares a genuine link beside identical workspace text in feedback",
+    "shared-thread-artifacts-027 keeps links clickable on both sides of workspace labels in prompts and feedback",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
@@ -844,8 +844,9 @@ describe("shared-thread-artifacts", () => {
         scope: "workspace",
       } as const;
       const msg = await sendVisibleMessage(member, "Review", undefined, [
+        { type: "text", text: "https://example.org" },
         skill,
-        { type: "text", text: " https://example.org" },
+        { type: "text", text: path },
         {
           type: "feedback",
           quote: "Review",
@@ -863,9 +864,11 @@ describe("shared-thread-artifacts", () => {
         },
       ]);
       const messages = await shareAndRead(member, msg.threadId, [msg.eventId]);
-      const [link] = messages[0]?.content.match(ARTIFACT_LINK_PATTERN) ?? [];
+      // Resolve the whole URL a reader sees, including any accidental suffix.
+      const link = messages[0]?.content.split(/\s+/u)[2];
+      expect(link).toMatch(ARTIFACT_LINK_PATTERN);
       expect(messages[0]?.content).toBe(
-        `/${skill.name} https://example.org\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Reports${path} ${link}/${skill.name}`,
+        `https://example.org /${skill.name} ${link}\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Reports${path} ${link} /${skill.name}`,
       );
       expect(copyCommandsFromS3()).toHaveLength(1);
       const resolved = await accept(
