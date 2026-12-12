@@ -120,7 +120,7 @@ function loopback(port: number, log: (message: string) => void): NodeService {
 }
 
 export interface SandboxPublication {
-  readonly context?: NodeService;
+  readonly context?: NodeService & { start?: (signal: AbortSignal) => void };
   readonly ports: readonly number[];
   readonly agentPort?: number;
   readonly log: (message: string) => void;
@@ -155,6 +155,7 @@ export async function publishSandbox(
   const sessions = new Set<TunnelLink>();
   const expired = new AbortController();
   const signal = AbortSignal.any([parent, expired.signal]);
+  options.context?.start?.(signal);
   const close = () => {
     for (const session of sessions) session.close("Sandbox publisher stopped");
   };

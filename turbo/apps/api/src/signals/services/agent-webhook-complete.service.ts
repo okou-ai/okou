@@ -1,3 +1,4 @@
+import { diagnosticsEnabled$ } from "./run-diagnostics.service";
 import { waitUntil } from "../context/wait-until";
 import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import {
@@ -727,6 +728,22 @@ function buildCompletionRunSnapshot(
   };
 }
 
+const completionBody$ = command(
+  async ({ set }, input: CompleteAgentRunInput, signal: AbortSignal) => {
+    if (!input.body.diagnostics) {
+      return input.body;
+    }
+    const enabled = await set(
+      diagnosticsEnabled$,
+      input.auth.orgId,
+      input.auth.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    return enabled ? input.body : { ...input.body, diagnostics: undefined };
+  },
+);
+
 /** One validated completion request owns this graph. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
@@ -749,11 +766,13 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       if (initialRun.status === "timeout") {
         return settledRunCompletionResponse(initialRun);
       }
+      const body = await set(completionBody$, input, signal);
+      signal.throwIfAborted();
       let expectedChatThreadId = initialRun.chatThreadId;
       let commit: ReleasedCompletionCommit;
       while (true) {
         const plan = completionPublicationPlan({
-          body: input.body,
+          body,
           userId: input.auth.userId,
           orgId: input.auth.orgId,
           expectedChatThreadId,

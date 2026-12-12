@@ -1,4 +1,4 @@
-import { createAgentContext } from "../agent-context.ts";
+import { createAgentContexts } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -2482,7 +2482,13 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
+  const contexts = createAgentContexts(
+    threadId,
+    projections.liveRunId$,
+    chatEvents.terminatedRunIds$,
+  );
   const renderWindow = createChatRenderWindow({
+    contexts,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -2557,6 +2563,10 @@ function createChatThreadMessagePipeline({
       effects.sidebar,
     ),
     ...lifecycle,
+    setup$: command(async ({ set }, signal: AbortSignal) => {
+      set(contexts.setup$, signal);
+      await set(lifecycle.setup$, signal);
+    }),
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -2775,6 +2785,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
+  readonly contexts: ReturnType<typeof createAgentContexts>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
   readonly eventRenderResources$: Computed<ChatEventRenderResources>;
@@ -2907,6 +2918,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
+  contexts,
   allSemanticChatGroups$,
   threadScrollPosition$,
   eventRenderResources$,
@@ -2960,6 +2972,7 @@ function createChatRenderWindow({
     );
   });
   const { visibleRows$, syncVisibleRows$ } = createChatThreadRows({
+    contexts,
     includesTail$,
     hasLaterReply$: transcriptWindow.hasLaterReply$,
     renderedGroups$: renderedVisibleChatGroups$,
@@ -3615,10 +3628,6 @@ function createThinkingIndicatorSignals() {
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
     liveRunId$: events.liveRunId$,
-    agentContext$: computed((get) => {
-      const runId = get(events.liveRunId$);
-      return runId ? createAgentContext(runId) : null;
-    }),
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     latestAssistantTextCreatedAt$: events.latestAssistantTextCreatedAt$,
     visibleRows$: events.visibleRows$,

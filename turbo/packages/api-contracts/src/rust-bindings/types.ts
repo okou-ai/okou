@@ -685,6 +685,7 @@ export const rustTypeBindings = [
       exitCode: "i32",
       failureReason: "String",
       lastEventSequence: "u32",
+      diagnostics: "serde_json::Value",
     },
     declarations: [
       {
@@ -749,6 +750,7 @@ export const rustTypeBindings = [
             "Highest contiguous agent event sequence delivered before completion.",
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
+          diagnostics: ["Optional aggregate counters for the completed run."],
           completion: [
             "Native history and published file outputs saved with completion.",
           ],

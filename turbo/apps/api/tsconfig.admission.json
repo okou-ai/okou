@@ -229,6 +229,7 @@
     "src/signals/services/agent-run-lifecycle.service.ts",
     "src/signals/services/agent-run-terminal-transition.service.ts",
     "src/signals/services/agent-webhook-complete.service.ts",
+    "src/signals/services/run-diagnostics.service.ts",
     "src/signals/services/automation-callback-payload.ts",
     "src/signals/services/chat-event-queue.service.ts",
     "src/signals/services/chat-queue-wait-reason.ts",

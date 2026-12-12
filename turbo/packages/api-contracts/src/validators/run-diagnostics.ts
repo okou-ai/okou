@@ -1,0 +1,48 @@
+import {
+  boolean,
+  enum as enumeration,
+  number,
+  object,
+  type infer as Infer,
+} from "zod";
+
+export const RUN_DIAGNOSTICS_RETENTION_DAYS = 7;
+export const RUN_DIAGNOSTICS_RETENTION_MS =
+  RUN_DIAGNOSTICS_RETENTION_DAYS * 86_400_000;
+
+const count = number().int().nonnegative();
+export const contextSnapshotSchema = object({
+  runtime: enumeration(["codex", "pi", "claude-code", "antigravity"]),
+  input: count.nullable(),
+  window: count.positive().nullable(),
+  bytes: object({
+    instructions: count,
+    user: count,
+    assistant: count,
+    calls: count,
+    results: count,
+  }).strict(),
+}).strict();
+
+export const runDiagnosticsSchema = object({
+  context: contextSnapshotSchema.optional(),
+  usage: object({
+    input: count,
+    cacheRead: count,
+    cacheCreation: count,
+    output: count,
+    requests: count,
+    partial: boolean(),
+    timing: object({
+      generated: count,
+      generationMs: count,
+      firstTokenMs: count.optional(),
+      toolCalls: count,
+    })
+      .strict()
+      .optional(),
+  })
+    .strict()
+    .optional(),
+}).strict();
+export type RunDiagnostics = Infer<typeof runDiagnosticsSchema>;

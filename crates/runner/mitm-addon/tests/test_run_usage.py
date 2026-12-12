@@ -43,7 +43,7 @@ from tests.run_usage_helpers import (
 from tests.websocket_cooperative_helpers import costly_message, deliver
 
 
-def write_subscription_registration(tmp_path):
+def write_subscription_registration(tmp_path, *, diagnostics=False):
     return _write_registry(
         tmp_path,
         sandbox_info=_single_firewall_sandbox(
@@ -56,18 +56,25 @@ def write_subscription_registration(tmp_path):
                 "permissions": [{"name": "inference", "rules": ["POST /v1/messages"]}],
             },
             network_policy={"allow": ["inference"], "deny": [], "ask": [], "unknownPolicy": "deny"},
-            sandbox_fields={"usageGeneration": "generation-1", "cliAgentType": "claude-code"},
+            sandbox_fields={
+                "usageGeneration": "generation-1",
+                "cliAgentType": "claude-code",
+                "runDiagnostics": diagnostics,
+            },
         ),
     )
 
 
-def write_antigravity_registration(tmp_path, *, extra_cloud_code_rules: tuple[str, ...] = ()):
+def write_antigravity_registration(
+    tmp_path, *, diagnostics=False, extra_cloud_code_rules: tuple[str, ...] = ()
+):
     firewall_name = "model-provider:antigravity"
     return _write_registry(
         tmp_path,
         sandbox_info={
             "runId": "run-1",
             "cliAgentType": "antigravity",
+            "runDiagnostics": diagnostics,
             "usageGeneration": "generation-1",
             "billableFirewalls": [],
             "sandboxToken": "tok-antigravity",
@@ -1303,3 +1310,141 @@ async def test_antigravity_overlap_overflow_and_conflicting_response_id_mark_par
         "parse_error",
     } <= set(final["reasons"])
     assert "unsupported_protocol" not in final["reasons"]
+
+
+async def test_generation_uses_only_matched_output_intervals(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        for response_id in ("one", "two", "two"):
+            clock[0] += 10_000_000_000
+            flow = await admit(real_flow)
+            flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+            mitm_addon.responseheaders(flow)
+
+            def emit(event, flow=flow):
+                response_stream(flow)(b"data: " + json.dumps(event).encode() + b"\n\n")
+
+            clock[0] += 300_000_000
+            emit({"type": "response.output_item.added", "item": {"type": "function_call"}})
+            clock[0] += 500_000_000
+            emit({"type": "response.function_call_arguments.delta", "delta": "{}"})
+            clock[0] += 2_000_000_000
+            emit({"type": "response.completed", "response": payload(response_id)})
+            mitm_addon.response(flow)
+    assert read_usage(control)["timing"] == {
+        "generated": 40,
+        "generationMs": 1000,
+        "firstTokenMs": 300,
+        "toolCalls": 2,
+    }
+
+
+async def test_generation_restarts_for_each_websocket_response(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
+):
+    capture_deferred_callbacks(monkeypatch)
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = make_openai_responses_websocket_request_flow(real_flow)
+        await mitm_addon.request(flow)
+        flow.response = tutils.tresp(
+            status_code=101, headers=make_openai_responses_websocket_response_headers()
+        )
+        mitm_addon.responseheaders(flow)
+        mitm_addon.response(flow)
+        for response_id in ("one", "two"):
+            clock[0] += 5_000_000_000
+            set_websocket_message(flow, from_client=True, content=b'{"type":"response.create"}')
+            mitm_addon.websocket_message(flow)
+            feed_websocket_server_message(
+                flow,
+                json.dumps({"type": "response.created", "response": {"id": response_id}}).encode(),
+            )
+            for _ in range(2):
+                clock[0] += 200_000_000
+                feed_websocket_server_message(
+                    flow, b'{"type":"response.output_text.delta","delta":"x"}'
+                )
+            feed_websocket_server_message(
+                flow,
+                json.dumps(
+                    {"type": "response.completed", "response": payload(response_id)}
+                ).encode(),
+            )
+        mitm_addon.websocket_end(flow)
+    assert read_usage(control)["timing"] == {
+        "generated": 40,
+        "generationMs": 400,
+        "firstTokenMs": 200,
+        "toolCalls": 0,
+    }
+
+
+@pytest.mark.parametrize("protocol", ["messages", "chat", "gemini"])
+async def test_stream_deltas_time_only_generated_output(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch, protocol
+):
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    if protocol == "messages":
+        path = write_subscription_registration(tmp_path, diagnostics=True)
+        host, endpoint = "api.anthropic.com", "/v1/messages"
+        start = (
+            b'event: message_start\ndata: {"type":"message_start","message":{"id":"msg-1",'
+            b'"usage":{"input_tokens":40,"output_tokens":1}}}\n\n'
+        )
+        delta = (
+            b'event: content_block_delta\ndata: {"type":"content_block_delta","delta":'
+            b'{"type":"text_delta","text":"a"}}\n\n'
+        )
+        end = (
+            b'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":'
+            b'20}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n'
+        )
+    elif protocol == "gemini":
+        path = write_antigravity_registration(tmp_path, diagnostics=True)
+        host, endpoint = (
+            "daily-cloudcode-pa.googleapis.com",
+            "/v1internal:streamGenerateContent?alt=sse",
+        )
+        start = b'data: {"response":{"responseId":"resp-1"}}\n\n'
+        delta = b'data: {"response":{"candidates":[{"content":{"parts":[{"text":"x"}]}}]}}\n\n'
+        end = (
+            b'data: {"response":{"responseId":"resp-1","candidates":[{"finishReason":'
+            b'"STOP"}],"usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":'
+            b"20}}}\n\n"
+        )
+    else:
+        path = write_registration(tmp_path, diagnostics=True)
+        host, endpoint = "openrouter.ai", "/api/v1/chat/completions"
+        start = b'data: {"id":"chat-1","choices":[{"delta":{"role":"assistant"}}]}\n\n'
+        delta = b'data: {"id":"chat-1","choices":[{"delta":{"content":"x"}}]}\n\n'
+        end = (
+            b'data: {"id":"chat-1","usage":{"prompt_tokens":40,"completion_tokens":'
+            b"20}}\n\ndata: [DONE]\n\n"
+        )
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(real_flow, host=host, path=endpoint)
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        stream = response_stream(flow)
+        stream(start)
+        clock[0] += 100_000_000
+        stream(delta)
+        clock[0] += 400_000_000
+        stream(delta)
+        clock[0] += 700_000_000
+        stream(end)
+        mitm_addon.response(flow)
+    assert read_usage(control)["timing"] == {
+        "generated": 20,
+        "generationMs": 400,
+        "firstTokenMs": 100,
+        "toolCalls": 0,
+    }

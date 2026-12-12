@@ -1,3 +1,4 @@
+import type { AgentContextSignals } from "../agent-context.ts";
 import { createDesktopSignals } from "../remote-desktop.ts";
 import { command, computed } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -472,11 +473,7 @@ export const openThreadMailDraft$ = command(
 );
 
 export const openAgentContext$ = command(
-  ({ get, set }, thread: ChatPanelSignals, runId: string) => {
-    const signals = get(thread.agentContext$);
-    if (signals?.runId !== runId) {
-      return;
-    }
+  ({ get, set }, thread: ChatPanelSignals, signals: AgentContextSignals) => {
     set(openOnThread$, thread, { type: "context", signals }, get(pageSignal$));
   },
 );

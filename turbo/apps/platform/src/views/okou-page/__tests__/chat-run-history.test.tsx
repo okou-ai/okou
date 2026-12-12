@@ -1,3 +1,4 @@
+import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import userEvent from "@testing-library/user-event";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -134,7 +135,7 @@ test("chat-run-history-003 an active answer has one work label and thinking cont
   });
   expect(historyControls(pane)).toHaveLength(0);
 });
-test("the active work chevron opens context for that run independently of step history", async () => {
+test("the work row starts diagnostics before opening the shared panel and moves steps there", async () => {
   const run = crypto.randomUUID();
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
@@ -144,12 +145,12 @@ test("the active work chevron opens context for that run independently of step h
       ],
     });
   });
-  let requestedRun: string | undefined;
+  const requestedRuns: string[] = [];
   let pending = Promise.resolve();
   context.mocks.api(
     nodeTunnelContract.openAgentContext,
     async ({ respond, body }) => {
-      requestedRun = body.runId;
+      requestedRuns.push(body.runId);
       await pending;
       return respond(403, {
         error: { code: "FORBIDDEN", message: "Unavailable" },
@@ -165,6 +166,9 @@ test("the active work chevron opens context for that run independently of step h
     [run],
   );
   const pane = transcript(await screen.findByText("Checking totals"));
+  await waitFor(() => {
+    return expect(requestedRuns).toStrictEqual([run]);
+  });
   const open = await findEnabledButton("Context", pane);
   open.focus();
   await userEvent.setup({ delay: null }).keyboard("{Enter}");
@@ -172,7 +176,7 @@ test("the active work chevron opens context for that run independently of step h
   await expect(
     within(panel).findByText("Live context unavailable"),
   ).resolves.toBeInTheDocument();
-  expect(requestedRun).toBe(run);
+  expect(requestedRuns).toStrictEqual([run]);
   const retry = createDeferredPromise<void>(context.signal);
   pending = retry.promise;
   click(open);
@@ -184,14 +188,16 @@ test("the active work chevron opens context for that run independently of step h
   await expect(
     within(panel).findByText("Live context unavailable"),
   ).resolves.toBeInTheDocument();
+  expect(requestedRuns).toStrictEqual([run, run]);
+  click(within(panel).getByText(/1 step/u));
+  await expect(
+    within(panel).findByText("Checked manifest"),
+  ).resolves.toBeVisible();
   click(await findEnabledButton("Close", panel));
   await waitFor(() => {
     return expect(panel).not.toBeInTheDocument();
   });
-  click(await findEnabledButton("Expand work history", pane));
-  await expect(
-    within(pane).findByText("Checked manifest"),
-  ).resolves.toBeVisible();
+  expect(within(pane).getByText("Checking totals")).toBeVisible();
 });
 test("chat-run-history-010 queue time stays outside the running and final work durations", async () => {
   const old = crypto.randomUUID(),
@@ -353,4 +359,71 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
     transcript(await screen.findByText("Copied your example")),
   );
   expect(view.getByText(literal)).toBeVisible();
+});
+
+test("finished rows and the sidebar share observed tokens, decode speed and the retention cutoff", async () => {
+  const recent = crypto.randomUUID(),
+    old = crypto.randomUUID();
+  const finish = now();
+  mockNow(finish, context.signal);
+  const at = (seconds: number) => {
+    return new Date(finish - seconds * 1000).toISOString();
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.LiveAgentContext,
+        FeatureSwitchKey.SandboxNode,
+      ],
+    });
+  });
+  context.mocks.api(
+    chatThreadUsageContract.diagnostics,
+    ({ body, respond }) => {
+      expect(body.runIds).toStrictEqual([recent]);
+      return respond(200, {
+        runs: [
+          {
+            runId: recent,
+            diagnostics: {
+              usage: {
+                input: 200,
+                cacheRead: 100,
+                cacheCreation: 0,
+                output: 60,
+                requests: 2,
+                partial: true,
+                timing: {
+                  generated: 60,
+                  generationMs: 1500,
+                  firstTokenMs: 325,
+                  toolCalls: 1,
+                },
+              },
+            },
+          },
+        ],
+      });
+    },
+  );
+  await show([
+    input(old, 1, "Last week", at(700_020)),
+    output(old, 2, "Old result", at(700_010)),
+    end(old, 3, at(700_000)),
+    input(recent, 4, "Today", at(204)),
+    output(recent, 5, "New result", at(5)),
+    end(recent, 6, at(0)),
+  ]);
+  const pane = transcript(await screen.findByText("New result"));
+  const speed = await within(pane).findByText("40.0 t/s");
+  expect(within(pane).getByText("360+ tokens")).toBeVisible();
+  click(speed);
+  const panel = await screen.findByRole("region", { name: "Context" });
+  await expect(within(panel).findByText("40.0 t/s")).resolves.toBeVisible();
+  expect(within(panel).getByText("33.3%")).toBeVisible();
+  click(await findEnabledButton("Close", panel));
+  click(within(pane).getByText("Worked for 20 sec"));
+  await expect(
+    screen.findByText("Only duration is available for runs older than 7 days."),
+  ).resolves.toBeVisible();
 });

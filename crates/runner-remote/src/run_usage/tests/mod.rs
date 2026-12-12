@@ -138,3 +138,35 @@ fn maps_mitm_business_and_io_states_without_fabricating_zero() {
         );
     }
 }
+
+#[tokio::test]
+async fn diagnostics_preserve_only_this_enabled_runs_aggregate_context() {
+    let mut context =
+        crate::test_fixtures::execution_context::execution_context_for_test(RunId::new_v4());
+    let (proxy, _crash_rx) = runner_network::proxy::MitmProxy::noop();
+    let runtime = Runtime::new(MitmUsageHandle::from(&proxy));
+    let read = || DiagnosticsParams { context: None };
+    assert!(
+        runtime
+            .for_context(&context)
+            .diagnostics(read())
+            .await
+            .is_none()
+    );
+    context
+        .platform_environment
+        .insert("OKOU_LIVE_AGENT_CONTEXT".into(), "1".into());
+    let owner = runtime.for_context(&context);
+    let mut request = json!({"context":{"runtime":"codex","input":40,"window":100,
+      "bytes":{"instructions":2,"user":3,"assistant":4,"calls":5,"results":6}}});
+    let parsed = serde_json::from_value(request.clone()).unwrap();
+    assert_eq!(owner.diagnostics(parsed).await, Some(request.clone()));
+    assert_eq!(owner.diagnostics(read()).await, Some(request.clone()));
+    request["context"]["prompt"] = json!("private");
+    assert!(serde_json::from_value::<DiagnosticsParams>(request).is_err());
+    context.run_id = RunId::new_v4();
+    assert_eq!(
+        runtime.for_context(&context).diagnostics(read()).await,
+        Some(json!({}))
+    );
+}

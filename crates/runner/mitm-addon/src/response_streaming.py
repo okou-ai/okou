@@ -337,14 +337,20 @@ def _configure_model_sse_inspection(
     routing = openrouter_routing_log.observation(flow)
     routing_scanner = routing.sse_scanner() if routing is not None else None
 
+    timing_scanner = run_usage.output_scanner(flow)
+
     def feed_steps(chunk: bytes) -> Generator[None]:
+        if timing_scanner is not None:
+            yield from timing_scanner.feed_steps(chunk)
         yield from parser_fn.feed_steps(chunk)
         if routing_scanner is not None:
             yield from routing_scanner.feed_steps(chunk)
 
     sse_inspection = response_inspection.inspect_decoded_response(
         decode_session.iter_chunks,
-        feed_steps if routing_scanner is not None else parser_fn.feed_steps,
+        feed_steps
+        if routing_scanner is not None or timing_scanner is not None
+        else parser_fn.feed_steps,
         fail_sse_inspection,
     )
     flow.metadata[_RESPONSE_INSPECTION] = sse_inspection
