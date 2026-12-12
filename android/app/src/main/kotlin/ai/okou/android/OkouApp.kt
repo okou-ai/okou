@@ -35,6 +35,7 @@ import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationForkHost
 import ai.okou.android.chat.ConversationFullCode
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLink
@@ -327,6 +328,7 @@ internal fun OkouApp(
     settingsActions: @Composable (SettingsDestination) -> Unit = {},
     settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
     debugRunLinksEnabled: Boolean = false,
+    replyForkEnabled: Boolean = false,
     conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
@@ -1922,6 +1924,7 @@ internal fun OkouApp(
         focus.clearFocus()
         keyboard?.hide()
         composer?.showDraftImages(null)
+        composer?.replyFork?.let(composer::closeFork)
         shareEpoch++
         composerOverlayDismiss++
         navigation =
@@ -2517,6 +2520,28 @@ internal fun OkouApp(
         ) {
             SnackbarHostState()
         }
+    val forkSource = actionableThread?.takeIf {
+        replyForkEnabled && workspaceReady && activeShare == null && visibleConversationId == it.id
+    }
+    if (composer != null) {
+        ConversationForkHost(
+            composer,
+            forkSource,
+            list.projects,
+            defaultModel,
+            attachmentPicker,
+            chatArtifacts?.inlineImages,
+            conversationSnackbar,
+        ) { created ->
+            val latest = listState.value
+            val confirmed = latest.threads.firstOrNull { it.id == created && it.hidden != true }
+            if (confirmed != null) openChat(confirmed)
+            else
+                latest.acceptedNewChats
+                    .firstOrNull { it.threadId == created }
+                    ?.let(::openProvisionalChat)
+        }
+    }
     DisposableEffect(composer, firstSendFeedbackTarget) {
         composer?.showFirstSendFeedbackFor(firstSendFeedbackTarget)
         onDispose { composer?.showFirstSendFeedbackFor(null) }
@@ -4461,6 +4486,21 @@ internal fun OkouApp(
                                                     }
                                                 } else null,
                                             shareReplyId = replyShare?.replyId,
+                                            forkReplyId = composer?.replyFork?.fork?.eventId,
+                                            onForkReply =
+                                                if (
+                                                    hasComposer &&
+                                                        forkSource != null &&
+                                                        forkSource.id == target.id
+                                                ) {
+                                                    { output ->
+                                                        composer
+                                                            .startFork(forkSource, output)
+                                                            .also {
+                                                                if (it) cancelNotificationRouting()
+                                                            }
+                                                    }
+                                                } else null,
                                             usageAuthorized = workspaceReady,
                                             debugRunLinksEnabled = debugRunLinksEnabled,
                                             onFollowup =

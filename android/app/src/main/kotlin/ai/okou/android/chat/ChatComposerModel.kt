@@ -115,6 +115,21 @@ class ChatComposerModel(
     internal fun checkRecoveryReset(target: ComposerTarget, failureId: String, key: String) =
         owner.recover(connection, target, failureId, reset = true, originalResetKey = key)
 
+    internal var replyFork by mutableStateOf<ComposerTarget?>(null)
+        private set
+
+    internal fun startFork(thread: ConfirmedChat, reply: HistoryMessage): Boolean {
+        if (replyFork != null || !reply.canFork()) return false
+        replyFork = owner.beginFork(connection, thread, reply) ?: return false
+        return true
+    }
+
+    internal fun closeFork(target: ComposerTarget) {
+        if (replyFork != target) return
+        replyFork = null
+        owner.closeFork(target)
+    }
+
     fun open(target: ComposerTarget) {
         owner.open(connection, target)
     }
@@ -220,6 +235,7 @@ class ChatComposerModel(
     fun acknowledge(threadId: String) = owner.acknowledge(connection, threadId)
 
     override fun onCleared() {
+        replyFork?.let(::closeFork)
         connection.retired = true
         store.detach(identity, connection, owner)
     }

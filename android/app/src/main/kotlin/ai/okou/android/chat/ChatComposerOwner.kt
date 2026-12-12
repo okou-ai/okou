@@ -244,15 +244,14 @@ internal class ChatComposerOwner(
 
     fun discardFirstInput(sessionId: String) {
         if (identity.sessionId != sessionId) return
-        val (key, entry) =
-            mutable.value.journal?.entries?.entries?.firstOrNull {
-                it.value.pending?.firstInput != null
-            } ?: return
-        entry.pending?.eventId?.let(userInitiatedEventIds::remove)
-        put(key, entry.copy(pending = null))
-        operations[key]?.let { op ->
-            finish(op)
-            op.job?.cancel()
+        mutable.value.journal?.entries?.forEach { (key, entry) ->
+            if (entry.pending?.firstInput == null) return@forEach
+            userInitiatedEventIds.remove(entry.pending.eventId)
+            put(key, entry.copy(pending = null))
+            operations[key]?.let { op ->
+                finish(op)
+                op.job?.cancel()
+            }
         }
     }
 
@@ -318,7 +317,9 @@ internal class ChatComposerOwner(
                     value.sendDestination == null &&
                     !value.destinationUnavailable &&
                     value.recovery == null &&
-                    value.suggestionOption == null
+                    value.suggestionOption == null &&
+                    value.forkModel == null &&
+                    !value.forkRejected
             )
                 this.entries - key
             else this.entries + (key to value)
@@ -401,7 +402,7 @@ internal class ChatComposerOwner(
     fun open(connection: Connection, target: ComposerTarget): Job? {
         if (!connection.current()) return null
         restoreJournal()
-        if (target.suggestionId != null) return restoring
+        if (target.suggestionId != null || target.fork != null) return restoring
         if (!connection.canUseRemote()) return null
         draftSynchronizer.show(target)
         if (target.threadId == null && contextJob?.isActive != true) {
@@ -728,6 +729,52 @@ internal class ChatComposerOwner(
         return mutable.value.entry(target).receipt
     }
 
+    fun beginFork(
+        connection: Connection,
+        thread: ConfirmedChat,
+        reply: HistoryMessage,
+    ): ComposerTarget? {
+        val state = mutable.value
+        val journal = state.journal ?: return null
+        if (!connection.canUseRemote()) return null
+        val runId = checkNotNull(reply.runId)
+        // Reopening during recovery observes the frozen submission, never a second send.
+        val sending =
+            journal.entries.entries.firstOrNull { (_, entry) ->
+                val request = entry.pending?.firstInput?.request
+                request?.sourceRunId == runId && request.sourceEventId == reply.id
+            }
+        val source =
+            if (sending == null) ReplyFork(thread.id, runId, reply.id)
+            else ReplyFork(thread.id, runId, reply.id, sending.key)
+        val projectId = if (sending == null) thread.projectId else sending.value.pending?.projectId
+        val target = ComposerTarget(projectId = projectId, fork = source)
+        if (target.key in journal.drafts) return null
+        mutable.value =
+            state.copy(
+                journal =
+                    journal.copy(
+                        drafts = journal.drafts + (target.key to EditableComposerDraft()),
+                    ),
+            )
+        return target
+    }
+
+    fun closeFork(target: ComposerTarget) {
+        val state = mutable.value
+        val journal = state.journal ?: return
+        val draft = journal.drafts[target.key] ?: return
+        // A dispatched first input keeps its frozen request until delivery resolves.
+        val entries =
+            if (journal.entries[target.key]?.pending == null) journal.entries - target.key
+            else journal.entries
+        mutable.value =
+            state.copy(
+                journal = journal.copy(entries = entries, drafts = journal.drafts - target.key),
+            )
+        draft.attachments.forEach { attachmentUploads.discard(it.key) }
+    }
+
     fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean) {
         val journal = mutable.value.journal ?: return
         val draft = journal.drafts[target.key]
@@ -759,8 +806,15 @@ internal class ChatComposerOwner(
         }
         val key = target.draftKey(journal)
         val previous = journal.drafts[key]
+        if (target.fork != null && (previous == null || journal.entries[key]?.pending != null))
+            return
         if (previous?.text.orEmpty() == text && previous?.mentions.orEmpty() == normalized) return
-        replace(journal.editDraft(key, target.key, text, normalized))
+        val updated = journal.editDraft(key, target.key, text, normalized)
+        if (target.fork != null) {
+            mutable.value = mutable.value.copy(journal = updated)
+            return
+        }
+        replace(updated)
         val draft = serverTarget(key) ?: return
         if (connection.canUseRemote()) draftSynchronizer.synchronize(connection, draft)
         else if (draft.threadId != null) {
@@ -909,6 +963,11 @@ internal class ChatComposerOwner(
                 if (!connection.current()) return@launch
                 val journal = mutable.value.journal ?: return@launch
                 val key = selection.destination(journal)
+                if (
+                    key.startsWith(ForkDraftPrefix) &&
+                        (key !in journal.drafts || journal.entries[key]?.pending != null)
+                )
+                    return@launch
                 val draft = journal.drafts[key] ?: EditableComposerDraft()
                 val old = draft.attachments
                 val fresh = selected.map { it.second }
@@ -1222,10 +1281,16 @@ internal class ChatComposerOwner(
         if (
             !connection.current() ||
                 !state.canEditDraftModel(target) ||
-                journal.newChatModel == selection
+                state.draftModel(target) == selection
         )
             return
-        replace(journal.copy(newChatModel = selection))
+        if (target.fork != null) {
+            val entry = state.entry(target).copy(text = "", forkModel = selection)
+            mutable.value =
+                state.copy(
+                    journal = journal.copy(entries = journal.entries + (target.key to entry)),
+                )
+        } else replace(journal.copy(newChatModel = selection))
     }
 
     fun send(
@@ -1252,7 +1317,7 @@ internal class ChatComposerOwner(
             else null
         val threadId = target.threadId ?: newProjectOperationId(store.wallMillis())
         val eventId = UUID.randomUUID().toString()
-        val draftModel = journal.newChatModel.takeIf { target.threadId == null }
+        val draftModel = state.draftModel(target).takeIf { target.threadId == null }
         val pending =
             PendingText(
                     eventId,
@@ -1326,6 +1391,8 @@ internal class ChatComposerOwner(
                                             chatThreadEventId = UUID.randomUUID().toString(),
                                             chatThreadSortEventId =
                                                 input.send.chatThreadSortEventId,
+                                            sourceRunId = target.fork?.runId,
+                                            sourceEventId = target.fork?.eventId,
                                             prompt = input.send.prompt,
                                             userMessage = input.send.userMessage,
                                             hasTextContent = input.send.hasTextContent,
@@ -1361,7 +1428,13 @@ internal class ChatComposerOwner(
             journal.copy(
                 entries =
                     journal.entries +
-                        (op.key to entry.copy(text = "", pending = pending, receipt = null)),
+                        (op.key to
+                            entry.copy(
+                                text = "",
+                                pending = pending,
+                                receipt = null,
+                                forkRejected = false,
+                            )),
                 drafts =
                     journal.drafts +
                         (draftKey to
@@ -1864,6 +1937,23 @@ internal class ChatComposerOwner(
         val journal = checkNotNull(mutable.value.journal)
         val entry = checkNotNull(journal.entries[op.key])
         val draft = checkNotNull(pending.firstInput).draft
+        if (op.key.startsWith(ForkDraftPrefix)) {
+            if (op.key !in journal.drafts) {
+                put(op.key, ComposerEntry())
+                deleteSentAttachmentFiles(pending)
+            } else {
+                val rejected = entry.copy(pending = null, forkRejected = true)
+                replace(
+                    journal.copy(
+                        entries = journal.entries + (op.key to rejected),
+                        drafts = journal.drafts + (op.key to draft),
+                    ),
+                )
+            }
+            if (error.code == "PROJECT_DESTINATION_UNAVAILABLE")
+                op.connection.chatList?.invalidateProjectMetadata()
+            return
+        }
         val currentDraft = journal.drafts["new:"] ?: EditableComposerDraft()
         val separator =
             if (draft.text.isNotEmpty() && currentDraft.text.isNotEmpty()) "\n\n" else ""
@@ -2089,6 +2179,7 @@ internal class ChatComposerOwner(
             settleSuggestion(op, entry, pending, disposition)
             return
         }
+        val fork = op.key.startsWith(ForkDraftPrefix)
         val destination = "thread:${pending.threadId}"
         val destinationHasDraft =
             destination != op.key && journal.drafts[destination]?.hasContent == true
@@ -2101,6 +2192,7 @@ internal class ChatComposerOwner(
         val value =
             entry.copy(
                 pending = null,
+                forkModel = null,
                 receipt = TextReceipt(pending.threadId, pending.eventId, disposition),
                 createdThreadId = null,
                 sendDestination = null,
@@ -2123,10 +2215,12 @@ internal class ChatComposerOwner(
                     it.sendDestination != null ||
                     it.destinationUnavailable ||
                     it.recovery != null ||
-                    it.suggestionOption != null
+                    it.suggestionOption != null ||
+                    it.forkModel != null ||
+                    it.forkRejected
             }
         var entries = (meaningful - op.key) + (destination to value)
-        if (pending.createsChat)
+        if (pending.createsChat && (!fork || op.key in journal.drafts))
             entries =
                 entries +
                     (op.key to
@@ -2137,7 +2231,7 @@ internal class ChatComposerOwner(
                         ))
         var drafts = journal.drafts
         // Late acceptance can find a draft already synced for the confirmed chat.
-        if (pending.createsChat && !destinationHasDraft) {
+        if (pending.createsChat && !fork && !destinationHasDraft) {
             val source = "new:"
             val draft = drafts[source]
             if (draft != null && draft.source == op.key && draft.hasContent) {
@@ -2165,7 +2259,7 @@ internal class ChatComposerOwner(
             journal.copy(
                 entries = entries,
                 drafts = drafts,
-                newChatModel = journal.newChatModel.takeIf { !pending.createsChat },
+                newChatModel = journal.newChatModel.takeIf { !pending.createsChat || fork },
                 awaitingProjectChildren =
                     if (namedProject == null) journal.awaitingProjectChildren
                     else
@@ -2188,7 +2282,7 @@ internal class ChatComposerOwner(
                                 )),
         )
         deleteSentAttachmentFiles(pending)
-        if (pending.createsChat) {
+        if (pending.createsChat && !fork) {
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget(pending.threadId))
         }

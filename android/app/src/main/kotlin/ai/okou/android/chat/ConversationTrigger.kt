@@ -42,8 +42,7 @@ internal fun triggerFocusMessage(key: String?): String? =
 internal fun HistoryTriggerOrigin.destination(): ConversationLink? =
     when (this) {
         is HistoryTriggerOrigin.Workflow -> workflowId?.let { ConversationLink.Workflow(it) }
-        is HistoryTriggerOrigin.Chat ->
-            ConversationLink.Chat(source.threadId, MessageLinkAnchor(source.runId, isRun = true))
+        is HistoryTriggerOrigin.Chat -> source.link()
         is HistoryTriggerOrigin.Integration -> source.sourceLink()
     }
 
@@ -80,12 +79,17 @@ internal fun ConversationTriggerSource(
                     }
                 namedTrigger(stringResource(labelId), origin.name) to iconId
             }
-            is HistoryTriggerOrigin.Chat ->
-                namedTrigger(
-                    stringResource(R.string.conversation_trigger_chat),
+            is HistoryTriggerOrigin.Chat -> {
+                val title =
                     origin.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.chat_untitled),
-                ) to R.drawable.ic_chat_bubble
+                        ?: stringResource(R.string.chat_untitled)
+                if (origin.source.eventId != null)
+                    stringResource(R.string.conversation_fork_from, title) to
+                        R.drawable.ic_fork_right
+                else
+                    namedTrigger(stringResource(R.string.conversation_trigger_chat), title) to
+                        R.drawable.ic_chat_bubble
+            }
             is HistoryTriggerOrigin.Integration -> {
                 val source = origin.source
                 if (source.kind == "mcp") {

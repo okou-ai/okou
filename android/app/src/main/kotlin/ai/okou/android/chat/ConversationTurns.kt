@@ -52,6 +52,7 @@ internal data class ConversationReplyTarget(
     val message: HistoryMessage,
     val promptId: String?,
     val phase: ReplyPhase,
+    val forkMessage: HistoryMessage? = null,
 )
 
 internal data class ConversationContent(
@@ -147,6 +148,15 @@ private val TextDisposition?.keepsWaitingActivity: Boolean
             TextDisposition.Consumed -> true
             else -> false
         }
+
+internal fun HistoryMessage.canFork() =
+    isOutputReply() &&
+        !runId.isNullOrBlank() &&
+        sourceSeqId != null &&
+        !streaming &&
+        !queued &&
+        !rejected &&
+        blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
 
 internal fun HistoryMessage.isOutputReply() = status == null && hasReplyBody()
 
@@ -254,7 +264,13 @@ internal fun conversationTurns(
                         turnEnd = true,
                         replyTarget =
                             latestReply?.let {
-                                ConversationReplyTarget(it, input?.id, phase)
+                                ConversationReplyTarget(
+                                    it,
+                                    input?.id,
+                                    phase,
+                                    if (phase == ReplyPhase.Replying || it.streaming) null
+                                    else replies.lastOrNull { output -> output.canFork() },
+                                )
                             },
                     )
             }

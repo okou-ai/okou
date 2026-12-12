@@ -1,0 +1,188 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_EVENT
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.HISTORY_RUN
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1
+import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import android.net.Uri
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
+    private val thread =
+        ConfirmedChat(
+            id = CHAT_PERSONAL,
+            title = "Planning",
+            sortAt = CHAT_DATE,
+            createdAt = CHAT_DATE,
+            updatedAt = CHAT_DATE,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
+    private val reply =
+        HistoryMessage(
+            CHAT_EVENT,
+            HISTORY_RUN,
+            HistoryRole.Assistant,
+            listOf(HistoryBlock(HistoryBlockKind.Text, "Original output")),
+            sourceSeqId = 3,
+        )
+
+    @Test
+    fun rejectedForkRetainsOnlyItsDraftAndModelAndSendsTheExactCutoff() =
+        check { service, store, create ->
+            val model = create(false, identity)
+            val ordinary = ComposerTarget()
+            model.open(existing)
+            model.open(ordinary)
+            runCurrent()
+            model.edit(existing, "Source draft")
+            model.edit(ordinary, "Ordinary draft")
+            val savedModel = DraftModelSelection("ordinary")
+            model.editDraftModel(ordinary, savedModel)
+            advanceUntilIdle()
+            val original = service.drafts.toMap()
+            assertTrue(model.startFork(thread.copy(projectId = CHAT_PROJECT), reply))
+            val target = checkNotNull(model.replyFork)
+            model.open(target)
+            model.edit(target, "Different direction")
+            model.editDraftModel(target, DraftModelSelection(null))
+            service.firstWrite = { throw ApiFailure.Http(422, null, null, null) }
+            model.send(target)
+            runCurrent()
+            val failed = model.uiState.value.entry(target)
+            assertEquals("Different direction", failed.text)
+            assertTrue(failed.forkRejected)
+            assertEquals(DraftModelSelection(null), model.uiState.value.draftModel(target))
+            assertFalse(store.load(identity).journal.drafts.containsKey(target.key))
+            service.firstWrite = { AcceptedInput(it.clientThreadId) }
+            model.send(target)
+            advanceUntilIdle()
+            val request = service.firstInputs.last()
+            assertEquals(HISTORY_RUN, request.sourceRunId)
+            assertEquals(CHAT_EVENT, request.sourceEventId)
+            assertEquals(
+                CHAT_PROJECT,
+                (request.destination as SendRequestVariant4DestinationVariant2).projectId,
+            )
+            assertEquals(CanonicalOptional.Present(null), request.model)
+            assertEquals("Different direction", request.prompt)
+            assertEquals(1, request.userMessage.parts.size)
+            assertEquals(request.clientThreadId, model.uiState.value.entry(target).createdThreadId)
+            model.closeFork(target)
+            assertEquals("Source draft", model.uiState.value.entry(existing).text)
+            assertEquals("Ordinary draft", model.uiState.value.entry(ordinary).text)
+            assertEquals(savedModel, store.load(identity).journal.newChatModel)
+            assertEquals(original, service.drafts)
+        }
+
+    @Test
+    fun lostResponseReplaysTheSameOutsideRequestAndDoubleTapIsIgnored() =
+        check { service, _, create ->
+            val model = create(false, identity)
+            runCurrent()
+            assertTrue(model.startFork(thread, reply))
+            val target = checkNotNull(model.replyFork)
+            model.edit(target, "Try this instead")
+            service.firstWrite = {
+                if (service.firstInputs.size == 1) throw ApiFailure.Network(IOException("lost"))
+                AcceptedInput(it.clientThreadId)
+            }
+            model.send(target)
+            model.send(target)
+            advanceUntilIdle()
+            val first = service.firstInputs.first()
+            assertTrue(first.destination is SendRequestVariant4DestinationVariant1)
+            assertEquals(listOf(first, first), service.firstInputs)
+            assertEquals(first.clientThreadId, model.uiState.value.entry(target).createdThreadId)
+        }
+
+    @Test
+    fun pendingForkSurvivesDismissalWithoutLockingAnOrdinaryFirstInput() =
+        check { service, _, create ->
+            val model = create(false, identity)
+            val ordinary = ComposerTarget()
+            model.open(ordinary)
+            runCurrent()
+            val release = CompletableDeferred<Unit>().also { service.gates += it }
+            service.firstWrite = {
+                if (it.sourceEventId != null) release.await()
+                AcceptedInput(it.clientThreadId)
+            }
+            assertTrue(model.startFork(thread, reply))
+            val target = checkNotNull(model.replyFork)
+            model.edit(target, "Branch")
+            model.send(target)
+            runCurrent()
+            model.closeFork(target)
+            model.edit(ordinary, "Independent chat")
+            assertTrue(model.uiState.value.canSend(ordinary))
+            model.send(ordinary)
+            runCurrent()
+            assertTrue(model.startFork(thread, reply))
+            val resumed = checkNotNull(model.replyFork)
+            assertEquals(target.key, resumed.key)
+            assertFalse(model.uiState.value.canSend(resumed))
+            release.complete(Unit)
+            advanceUntilIdle()
+            val requests = service.firstInputs
+            assertEquals(listOf(CHAT_EVENT, null), requests.map { it.sourceEventId })
+            assertEquals(
+                requests[0].clientThreadId,
+                model.uiState.value.entry(resumed).createdThreadId,
+            )
+            assertEquals(
+                requests[1].clientThreadId,
+                model.uiState.value.entry(ordinary).createdThreadId,
+            )
+        }
+
+    @Test
+    fun dismissalDropsLatePickerResultsAndReopeningCanSendANewAttachment() =
+        check { service, store, create ->
+            service.enableAttachments()
+            val model = create(false, identity)
+            runCurrent()
+            val uri = Uri.parse("content://test-attachment/notes.txt")
+            shadowOf(store.contentResolver).registerInputStream(uri, "notes".byteInputStream())
+            assertTrue(model.startFork(thread, reply))
+            val first = checkNotNull(model.replyFork)
+            model.edit(first, "Cancelled")
+            model.addAttachments(first.key, first.key, listOf(uri))
+            model.closeFork(first)
+            advanceUntilIdle()
+            assertTrue(service.firstInputs.isEmpty())
+            assertFalse(checkNotNull(model.uiState.value.journal).drafts.containsKey(first.key))
+            assertTrue(model.startFork(thread, reply))
+            val next = checkNotNull(model.replyFork)
+            assertEquals("", model.uiState.value.entry(next).text)
+            assertTrue(model.uiState.value.attachments(next).isEmpty())
+            model.addAttachments(next.key, next.key, listOf(uri))
+            model.uiState.first { it.attachments(next).singleOrNull()?.reference != null }
+            model.send(next)
+            runCurrent()
+            assertEquals(1, service.firstInputs.single().userMessage.parts.size)
+            assertEquals(CHAT_EVENT, service.firstInputs.single().sourceEventId)
+        }
+}

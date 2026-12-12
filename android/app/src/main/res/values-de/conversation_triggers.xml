@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">Die Aufgabe im Quellchat wurde abgeschlossen.</string>
     <string name="conversation_trigger_body_chat_failed">Die Aufgabe im Quellchat ist fehlgeschlagen.</string>
     <string name="conversation_trigger_body_chat_cancelled">Die Aufgabe im Quellchat wurde abgebrochen.</string>
+    <string name="conversation_fork_here">Ab hier verzweigen</string>
+    <string name="conversation_fork_title">Chat verzweigen</string>
+    <string name="conversation_fork_from">Abgezweigt von %1$s</string>
+    <string name="conversation_fork_created">Neuer Chat erstellt</string>
+    <string name="conversation_fork_open">Öffnen</string>
 </resources>

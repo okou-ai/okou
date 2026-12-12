@@ -131,6 +131,28 @@ or tap Send directly.
 - Dismiss open routes, sheets, or composer overlays when a warm share arrives
   so the updated New Chat composer is immediately visible.
 
+## Reply forks
+
+Open the shared sheet titled `Fork chat` over the source conversation.
+Show a single source label, the original Project if present, and the
+standard composer with model and attachment controls. Focus the editor
+and keep Send reachable with the keyboard and at large text sizes.
+Keep this visit's editor and model separate from both saved drafts.
+
+Send starts a new chat in the original destination with context through
+the chosen answer. Show sending progress and prevent repeat submission.
+Dismissing after Send leaves delivery running. Reopening the same reply
+shows the pending send until it resolves. Keep ordinary New Chat available.
+Recover an uncertain result with the same submission. On a confirmed
+failure in the open sheet, show an inline error and retain the draft. Never silently move
+the fork out of its Project. On acceptance return to the original reading
+position and show `New chat created` with an optional `Open` action.
+
+Verify closing before Send creates nothing, restores keyboard focus to
+the invoking action and leaves both saved drafts intact. Check Project
+and non-Project sends, delayed attachments, rotation, retry after rejection
+and lost-response recovery.
+
 ## Project target
 
 Show the floating `Send to` destination in a selected Material 3

@@ -86,6 +86,7 @@ internal val ReplyActionEndInset = 8.dp
 
 private enum class ReplyPanel {
     Share,
+    Fork,
     Usage,
 }
 
@@ -99,6 +100,7 @@ internal fun hasVisibleReplyActions(
     usageRunId: String?,
     usageResult: RunUsageResult?,
     debugRunId: String? = null,
+    canFork: Boolean = false,
 ): Boolean {
     val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val credits = usageResult?.usage?.totalCredits
@@ -106,6 +108,7 @@ internal fun hasVisibleReplyActions(
     return debugRun != null ||
         reply?.hasCopyableReplyText() == true ||
         canShare ||
+        canFork ||
         credits != null ||
         waiting
 }
@@ -123,26 +126,38 @@ internal fun ConversationReplyActions(
     usageOpened: Boolean,
     active: Boolean = true,
     debugRunId: String? = null,
+    onFork: (() -> Boolean)? = null,
+    forkOpened: Boolean = false,
 ) {
     val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageRunId != null && usageResult == null
-    if (debugRun == null && copy == null && onShare == null && credits == null && !waiting) return
+    if (
+        debugRun == null &&
+            copy == null &&
+            onShare == null &&
+            onFork == null &&
+            credits == null &&
+            !waiting
+    )
+        return
 
+    val forkFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<ReplyPanel?>(null) }
     var returnFocus by
         remember(LocalConversationOverlayEpoch.current) { mutableStateOf<ReplyPanel?>(null) }
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(shareOpened, usageOpened, active) {
+    LaunchedEffect(shareOpened, forkOpened, usageOpened, active) {
         if (!active) {
             returnFocus = null
             return@LaunchedEffect
         }
-        if (shareOpened || usageOpened) return@LaunchedEffect
+        if (shareOpened || forkOpened || usageOpened) return@LaunchedEffect
         when (returnFocus) {
+            ReplyPanel.Fork -> if (onFork != null) forkFocus.requestFocus()
             ReplyPanel.Share -> if (onShare != null) shareFocus.requestFocus()
             ReplyPanel.Usage -> if (credits != null) usageFocus.requestFocus()
             null -> Unit
@@ -211,6 +226,20 @@ internal fun ConversationReplyActions(
                     val restore =
                         focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
                     if (onShare() && restore) returnFocus = ReplyPanel.Share
+                }
+            }
+            if (onFork != null) {
+                ReplyIconButton(
+                    R.drawable.ic_fork_right,
+                    R.string.conversation_fork_here,
+                    Modifier.focusRequester(forkFocus).onFocusChanged {
+                        if (it.isFocused) focused = ReplyPanel.Fork
+                        else if (focused == ReplyPanel.Fork) focused = null
+                    },
+                ) {
+                    val restore =
+                        focused == ReplyPanel.Fork && inputMode.inputMode == InputMode.Keyboard
+                    if (onFork() && restore) returnFocus = ReplyPanel.Fork
                 }
             }
             if (credits != null) {

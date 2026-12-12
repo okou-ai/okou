@@ -18,7 +18,6 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.currentWindowSizeDp
@@ -751,10 +750,7 @@ private fun ChatResourcesList(
                             ) {
                                 recordOpeningRow(key)
                                 onOpenLink(
-                                    ConversationLink.Chat(
-                                        forwarded.threadId,
-                                        MessageLinkAnchor(forwarded.runId, isRun = true),
-                                    ),
+                                    forwarded.link(),
                                     key,
                                 )
                             }
