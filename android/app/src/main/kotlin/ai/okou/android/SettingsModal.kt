@@ -9,7 +9,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -323,9 +322,6 @@ private class SettingsModalSnackbarPosition(
         return IntOffset(x.coerceIn(0, maxX), y.coerceIn(0, maxY))
     }
 }
-
-internal fun settingsPanelContentPadding(compactHeight: Boolean) =
-    PaddingValues(start = 16.dp, end = 16.dp, bottom = if (compactHeight) 12.dp else 22.dp)
 
 internal val CompactPanelDividerThickness = 1.dp
 

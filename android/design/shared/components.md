@@ -407,6 +407,9 @@ for its two-line variant.
   `TopAppBar` with Back and a 1dp `OutlineVariant` bottom divider spanning
   the safe width. The body and footer have their own 16dp side padding, with
   12dp bottom padding and separate system insets.
+- The [reply fork composer](../features/composer.md#reply-forks) supplies
+  its own side insets in all three panel layouts. Do not add panel padding
+  to the input or its destination chip.
 - Keep a reading footer pinned when a body line fits above it. Reduce the
   gaps above and below the body when needed to fit that line. If the inset
   viewport is shorter, let the body and footer scroll together. Keep the app

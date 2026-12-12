@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -91,9 +92,14 @@ class ReplyForkRootTest {
         compose.onNode(editor).performTextInput("Keep my notes")
         app.readDrafts.countDown()
         compose.waitUntilExactlyOneExists(fork, 10_000)
+        val card = hasTestTag("chat_input_card")
+        val sourceBounds = compose.onNode(card).getUnclippedBoundsInRoot()
         compose.onNode(fork).performClick()
         val sheet = hasAnyAncestor(isDialog())
         compose.onNodeWithText("Forked from Personal chat").assertIsDisplayed()
+        val forkBounds = compose.onNode(card and sheet).getUnclippedBoundsInRoot()
+        assertEquals(sourceBounds.left, forkBounds.left)
+        assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
         compose.onNode(editor and sheet).performTextInput("Try another approach")
         compose.onNode(hasTestTag("chat-options-button") and sheet).performClick()
