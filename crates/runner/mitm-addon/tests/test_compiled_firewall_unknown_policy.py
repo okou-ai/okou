@@ -310,10 +310,10 @@ def test_compiled_caches_safe_path_scan_for_multiple_base_matches(monkeypatch):
     scan_count = 0
     original_has_unsafe_path = matching.has_unsafe_path
 
-    def counting_has_unsafe_path(path: str) -> bool:
+    def counting_has_unsafe_path(path: str, *, reject_boundaries: bool) -> bool:
         nonlocal scan_count
         scan_count += 1
-        return original_has_unsafe_path(path)
+        return original_has_unsafe_path(path, reject_boundaries=reject_boundaries)
 
     # Narrow performance-contract guard for #17198: the normal allow/block result
     # does not show whether overlapping base matches rescan the same safe path.
