@@ -179,19 +179,6 @@ const legacyList$ = command(async ({ set }, signal: AbortSignal) => {
   };
 });
 
-const legacyListForRun$ = command(async ({ set }, signal: AbortSignal) => {
-  const result = await set(listForRun$, signal);
-  signal.throwIfAborted();
-  if (result.status !== 200) {
-    return result;
-  }
-  const { chatThreadId, devices } = result.body;
-  return {
-    status: 200 as const,
-    body: { chatThreadId, devices: devices.map(legacyDirectoryItem) },
-  };
-});
-
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const body = await get(bodyResultOf(remoteDevicesContract.create));
@@ -620,10 +607,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.legacyList,
     handler: authRoute(ownerAuth, legacyList$),
-  },
-  {
-    route: remoteDevicesContract.legacyListForRun,
-    handler: authRoute(runAuth, legacyListForRun$),
   },
   {
     route: remoteDevicesContract.create,

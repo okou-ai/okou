@@ -83,15 +83,6 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     responses: { ...errors, 200: legacyDirectory },
   },
-  legacyListForRun: {
-    method: "GET",
-    path: "/api/run/remote-devices",
-    headers: authHeadersSchema,
-    responses: {
-      ...errors,
-      200: legacyDirectory.extend({ chatThreadId: uuid() }),
-    },
-  },
   create: {
     method: "POST",
     path: "/api/remote-devices",
