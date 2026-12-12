@@ -335,12 +335,15 @@ internal constructor(
     internal fun draftModel(target: ComposerTarget) =
         if (target.fork != null) entry(target).forkModel else journal?.newChatModel
 
-    internal fun canEditDraftModel(target: ComposerTarget) =
+    internal fun usesDraftModel(target: ComposerTarget) =
         journal != null &&
             target.threadId == null &&
+            (if (target.fork != null) target.key in journal.drafts else draftKey(target) == "new:")
+
+    internal fun canEditDraftModel(target: ComposerTarget) =
+        usesDraftModel(target) &&
             entry(target).pending == null &&
-            (if (target.fork != null) target.key in journal.drafts
-            else draftKey(target) == "new:" && !firstInputPending)
+            (target.fork != null || !firstInputPending)
 
     internal val firstInputPending: Boolean
         get() =

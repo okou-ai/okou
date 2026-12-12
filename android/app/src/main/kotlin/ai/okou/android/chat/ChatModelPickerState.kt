@@ -73,11 +73,16 @@ internal fun rememberChatModelPicker(
     if (settings == null || composer == null || conversation == null && newTarget == null)
         return null
     val defaults by settings.state.collectAsStateWithLifecycle()
-    val draft = newTarget?.let { rememberDraftModelSelection(composer, it).value }
+    // The editor can move to the accepted thread before its chat list entry arrives.
     val ready by
-        remember(composer) {
-            derivedStateOf(structuralEqualityPolicy()) { composer.value.journal != null }
+        remember(composer, newTarget) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                newTarget != null && composer.value.usesDraftModel(newTarget)
+            }
         }
+    val draft =
+        if (ready && newTarget != null) rememberDraftModelSelection(composer, newTarget).value
+        else null
     val editable by
         remember(composer, newTarget) {
             derivedStateOf(structuralEqualityPolicy()) {

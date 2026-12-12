@@ -289,6 +289,13 @@ radio button checked, even when only `Okou` is available. Hide that entry
 only after `Okou` is confirmed or explicitly selected. A draft choice
 takes precedence when the member default arrives.
 
+Keep the draft selection visible but disabled while the first send is
+pending. Once the server accepts it, the editor belongs to the new chat.
+If the chat list has not caught up, omit the model from the app bar and
+reserve the disabled Model row without showing the member default. Keep
+the next message editable. Show the chat's own selection when its list
+entry arrives.
+
 If the model list fails to load and no list is available, keep the Model
 row disabled and politely announce `Couldn’t load` in its supporting line.
 Keep any known name before the status, separated by a middle dot. The app
