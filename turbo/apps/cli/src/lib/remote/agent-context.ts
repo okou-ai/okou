@@ -193,27 +193,14 @@ function publisher(
   const service: NodeService = (signal) => {
     return Promise.resolve({
       serve(stream) {
-        // A one-byte opt-in preserves the strict context frame for older Web clients.
-        let extended = false;
-        const reader = stream.readable.getReader();
-        void reader
-          .read()
-          .then(({ value }) => {
-            extended = value?.[0] === 1;
-          })
-          .catch(() => {
-            // Older clients never send a version byte.
-            extended = false;
-          });
         const write = async () => {
           viewers++;
           try {
             const writer = stream.writable.getWriter();
             let last = "";
             while (!signal.aborted) {
-              const value = extended && usage ? { context, usage } : context;
-              if (value) {
-                const next = JSON.stringify(value);
+              if (context || usage) {
+                const next = JSON.stringify({ context, usage });
                 if (next !== last) {
                   await writer.write(Buffer.from(next + "\n"));
                   last = next;

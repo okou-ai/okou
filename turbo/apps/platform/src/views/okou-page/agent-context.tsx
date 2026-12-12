@@ -24,6 +24,7 @@ import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   diagnosticsEnabled$,
+  retryAgentContext$,
   type AgentContextSignals,
 } from "../../signals/agent-context.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
@@ -95,9 +96,6 @@ export function AgentContextPanel({
   const running = useGet(signals.running$);
   const close = useSet(thread.sidebar.close$);
 
-  if (!section) {
-    return null;
-  }
   const details =
     enabled && !expired && data.state === "hasData" ? data.data : undefined;
   const snapshot = details?.context;
@@ -317,9 +315,6 @@ export function RunSummary({
   const compact = useGet(compactNumberFormat$);
   const decimal = useGet(oneDecimalFormat$);
   const usage = data.state === "hasData" ? data.data?.usage : undefined;
-  if (!section) {
-    return null;
-  }
   const latest = section.endTime === endTime;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 text-sm tabular-nums text-muted-foreground/80">
@@ -485,7 +480,7 @@ function RunSteps({ section }: { section: RunWorkSection }) {
   const format = useGet(numberFormat$);
   return (
     <details className="border-t border-border/60 pt-3">
-      <summary className="cursor-pointer rounded-lg px-2 py-2 hover:bg-state-hover">
+      <summary className="rounded-lg px-2 py-2 hover:bg-state-hover">
         {t(
           ($) => {
             return $.activity.events.steps;
@@ -519,7 +514,7 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
   const data = useLoadable(signals.diagnostics$);
   const expired = useGet(signals.expired$);
   const running = useGet(signals.running$);
-  const retry = useSet(signals.connect$);
+  const retry = useSet(retryAgentContext$);
   const details = data.state === "hasData" ? data.data : undefined;
   return (
     <>
@@ -534,7 +529,7 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
                 variant="quiet"
                 size="sm"
                 onClick={() => {
-                  return retry();
+                  return retry(signals);
                 }}
               >
                 {t(($) => {

@@ -15,7 +15,6 @@ import type {
   NodeTunnelPipeGrant,
   NodeTunnelTicket,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
@@ -40,9 +39,6 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
-    const writer = stream.writable.getWriter();
-    await writer.write(new Uint8Array([1]));
-    writer.releaseLock();
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -61,12 +57,7 @@ async function readContext(
       }
       for (const line of lines) {
         const frame: unknown = JSON.parse(line);
-        const legacy = contextSnapshotSchema.safeParse(frame);
-        update(
-          legacy.success
-            ? { context: legacy.data }
-            : runDiagnosticsSchema.parse(frame),
-        );
+        update(runDiagnosticsSchema.parse(frame));
       }
     }
   };
@@ -103,41 +94,13 @@ function historyBatch(threadId: string, runIds: string[]) {
   });
 }
 
-function createAgentContext(
+function createLiveConnection(
   runId: string,
   liveRunId$: Computed<string | null>,
-  section?: RunWorkSection,
 ) {
   const live$ = state<RunDiagnostics | null | Promise<RunDiagnostics | null>>(
     null,
   );
-  const history$ = state<ReturnType<typeof historyBatch> | undefined>(
-    undefined,
-  );
-  const section$ = state(section);
-  const running$ = computed((get) => {
-    return get(liveRunId$) === runId;
-  });
-  const expired$ = computed((get) => {
-    const end = get(section$)?.endTime;
-    return (
-      !get(running$) &&
-      end !== undefined &&
-      now() - end >= RUN_DIAGNOSTICS_RETENTION_MS
-    );
-  });
-  const diagnostics$ = computed(async (get) => {
-    if (get(expired$)) {
-      return undefined;
-    }
-    const batch = get(history$);
-    if (batch) {
-      return (await get(batch)).find((run) => {
-        return run.runId === runId;
-      })?.diagnostics;
-    }
-    return get(live$);
-  });
   const reset$ = resetSignal();
   const connect$ = command(({ get, set }) => {
     const signal = set(reset$, get(pageSignal$));
@@ -154,7 +117,7 @@ function createAgentContext(
     let misses = 0;
     setLoop(
       async () => {
-        if (!get(running$) || !(await get(diagnosticsEnabled$))) {
+        if (get(liveRunId$) !== runId || !(await get(diagnosticsEnabled$))) {
           if (!signal.aborted) {
             publish(null);
           }
@@ -202,18 +165,63 @@ function createAgentContext(
       { testIntervalMs: 1500 },
     );
   });
+  return { runId, live$, connect$, reset$ };
+}
+type LiveConnection = ReturnType<typeof createLiveConnection>;
+
+function createAgentContext(
+  runId: string,
+  connection$: Computed<LiveConnection | undefined>,
+  section: RunWorkSection,
+) {
+  const history$ = state<ReturnType<typeof historyBatch> | undefined>(
+    undefined,
+  );
+  const section$ = state(section);
+  const running$ = computed((get) => {
+    return get(connection$)?.runId === runId;
+  });
+  const expired$ = computed((get) => {
+    const end = get(section$).endTime;
+    return (
+      !get(running$) &&
+      end !== undefined &&
+      now() - end >= RUN_DIAGNOSTICS_RETENTION_MS
+    );
+  });
+  const diagnostics$ = computed(async (get) => {
+    if (get(expired$)) {
+      return undefined;
+    }
+    const batch = get(history$);
+    if (batch) {
+      return (await get(batch)).find((run) => {
+        return run.runId === runId;
+      })?.diagnostics;
+    }
+    const connection = get(connection$);
+    return connection?.runId === runId ? get(connection.live$) : undefined;
+  });
   return {
     runId,
     diagnostics$,
     running$,
     expired$,
     section$,
-    connect$,
-    reset$,
+    connection$,
     history$,
   };
 }
 export type AgentContextSignals = ReturnType<typeof createAgentContext>;
+
+export const retryAgentContext$ = command(
+  ({ get, set }, signals: AgentContextSignals) => {
+    const connection = get(signals.connection$);
+    if (connection?.runId === signals.runId) {
+      set(connection.connect$);
+    }
+  },
+);
 
 // Steering can split one run into multiple sections. Use the full duration
 // and retain the latest anchor when streamed messages replace earlier rows.
@@ -242,7 +250,12 @@ export function createAgentContexts(
   terminated$: Computed<ReadonlySet<string>>,
 ) {
   const visible$ = state<ReadonlyMap<string, AgentContextSignals>>(new Map());
-  const active$ = state<AgentContextSignals | undefined>(undefined);
+  // Only the live run owns commands. Historical rows never allocate a tunnel.
+  const connection$ = computed((get) => {
+    const id = get(liveRunId$);
+    return id ? createLiveConnection(id, liveRunId$) : undefined;
+  });
+  const active$ = state<LiveConnection | undefined>(undefined);
   const setup$ = command(({ get, set }, signal: AbortSignal) => {
     signal.addEventListener(
       "abort",
@@ -285,20 +298,19 @@ export function createAgentContexts(
     const next = new Map<string, AgentContextSignals>();
     const previous = get(visible$);
     const active = get(active$);
-    const id = get(liveRunId$);
+    const current = get(connection$);
     for (const [runId, section] of workByRun(sections)) {
       const context =
-        previous.get(runId) ?? createAgentContext(runId, liveRunId$, section);
+        previous.get(runId) ?? createAgentContext(runId, connection$, section);
       next.set(runId, context);
       if (get(context.section$) !== section) {
         set(context.section$, section);
       }
     }
-    // Begin when the active group is built, even before its first output.
-    if (id && !next.has(id)) {
-      next.set(id, previous.get(id) ?? createAgentContext(id, liveRunId$));
+    const retained = current && previous.get(current.runId);
+    if (retained && !next.has(retained.runId)) {
+      next.set(retained.runId, retained);
     }
-    const current = id ? next.get(id) : undefined;
     if (current !== active) {
       if (active) {
         set(active.reset$);

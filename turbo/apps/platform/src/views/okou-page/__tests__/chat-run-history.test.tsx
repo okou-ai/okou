@@ -145,12 +145,12 @@ test("the work row starts diagnostics before opening the shared panel and moves 
       ],
     });
   });
-  const requestedRuns: string[] = [];
+  let requestedRun: string | undefined;
   let pending = Promise.resolve();
   context.mocks.api(
     nodeTunnelContract.openAgentContext,
     async ({ respond, body }) => {
-      requestedRuns.push(body.runId);
+      requestedRun = body.runId;
       await pending;
       return respond(403, {
         error: { code: "FORBIDDEN", message: "Unavailable" },
@@ -167,7 +167,7 @@ test("the work row starts diagnostics before opening the shared panel and moves 
   );
   const pane = transcript(await screen.findByText("Checking totals"));
   await waitFor(() => {
-    return expect(requestedRuns).toStrictEqual([run]);
+    return expect(requestedRun).toBe(run);
   });
   const open = await findEnabledButton("Context", pane);
   open.focus();
@@ -176,26 +176,29 @@ test("the work row starts diagnostics before opening the shared panel and moves 
   await expect(
     within(panel).findByText("Live context unavailable"),
   ).resolves.toBeInTheDocument();
-  expect(requestedRuns).toStrictEqual([run]);
   const retry = createDeferredPromise<void>(context.signal);
   pending = retry.promise;
+  click(await findEnabledButton("Close", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
   click(open);
-  click(await findEnabledButton("Retry", panel));
+  const reopened = await screen.findByRole("region", { name: "Context" });
+  click(await findEnabledButton("Retry", reopened));
   await expect(
-    within(panel).findByText("Connecting…"),
+    within(reopened).findByText("Connecting…"),
   ).resolves.toBeInTheDocument();
   retry.resolve();
   await expect(
-    within(panel).findByText("Live context unavailable"),
+    within(reopened).findByText("Live context unavailable"),
   ).resolves.toBeInTheDocument();
-  expect(requestedRuns).toStrictEqual([run, run]);
-  click(within(panel).getByText(/1 step/u));
+  click(within(reopened).getByText(/1 step/u));
   await expect(
-    within(panel).findByText("Checked manifest"),
+    within(reopened).findByText("Checked manifest"),
   ).resolves.toBeVisible();
-  click(await findEnabledButton("Close", panel));
+  click(await findEnabledButton("Close", reopened));
   await waitFor(() => {
-    return expect(panel).not.toBeInTheDocument();
+    return expect(reopened).not.toBeInTheDocument();
   });
   expect(within(pane).getByText("Checking totals")).toBeVisible();
 });

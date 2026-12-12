@@ -20,7 +20,7 @@ import { deferred } from "../../../test-fixtures/ably-realtime";
 import { testContext } from "../../../test/cli-context";
 import { PassThrough } from "node:stream";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
-import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
+import { runDiagnosticsSchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { NodeService } from "@okouai/core/node-tunnel/host";
 import {
   contextService,
@@ -258,7 +258,7 @@ async function withContextStream(
         if (done) throw new Error("Stream closed");
         data += new TextDecoder().decode(value);
       }
-      return contextSnapshotSchema.parse(JSON.parse(data));
+      return runDiagnosticsSchema.parse(JSON.parse(data)).context;
     };
     await check(read);
     tunnel.close();
