@@ -11,6 +11,31 @@ import XCTest
 
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
+  func testGalleryKeepsAnExtensionlessImageWhenMemoryPressureInterruptsLookup() async throws {
+    let entered = expectation(description: "Reading the next image's metadata")
+    let gate = HTTPResponseGate()
+    let fixture = try await ArtifactReadFixture.make(
+      owner: self,
+      beforeDetail: { link in
+        guard link == "/artifacts/image00002" else { return }
+        entered.fulfill()
+        await gate.wait()
+      })
+    defer { gate.open() }
+    let viewer = fixture.viewer
+    let source = "[First](/artifacts/image00001.png) [Next](/artifacts/image00002)"
+    viewer.open(fixture.artifact(), group: .transcript(id: "gallery", sources: [source]))
+    let preview = try XCTUnwrap(viewer.preview)
+    await fulfillment(of: [entered], timeout: 3)
+    viewer.reads.reduceMemory()
+    gate.open()
+    let content = try await artifactPreviewTask(viewer).value
+    viewer.navigateImage(1, content: content, previewID: preview.id)
+    let next = try await artifactPreviewTask(viewer).value
+    XCTAssertEqual(next.artifact.source, .reference("image00002", fragment: ""))
+    XCTAssertNotNil(next.file)
+  }
+
   func testMemoryPressureRetainsOpenPreviewButReleasesUnusedCards() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let viewer = fixture.viewer
@@ -37,7 +62,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     let gate = HTTPResponseGate()
     let fixture = try await ArtifactReadFixture.make(
       owner: self,
-      beforeDetail: {
+      beforeDetail: { _ in
         await gate.wait(started: entered, cancelled: cancelled)
       })
     let pending = Task { try await fixture.viewer.card(fixture.artifact(), thumbnail: true) }
@@ -134,7 +159,7 @@ private struct ArtifactReadFixture {
 
   static func make(
     owner: XCTestCase,
-    beforeDetail: @escaping @Sendable () async -> Void = {},
+    beforeDetail: @escaping @Sendable (String) async -> Void = { _ in },
     beforeResolve: @escaping @Sendable (URLRequest) async -> Void = { _ in },
     didFail: @escaping @MainActor (Error) -> Void = {
       XCTFail("Unexpected workspace failure: \($0)")
@@ -154,7 +179,7 @@ private struct ArtifactReadFixture {
     owner.addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let references: Set<String> = [
-      "image00001.png", "image00002.png"
+      "image00001.png", "image00002.png", "image00002"
     ]
     let http = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
@@ -164,7 +189,7 @@ private struct ArtifactReadFixture {
         references.contains(where: { link == "/artifacts/" + $0 })
       {
         let status = state.value.withLock { $0.detailStatus }
-        await beforeDetail()
+        await beforeDetail(link)
         if status != 200 { return failure(status) }
         return ChatHTTPResponse(
           body: """
