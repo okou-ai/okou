@@ -52,7 +52,7 @@ class ConversationShareMessageTest {
 
             Artifacts: [Q1 deck](/artifacts/ab12cd34ef.pdf), [/artifacts/ab12cd34ef.pdf](/artifacts/ab12cd34ef.pdf), and [](/api/web/file-url?file_id=f1&filename=budget.xlsx).
 
-            Visit www.example.org/#123456 or [email support](mailto:help@example.org).
+            Visit www.example.org/#123456 or [email support](mailto:help@example.org). [Old Shell request](/computer-use/shell/authorize/22222222-2222-4222-8222-222222222222?callbackPrompt=Continue).
 
             Images: ![Release chart](https://example.org/chart.png), ![](https://example.org/photo.png), ![](/api/web/file-url?file_id=f2&filename=diagram.png), ![](/api/web/file-url?file_id=f3), ![](/artifacts/ab12cd34ef), ![](/artifacts/ab12cd34ef.png), ![](/artifacts/ab12cd34ef.pdf), ![](https://cdn.okou.io/artifacts/user_1/dir/hero.png), [![Architecture](https://example.org/arch.png)](https://example.org/specs), and [![](https://example.org/thumb.png)](https://example.org/specs).
 
@@ -92,7 +92,7 @@ class ConversationShareMessageTest {
         val linksLine =
             "Read the release notes, https://example.org/changelog, https://example.org/docs, previous thread, and mail draft."
         val artifactsLine = "Artifacts: Q1 deck, ab12cd34ef.pdf, and budget.xlsx."
-        val contactLine = "Visit www.example.org/#123456 or email support."
+        val contactLine = "Visit www.example.org/#123456 or email support. Old Shell request."
         val imagesLine =
             "Images: Release chart, Image, diagram.png, Image, Image, Image, ab12cd34ef.pdf, hero.png, Architecture, and Image."
         val unsupportedLine = "Unsupported: Script (javascript:alert(1))."

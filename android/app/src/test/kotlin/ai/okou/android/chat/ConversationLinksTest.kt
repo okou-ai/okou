@@ -119,6 +119,29 @@ class ConversationLinksTest {
     }
 
     @Test
+    fun historicalShellRequestsStayUnavailableOnlyOnTrustedOrigins() {
+        val path = "/computer-use/shell/authorize/75000000-0000-4000-8000-000000000001"
+        val callback = "?threadId=$CHAT_IN_PROJECT&callbackPrompt=Resume+%2B+check"
+        val context = ConversationActionContext(CHAT_IN_PROJECT)
+        for (value in
+            listOf(
+                path,
+                "https://app.okou.ai$path$callback",
+                "https://pr-42-app.vm7.ai$path/$callback",
+                "$path?callbackPrompt=Continue",
+            )) {
+            assertEquals(
+                ConversationActionBlock.Unavailable(value, retiredShell = true),
+                classifyConversationActionUrl(value, context),
+            )
+            assertNull(value, conversationLink(value))
+        }
+        val external = "https://app.okou.ai.example.org$path$callback"
+        assertNull(classifyConversationActionUrl(external, context))
+        assertEquals(ConversationLink.Web(external.toHttpUrl()), conversationLink(external))
+    }
+
+    @Test
     fun remoteDeviceApprovalChatUrlDoesNotMisrouteAsPlainChatJump() {
         val query =
             "remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=SSH"

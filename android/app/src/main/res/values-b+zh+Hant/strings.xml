@@ -141,6 +141,7 @@
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">這個操作不屬於當前對話，或者已經失效。</string>
     <string name="chat_remote_access">遠端裝置存取</string>
+    <string name="chat_remote_shell_unavailable">此 Shell 連結已失效。請讓 Okou 重新申請遠端裝置存取權。</string>
     <string name="chat_remote_allow">允許存取 1 小時</string>
     <string name="chat_remote_checking">正在檢查請求…</string>
     <string name="chat_remote_check_failed">無法檢查此請求。</string>

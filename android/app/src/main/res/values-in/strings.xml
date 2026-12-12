@@ -141,6 +141,7 @@
     <string name="conversation_action_unavailable_title">Tindakan tidak tersedia</string>
     <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
     <string name="chat_remote_access">Akses perangkat jarak jauh</string>
+    <string name="chat_remote_shell_unavailable">Tautan Shell ini sudah tidak berlaku. Minta Okou untuk mengajukan permintaan akses ke perangkat jarak jauh.</string>
     <string name="chat_remote_allow">Izinkan selama 1 jam</string>
     <string name="chat_remote_checking">Memeriksa permintaan…</string>
     <string name="chat_remote_check_failed">Permintaan ini tidak dapat diperiksa.</string>

@@ -553,15 +553,19 @@ class ConversationUrlScannerTest {
     @Test
     fun remoteAuthorizationCardsMatchTrustedRoutesAndKeepTheirHandoffParameters() {
         val token = "vm0_computer_use_authorization_request_${"A".repeat(43)}"
-        for (kind in RemoteAuthorizationKind.entries) {
-            val id = if (kind == RemoteAuthorizationKind.ComputerUse) token else requestId
-            val path = "${kind.pathPrefix}$id"
+        for ((kind, path) in
+            listOf(
+                RemoteAuthorizationKind.ComputerUse to "/computer-use/authorize/$token",
+                RemoteAuthorizationKind.Ssh to "/ssh/authorize/$requestId",
+                RemoteAuthorizationKind.Vnc to "/vnc/authorize/$requestId",
+            )) {
             val source =
                 "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check"
             assertEquals(
                 ConversationActionBlock.RemoteAuthorization(source, kind),
                 classifyConversationActionUrl(source, context),
             )
+            assertEquals(source, (conversationLink(source) as ConversationLink.Web).url.toString())
             assertNull(classifyConversationActionUrl("https://example.org$path", context))
             val crossChat = "$path?threadId=$otherThreadId&callbackPrompt=Resume"
             assertEquals(
