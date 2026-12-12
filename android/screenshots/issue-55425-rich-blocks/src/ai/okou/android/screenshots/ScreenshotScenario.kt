@@ -18,8 +18,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -114,24 +116,26 @@ class ScreenshotScenario {
 
     private fun viewer(dark: Boolean, name: String) {
         withChat(name, diagram, dark) {
-            navigation
-                .await(By.pkg(app.packageName).desc("Mermaid diagram")) {
-                    it.isClickable &&
-                        it.isEnabled &&
-                        it.visibleBounds.height() >= 48 * app.resources.displayMetrics.density
-                }
-                .click()
-            navigation
-                .await(By.pkg(app.packageName).desc("Image actions")) {
-                    it.isClickable &&
-                        it.isEnabled &&
-                        it.visibleBounds.height() >= 48 * app.resources.displayMetrics.density
-                }
-                .click()
-            navigation.await(By.pkg(app.packageName).text("Share image")) { it.isEnabled }
-            navigation.await(By.pkg(app.packageName).text("Save image")) { it.isEnabled }
+            action(By.pkg(app.packageName).desc("Mermaid diagram")).click()
+            action(By.pkg(app.packageName).desc("Image actions")).click()
+            action(By.pkg(app.packageName).text("Share image"))
+            action(By.pkg(app.packageName).text("Save image"))
             ScreenshotCapture.capture("$name.png")
         }
+    }
+
+    // Compose may expose the label on a child of the actionable touch target.
+    private fun action(selector: BySelector): UiObject2 {
+        val minSize = (48 * app.resources.displayMetrics.density).toInt()
+        fun control(label: UiObject2) =
+            generateSequence(label) { it.parent }.firstOrNull { it.isClickable }
+
+        val label =
+            navigation.await(selector) {
+                val item = control(it)
+                item != null && item.isEnabled && item.visibleBounds.height() >= minSize
+            }
+        return checkNotNull(control(label))
     }
 
     private fun withChat(
