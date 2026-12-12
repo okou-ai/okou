@@ -210,14 +210,14 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
             return;
           }
           await stream.accept();
-          const request = await new Response(stream.body().readable).text();
+          const { readable, writable } = stream.body();
+          const request = await new Response(readable).text();
           const response = serve(connection, request);
           if (response === null) {
             options.onUnansweredRequest?.();
             return;
           }
-          stream.send(answer(response));
-          stream.end();
+          await answer(response).pipeTo(writable);
         },
       },
     );
@@ -261,7 +261,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     return options.fs({ path: url.pathname, query: url.searchParams });
   }
 
-  function answer(response: NodeFsResponse): Uint8Array {
+  function answer(response: NodeFsResponse) {
     const body = encoder.encode(JSON.stringify(response.body));
     const head = encoder.encode(
       [
@@ -272,10 +272,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
         "Connection: close",
       ].join("\r\n") + HEAD_END,
     );
-    const bytes = new Uint8Array(head.byteLength + body.byteLength);
-    bytes.set(head, 0);
-    bytes.set(body, head.byteLength);
-    return bytes;
+    return new Blob([head, body]).stream();
   }
 
   const sockets = context.mocks.browser.webSocket(

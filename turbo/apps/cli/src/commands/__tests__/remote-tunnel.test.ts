@@ -64,11 +64,9 @@ function echoNode() {
           async open(stream, request) {
             streams.push(request);
             await stream.accept();
-            const payload = await new Response(
-              stream.body().readable,
-            ).arrayBuffer();
-            stream.send(new Uint8Array(payload));
-            stream.end();
+            const { readable, writable } = stream.body();
+            const payload = await new Response(readable).blob();
+            await payload.stream().pipeTo(writable);
           },
         },
       );
