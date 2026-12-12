@@ -461,10 +461,34 @@ class BankingActionCardTest {
     }
 
     @Test
-    fun unconfirmedFollowupShowsCheckStatusInSheetAndFailedRevokeStaysOnSummary() {
+    fun refusedFollowupLeavesAccessManagementAvailableWithoutAnotherContinue() {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(granted = true)
             api.composer.rejectSend = true
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up rejected"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
+                compose.onAllNodesWithText("Follow-up rejected").onLast().assertIsDisplayed()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
+                assertEquals(1, api.composer.requests.count { it.method == "POST" })
+                assertTrue(api.requests.all { it.method == "GET" })
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun unconfirmedFollowupShowsCheckStatusInSheetAndFailedRevokeStaysOnSummary() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            api.failFollowupWithUnavailable()
             val store = ViewModelStore()
             try {
                 render(api, store)

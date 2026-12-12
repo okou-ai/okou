@@ -63,6 +63,8 @@ internal constructor(
         Allowed,
         Continuing,
         FollowupUnconfirmed,
+        FollowupRejected,
+        FollowupRevoked,
         Continued,
         Cancelled,
         Unavailable;
@@ -124,6 +126,8 @@ internal constructor(
                 Phase.Continuing -> entry.copy(phase = Phase.FollowupUnconfirmed)
                 Phase.ApprovalUnconfirmed,
                 Phase.FollowupUnconfirmed,
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
                 Phase.Continued,
                 Phase.Cancelled -> entry
                 else -> null
@@ -231,20 +235,20 @@ internal constructor(
                 resolved =
                     try {
                         readWithBoundedRetry({ viewModelScope.isActive }) {
-                            when {
-                                request !in visible.keys -> phase
-                                continuation.isRecorded(request.threadId, request.actionId) ->
-                                    Phase.Continued
-                                phase == Phase.ApprovalFailed -> phase
-                                else -> Phase.Ready
-                            }
+                            if (request !in visible.keys) return@readWithBoundedRetry phase
+                            continuation.receipt(request.threadId, request.actionId)?.phase()
+                                ?: if (phase == Phase.ApprovalFailed) phase else Phase.Ready
                         }
                     } catch (failure: ApiFailure) {
                         reportSessionFailure(failure)
                         Phase.CheckFailed
                     }
             } while (
-                checkAgain.remove(request) && resolved != Phase.Continued && request in visible.keys
+                checkAgain.remove(request) &&
+                    resolved != Phase.Continued &&
+                    resolved != Phase.FollowupRejected &&
+                    resolved != Phase.FollowupRevoked &&
+                    request in visible.keys
             )
             setPhase(request, resolved)
         }
@@ -405,8 +409,8 @@ internal constructor(
         viewModelScope.launch {
             if (prompt != null) {
                 try {
-                    if (continuation.isRecorded(request.threadId, request.actionId)) {
-                        setPhase(request, Phase.Continued)
+                    continuation.receipt(request.threadId, request.actionId)?.let {
+                        setPhase(request, it.phase())
                         return@launch
                     }
                 } catch (failure: ApiFailure) {
@@ -513,18 +517,20 @@ internal constructor(
                 reportSessionFailure(failure)
                 return
             }
-        when (delivery) {
-            FollowupDelivery.Sent -> {
-                setPhase(request, Phase.Continued)
-                onContinuationAccepted(request.threadId)
-            }
-            FollowupDelivery.Unconfirmed -> setPhase(request, Phase.FollowupUnconfirmed)
-            FollowupDelivery.PrerequisiteLost -> {
-                setPhase(request, Phase.Ready)
-                if (request in visible.keys) invalidateDirectory()
-            }
-        }
+        setPhase(request, delivery.phase())
+        if (delivery == FollowupDelivery.Sent) onContinuationAccepted(request.threadId)
+        if (delivery == FollowupDelivery.PrerequisiteLost && request in visible.keys)
+            invalidateDirectory()
     }
+
+    private fun FollowupDelivery.phase() =
+        when (this) {
+            FollowupDelivery.Sent -> Phase.Continued
+            FollowupDelivery.Rejected -> Phase.FollowupRejected
+            FollowupDelivery.Revoked -> Phase.FollowupRevoked
+            FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
+            FollowupDelivery.PrerequisiteLost -> Phase.Ready
+        }
 
     private fun setPhase(request: RemoteDeviceRequest, phase: Phase) {
         mutable.update { it.copy(entries = it.entries + (request.key to Entry(request, phase))) }
@@ -547,6 +553,8 @@ internal constructor(
                     return
                 }
                 Phase.Allowed,
+                Phase.FollowupRejected,
+                Phase.FollowupRevoked,
                 Phase.Continued,
                 Phase.Cancelled,
                 Phase.Unavailable -> true

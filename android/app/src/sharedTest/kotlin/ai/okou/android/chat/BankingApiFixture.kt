@@ -171,5 +171,17 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
         }
     }
 
+    /** A service failure leaves the input uncertain, unlike an explicit 400 rejection. */
+    fun failFollowupWithUnavailable() {
+        val previous = composer.chats.commandResponse
+        composer.chats.commandResponse = { request ->
+            if (request.method == "POST" && request.requestUrl?.encodedPath == "/api/chat/events") {
+                composer.requests += request
+                jsonResponse("""{"error":{"code":"SERVICE_UNAVAILABLE","message":"Unavailable"}}""")
+                    .setResponseCode(503)
+            } else previous(request)
+        }
+    }
+
     override fun close() = composer.close()
 }

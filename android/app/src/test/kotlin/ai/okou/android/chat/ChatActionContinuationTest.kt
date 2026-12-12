@@ -7,6 +7,8 @@ import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.jsonResponse
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -14,6 +16,109 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatActionContinuationTest {
+    // The same assistant events and wire IDs are exercised through the Web page tests.
+    private val thread = "b0000000-0000-4000-a000-000000000801"
+    private val context = ConversationActionContext(thread, "org_default", "test-user-123")
+    private val bankingUrl =
+        "https://app.okou.ai/banking/access?reason=Review+recent+cash-flow+activity&threadId=$thread&callbackPrompt=Continue+the+cash-flow+review"
+
+    @Test
+    fun webBankingReceiptOnlySettlesItsOwnMessage() = runTest {
+        val block =
+            classifyConversationActionUrl(bankingUrl, context) as ConversationActionBlock.Banking
+        val first =
+            BankingCardKey.forCard(block.request, "capability-first-assistant/0", bankingUrl)
+        val next =
+            BankingCardKey.forCard(block.request, "capability-second-assistant/0", bankingUrl)
+        val webId = "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327"
+        val webSort = "61ab6a41-090d-3b05-8d96-4e47bdf4288d"
+        assertEquals(BankingCardKey(webId, webSort), first)
+        ComposerApiFixture().use { api ->
+            val prompt = block.request.callbackPrompt
+            ChatActionContinuation(api.service).sendOnce(thread, webId, prompt, webSort)
+            api.inputDisposition = "revoked"
+            val action = ChatActionContinuation(api.service)
+            assertEquals(
+                FollowupDelivery.Revoked,
+                action.sendIfAllowed(thread, first.clientEventId, prompt, first.sortEventId) {
+                    error("Already recorded")
+                },
+            )
+            assertEquals(1, api.requests.count { it.method == "POST" })
+            assertEquals(
+                FollowupDelivery.Sent,
+                action.sendIfAllowed(thread, next.clientEventId, prompt, next.sortEventId) { true },
+            )
+            assertEquals(2, api.requests.count { it.method == "POST" })
+            assertEquals(
+                "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
+                api.inputs
+                    .getValue("fbcf4413-d6be-35b9-83ea-f1b5f9430aa5")
+                    .getValue("chatThreadSortEventId")
+                    .jsonPrimitive
+                    .content,
+            )
+        }
+    }
+
+    @Test
+    fun exactReconnectUsesTheSameAccountLinkAndMessageAsWeb() {
+        val link =
+            "https://app.okou.ai/connectors/github/reconnect/f0000000-0000-4000-8000-000000000022?threadId=$thread&callbackPrompt=Continue+account+maintenance"
+        val block =
+            classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+        assertEquals(
+            "9148b345-42a2-3383-bf30-32e5410143d0",
+            connectorConversationId(block, "review-copy/0"),
+        )
+    }
+
+    @Test
+    fun competingConnectorAndPermissionCallbacksUseTheSameWireIdsAsWeb() = runTest {
+        val links =
+            mapOf(
+                "/connectors/public-data/authorize?threadId=$thread&callbackPrompt=Resume+with+public+data" to
+                    "9fff1d70-374f-3772-9dd0-dc77e7a738d1",
+                "https://app.okou.ai/connectors/permissions?orgId=org_default&userId=test-user-123&connectorSlug=reports-service&permission=reports.read&action=allow&callbackPrompt=Reports+access+is+ready.+Continue+the+summary.&threadId=$thread" to
+                    "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef",
+                "https://app.okou.ai/connectors/permissions/batch?orgId=org_default&userId=test-user-123&items=%5B%7B%22connectorSlug%22%3A%22calendar-service%22%2C%22permission%22%3A%22events%3Aread%22%7D%2C%7B%22connectorSlug%22%3A%22reports-service%22%2C%22permission%22%3A%22reports%3Aread%22%7D%5D&action=allow&threadId=$thread&callbackPrompt=Continue+the+summary" to
+                    "a031a765-7f60-3fc1-a0d5-83eec0c5bd2b",
+            )
+        for ((link, webId) in links) {
+            val block =
+                classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+            val id = connectorConversationId(block, "capability-first-assistant/0")
+            val prompt = checkNotNull(block.request.prompt)
+            ComposerApiFixture().use { api ->
+                val checked = CompletableDeferred<Unit>()
+                val resume = CompletableDeferred<Unit>()
+                val racing = async {
+                    ChatActionContinuation(api.service).sendIfAllowed(thread, id, prompt) {
+                        checked.complete(Unit)
+                        resume.await()
+                        true
+                    }
+                }
+                checked.await()
+                ChatActionContinuation(api.service).sendOnce(thread, webId, prompt, webId)
+                resume.complete(Unit)
+                assertEquals(FollowupDelivery.Sent, racing.await())
+                assertEquals(2, api.requests.count { it.method == "POST" })
+                assertEquals(setOf(webId), api.inputs.keys)
+                assertEquals(
+                    webId,
+                    api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
+                )
+                api.inputDisposition = "rejected"
+                assertEquals(
+                    FollowupDelivery.Rejected,
+                    ChatActionContinuation(api.service).sendIfAllowed(thread, id, prompt) { false },
+                )
+                assertEquals(2, api.requests.count { it.method == "POST" })
+            }
+        }
+    }
+
     @Test
     fun missingReceiptAfterRenewalResendsTheSameInput() = runTest {
         ComposerApiFixture().use { api ->
@@ -140,7 +245,7 @@ class ChatActionContinuationTest {
                     } else respond(request)
                 }
                 assertEquals(
-                    FollowupDelivery.Unconfirmed,
+                    if (status == 401) FollowupDelivery.Unconfirmed else FollowupDelivery.Rejected,
                     ChatActionContinuation(api.service).sendIfAllowed(
                         CHAT_PERSONAL,
                         BANK_ACCOUNT,
@@ -219,10 +324,10 @@ class ChatActionContinuationTest {
                 if (
                     request.method == "POST" &&
                         request.requestUrl?.encodedPath == "/api/chat/events" &&
-                        ++posts == 1
+                        ++posts <= 2
                 ) {
                     jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Retry"}}""")
-                        .setResponseCode(503)
+                        .setResponseCode(if (posts == 1) 429 else 503)
                 } else {
                     previous(request)
                 }
@@ -241,7 +346,7 @@ class ChatActionContinuationTest {
                     true
                 },
             )
-            assertEquals(2, posts)
+            assertEquals(3, posts)
             assertEquals(
                 sort,
                 api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,

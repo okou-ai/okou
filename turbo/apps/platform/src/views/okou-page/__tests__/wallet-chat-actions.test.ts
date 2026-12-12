@@ -2,6 +2,7 @@ import {
   bankingWorkspaceContract,
   type BankingWorkspaceStatus,
 } from "@okouai/api-contracts/contracts/banking";
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -133,6 +134,78 @@ test("chat-capability-connectors-001 Bank sign-in redirects the opened window an
     within(dialog).findByRole("checkbox", { name: /Operating account/ }),
   ).resolves.toBeVisible();
 });
+test("An Android receipt settles only the matching banking request, even for identical links", async () => {
+  const link = bankingActionUrl({ reason, callbackPrompt: resume });
+  const sends: CapturedChatSend[] = [];
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation(link, link),
+    onSend(send) {
+      sends.push(send);
+    },
+  });
+  context.mocks.api(
+    bankingWorkspaceContract.accessRequestStatus,
+    ({ respond }) => {
+      return respond(200, {
+        connection: connected(),
+        session: null,
+        grant: {
+          status: "active",
+          accountIds: [accountId],
+          purpose: reason,
+          expiresAt: null,
+        },
+      });
+    },
+  );
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    const recorded = params.eventId === "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327";
+    const createdAt = "2026-11-20T08:00:00.000Z";
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: recorded ? "revoked" : "unavailable",
+      input: recorded ? { eventId: params.eventId, seqId: 5, createdAt } : null,
+      replacement: recorded
+        ? { eventId: accountId, seqId: 6, createdAt }
+        : null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  await setupPage({ context, path: RUN_PATH });
+  await waitFor(() => {
+    expect(screen.getAllByTestId("banking-action-card")).toHaveLength(2);
+  });
+  async function continueCard(card: HTMLElement) {
+    click(await findFastControl("button", "View details", card));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Banking access request",
+    });
+    click(await findFastControl("button", "Continue", dialog));
+    return dialog;
+  }
+  const [first, second] = screen.getAllByTestId("banking-action-card");
+  const dialog = await continueCard(first);
+  await within(dialog).findByText("Follow-up revoked");
+  expect(within(dialog).queryByText("Continue")).toBeNull();
+  expect(sends).toHaveLength(0);
+  click(await findFastControl("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  await continueCard(second);
+  await waitFor(() => {
+    expect(sends).toMatchObject([
+      {
+        prompt: resume,
+        clientEventId: "fbcf4413-d6be-35b9-83ea-f1b5f9430aa5",
+        chatThreadSortEventId: "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
+      },
+    ]);
+  });
+});
+
 test("chat-capability-connectors-003 Repeated continuations share both event identifiers and confirmed revocation reopens account selection", async () => {
   const status: BankingWorkspaceStatus = {
     connection: connected(),
@@ -158,8 +231,11 @@ test("chat-capability-connectors-003 Repeated continuations share both event ide
     return expect(sends[1]?.prompt).toBe(resume);
   });
   const first = sends[0];
-  expect(first?.clientEventId).toStrictEqual(expect.any(String));
-  expect(first?.chatThreadSortEventId).toStrictEqual(expect.any(String));
+  // Shared with Android ChatActionContinuationTest.
+  expect(first?.clientEventId).toBe("c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327");
+  expect(first?.chatThreadSortEventId).toBe(
+    "61ab6a41-090d-3b05-8d96-4e47bdf4288d",
+  );
   expect(sends[1]?.clientEventId).toBe(first?.clientEventId);
   expect(sends[1]?.chatThreadSortEventId).toBe(first?.chatThreadSortEventId);
   click(await findFastControl("button", "Revoke", dialog));

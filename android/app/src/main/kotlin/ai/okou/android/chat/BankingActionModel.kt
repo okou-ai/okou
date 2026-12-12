@@ -65,8 +65,22 @@ internal enum class BankingContinuation {
     Ready,
     Sending,
     Unconfirmed,
-    Sent,
+    Rejected,
+    Revoked,
+    Sent;
+
+    val settled
+        get() = this == Sent || this == Rejected || this == Revoked
 }
+
+private fun FollowupDelivery.bankingPhase() =
+    when (this) {
+        FollowupDelivery.Sent -> BankingContinuation.Sent
+        FollowupDelivery.Rejected -> BankingContinuation.Rejected
+        FollowupDelivery.Revoked -> BankingContinuation.Revoked
+        FollowupDelivery.Unconfirmed -> BankingContinuation.Unconfirmed
+        FollowupDelivery.PrerequisiteLost -> BankingContinuation.Ready
+    }
 
 /** Comparison commitments retain no bank identifiers, purpose, account metadata or URLs. */
 internal data class BankingPendingWrite(
@@ -252,14 +266,14 @@ internal constructor(
                             var receiptFailed = false
                             for (key in visible.keys.toList()) {
                                 val previous = mutable.value.continuations[key.clientEventId]
-                                if (previous == BankingContinuation.Sent) continue
+                                if (previous?.settled == true) continue
                                 val threadId = requests[key]?.threadId ?: continue
                                 val recorded =
                                     try {
                                         readWithBoundedRetry({
                                             isActive && visible.keys.isNotEmpty()
                                         }) {
-                                            continuation.isRecorded(threadId, key.clientEventId)
+                                            continuation.receipt(threadId, key.clientEventId)
                                         }
                                     } catch (error: ApiFailure) {
                                         ensureActive()
@@ -272,9 +286,12 @@ internal constructor(
                                         continue
                                     }
                                 ensureActive()
-                                if (recorded) {
-                                    setContinuation(key, BankingContinuation.Sent)
-                                    if (previous == BankingContinuation.Unconfirmed) {
+                                if (recorded != null) {
+                                    setContinuation(key, recorded.bankingPhase())
+                                    if (
+                                        previous == BankingContinuation.Unconfirmed &&
+                                            recorded == FollowupDelivery.Sent
+                                    ) {
                                         onAccepted(threadId)
                                     }
                                 } else if (
@@ -528,7 +545,7 @@ internal constructor(
 
     internal fun continueRequest(key: BankingCardKey, request: BankingAccessRequest) {
         val previousPhase = mutable.value.continuations[key.clientEventId]
-        if (previousPhase == BankingContinuation.Sent || !begin()) return
+        if (previousPhase?.settled == true || !begin()) return
         setContinuation(key, BankingContinuation.Sending)
         viewModelScope.launch {
             var submitted = false
@@ -555,14 +572,7 @@ internal constructor(
                         matched
                     }
                 ensureActive()
-                setContinuation(
-                    key,
-                    when (delivery) {
-                        FollowupDelivery.Sent -> BankingContinuation.Sent
-                        FollowupDelivery.Unconfirmed -> BankingContinuation.Unconfirmed
-                        FollowupDelivery.PrerequisiteLost -> BankingContinuation.Ready
-                    },
-                )
+                setContinuation(key, delivery.bankingPhase())
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
             } catch (error: ApiFailure) {
                 ensureActive()

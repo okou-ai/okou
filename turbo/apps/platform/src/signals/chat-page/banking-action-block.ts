@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/client/banking";
 import type {
   BankingWorkspaceStatus,
@@ -12,8 +13,10 @@ import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   chatActionCallbackFromUrl,
+  recordedCardCallback$,
   runChatActionCallback$,
-  type ChatActionCallbackIds,
+  type ChatActionCallback,
+  withCardReceipt,
 } from "./action-callback.ts";
 import type {
   ChatActionContext,
@@ -25,7 +28,7 @@ import {
 } from "./card-signal-map.ts";
 import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 
-export interface BankingActionDescriptor {
+export interface BankingActionDescriptor extends ChatActionCallback {
   readonly reason: string;
   readonly originalUrl: string;
   readonly callbackPrompt: string;
@@ -68,7 +71,7 @@ type BankingCardSignalsRegistry = CardSignalsRegistry<
 export function bankingActionResourceKey(
   descriptor: BankingActionDescriptor,
 ): string {
-  return descriptor.originalUrl;
+  return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
 }
 
 export function parseBankingActionUrl(
@@ -97,6 +100,7 @@ export function parseBankingActionUrl(
     status: "valid",
     descriptor: {
       reason,
+      callbackIds: cardCallbackIds(context, value, "banking"),
       originalUrl: value,
       callbackPrompt: callback.callbackPrompt,
       threadId: callback.threadId,
@@ -199,16 +203,14 @@ function createBankingMutationSignals(
 }
 
 function createBankingContinueSignal(descriptor: BankingActionDescriptor) {
-  const callbackIds$ = state<ChatActionCallbackIds | null>(null);
-  return command(async ({ get, set }, signal: AbortSignal) => {
+  const callbackIds = descriptor.callbackIds ?? {
+    clientEventId: crypto.randomUUID(),
+    chatThreadSortEventId: crypto.randomUUID(),
+  };
+  return command(async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    let callbackIds = get(callbackIds$);
-    if (!callbackIds) {
-      callbackIds = {
-        clientEventId: crypto.randomUUID(),
-        chatThreadSortEventId: crypto.randomUUID(),
-      };
-      set(callbackIds$, callbackIds);
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
     }
     await set(
       runChatActionCallback$,
@@ -328,7 +330,9 @@ export function createBankingSignals(
 export function createBankingCardSignalsRegistry(): BankingCardSignalsRegistry {
   return createCardSignalsRegistry(
     bankingActionResourceKey,
-    createBankingSignals,
+    (descriptor) => {
+      return createBankingSignals(withCardReceipt(descriptor));
+    },
     (signals) => {
       return signals.subscribe$;
     },

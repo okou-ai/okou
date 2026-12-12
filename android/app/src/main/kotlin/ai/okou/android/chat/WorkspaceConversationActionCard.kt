@@ -72,6 +72,8 @@ private fun BrowserAuthorizationCard(
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Authorized -> R.string.conversation_browser_allowed
             Phase.Sent -> R.string.chat_remote_followup_sent
+            Phase.FollowupRejected -> R.string.chat_followup_rejected
+            Phase.FollowupRevoked -> R.string.chat_followup_revoked
             Phase.Canceled -> R.string.chat_remote_cancelled
             else -> null
         }
@@ -87,7 +89,10 @@ private fun BrowserAuthorizationCard(
         status?.let {
             RecoveryNote(
                 stringResource(it),
-                error = entry.phase == Phase.RetryApply,
+                error =
+                    entry.phase == Phase.RetryApply ||
+                        entry.phase == Phase.FollowupRejected ||
+                        entry.phase == Phase.FollowupRevoked,
                 announced = true,
             )
         }

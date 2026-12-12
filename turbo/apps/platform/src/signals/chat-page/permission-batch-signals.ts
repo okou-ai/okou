@@ -3,7 +3,11 @@ import {
   permissionActionTarget,
   verifyPermissionCallbackThread,
 } from "../permission-allow/permission-action-target.ts";
-import { runChatActionCallback$ } from "./action-callback.ts";
+import {
+  recordedCardCallback$,
+  withCardReceipt,
+  runChatActionCallback$,
+} from "./action-callback.ts";
 import { command, computed, state } from "ccstate";
 
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
@@ -180,7 +184,7 @@ function createBatchSaveCommand(
   resources: BatchResources,
   local: BatchState,
 ) {
-  const callbackIds = {
+  const callbackIds = descriptor.callbackIds ?? {
     clientEventId: crypto.randomUUID(),
     chatThreadSortEventId: crypto.randomUUID(),
   };
@@ -203,6 +207,9 @@ function createBatchSaveCommand(
           descriptor.threadId,
           signal,
         );
+      }
+      if (await set(recordedCardCallback$, descriptor, signal)) {
+        return true;
       }
       const groups = missingPermissionGroups(
         descriptor,
@@ -278,7 +285,14 @@ export type PermissionBatchSignals = ReturnType<
 
 export function createPermissionBatchCardSignalsRegistry() {
   return createCardSignalsRegistry(
-    permissionBatchActionResourceKey,
-    createPermissionBatchSignals,
+    (descriptor: PermissionBatchActionDescriptor) => {
+      return (
+        descriptor.callbackIds?.clientEventId ??
+        permissionBatchActionResourceKey(descriptor)
+      );
+    },
+    (descriptor) => {
+      return createPermissionBatchSignals(withCardReceipt(descriptor));
+    },
   );
 }

@@ -25,6 +25,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n/index.ts";
+import { useCardReceipt } from "./use-card-receipt.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import type {
@@ -64,6 +65,7 @@ interface BankingCardController {
   readonly ui: BankingCardUiState;
   readonly busy: boolean;
   readonly error: string | null;
+  readonly receipt: string | null;
   readonly updateUi: UpdateBankingUi;
   readonly openConnect: OpenBankingConnect;
   readonly save: () => void;
@@ -95,6 +97,7 @@ function useBankingCardController(
 ): BankingCardController {
   const pageSignal = useGet(pageSignal$);
   const ui = useGet(signals.uiState$);
+  const receipt = useCardReceipt(signals);
   const updateUi = useSet(signals.updateUiState$);
   const [action, runAction] = useLoadableSet(signals.runAction$);
   const busy = action.state === "loading";
@@ -129,6 +132,7 @@ function useBankingCardController(
     pending: status.session?.status === "pending",
     ui,
     busy,
+    receipt,
     error: action.state === "hasError" ? errorMessage(action.error) : null,
     updateUi,
     openConnect: (mode, institutionLoginId) => {
@@ -248,6 +252,7 @@ function LoadedBankingActionCard({
   const controller = useBankingCardController(signals, status);
   const summary =
     controller.error ??
+    controller.receipt ??
     (controller.pending
       ? t(($) => {
           return $.chat.banking.waiting;
@@ -600,14 +605,20 @@ function ActiveBankingGrantActions({
           return $.chat.banking.change;
         })}
       </Button>
-      <Button size="sm" disabled={busy} onClick={controller.runContinue}>
-        {controller.busy ? (
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-        ) : null}
-        {t(($) => {
-          return $.chat.banking.continue;
-        })}
-      </Button>
+      {controller.receipt ? (
+        <span role="status" className="text-sm text-muted-foreground">
+          {controller.receipt}
+        </span>
+      ) : (
+        <Button size="sm" disabled={busy} onClick={controller.runContinue}>
+          {controller.busy ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : null}
+          {t(($) => {
+            return $.chat.banking.continue;
+          })}
+        </Button>
+      )}
     </div>
   );
 }

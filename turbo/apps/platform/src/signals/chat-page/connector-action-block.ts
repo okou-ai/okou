@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
@@ -44,6 +45,8 @@ import {
 import { readConnectorAccountPage } from "../okou-page/settings/connector-accounts.ts";
 import {
   chatActionCallbackFromUrl,
+  recordedCardCallback$,
+  withCardReceipt,
   runChatActionCallback$,
   type ChatActionCallback,
 } from "./action-callback.ts";
@@ -57,10 +60,8 @@ import {
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 
-interface ConnectorActionDescriptorBase {
+interface ConnectorActionDescriptorBase extends ChatActionCallback {
   readonly originalUrl: string;
-  readonly callbackPrompt: ChatActionCallback["callbackPrompt"];
-  readonly threadId: ChatActionCallback["threadId"];
 }
 
 export interface CatalogConnectorActionDescriptor extends ConnectorActionDescriptorBase {
@@ -271,6 +272,9 @@ export function parseConnectorActionUrl(
       descriptor: {
         kind: "catalog-reconnect",
         connectorSlug: parsedCatalogSlug.data,
+        callbackIds: callback.callbackPrompt
+          ? cardCallbackIds(context, value, "connector")
+          : undefined,
         connectionId: parsedConnectionId.data,
         originalUrl: value,
         ...callback,
@@ -283,6 +287,9 @@ export function parseConnectorActionUrl(
       descriptor: {
         kind: "catalog",
         connectorSlug: parsedCatalogSlug.data,
+        callbackIds: callback.callbackPrompt
+          ? cardCallbackIds(context, value, "connector")
+          : undefined,
         originalUrl: value,
         ...callback,
       },
@@ -313,11 +320,15 @@ const runConnectorActionCallback$ = command(
     if (!descriptor.callbackPrompt || !descriptor.threadId) {
       return;
     }
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
+    }
     await set(
       runChatActionCallback$,
       {
         threadId: descriptor.threadId,
         callbackPrompt: descriptor.callbackPrompt,
+        callbackIds: descriptor.callbackIds,
       },
       signal,
     );
@@ -328,7 +339,7 @@ function createConnectorContinuation(
   descriptor: ConnectorActionDescriptorBase,
 ) {
   const continued$ = state(false);
-  const callbackIds = {
+  const callbackIds = descriptor.callbackIds ?? {
     clientEventId: crypto.randomUUID(),
     chatThreadSortEventId: crypto.randomUUID(),
   };
@@ -339,6 +350,10 @@ function createConnectorContinuation(
         !descriptor.threadId ||
         !descriptor.callbackPrompt
       ) {
+        return;
+      }
+      if (await set(recordedCardCallback$, descriptor, signal)) {
+        set(continued$, true);
         return;
       }
       await set(
@@ -513,6 +528,9 @@ function createCatalogConnectorActivation(
       return;
     }
 
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
+    }
     const accountOptions = defaultBuiltinConnectorAccountOptions(connector);
     if (!accountOptions) {
       return;
@@ -721,6 +739,9 @@ function createExactReconnectConnectorSignals(
     const status = await get(status$);
     signal.throwIfAborted();
     if (status.kind !== "ready") {
+      return;
+    }
+    if (await set(recordedCardCallback$, descriptor, signal)) {
       return;
     }
     const directConnectMethod = getBuiltinConnectorStatusDirectConnectMethod(
@@ -987,9 +1008,11 @@ export function createConnectorCardSignalsRegistry(): ConnectorCardSignalsRegist
   });
   return createCardSignalsRegistry(
     (descriptor: ConnectorActionDescriptor) => {
-      return descriptor.originalUrl;
+      return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
     },
-    createConnectorSignals,
+    (descriptor) => {
+      return createConnectorSignals(withCardReceipt(descriptor));
+    },
     (signals) => {
       return "subscribe$" in signals ? signals.subscribe$ : subscribeCustom$;
     },

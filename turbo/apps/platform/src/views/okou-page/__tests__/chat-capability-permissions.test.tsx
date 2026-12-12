@@ -1,3 +1,4 @@
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
@@ -200,6 +201,52 @@ async function confirm(card: HTMLElement): Promise<void> {
   click(button);
 }
 
+test.each(["rejected", "queued", "wrong-thread"] as const)(
+  "A %s follow-up receipt prevents both permission writes and duplicate messages",
+  async (status) => {
+    const server = mockGrantServer();
+    const followUp = "Reports access is ready. Continue the summary.";
+    mockConnectorPermissions(REPORTS, "Reports Service", ["reports.read"]);
+    await openPermissionChat([
+      permissionLink({
+        connectorSlug: REPORTS,
+        permission: "reports.read",
+        callbackPrompt: followUp,
+      }),
+    ]);
+    const eventId = "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef";
+    let posts = 0;
+    context.mocks.api(chatEventsContract.send, ({ respond }) => {
+      posts += 1;
+      return respond(201, { threadId: RUN_THREAD_ID });
+    });
+    context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+      expect(params.eventId).toBe(eventId);
+      return respond(200, {
+        threadId:
+          status === "wrong-thread"
+            ? "c0000000-0000-4000-8000-000000000801"
+            : RUN_THREAD_ID,
+        eventId,
+        input: { eventId, seqId: 5, createdAt: NOW },
+        status: status === "wrong-thread" ? "queued" : status,
+        runId: null,
+        replacement: null,
+        terminal: null,
+      });
+    });
+    await confirm(await findCard("Allow reports.read"));
+    const expected = {
+      rejected: "Follow-up rejected",
+      queued: "Follow-up sent",
+      "wrong-thread": "Couldn't update permissions",
+    };
+    await screen.findByText(expected[status]);
+    expect(server.writes).toStrictEqual({});
+    expect(posts).toBe(0);
+  },
+);
+
 test("Fail closed on permission load and save errors", async () => {
   const followUp = "Records access is ready. Continue the summary.";
   const server = mockGrantServer();
@@ -308,10 +355,16 @@ test("Permission cards keep the full operation pending and expose callback failu
       callbackPrompt: followUp,
     }),
   ]);
-  const continuation: { prompt?: string } = {};
+  const continuation: {
+    prompt?: string;
+    clientEventId?: string;
+    chatThreadSortEventId?: string;
+  } = {};
   const release = context.mocks.deferred<void>();
   context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
     continuation.prompt = body.prompt;
+    continuation.clientEventId = body.clientEventId;
+    continuation.chatThreadSortEventId = body.chatThreadSortEventId;
     await release.promise;
     return respond(503, {
       error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
@@ -325,6 +378,12 @@ test("Permission cards keep the full operation pending and expose callback failu
   await waitFor(() => {
     expect(continuation.prompt).toBe(followUp);
   });
+  expect(continuation.clientEventId).toBe(
+    "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef",
+  );
+  expect(continuation.chatThreadSortEventId).toBe(
+    "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef",
+  );
   expect(cardButton(card, "Saving...")).toBeDisabled();
   expect(within(card).queryByText("Permissions updated")).toBeNull();
 

@@ -362,7 +362,8 @@ class WorkspaceConversationActionCardTest {
 
                     override suspend fun sendInput(request: SendRequestVariant1): Nothing {
                         sent += request.clientEventId
-                        throw ApiFailure.Http(400, null, null, retryAfterSeconds = null)
+                        // A conflicting send needs receipt reconciliation before retry.
+                        throw ApiFailure.Http(409, null, null, retryAfterSeconds = null)
                     }
                 }
             val link =

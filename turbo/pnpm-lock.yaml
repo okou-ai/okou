@@ -791,6 +791,9 @@ importers:
       '@formatjs/intl-segmenter':
         specifier: 12.3.1
         version: 12.3.1
+      '@noble/hashes':
+        specifier: 1.8.0
+        version: 1.8.0
       '@novnc/novnc':
         specifier: 1.7.0
         version: 1.7.0

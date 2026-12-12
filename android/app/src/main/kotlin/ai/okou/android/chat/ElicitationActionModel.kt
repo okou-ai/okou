@@ -431,7 +431,7 @@ internal constructor(
                     entry(key).receipt == ElicitationReceipt.Answered ||
                         recordedInTranscript(key) ||
                         readWithBoundedRetry({ key in visible.keys }) {
-                            continuation.isRecorded(key.threadId, key.requestId)
+                            continuation.receipt(key.threadId, key.requestId) != null
                         }
                 ) {
                     currentCoroutineContext().ensureActive()
@@ -462,7 +462,7 @@ internal constructor(
                 if (
                     entry(key).receipt == ElicitationReceipt.Answered ||
                         recordedInTranscript(key) ||
-                        continuation.isRecorded(key.threadId, key.requestId)
+                        continuation.receipt(key.threadId, key.requestId) != null
                 ) {
                     markAnswered(key, notify = false)
                     return@launchOperation
@@ -501,7 +501,7 @@ internal constructor(
     private suspend fun reconcileWrite(key: ElicitationReceiptKey) {
         update(key) { it.copy(receipt = ElicitationReceipt.Unconfirmed) }
         try {
-            if (continuation.isRecorded(key.threadId, key.requestId))
+            if (continuation.receipt(key.threadId, key.requestId) != null)
                 markAnswered(key, notify = true)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()

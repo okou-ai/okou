@@ -115,6 +115,8 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
             entry.followup == BrowserFollowup.NeedsProof ->
                 R.string.browser_input_followup_unconfirmed
+            entry.followup == BrowserFollowup.Rejected -> R.string.chat_followup_rejected
+            entry.followup == BrowserFollowup.Revoked -> R.string.chat_followup_revoked
             entry.followup == BrowserFollowup.Sent -> R.string.chat_remote_followup_sent
             else ->
                 when (entry.action?.state) {
@@ -128,7 +130,10 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
     if (status != null) {
         RecoveryNote(
             stringResource(status),
-            error = status == R.string.browser_input_write_failed,
+            error =
+                status == R.string.browser_input_write_failed ||
+                    status == R.string.chat_followup_rejected ||
+                    status == R.string.chat_followup_revoked,
             announced = true,
         )
     }

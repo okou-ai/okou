@@ -91,7 +91,7 @@ export function chatEventTreePlan(
   const requireUrlTerminator = isTransientOutputMessage(event);
   const plan = eventBodyPlan(content, {
     requireUrlTerminator,
-    chatActionContext,
+    chatActionContext: { ...chatActionContext, eventId: event.id },
     mailDraftBatchEnabled,
   });
   return {

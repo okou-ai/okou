@@ -2,6 +2,8 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { Computed } from "ccstate";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
+import { useCardReceipt } from "./use-card-receipt.ts";
+import type { ChatActionCallback } from "../../signals/chat-page/action-callback.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
@@ -341,7 +343,42 @@ export function MarkdownCardView({
       />
     );
   }
+  if (
+    card.kind === "connector-action" ||
+    card.kind === "permission-action" ||
+    card.kind === "permission-batch-action"
+  ) {
+    return (
+      <FollowupCard callback={card.signals}>
+        {renderMarkdownActionCard(card)}
+      </FollowupCard>
+    );
+  }
   return renderMarkdownActionCard(card);
+}
+
+function FollowupCard({
+  callback,
+  children,
+}: {
+  callback: ChatActionCallback;
+  children: ReactElement;
+}) {
+  const receipt = useCardReceipt(callback);
+  if (!receipt) {
+    return children;
+  }
+  return (
+    <ChatCard
+      role="status"
+      className={cn(
+        "flex w-full items-center px-4 text-sm text-muted-foreground",
+        CHAT_ACTION_CARD_HEIGHT_CLASS,
+      )}
+    >
+      {receipt}
+    </ChatCard>
+  );
 }
 
 type AuthorizationActionCardRef = Extract<

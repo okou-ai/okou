@@ -486,6 +486,14 @@ test.each([
     const sent = context.mocks.deferred<string>();
     context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
       expect(body.threadId).toBe(RUN_THREAD_ID);
+      const expectedId =
+        target === "exact"
+          ? "9148b345-42a2-3383-bf30-32e5410143d0"
+          : "bdf48060-39e6-3cea-8eec-2bfaf4f9c0d1";
+      expect(body).toMatchObject({
+        clientEventId: expectedId,
+        chatThreadSortEventId: expectedId,
+      });
       if (typeof body.prompt === "string") {
         sent.resolve(body.prompt);
       }

@@ -1,5 +1,5 @@
+import { withCardReceipt } from "./action-callback.ts";
 import type { Computed } from "ccstate";
-import type { ChatActionCallbackIds } from "./action-callback.ts";
 import { permissionActionTarget } from "../permission-allow/permission-action-target.ts";
 import type {
   PlatformConnectorPermissionMetadata,
@@ -18,12 +18,11 @@ import {
 
 /**
  * Reactive resources backing one rendered permission action card. Created once
- * per normalized permission URL and held by the thread-scoped registry, so
+ * per callback occurrence or normalized permission URL and held by the thread-scoped registry, so
  * card components keep stable signal identities across transcript evaluations.
  */
 export interface PermissionSignals extends PermissionActionDescriptor {
   readonly href: string;
-  readonly callbackIds: ChatActionCallbackIds;
   readonly target$: ReturnType<typeof permissionActionTarget>;
   readonly grants$: Computed<Promise<readonly PlatformUserPermissionGrant[]>>;
   readonly metadata$: Computed<
@@ -40,12 +39,8 @@ function createPermissionSignals(
   descriptor: PermissionActionDescriptor,
 ): PermissionSignals {
   return {
-    ...descriptor,
+    ...withCardReceipt(descriptor),
     href: permissionActionResourceKey(descriptor),
-    callbackIds: {
-      clientEventId: crypto.randomUUID(),
-      chatThreadSortEventId: crypto.randomUUID(),
-    },
     target$: permissionActionTarget(descriptor.owner, descriptor.threadId),
     grants$: permissionGrantsForConnectors([descriptor.connectorSlug]),
     metadata$: firewallPermissionMetadataByConnector({
@@ -55,8 +50,10 @@ function createPermissionSignals(
 }
 
 export function createPermissionCardSignalsRegistry(): PermissionCardSignalsRegistry {
-  return createCardSignalsRegistry(
-    permissionActionResourceKey,
-    createPermissionSignals,
-  );
+  return createCardSignalsRegistry((descriptor: PermissionActionDescriptor) => {
+    return (
+      descriptor.callbackIds?.clientEventId ??
+      permissionActionResourceKey(descriptor)
+    );
+  }, createPermissionSignals);
 }

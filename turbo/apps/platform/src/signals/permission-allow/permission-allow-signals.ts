@@ -16,7 +16,7 @@ import {
   chatActionCallbackFromUrl,
   runChatActionCallback$,
   type ChatActionCallback,
-  type ChatActionCallbackIds,
+  recordedCardCallback$,
 } from "../chat-page/action-callback.ts";
 import { searchParams$ } from "../route.ts";
 import { accept } from "../../lib/accept.ts";
@@ -301,17 +301,18 @@ export const applyPermissionAndResumeChat$ = command(
   async (
     { get, set },
     params: ApplyUserPermissionGrantParams & { owner: PermissionActionOwner },
-    callback: ChatActionCallback & {
-      readonly callbackIds?: ChatActionCallbackIds;
-    },
+    callback: ChatActionCallback,
     signal: AbortSignal,
-  ): Promise<PlatformUserPermissionGrant> => {
+  ): Promise<PlatformUserPermissionGrant | null> => {
     if (callback.threadId) {
       await verifyPermissionCallbackThread(
         get(apiClient$),
         callback.threadId,
         signal,
       );
+    }
+    if (await set(recordedCardCallback$, callback, signal)) {
+      return null;
     }
     const grant = await set(applyUserPermissionGrant$, params, signal);
     signal.throwIfAborted();

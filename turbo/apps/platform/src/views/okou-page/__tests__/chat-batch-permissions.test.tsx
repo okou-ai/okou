@@ -26,7 +26,11 @@ import {
   createChatCapabilityHelpers,
   readyChat,
   RUN_PATH,
+  RUN_THREAD_ID,
+  type CapturedChatSend,
 } from "./chat-capability-test-helpers.ts";
+
+import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -203,6 +207,37 @@ async function allow(review: HTMLElement, name: string): Promise<void> {
     expect(review).not.toBeInTheDocument();
   });
 }
+
+test("A batch sends one continuation under the Android occurrence ID", async () => {
+  mockNow(new Date(NOW), context.signal);
+  mockSavedGrants();
+  mockServiceMetadata();
+  const link = new URL(
+    batchLink([
+      { connectorSlug: CALENDAR, permission: "events:read" },
+      { connectorSlug: REPORTS, permission: "reports:read" },
+    ]),
+  );
+  link.searchParams.set("threadId", RUN_THREAD_ID);
+  link.searchParams.set("callbackPrompt", "Continue the summary");
+  const sends: CapturedChatSend[] = [];
+  installCapabilityChat({
+    events: completedConversation(link.href),
+    onSend(send) {
+      sends.push(send);
+    },
+  });
+  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const card = await screen.findByTestId("permission-batch-action-card");
+  await allow(await openReview(card), "Allow all 2 permissions");
+  expect(sends).toMatchObject([
+    {
+      clientEventId: "a031a765-7f60-3fc1-a0d5-83eec0c5bd2b",
+      chatThreadSortEventId: "a031a765-7f60-3fc1-a0d5-83eec0c5bd2b",
+    },
+  ]);
+});
 
 test("Review full scopes grouped by connector and apply the selected duration together", async () => {
   const writes = mockSavedGrants();

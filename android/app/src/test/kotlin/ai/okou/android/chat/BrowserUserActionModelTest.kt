@@ -396,6 +396,30 @@ class BrowserUserActionModelTest {
     }
 
     @Test
+    fun recordedRevocationTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
+        val accepted = mutableListOf<String>()
+        withModel(onAccepted = { accepted += it }) { api, model, _ ->
+            val ids = api.response.callbackIds.success
+            ChatActionContinuation(api.composer.service)
+                .sendOnce(
+                    request.threadId,
+                    ids.clientEventId,
+                    request.callbackPrompt,
+                    ids.chatThreadSortEventId,
+                )
+            api.composer.inputDisposition = "revoked"
+            api.response =
+                api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
+            model.pause(request)
+            model.resume(request)
+            assertFalse(model.settled { it.followup == BrowserFollowup.Revoked }.canContinue)
+            model.continueRequest(request)
+            assertEquals(1, api.composer.requests.count { it.method == "POST" })
+            assertTrue(accepted.isEmpty())
+        }
+    }
+
+    @Test
     fun priorCallbackProofPreventsAnotherFollowupOnReopen() = runTest {
         withModel { api, model, _ ->
             api.response =

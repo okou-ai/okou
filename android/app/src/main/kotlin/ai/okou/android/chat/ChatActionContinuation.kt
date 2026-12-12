@@ -17,6 +17,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class FollowupDelivery {
     Sent,
+    Rejected,
+    Revoked,
     Unconfirmed,
     PrerequisiteLost,
 }
@@ -28,12 +30,17 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         data class Failed(val failure: ApiFailure) : Submission
     }
 
-    suspend fun isRecorded(threadId: String, actionId: String): Boolean {
+    suspend fun receipt(threadId: String, actionId: String): FollowupDelivery? {
         val observation = composer.observeInput(threadId, actionId)
         if (observation.threadId != threadId || observation.eventId != actionId) {
             throw ApiFailure.IncompatibleResponse()
         }
-        return observation.disposition != null
+        return when (observation.disposition) {
+            null -> null
+            TextDisposition.Rejected -> FollowupDelivery.Rejected
+            TextDisposition.Revoked -> FollowupDelivery.Revoked
+            else -> FollowupDelivery.Sent
+        }
     }
 
     /** A receipt settles the original action even if its prerequisite has since changed. */
@@ -44,7 +51,9 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         sortEventId: String = actionId,
         stillAllowed: suspend () -> Boolean,
     ): FollowupDelivery {
-        if (isRecorded(threadId, actionId)) return FollowupDelivery.Sent
+        receipt(threadId, actionId)?.let {
+            return it
+        }
         if (!stillAllowed()) return FollowupDelivery.PrerequisiteLost
         val submission =
             submit(threadId, actionId, prompt, sortEventId) {
@@ -79,7 +88,9 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
             if (verifyPrerequisite && key !in visible.keys) return FollowupDelivery.Unconfirmed
             val failure =
                 try {
-                    if (isRecorded(threadId, actionId)) return FollowupDelivery.Sent
+                    receipt(threadId, actionId)?.let {
+                        return it
+                    }
                     if (verifyPrerequisite) {
                         retryBlocker()?.let {
                             return it
@@ -166,10 +177,13 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                 }
             val unauthorized = failure is ApiFailure.Http && failure.status == 401
             if (!unauthorized && failure.definitivelyRejectedWrite()) {
-                return Submission.Failed(failure)
+                return if (failure.isTransientApiFailure()) Submission.Failed(failure)
+                else Submission.Settled(FollowupDelivery.Rejected)
             }
             // The status read can renew a credential rejected by the write.
-            if (isRecorded(threadId, actionId)) return Submission.Settled(FollowupDelivery.Sent)
+            receipt(threadId, actionId)?.let {
+                return Submission.Settled(it)
+            }
             if (!unauthorized || retriedUnauthorized) return Submission.Failed(failure)
 
             retryBlocker()?.let {

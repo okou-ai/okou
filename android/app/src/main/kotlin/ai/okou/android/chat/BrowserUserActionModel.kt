@@ -54,6 +54,8 @@ internal enum class BrowserActionWrite(val settled: ActionState) {
 internal enum class BrowserFollowup {
     Ready,
     NeedsProof,
+    Rejected,
+    Revoked,
     Sent,
 }
 
@@ -488,7 +490,8 @@ internal constructor(
                 val write = publishAction(request, action, settlePending = explicit)
                 val proofNeeded = current(request)?.followup == BrowserFollowup.NeedsProof
                 if (write?.settled == action.state && !proofNeeded) deliver(request, action)
-                else if (proofNeeded) checkFollowup(request, action, explicit)
+                else if (proofNeeded && action.callbackDelivered != true)
+                    checkFollowup(request, action, explicit)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 if (!surfaceAccessFailure(request, error))
@@ -500,7 +503,7 @@ internal constructor(
         }
     }
 
-    private fun publishAction(
+    private suspend fun publishAction(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
         settlePending: Boolean = false,
@@ -522,17 +525,19 @@ internal constructor(
                 followup =
                     when {
                         !settleFollowup -> BrowserFollowup.Ready
-                        action.callbackDelivered == true -> BrowserFollowup.Sent
+                        action.callbackDelivered == true -> BrowserFollowup.NeedsProof
                         else -> it.followup
                     },
             )
         }
-        if (
-            settleFollowup &&
-                action.callbackDelivered == true &&
-                (write != null || previous?.followup == BrowserFollowup.NeedsProof)
-        ) {
-            onAccepted(request.threadId)
+        if (settleFollowup && action.callbackDelivered == true) {
+            // The action flag only proves an input exists, not how it was disposed.
+            checkFollowup(
+                request,
+                action,
+                explicit = false,
+                notify = write != null || previous?.followup == BrowserFollowup.NeedsProof,
+            )
         }
         return write
     }
@@ -614,11 +619,17 @@ internal constructor(
         request: BrowserUserActionRequest,
         action: BrowserUserActionResponse,
         explicit: Boolean,
+        notify: Boolean = true,
     ) {
         val callback = callback(action) ?: return
         try {
-            if (continuation.isRecorded(request.threadId, callback.clientEventId)) markSent(request)
-            else if (explicit) update(request) { it.copy(followup = BrowserFollowup.Ready) }
+            val receipt = continuation.receipt(request.threadId, callback.clientEventId)
+            when {
+                receipt != null -> settleFollowup(request, receipt, notify)
+                action.callbackDelivered == true ->
+                    settleFollowup(request, FollowupDelivery.Sent, notify)
+                explicit -> update(request) { it.copy(followup = BrowserFollowup.Ready) }
+            }
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
@@ -656,11 +667,9 @@ internal constructor(
                 )
             currentCoroutineContext().ensureActive()
             // The prerequisite read can also confirm that the callback was delivered.
-            if (
-                result == FollowupDelivery.Sent ||
-                    current(request)?.followup == BrowserFollowup.Sent
-            )
-                markSent(request)
+            if (result == FollowupDelivery.PrerequisiteLost) {
+                if (current(request)?.followup == BrowserFollowup.Sent) onAccepted(request.threadId)
+            } else settleFollowup(request, result, notify = true)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
@@ -692,9 +701,21 @@ internal constructor(
             false
         }
 
-    private fun markSent(request: BrowserUserActionRequest) {
-        update(request) { it.copy(followup = BrowserFollowup.Sent) }
-        onAccepted(request.threadId)
+    private fun settleFollowup(
+        request: BrowserUserActionRequest,
+        result: FollowupDelivery,
+        notify: Boolean,
+    ) {
+        val phase =
+            when (result) {
+                FollowupDelivery.Sent -> BrowserFollowup.Sent
+                FollowupDelivery.Rejected -> BrowserFollowup.Rejected
+                FollowupDelivery.Revoked -> BrowserFollowup.Revoked
+                FollowupDelivery.Unconfirmed -> BrowserFollowup.NeedsProof
+                FollowupDelivery.PrerequisiteLost -> return
+            }
+        update(request) { it.copy(followup = phase) }
+        if (notify && phase == BrowserFollowup.Sent) onAccepted(request.threadId)
     }
 
     private fun surfaceAccessFailure(

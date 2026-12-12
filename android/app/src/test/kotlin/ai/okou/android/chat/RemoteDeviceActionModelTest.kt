@@ -140,6 +140,49 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun refusedFollowupDoesNotReplayAfterRefreshOrReactivation() = runTest {
+        withFixture { fixture ->
+            fixture.beforeSend = { throw ApiFailure.Http(403, null, null, null) }
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.FollowupRejected, fixture.phase(request))
+
+            fixture.model.deactivate(request)
+            fixture.model.activate(request)
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(Phase.FollowupRejected, fixture.phase(request))
+            assertEquals(1, fixture.sends.size)
+            assertEquals(1, fixture.grants.size)
+            assertTrue(fixture.refreshedChats.isEmpty())
+        }
+    }
+
+    @Test
+    fun rejectedAndRevokedReceiptsSettleWithoutGrantOrSuccess() = runTest {
+        for ((status, expected) in
+            listOf(
+                TextDisposition.Rejected to Phase.FollowupRejected,
+                TextDisposition.Revoked to Phase.FollowupRevoked,
+            )) {
+            withFixture { fixture ->
+                fixture.disposition = status
+                fixture.recorded += request.actionId
+                fixture.model.activate(request)
+                runCurrent()
+                fixture.model.allow(request)
+                runCurrent()
+                assertEquals(expected, fixture.phase(request))
+                assertTrue(fixture.sends.isEmpty())
+                assertTrue(fixture.grants.isEmpty())
+                assertTrue(fixture.refreshedChats.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun repeatedUnauthorizedSendsKeepTheGrantForForegroundRecovery() = runTest {
         withFixture { fixture ->
             fixture.beforeSend = { throw ApiFailure.Http(401, null, null, null) }
@@ -824,6 +867,7 @@ internal abstract class RemoteDeviceActionFixture {
         val refreshedChats = mutableListOf<String>()
         var beforeGrant: suspend () -> Unit = {}
         var beforeSend: suspend () -> Unit = {}
+        var disposition = TextDisposition.Queued
         var beforeObservation: suspend () -> Unit = {}
         var onSessionFailure: (ApiFailure) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
@@ -887,7 +931,7 @@ internal abstract class RemoteDeviceActionFixture {
             return InputObservation(
                 threadId,
                 eventId,
-                TextDisposition.Queued.takeIf { recordedAtRead },
+                disposition.takeIf { recordedAtRead },
             )
         }
 

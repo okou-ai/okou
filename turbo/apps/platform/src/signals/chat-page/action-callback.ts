@@ -1,6 +1,7 @@
+import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import { apiClient$ } from "../api-client.ts";
 import { searchParams$ } from "../route.ts";
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { textToMessageDocument } from "../okou-page/user-message-document-codec.ts";
@@ -12,6 +13,8 @@ import {
 
 export interface ChatActionCallback {
   readonly callbackPrompt: string | null;
+  readonly callbackIds?: ChatActionCallbackIds;
+  readonly receipt?: ReturnType<typeof createCardReceipt>;
   readonly threadId: string | null;
 }
 
@@ -50,6 +53,76 @@ export const routeChatActionCallback$ = computed((get) => {
     threadId: params.get("threadId"),
   } satisfies ChatActionCallback;
 });
+
+type CardReceipt = "sent" | "rejected" | "revoked";
+
+export const noCardReceipt$ = computed((): CardReceipt | null => {
+  return null;
+});
+
+function createCardReceipt(threadId: string, eventId: string) {
+  const status$ = state<CardReceipt | null>(null);
+  const check$ = command(async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (get(status$)) {
+      return true;
+    }
+    const { body } = await accept(
+      get(apiClient$)(chatInputStatusContract).get({
+        params: { threadId, eventId },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    if (
+      !chatActionIdMatches(body.threadId, threadId) ||
+      body.eventId !== eventId
+    ) {
+      throw new Error("Mismatched follow-up receipt");
+    }
+    if (body.status === "unavailable") {
+      return false;
+    }
+    set(
+      status$,
+      body.status === "rejected" || body.status === "revoked"
+        ? body.status
+        : "sent",
+    );
+    return true;
+  });
+  return {
+    status$: computed((get) => {
+      return get(status$);
+    }),
+    check$,
+  };
+}
+
+/** Allocate once in the thread registry. Standalone links have no source event. */
+export function withCardReceipt<T extends ChatActionCallback>(
+  descriptor: T,
+): T {
+  if (!descriptor.threadId || !descriptor.callbackIds) {
+    return descriptor;
+  }
+  return {
+    ...descriptor,
+    receipt: createCardReceipt(
+      descriptor.threadId,
+      descriptor.callbackIds.clientEventId,
+    ),
+  };
+}
+
+export const recordedCardCallback$ = command(
+  async ({ set }, callback: ChatActionCallback, signal: AbortSignal) => {
+    return callback.receipt
+      ? await set(callback.receipt.check$, signal)
+      : false;
+  },
+);
 
 export const runChatActionCallback$ = command(
   async (

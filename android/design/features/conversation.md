@@ -1135,10 +1135,19 @@ Use the [failure feedback card](#failed-replies-and-recovery) container
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
 and [write reconciliation rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
-If an action-card follow-up is rejected because its workspace credential
-expired, check the original input receipt with an authorized read. A recorded
-input settles delivery. If the receipt confirms the input is missing and the
-action is still allowed, resend once with the same input identity.
+An action-card follow-up belongs to one request in one chat. Use its issued
+IDs when available. For banking, built-in connections and permissions, Web
+and Android share the same IDs for the same link in the same assistant event.
+A later event with identical text starts a separate request.
+
+Check the original input receipt before sending and after an uncertain write.
+Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
+or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
+A definitive refusal of the send itself also shows `Follow-up rejected`.
+Keep the confirmed grant and stop automatic sends. If a workspace credential
+expired, check the receipt with an authorized read and resend at most once
+when missing and still allowed. Keep transient failures on the existing
+backoff and recheck prerequisites before retrying.
 Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
 unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
 write failures or rejections and for actionable account or authorization errors.
@@ -1453,7 +1462,7 @@ Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
 grant and its expiry before resending. On reopening or returning to the
-foreground, reconcile the same input and show `Follow-up sent` when recorded.
+foreground, reconcile the same input and show its delivery outcome.
 Keep the card's outcome when the app reauthorizes the same workspace and
 membership scope. If the grant result itself is uncertain, show
 that it could not be confirmed and ask for a new request. Preserve valid action
@@ -1598,8 +1607,8 @@ a successful save without replaying it.
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
 the existing event receipt before sending. The same card reuses its event
-identities across reopening and process recreation. Show `Follow-up sent`
-after a receipt and `Check status` for an uncertain send.
+identities across reopening and process recreation. Show the recorded
+outcome or `Check status` for an uncertain send.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
@@ -1778,6 +1787,10 @@ again. Keep the original follow-up text when retrying the same input.
 - Review a permission batch containing repeated pairs. Verify each pair is
   listed once in order. Add a malformed duplicate and verify the action
   becomes unavailable.
+- Open the same request across clients, then a second message with the same
+  link. Verify one input per request. After a refusal, hide, refresh and reopen
+  the card. Verify no automatic send or repeated grant. Check rejected and
+  revoked outcomes in light and dark themes and at 320dp with 200% text.
 - Expire the workspace credential during a follow-up. If the action is still
   allowed and the receipt confirms it is missing, verify it sends once after
   renewal with the same input identity. If the receipt records delivery or the

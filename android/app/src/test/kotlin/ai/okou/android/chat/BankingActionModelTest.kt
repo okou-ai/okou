@@ -595,7 +595,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
-                api.composer.rejectSend = true
+                api.failFollowupWithUnavailable()
                 val accepted = AtomicInteger()
                 val changes = MutableSharedFlow<Unit>()
                 val model =
