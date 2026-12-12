@@ -10,6 +10,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.awaitChatList
 import ai.okou.android.awaitKeyboardFocus
+import ai.okou.android.chatListRegion
 import ai.okou.android.jsonResponse
 import ai.okou.android.testAuthenticationState
 import android.content.res.Configuration
@@ -158,6 +159,15 @@ class ScreenshotScenario {
     private class MailUi(val app: TestOkouApplication, val navigation: ScreenshotNavigation) {
         fun text(value: String) = navigation.await(By.pkg(app.packageName).text(value))
 
+        fun openChat() {
+            val chat =
+                By.pkg(app.packageName)
+                    .clickable(true)
+                    .enabled(true)
+                    .hasDescendant(By.text("Personal chat"))
+            navigation.reveal(chatListRegion(app), chat, requireFullAction = true).click()
+        }
+
         fun action(value: String) =
             navigation.reveal(
                 By.pkg(app.packageName).scrollable(true),
@@ -255,7 +265,7 @@ class ScreenshotScenario {
                     assertEquals(2f, configuration.fontScale, 0.01f)
                 }
             }
-            ui.text("Personal chat").click()
+            ui.openChat()
             if (name == "recovery" || name == "return") {
                 lateinit var session: SessionModel
                 activity.onActivity { session = ViewModelProvider(it)[SessionModel::class.java] }
@@ -267,12 +277,12 @@ class ScreenshotScenario {
                 }
                 if (name == "return") {
                     ui.text("Bounced")
-                    check(device.pressBack())
+                    device.pressBack()
                     device.awaitChatList(app)
                     runBlocking { withTimeout(10_000) { mail.state.first { first !in it } } }
                     failSwitch.set(true)
                     disabled.set(true)
-                    ui.text("Personal chat").click()
+                    ui.openChat()
                 }
                 runBlocking { withTimeout(10_000) { mail.switches.first { it.failed } } }
                 failSwitch.set(false)
