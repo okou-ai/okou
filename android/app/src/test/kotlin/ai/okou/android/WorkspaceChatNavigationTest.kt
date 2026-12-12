@@ -10,6 +10,7 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.isUnread
+import ai.okou.android.chat.rememberConversationRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,9 +32,71 @@ import org.robolectric.annotation.Config
 class WorkspaceChatNavigationTest {
     @get:Rule val compose = createComposeRule()
 
+    private val chat =
+        ConfirmedChat(
+            id = CHAT_PERSONAL,
+            title = "Created chat",
+            sortAt = CHAT_DATE,
+            createdAt = CHAT_DATE,
+            updatedAt = CHAT_DATE,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
+
+    @Test
+    fun indicatorChangesDoNotRescanAnUnchangedChatList() {
+        val rows = List(18_000) { chat.copy(id = "chat-$it", title = "Chat ${it + 1}") }
+        val selected = mutableStateOf(rows.last().id)
+        var reads = 0
+        val threads =
+            object : AbstractList<ConfirmedChat>() {
+                override val size = rows.size
+
+                override fun get(index: Int): ConfirmedChat {
+                    reads++
+                    return rows[index]
+                }
+            }
+        val list =
+            mutableStateOf(ChatListUiState(threads = threads, listPhase = ChatReadPhase.Ready))
+        compose.setContent {
+            val navigation = rememberWorkspaceChatNavigation(list, selected.value).value
+            val row = rememberConversationRow(list, selected.value).value
+            Column {
+                Text(navigation.thread?.title.orEmpty())
+                Text("${row.chat?.title} is ${if (row.unread) "unread" else "read"}")
+            }
+        }
+        compose.onNodeWithText("Chat 18000 is read").assertIsDisplayed()
+        compose.runOnIdle {
+            reads = 0
+            list.value =
+                list.value.copy(
+                    indicators =
+                        Indicators(
+                            mapOf(selected.value to IndicatorsThreadsValue.UNREAD),
+                            mapOf(selected.value to CHAT_DATE),
+                        ),
+                )
+        }
+        compose.onNodeWithText("Chat 18000 is unread").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, reads)
+            selected.value = rows.first().id
+        }
+        compose.onNodeWithText("Chat 1").assertIsDisplayed()
+        compose.onNodeWithText("Chat 1 is read").assertIsDisplayed()
+        compose.runOnIdle {
+            list.value = list.value.copy(threads = listOf(rows.first().copy(title = "Renamed")))
+        }
+        compose.onNodeWithText("Renamed").assertIsDisplayed()
+        compose.onNodeWithText("Renamed is read").assertIsDisplayed()
+    }
+
     @Test
     fun listOnlyUpdatesReachTheirConsumerWithoutInvalidatingNavigation() {
-        val thread = "chat"
+        val thread = chat.id
         val list = mutableStateOf(ChatListUiState(listPhase = ChatReadPhase.Loading))
         var navigationRenders = 0
         compose.setContent {
@@ -80,17 +143,6 @@ class WorkspaceChatNavigationTest {
                 )
         }
         compose.onNodeWithText("Awaiting creation").assertIsDisplayed()
-        val chat =
-            ConfirmedChat(
-                id = thread,
-                title = "Created chat",
-                sortAt = CHAT_DATE,
-                createdAt = CHAT_DATE,
-                updatedAt = CHAT_DATE,
-                archived = false,
-                pinnedAt = null,
-                renamedAt = null,
-            )
         compose.runOnIdle {
             list.value = list.value.copy(threads = listOf(chat), acceptedNewChats = emptyList())
         }

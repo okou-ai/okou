@@ -59,6 +59,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -1563,17 +1564,32 @@ internal data class ConversationRow(
 )
 
 @Composable
-internal fun rememberConversationRow(list: State<ChatListUiState>, threadId: String) =
+internal fun rememberListedChat(list: State<ChatListUiState>, threadId: String?) =
     remember(list, threadId) {
+        // Indicator and pending-action updates reuse the same immutable list.
+        val threads by derivedStateOf(referentialEqualityPolicy()) { list.value.threads }
+        derivedStateOf(structuralEqualityPolicy()) {
+            threadId?.let { id -> threads.firstOrNull { it.id == id } }
+        }
+    }
+
+@Composable
+internal fun rememberConversationRow(
+    list: State<ChatListUiState>,
+    threadId: String,
+): State<ConversationRow> {
+    val chat by rememberListedChat(list, threadId)
+    return remember(list, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
             val state = list.value
             ConversationRow(
-                state.threads.firstOrNull { it.id == threadId },
+                chat,
                 state.conversationModelEdits[threadId],
                 state.isUnread(threadId),
             )
         }
     }
+}
 
 internal data class ConversationReplyBadge(
     val hasSeenLatest: Boolean = false,

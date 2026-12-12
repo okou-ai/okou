@@ -79,6 +79,7 @@ import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberConversationReadVisit
+import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorAccountTarget
@@ -5043,10 +5044,11 @@ internal data class WorkspaceChatNavigation(
 internal fun rememberWorkspaceChatNavigation(
     listState: State<ChatListUiState>,
     threadId: String?,
-): State<WorkspaceChatNavigation> =
-    remember(listState, threadId) {
+): State<WorkspaceChatNavigation> {
+    val listedChat by rememberListedChat(listState, threadId)
+    return remember(listState, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
-            val thread = threadId?.let { listState.value.threads.visibleChat(it) }
+            val thread = listedChat?.takeUnless { it.hidden == true }
             val absent = threadId != null && thread == null
             WorkspaceChatNavigation(
                 thread,
@@ -5056,6 +5058,7 @@ internal fun rememberWorkspaceChatNavigation(
             )
         }
     }
+}
 
 @Composable
 private fun WorkspaceChatMovePicker(
