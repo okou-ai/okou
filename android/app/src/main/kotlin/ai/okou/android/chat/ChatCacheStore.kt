@@ -305,6 +305,9 @@ internal constructor(
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
+        // Each outstanding removal contributes one entry, including overlapping requests
+        // for the same thread from foreground and push warming.
+        private val pendingHistoryRemovals = mutableListOf<String>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -634,8 +637,15 @@ internal constructor(
                 }
             }
 
-        internal suspend fun loadHistory(threadId: String): CachedHistory? =
-            withContext(dispatcher) {
+        internal suspend fun loadHistory(threadId: String): CachedHistory? {
+            // Check before dispatch. A new selection can cancel a queued eviction, and WAL
+            // readers can still see the denied rows until a running delete commits.
+            if (synchronized(leaseGuard) { threadId in pendingHistoryRemovals }) {
+                currentCoroutineContext().ensureActive()
+                checkCurrent()
+                return null
+            }
+            return withContext(dispatcher) {
                 readCheckpoint(Dataset.History(threadId)) {
                     readSnapshot(this@Lease) { dao ->
                         // Register before the first query pins the WAL snapshot. A replacement
@@ -658,6 +668,7 @@ internal constructor(
                     }
                 }
             }
+        }
 
         /** Returns the decoded rows when this commit is known to contain the whole checkpoint. */
         internal suspend fun saveHistory(
@@ -871,20 +882,26 @@ internal constructor(
         private suspend fun removeHistory(
             threadId: String,
             accepts: suspend (ChatCacheDao) -> Boolean,
-        ): Unit =
-            withContext(dispatcher) {
-                persist(
-                    clear = { it.deleteHistory(key, threadId) },
-                    saved = {
-                        historyRevisions.removeAll { it.threadId == threadId }
-                        reads.remove(Dataset.History(threadId))
-                    },
-                ) { dao ->
-                    if (!accepts(dao)) return@persist false
-                    dao.deleteHistory(key, threadId)
-                    true
+        ): Boolean {
+            synchronized(leaseGuard) { pendingHistoryRemovals.add(threadId) }
+            try {
+                return withContext(dispatcher) {
+                    persist(
+                        clear = { it.deleteHistory(key, threadId) },
+                        saved = {
+                            historyRevisions.removeAll { it.threadId == threadId }
+                            reads.remove(Dataset.History(threadId))
+                        },
+                    ) { dao ->
+                        if (!accepts(dao)) return@persist false
+                        dao.deleteHistory(key, threadId)
+                        true
+                    }
                 }
+            } finally {
+                synchronized(leaseGuard) { pendingHistoryRemovals.remove(threadId) }
             }
+        }
 
         suspend fun load(): CachedChats? =
             withContext(dispatcher) {

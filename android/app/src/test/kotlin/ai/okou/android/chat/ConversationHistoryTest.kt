@@ -968,15 +968,17 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             model.open(thread())
             assertNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
+            val anchor = ConversationAnchor(HISTORY_LAST_EVENT, 28f)
+            model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
             model.open(thread("fifth"))
             assertNotNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
-            model.forgetWarmedHistory(CHAT_PERSONAL)
+            model.forgetWarmedHistory(CHAT_PERSONAL, checkpoint().cursor)
+            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
             model.open(thread())
             assertNull(model.uiState.value.transcript)
             model.uiState.first { it.phase == HistoryPhase.Ready }
 
-            val anchor = ConversationAnchor(HISTORY_LAST_EVENT, 28f)
             model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
             assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
             service.threadStatus = 403

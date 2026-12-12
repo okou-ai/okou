@@ -53,6 +53,63 @@ internal class HistoryCacheRevisionTest : ConversationHistoryTestFixture() {
     }
 
     @Test
+    fun openingADeniedChatDuringWarmingEvictionCannotRedisplayItsCachedHistory() = runTest {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val denied = history(CHAT_PERSONAL, 1..2)
+        lease.saveHistory(denied, 1234)
+        val other = checkpoint(CHAT_IN_PROJECT)
+        lease.saveHistory(other, 1234)
+        val deleting = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        driver.beforeDelete = {
+            deleting.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val service = Service()
+        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+        val requested = CompletableDeferred<HistoryCursor>()
+        val resume = CompletableDeferred<Unit>()
+        try {
+            val eviction = async { model.forgetWarmedHistory(CHAT_PERSONAL, denied.cursor) }
+            deleting.await()
+            val fresh = checkpoint()
+            service.rowsRead = { _, cursor ->
+                requested.complete(cursor)
+                resume.await()
+                HistoryPage(
+                    if (cursor == HistoryCursor()) fresh.rows else emptyList(),
+                    fresh.cursor,
+                    false,
+                )
+            }
+            model.open(thread())
+            val cursor = requested.await()
+            assertNull(model.uiState.value.transcript)
+            assertEquals(HistoryCursor(), cursor)
+            assertEquals(other, lease.loadHistory(CHAT_IN_PROJECT)?.checkpoint)
+            // A second denial must take effect even while waiting for the first writer.
+            val queued =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    model.forgetWarmedHistory(CHAT_IN_PROJECT, other.cursor)
+                }
+            assertNull(lease.loadHistory(CHAT_IN_PROJECT))
+            release.countDown()
+            eviction.await()
+            queued.await()
+            resume.complete(Unit)
+            val restored = model.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(fresh.cursor, restored.confirmation?.cursor)
+            assertEquals(fresh, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+        } finally {
+            release.countDown()
+            resume.complete(Unit)
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun readingAnOlderSnapshotDuringReplacementCannotCertifyTheOldPrefix() = runTest {
         val driver = HistoryDriver()
         val lease = cache(driver).open(identity) { true }
@@ -370,6 +427,7 @@ internal class HistoryCacheRevisionTest : ConversationHistoryTestFixture() {
         private val rows = AtomicInteger()
         val scopeQueries = AtomicInteger()
         @Volatile var beforePayload: () -> Unit = {}
+        @Volatile var beforeDelete: () -> Unit = {}
         val failRead = AtomicBoolean()
         val insertFailure = AtomicReference<Exception?>()
 
@@ -394,6 +452,7 @@ internal class HistoryCacheRevisionTest : ConversationHistoryTestFixture() {
                         override fun step(): Boolean {
                             if (firstStep) {
                                 firstStep = false
+                                if (sql.startsWith("DELETE FROM history_scopes ")) beforeDelete()
                                 if (
                                     sql.startsWith("SELECT") && sql.contains("FROM history_scopes ")
                                 )

@@ -409,21 +409,36 @@ class HistoryWarmingTest {
 
     @Test
     fun staleWarmResponseCannotReplaceAConversationReadInTheForeground() = runTest {
+        checkStaleWarmResponse(denied = false)
+    }
+
+    @Test
+    fun staleWarmDenialCannotForgetANewerForegroundReadingPosition() = runTest {
+        checkStaleWarmResponse(denied = true)
+    }
+
+    private suspend fun TestScope.checkStaleWarmResponse(denied: Boolean) {
         withModel { ready ->
             val (api, model, realtime) = ready
-            val entered = CountDownLatch(1)
+            val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
-            api.historyCatchUp = {
-                entered.countDown()
-                release.await()
-                batch(41)
+            fun holdResponse(): MockResponse {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                return if (denied) MockResponse().setResponseCode(403).setBody("{}") else batch(41)
             }
+            if (denied) {
+                api.historyCatchUp = {
+                    jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_IN_PROJECT"]}""")
+                }
+                api.historySnapshot = ::holdResponse
+            } else api.historyCatchUp = { holdResponse() }
             val revision = model.warming.state.value.revision
             realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
             advanceTimeBy(1_000)
             runCurrent()
             try {
-                assertTrue(entered.await(10, TimeUnit.SECONDS))
+                entered.await()
                 api.historyRows = { request ->
                     if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
                         val fresh =
@@ -440,6 +455,8 @@ class HistoryWarmingTest {
                 model.history.uiState.first {
                     it.phase == HistoryPhase.Ready && it.confirmation?.cursor?.seqId == 52L
                 }
+                val anchor = ConversationAnchor("aaaaaaaa-aaaa-4aaa-8aaa-000000000052", 18f)
+                model.history.rememberReadingAnchor(CHAT_IN_PROJECT, anchor)
                 // A different selection removes the selected-thread exclusion: the cursor guard
                 // itself must still protect the newer persisted history.
                 model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
@@ -448,8 +465,11 @@ class HistoryWarmingTest {
                 model.warming.state.first {
                     it.revision > revision && it.phase == ChatReadPhase.Ready
                 }
+                assertEquals(anchor, model.history.restoreReadingAnchor(CHAT_IN_PROJECT))
                 ready.store.clear()
-                val saved = ready.cache.open(api.identity) { true }.loadHistory(CHAT_IN_PROJECT)!!
+                val lease = ready.cache.open(api.identity) { true }
+                assertEquals(anchor, lease.loadReadingAnchor(CHAT_IN_PROJECT))
+                val saved = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
                 assertEquals(52L, saved.checkpoint.cursor.seqId)
                 assertTrue(
                     projectHistory(saved.checkpoint).messages.any { row ->

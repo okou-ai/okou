@@ -660,13 +660,16 @@ class ConversationHistoryModel(
         eviction.start()
     }
 
-    internal fun forgetWarmedHistory(threadId: String) {
+    internal suspend fun forgetWarmedHistory(threadId: String, baseline: HistoryCursor?) {
         if (retired || !authorized() || mutable.value.thread?.id == threadId) return
-        forgetReadingAnchor(threadId)
         followups.remove(threadId)
         runUsage?.forget(threadId)
         recent.remove(threadId)
         dirty.remove(threadId)
+        // Hide cached content immediately, but a late denial must not erase the position
+        // of a newer foreground read that Room kept.
+        val removed = cache.clearWarmedHistory(threadId, baseline) { mutable.value.thread?.id }
+        if (removed && !retired && authorized()) forgetReadingAnchor(threadId)
     }
 
     fun refreshAfterSend(threadId: String) {

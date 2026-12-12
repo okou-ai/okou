@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,7 +43,7 @@ class ChatHistoryWarming(
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher,
     private val monotonicMillis: () -> Long,
-    private val onUnavailable: (String) -> Unit,
+    private val onUnavailable: suspend (String, HistoryCursor?) -> Unit,
 ) {
     private val mutable = MutableStateFlow(HistoryWarmingState())
     val state = mutable.asStateFlow()
@@ -148,8 +149,7 @@ class ChatHistoryWarming(
                     error is ApiFailure.Http &&
                     error.status in setOf(403, 404)
             ) {
-                scope.launch { onUnavailable(threadId) }
-                cache.clearWarmedHistory(threadId, baseline, selected)
+                withContext(Dispatchers.Main.immediate) { onUnavailable(threadId, baseline) }
             } else {
                 throw error
             }
@@ -195,8 +195,7 @@ class ChatHistoryWarming(
             requireCurrent(ticket)
             when {
                 error is ApiFailure.Http && error.status in setOf(403, 404) -> {
-                    onUnavailable(threadId)
-                    cache.clearWarmedHistory(threadId, baseline, selected)
+                    onUnavailable(threadId, baseline)
                     null
                 }
                 error.isWorkspaceSessionFailure() -> throw error
