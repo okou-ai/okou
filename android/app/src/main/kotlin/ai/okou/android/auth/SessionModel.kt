@@ -56,6 +56,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -1088,6 +1089,7 @@ class SessionModel(
                                 chats.bankingInvalidations,
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
+                                Clock.System,
                                 recoveredActions?.bankingEntries.orEmpty(),
                             )
                         }

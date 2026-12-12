@@ -6,6 +6,9 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.jsonResponse
 import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.RecordedRequest
@@ -80,7 +83,7 @@ internal fun bankingStatusFixture(
                 BankingWorkspaceStatusGrantStatus.ACTIVE,
                 listOf(BANK_ACCOUNT),
                 BANK_REASON,
-                "2027-01-10T00:00:00Z",
+                (Clock.System.now() + 1.days).toString(),
             )
         else null,
     )
@@ -132,6 +135,13 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                             json.decodeFromString<SaveBankingGrantRequest>(
                                 request.body.clone().readUtf8(),
                             )
+                        val lifetime =
+                            when (body.duration) {
+                                SaveBankingGrantRequestDuration.VALUE_1H -> 1.hours
+                                SaveBankingGrantRequestDuration.VALUE_24H -> 24.hours
+                                SaveBankingGrantRequestDuration.VALUE_7D -> 7.days
+                                SaveBankingGrantRequestDuration.VALUE_30D -> 30.days
+                            }
                         status =
                             status.copy(
                                 grant =
@@ -139,7 +149,7 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                                         BankingWorkspaceStatusGrantStatus.ACTIVE,
                                         body.accountIds,
                                         body.purpose,
-                                        "2027-02-10T00:00:00Z",
+                                        (Clock.System.now() + lifetime).toString(),
                                     ),
                             )
                     }

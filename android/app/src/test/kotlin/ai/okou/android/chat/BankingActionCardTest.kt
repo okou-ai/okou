@@ -2,8 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
+import ai.okou.android.api.generated.SaveBankingGrantRequest
+import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,12 +36,18 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -48,8 +58,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class BankingActionCardTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class BankingAccountRefreshTest : BankingActionCardFixture() {
 
     @Test
     fun liveAccountReorderingKeepsKeyboardFocusWithTheAccountIdentity() {
@@ -129,9 +138,7 @@ class BankingActionCardTest {
                     api.status.copy(
                         grant =
                             api.status.grant!!.copy(
-                                status =
-                                    ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
-                                        .EXPIRED,
+                                status = BankingWorkspaceStatusGrantStatus.EXPIRED,
                             ),
                     )
                 compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
@@ -143,8 +150,8 @@ class BankingActionCardTest {
                 api.status = api.status.copy(session = null)
                 compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
                 compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
-                compose.onNodeWithText("Allow access").assertIsEnabled()
-                compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff().performClick()
                 compose.onNodeWithText("Allow access").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
                 compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
@@ -154,10 +161,181 @@ class BankingActionCardTest {
         }
     }
 
-    private fun render(
+    private class GrantClock : Clock {
+        private var instant = Clock.System.now()
+        private val lifetime = 30.seconds
+        val expiresAt
+            get() = (instant + lifetime).toString()
+
+        override fun now() = instant
+
+        fun reachDeadline() {
+            instant += lifetime
+        }
+
+        fun expire() {
+            reachDeadline()
+            shadowOf(Looper.getMainLooper()).idleFor(lifetime.inWholeSeconds, TimeUnit.SECONDS)
+        }
+
+        fun checkingGrant() =
+            bankingStatusFixture(granted = true).let { initial ->
+                val connection = checkNotNull(initial.connection)
+                val checking = connection.accounts.single()
+                val savings = checking.copy(id = BANK_REPAIR_ACCOUNT, name = "Savings")
+                initial.copy(
+                    connection = connection.copy(accounts = listOf(checking, savings)),
+                    grant = checkNotNull(initial.grant).copy(expiresAt = expiresAt),
+                )
+            }
+    }
+
+    @Test
+    fun changeAtDeadlineDoesNotCarryExpiredAccountsIntoANewGrant() {
+        BankingApiFixture().use { api ->
+            val clock = GrantClock()
+            api.status = clock.checkingGrant()
+            val store = ViewModelStore()
+            try {
+                render(api, store, clock = clock)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Change").assertIsEnabled().performSemanticsAction(
+                    SemanticsActions.OnClick,
+                ) {
+                    clock.reachDeadline()
+                    assertTrue(it())
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
+                compose.onNodeWithText("Business checking").assertIsOff()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Savings").assertIsOff().performClick()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change"), 5_000)
+                assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
+                assertTrue(api.composer.inputs.isEmpty())
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun deadlineClosesRevokeAndRejectsConfirmationBeforeTheNextFrame() {
+        BankingApiFixture().use { api ->
+            val clock = GrantClock()
+            val initial = bankingStatusFixture(granted = true)
+            val grant = checkNotNull(initial.grant)
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            fun openRevoke() {
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Revoke").performClick()
+                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            }
+            api.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes, clock = clock)
+                openRevoke()
+                clock.expire()
+                compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
+                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff()
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNodeWithText("Select accounts").assertIsEnabled()
+                assertEquals(1, api.requests.size)
+
+                api.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                openRevoke()
+                // The server has replaced the grant. Confirm at the deadline before the timer runs.
+                val newer = grant.copy(purpose = "Review tax records")
+                api.status = initial.copy(grant = newer)
+                compose
+                    .onAllNodesWithText("Revoke")
+                    .onLast()
+                    .assertIsEnabled()
+                    .performSemanticsAction(SemanticsActions.OnClick) {
+                        clock.reachDeadline()
+                        assertTrue(it())
+                    }
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                assertEquals(newer, api.status.grant)
+                assertTrue(api.requests.none { it.method == "POST" })
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun expiryWhileVisibleButPausedKeepsTheReviewedDraftUntilResume() {
+        BankingApiFixture().use { api ->
+            val clock = GrantClock()
+            api.status = clock.checkingGrant()
+            val store = ViewModelStore()
+            val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+            try {
+                render(api, store, clock = clock, lifecycleOwner = lifecycle)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Change").performClick()
+                compose.onNodeWithText("Business checking").assertIsOn().performClick()
+                compose.onNodeWithText("Savings").assertIsOff().performClick()
+                compose.onNodeWithText("7 days").performClick()
+                compose.onNodeWithText("24 hours").performClick()
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                compose.onNodeWithText("Revoke").assertIsDisplayed()
+                clock.expire()
+                compose.waitForIdle()
+                compose.onNodeWithText("Revoke").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onAllNodesWithText("Access expired").onLast().assertIsDisplayed()
+                compose.onNodeWithText("Business checking").assertIsOff()
+                compose.onNodeWithText("Savings").assertIsOn()
+                assertEquals(1, api.requests.size)
+
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                status = BankingWorkspaceStatusGrantStatus.REVOKED,
+                            ),
+                    )
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                compose.waitUntilDoesNotExist(hasText("Access expired"), 5_000)
+                compose.onNodeWithText("Allow access").assertIsEnabled().performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change"), 5_000)
+                assertEquals(
+                    SaveBankingGrantRequest(
+                        listOf(BANK_REPAIR_ACCOUNT),
+                        SaveBankingGrantRequestDuration.VALUE_24H,
+                        BANK_REASON,
+                    ),
+                    api.savedGrant(),
+                )
+                assertTrue(api.composer.inputs.isEmpty())
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+}
+
+abstract class BankingActionCardFixture {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    internal fun render(
         api: BankingApiFixture,
         store: ViewModelStore,
         changes: kotlinx.coroutines.flow.Flow<Unit> = emptyFlow(),
+        clock: Clock = Clock.System,
+        lifecycleOwner: LifecycleOwner = compose.activity,
         recovered: Map<String, BankingRecovery> = emptyMap(),
         unavailable: () -> Unit = {},
     ) {
@@ -174,11 +352,13 @@ class BankingActionCardTest {
                         changes,
                         {},
                         { throw it },
+                        clock,
                         recovered,
                     )
                 }
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycleOwner,
                     LocalBankingActions provides model,
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
@@ -188,6 +368,15 @@ class BankingActionCardTest {
         }
     }
 
+    internal fun BankingApiFixture.savedGrant(): SaveBankingGrantRequest =
+        Json.decodeFromString(
+            requests.single { it.path == "/api/banking/workspace/grant" }.body.clone().readUtf8(),
+        )
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+class BankingActionCardTest : BankingActionCardFixture() {
     @Test
     fun connectLaunchesOnceAndUnsafeProviderUrlsUseTheConversationFeedback() {
         BankingApiFixture().use { api ->
@@ -270,19 +459,42 @@ class BankingActionCardTest {
                 enteredSave.countDown()
                 assertTrue(releaseSave.await(10, TimeUnit.SECONDS))
             }
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
             try {
-                render(api, store)
+                render(api, store, changes)
                 compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
                 compose.onNodeWithText("Select accounts").performClick()
-                compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("Business checking").assertIsOff()
                 compose.onNodeWithText("7 days").performClick()
                 compose.onNodeWithText("24 hours").performClick()
-                compose.onNodeWithText("Allow access").performClick()
+                val connection = api.status.connection!!
+                val checking = connection.accounts.single()
+                val savings = checking.copy(id = BANK_REPAIR_ACCOUNT, name = "Savings")
+                api.status =
+                    api.status.copy(
+                        connection = connection.copy(accounts = listOf(checking, savings)),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Savings"), 5_000)
+                compose.onNodeWithText("Savings").assertIsOff()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff().performClick()
+                compose.onNodeWithText("Savings").performClick()
+                compose.onNodeWithText("Savings").assertIsOn()
+                clickBeforeNextFrame("Savings", "Allow access")
                 compose.waitUntil(5_000) { enteredSave.count == 0L }
                 compose.onNodeWithText("Saving…").assertIsNotEnabled()
                 compose.onNodeWithText("Cancel").assertIsNotEnabled()
                 releaseSave.countDown()
+                assertEquals(
+                    SaveBankingGrantRequest(
+                        listOf(BANK_ACCOUNT),
+                        SaveBankingGrantRequestDuration.VALUE_24H,
+                        BANK_REASON,
+                    ),
+                    api.savedGrant(),
+                )
                 compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
                 assertTrue(api.composer.inputs.isEmpty())
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
@@ -296,16 +508,77 @@ class BankingActionCardTest {
                 compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
                 assertTrue(compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isEmpty())
                 assertEquals(1, api.composer.inputs.size)
-                assertTrue(
-                    api.requests
-                        .single { it.path == "/api/banking/workspace/grant" }
-                        .body
-                        .clone()
-                        .readUtf8()
-                        .contains("\"24h\""),
-                )
             } finally {
                 releaseSave.countDown()
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    private fun clickBeforeNextFrame(vararg labels: String) {
+        val clicks = labels.map { label ->
+            val node =
+                compose
+                    .onNodeWithText(label)
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                    .fetchSemanticsNode()
+            checkNotNull(node.config[SemanticsActions.OnClick].action)
+        }
+        compose.runOnIdle { clicks.forEach { assertTrue(it()) } }
+    }
+
+    @Test
+    fun changingAccessKeepsOnlyContinuouslyHealthyChoicesAcrossGrantChanges() {
+        BankingApiFixture().use { api ->
+            val initial = bankingStatusFixture(granted = true, repair = true)
+            val connection = initial.connection!!
+            val checking = connection.accounts.first()
+            val savings = connection.accounts.last().copy(repairRequired = false)
+            val grant = initial.grant!!.copy(accountIds = listOf(checking.id, savings.id))
+            api.status = initial.copy(grant = grant)
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Change").performClick()
+                compose.onNodeWithText("Business checking").assertIsOn()
+                compose.onNodeWithText("7 days").performClick()
+                compose.onNodeWithText("1 hour").performClick()
+
+                val repaired =
+                    bankingStatusFixture().connection!!.copy(accounts = listOf(checking, savings))
+                api.status = initial.copy(connection = repaired, grant = grant)
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Savings"), 5_000)
+                compose.onNodeWithText("Savings").assertIsOff().performClick()
+                api.status =
+                    initial.copy(
+                        connection = repaired.copy(accounts = listOf(savings)),
+                        grant = null,
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilDoesNotExist(hasText("Business checking"), 5_000)
+                compose.onNodeWithText("Savings").assertIsOn()
+
+                api.status = initial.copy(connection = repaired, grant = grant)
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Business checking"), 5_000)
+                compose.onNodeWithText("Business checking").assertIsOff()
+                compose.onNodeWithText("Savings").assertIsOn()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change"), 5_000)
+                assertEquals(
+                    SaveBankingGrantRequest(
+                        listOf(savings.id),
+                        SaveBankingGrantRequestDuration.VALUE_1H,
+                        BANK_REASON,
+                    ),
+                    api.savedGrant(),
+                )
+            } finally {
                 compose.runOnIdle { store.clear() }
             }
         }
@@ -315,9 +588,10 @@ class BankingActionCardTest {
     fun revokeRequiresTheDestructiveConfirmationAndKeepsHealthyAccountsSeparate() {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(granted = true, repair = true)
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
             try {
-                render(api, store)
+                render(api, store, changes)
                 compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
                 compose
@@ -325,18 +599,38 @@ class BankingActionCardTest {
                     .assertTextColor(colors.error)
                 compose.onNodeWithText("Manage").performClick()
                 compose.onNodeWithText("Other Bank").assertIsDisplayed()
+                compose.onNodeWithText("Change").performClick()
+                compose.onNodeWithText("Business checking").assertIsOn()
                 compose.onNodeWithText("Revoke").performClick()
                 compose.waitForIdle()
                 compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
                 assertTrue(api.requests.none { it.path?.endsWith("/revoke") == true })
                 compose.onAllNodesWithText("Revoke").onLast().performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Revoke").fetchSemanticsNodes().isEmpty() &&
+                        compose.onNodeWithText("Allow access").isDisplayed()
+                }
                 assertEquals(
-                    ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus.REVOKED,
+                    BankingWorkspaceStatusGrantStatus.REVOKED,
                     api.status.grant?.status,
                 )
-                compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("Business checking").assertIsDisplayed().assertIsOff()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
                 compose.onNodeWithText("Savings").assertDoesNotExist()
+
+                val repaired =
+                    api.status.connection!!.accounts.map { it.copy(repairRequired = false) }
+                api.status =
+                    api.status.copy(
+                        connection = bankingStatusFixture().connection!!.copy(accounts = repaired),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Savings"), 5_000)
+                compose.onNodeWithText("Savings").assertIsOff().performClick()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change"), 5_000)
+                assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
+                assertTrue(api.composer.inputs.isEmpty())
             } finally {
                 compose.runOnIdle { store.clear() }
             }
@@ -416,7 +710,8 @@ class BankingActionCardTest {
                 compose.onNode(activeCount).assertDoesNotExist()
                 compose.onNode(expires).assertDoesNotExist()
                 compose.onNodeWithText("Select accounts").performClick()
-                compose.onNodeWithText("Allow access").assertIsEnabled()
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff().performClick()
                 compose.onNode(activeCount and inSheet).assertDoesNotExist()
                 compose.onNode(expires and inSheet).assertDoesNotExist()
 
@@ -512,6 +807,7 @@ class BankingActionCardTest {
                 compose.onNodeWithText("Select accounts").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
                 api.mutationStatus = 403
+                compose.onNodeWithText("Business checking").performClick()
                 compose.onNodeWithText("Allow access").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 5_000)
                 compose.onNodeWithText("Allow access").assertDoesNotExist()
@@ -674,10 +970,17 @@ class BankingActionCardTest {
                 render(api, store, changes)
                 compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
                 compose.onNodeWithText("Select accounts").performClick()
-                compose.onNodeWithText("Second checking").assertIsOn().performClick()
+                compose.onNodeWithText("Second checking").assertIsOff().performClick()
+                compose.onNodeWithText("Second checking").assertIsOn()
+                clickBeforeNextFrame("Second checking", "Business checking")
+                compose.onNodeWithText("Business checking").assertIsOn()
                 compose.onNodeWithText("Second checking").assertIsOff()
+                clickBeforeNextFrame("Business checking", "Allow access")
+                compose.onNodeWithText("Allow access").assertIsNotEnabled()
+                compose.onNodeWithText("Business checking").assertIsOff().performClick()
                 compose.onNodeWithText("Allow access").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
+                assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
                 api.status =
                     api.status.copy(
                         grant =
@@ -706,7 +1009,6 @@ class BankingActionCardTest {
                         grant =
                             api.status.grant!!.copy(
                                 accountIds = listOf(BANK_ACCOUNT),
-                                expiresAt = "2027-02-10T00:00:00Z",
                             ),
                     )
                 compose.onAllNodesWithText("Check status").onLast().performClick()

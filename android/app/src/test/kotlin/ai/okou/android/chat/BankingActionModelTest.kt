@@ -5,6 +5,8 @@ import ai.okou.android.api.generated.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,7 +71,10 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                    setOf(
+                        model.state.value.choices.getValue(BANK_ACCOUNT),
+                        model.state.value.choices.getValue(BANK_REPAIR_ACCOUNT),
+                    ),
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }
@@ -92,24 +97,64 @@ class BankingActionModelTest {
                         MutableSharedFlow(),
                         {},
                         { throw it },
-                        recovered,
+                        recovered = recovered,
                     )
                 track(store, replacement)
                 replacement.activate(key, bankingRequest)
                 replacement.state.first { !it.reading }
                 assertEquals(BankingWrite.Save, replacement.state.value.unconfirmed)
+                val renewed = (Clock.System.now() + 7.days).toString()
                 api.status =
                     api.status.copy(
-                        grant = api.status.grant!!.copy(expiresAt = "2027-02-10T00:00:00Z"),
+                        grant = api.status.grant!!.copy(expiresAt = renewed),
                     )
                 replacement.refresh()
                 replacement.state.first {
-                    it.status?.grant?.expiresAt == "2027-02-10T00:00:00Z" && !it.reading
+                    it.status?.grant?.expiresAt == renewed && !it.reading
                 }
                 assertNull(replacement.state.value.unconfirmed)
                 assertTrue(replacement.recoverEntries().isEmpty())
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun continueRejectsAnActiveResponseWhoseDeadlineHasPassed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                assertTrue(model.state.value.matches(bankingRequest))
+                api.status =
+                    api.status.copy(
+                        grant = api.status.grant!!.copy(expiresAt = "2020-01-01T00:00:00Z"),
+                    )
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertFalse(model.state.value.matches(bankingRequest))
+                assertEquals(
+                    BankingContinuation.Ready,
+                    model.state.value.continuations[key.clientEventId],
+                )
+                assertTrue(api.composer.inputs.isEmpty())
             }
         } finally {
             store.clear()
@@ -176,7 +221,7 @@ class BankingActionModelTest {
                     model.saveGrant(
                         key,
                         bankingRequest,
-                        setOf(BANK_ACCOUNT),
+                        setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                         SaveBankingGrantRequestDuration.VALUE_7D,
                     )
                     model.state.first { !it.busy }
@@ -187,7 +232,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy }
@@ -220,7 +265,7 @@ class BankingActionModelTest {
                         MutableSharedFlow(),
                         {},
                         { throw it },
-                        recovered,
+                        recovered = recovered,
                     )
                 track(store, model)
                 model.activate(key, bankingRequest)
@@ -260,7 +305,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy && it.matches(bankingRequest) }
@@ -288,7 +333,7 @@ class BankingActionModelTest {
                 recreated.continueRequest(key, bankingRequest)
                 assertEquals(1, api.composer.inputs.size)
                 assertEquals(1, accepted.get())
-                recreated.revokeGrant(key)
+                recreated.revokeGrant(key, checkNotNull(recreated.state.value.activeGrant))
                 recreated.state.first { !it.busy && it.activeGrant == null }
                 assertNull(recreated.state.value.unconfirmed)
                 store.clear()
@@ -322,7 +367,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_24H,
                 )
                 model.state.first { !it.busy }
@@ -360,7 +405,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }
@@ -368,10 +413,10 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
-                model.revokeGrant(key)
+                model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
                 model.continueRequest(key, bankingRequest)
 
                 model.deactivate(key)
@@ -406,7 +451,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }
@@ -434,17 +479,28 @@ class BankingActionModelTest {
                     BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
                 track(store, model)
                 model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
-                model.revokeGrant(key)
+                val before = model.state.first { !it.reading }
+                val previous = before.choices.getValue(BANK_ACCOUNT)
+                val grant = checkNotNull(before.activeGrant)
+                model.revokeGrant(key, grant)
                 model.state.first { !it.busy }
                 assertEquals(BankingWrite.Revoke, model.state.value.unconfirmed)
-                model.revokeGrant(key)
+                model.revokeGrant(key, grant)
                 model.continueRequest(key, bankingRequest)
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 api.status = api.status.copy(grant = null)
                 changes.emit(Unit)
                 model.state.first { it.unconfirmed == null && !it.reading }
                 assertNull(model.state.value.activeGrant)
+                // A delayed confirmation from the previous editor cannot regrant access.
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(previous),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertEquals(1, api.requests.count { it.method == "POST" })
                 store.clear()
             }
         } finally {
@@ -467,8 +523,8 @@ class BankingActionModelTest {
                     BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
                 track(store, model)
                 model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
-                model.revokeGrant(key)
+                val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
+                model.revokeGrant(key, grant)
                 model.state.first { !it.busy }
 
                 val passiveRead = CompletableDeferred<Unit>()
@@ -485,7 +541,7 @@ class BankingActionModelTest {
                 assertTrue(model.recoverEntries().isEmpty())
 
                 api.mutationStatus = 200
-                model.revokeGrant(key)
+                model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
                 model.state.first { !it.busy }
                 assertNull(model.state.value.activeGrant)
                 assertEquals(2, api.requests.count { it.method == "POST" })
@@ -544,7 +600,10 @@ class BankingActionModelTest {
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
-                api.status = bankingStatusFixture(repair = true)
+                val broken = bankingStatusFixture(repair = true)
+                val accounts = broken.connection!!.accounts.map { it.copy(repairRequired = false) }
+                api.status =
+                    api.status.copy(connection = api.status.connection!!.copy(accounts = accounts))
                 val model =
                     BankingActionModel(
                         api.service,
@@ -555,13 +614,18 @@ class BankingActionModelTest {
                     )
                 track(store, model)
                 model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
+                val reviewed =
+                    model.state.first { !it.reading }.choices.getValue(BANK_REPAIR_ACCOUNT)
+                api.status = broken
+                model.refresh()
+                model.state.first { !it.reading && it.status == broken }
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_REPAIR_ACCOUNT),
+                    setOf(reviewed),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
+                model.state.first { !it.busy }
                 assertTrue(api.requests.none { it.method == "POST" })
                 model.startConnect(key, "institution-login")
                 val launch = model.state.first { it.connectLaunch != null }.connectLaunch!!
@@ -680,7 +744,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy }
@@ -692,7 +756,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy }
@@ -708,7 +772,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy }
@@ -798,7 +862,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy && it.matches(bankingRequest) }
@@ -808,7 +872,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(BANK_ACCOUNT),
+                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy }
