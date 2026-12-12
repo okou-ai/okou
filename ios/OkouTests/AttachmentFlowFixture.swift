@@ -42,7 +42,7 @@ final class AttachmentFlowFixture: Sendable {
     feed: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
@@ -318,6 +318,12 @@ final class AttachmentFlowFixture: Sendable {
     let threadId: String
     let clientEventId: UUID
     let userMessage: ChatDraftDocument
+  }
+
+  func sentMessages() throws -> [Message] {
+    try state.value.withLock { $0.messages }.map {
+      try JSONDecoder().decode(Message.self, from: $0)
+    }
   }
 
   struct Message: Codable {

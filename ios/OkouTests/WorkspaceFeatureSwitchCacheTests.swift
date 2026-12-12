@@ -11,9 +11,9 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
   func testRelaunchUsesScopedSwitchesWhileRefreshingThenReplacesTheWholeSnapshot() async throws {
     let directory = CacheTestDirectory(owner: self)
     let reads = Mutex(0)
-    let refresh = ModelResponseGate()
+    let refresh = HTTPResponseGate()
     let began = expectation(description: "The reopened workspace requested fresh switches")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled" else {
         return try ModelHTTPFixtures.response(request)
       }

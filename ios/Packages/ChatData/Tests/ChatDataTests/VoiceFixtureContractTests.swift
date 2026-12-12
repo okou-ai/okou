@@ -6,10 +6,7 @@ import XCTest
 @MainActor
 final class VoiceFixtureContractTests: XCTestCase {
   func testVoicePartsAndDurationsAreValidBeforeRecordingTheAudioUpload() async throws {
-    let rows = try XCTUnwrap(
-      Bundle.module.url(forResource: "FixtureRouteRequests", withExtension: "json"))
-    let examples = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: Data(contentsOf: rows)) as? [[String: Any]])
+    let examples = try canonicalRequests()
     let path = "/api/voice-io/transcribe/segment"
     let voice = try XCTUnwrap(examples.first { $0["route"] as? String == path })
     let type = try XCTUnwrap(voice["contentType"] as? String)
@@ -56,6 +53,7 @@ final class VoiceFixtureContractTests: XCTestCase {
     for (contentType, data) in invalid {
       request.setValue(contentType, forHTTPHeaderField: "Content-Type")
       request.httpBody = data
+      XCTAssertThrowsError(try validatedFixtureAPIRequest(request))
       do {
         _ = try await fixture.session.data(for: request)
         XCTFail("Invalid voice upload reached the handler")

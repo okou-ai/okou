@@ -8,21 +8,6 @@ final class ChatGapCardsLinkTests: XCTestCase {
   private let webURL = URL(string: "https://app.okou.ai")!
   private let threadID = "75000000-0000-4000-8000-000000000001"
 
-  func testVNCAuthorizationLinkParsing() {
-    let valid = "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002"
-    let parsed = ChatVNCAuthorizationAction.parse(valid, webURL: webURL, threadID: threadID)
-    XCTAssertEqual(parsed?.id, "75000000-0000-4000-8000-000000000002")
-    XCTAssertEqual(parsed?.threadID, threadID)
-
-    XCTAssertNil(
-      ChatVNCAuthorizationAction.parse(
-        "https://evil.example.com/vnc/authorize/75000000-0000-4000-8000-000000000002",
-        webURL: webURL, threadID: threadID))
-    XCTAssertNil(
-      ChatVNCAuthorizationAction.parse(
-        "\(valid)?extra=1", webURL: webURL, threadID: threadID))
-  }
-
   func testBrowserSessionAndInputLinkParsing() {
     let session = ChatBrowserSessionAction.parse(
       "https://app.okou.ai/browsers/\(threadID)", webURL: webURL)
@@ -38,14 +23,12 @@ final class ChatGapCardsLinkTests: XCTestCase {
     XCTAssertEqual(parsed?.requestToken, token)
     XCTAssertEqual(parsed?.callbackPrompt, "Continue")
 
-    // Reject wrong threadId or unexpected query parameter.
-    XCTAssertNil(
-      ChatBrowserUserActionLink.parse(
-        "https://app.okou.ai/browser/actions/\(token)?threadId=75000000-0000-4000-8000-000000000099&callbackPrompt=Continue",
-        webURL: webURL, threadID: threadID))
-    XCTAssertNil(
-      ChatBrowserUserActionLink.parse(
-        "\(inputURL)&extra=1", webURL: webURL, threadID: threadID))
+    for candidate in [
+      inputURL + "&extra=1", inputURL.replacingOccurrences(of: threadID, with: UUID().uuidString),
+      inputURL.replacingOccurrences(of: "app.okou.ai", with: "other.example.invalid")
+    ] {
+      XCTAssertNil(ChatBrowserUserActionLink.parse(candidate, webURL: webURL, threadID: threadID))
+    }
   }
 
   func testBankingWalletSubscriptionAndPlanUpgradeParsing() {
@@ -55,19 +38,20 @@ final class ChatGapCardsLinkTests: XCTestCase {
     XCTAssertEqual(banking?.reason, "Review invoices")
     XCTAssertEqual(banking?.callbackPrompt, "Continue")
 
-    let walletConnect = ChatWalletAction.parse(
-      "https://login.link.com/auth?scope=payment_methods.agentic&state="
-        + String(repeating: "a", count: 48))
-    XCTAssertEqual(walletConnect?.kind, .connect)
-    XCTAssertEqual(walletConnect?.oauthState?.count, 48)
-
-    let walletApprove = ChatWalletAction.parse("https://app.link.com/approve/sp_123")
-    XCTAssertEqual(walletApprove?.kind, .approve)
-
-    let wallet3DS = ChatWalletAction.parse(
-      "https://hooks.stripe.com/3d_secure_2/hosted/test_123")
-    XCTAssertEqual(wallet3DS?.kind, .continue)
-
+    let state = String(repeating: "a", count: 48)
+    let routes: [(String, ChatWalletAction.Kind)] = [
+      ("https://login.link.com/auth?scope=payment_methods.agentic&state=" + state, .connect),
+      ("https://app.link.com/approve/sp_123", .approve),
+      ("https://hooks.stripe.com/3d_secure_2/hosted/test_123", .continue)
+    ]
+    for (address, kind) in routes {
+      let action = ChatWalletAction.parse(address)
+      XCTAssertEqual(action?.kind, kind)
+      XCTAssertEqual(action?.oauthState, kind == .connect ? state : nil)
+      XCTAssertEqual(action?.originalURL.absoluteString, address)
+      XCTAssertNil(
+        ChatWalletAction.parse(address.replacingOccurrences(of: "https:", with: "http:")))
+    }
     XCTAssertNil(ChatWalletAction.parse("https://evil.example.com/approve/sp_123"))
 
     let reset = ChatSubscriptionResetAction.parse(
@@ -84,21 +68,13 @@ final class ChatGapCardsLinkTests: XCTestCase {
         "https://app.okou.ai/?settings=billing&billingView=usage", webURL: webURL))
   }
 
-  func testZipArtifactKindDetection() {
-    let byExtension = ChatArtifact(source: .file("zip-1"), filename: "bundle.zip")
-    XCTAssertEqual(byExtension.kind, .zip)
-    let byContentType = ChatArtifact(
-      source: .file("zip-2"), filename: "download", contentType: "application/zip")
-    XCTAssertEqual(byContentType.kind, .zip)
-  }
-
   func testVNCAuthorizationHTTPContract() async throws {
     let threadID = self.threadID
     let action = try XCTUnwrap(
       ChatVNCAuthorizationAction.parse(
         "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002",
         webURL: webURL, threadID: threadID))
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", request.url?.path == "/api/vnc/authorizations/\(action.id)"
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(

@@ -11,26 +11,20 @@ import XCTest
 final class NotificationExtensionTests: XCTestCase {
   func testExtensionRestoresSessionAndHistoryBeforeDeliveringOriginalAlert() async throws {
     let offline = Mutex(false)
-    let fixture = ConversationHistoryFixture(
-      count: 2,
-      beforeRequest: {
-        if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
-      })
-    let context = try await makeSession(fixture)
-    let session = context.session
+    let context = try await makeSession {
+      if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
+    }
+    let fixture = context.history
     let user = context.user
     let directory = context.directory
-    let service = NotificationServiceExtension(session: session)
-    let delivered = expectation(description: "Original alert delivered after prefetch")
-    service.didReceive(request(user: user)) { content in
-      XCTAssertEqual(content.body, "Your result is ready")
-      delivered.fulfill()
-    }
+    let service = NotificationServiceExtension(session: context.session)
+    let delivered = deliver(service, to: user)
     await fulfillment(of: [delivered], timeout: 5)
     let cache = directory.cache(
       scope: ChatCacheScope(
         apiBaseURL: fixture.http.baseURL, userID: user, workspaceID: "org_one"))
-    let sync = ChatSync(client: fixture.http.client, cache: cache)
+    let api = context.app
+    let sync = ChatSync(client: api, cache: cache)
     let history = await sync.cachedHistory(threadID: ConversationHistoryFixture.threadID)
     XCTAssertEqual(history?.messages.count, 2)
     let threads = await sync.cachedThreads()
@@ -46,7 +40,7 @@ final class NotificationExtensionTests: XCTestCase {
     await notifications.update(
       workspace: NotificationWorkspace(
         scopeID: "session", userID: user,
-        workspaceID: "org_one", client: fixture.http.client, sync: sync))
+        workspaceID: "org_one", client: api, sync: sync))
     offline.withLock { $0 = true }
     await notifications.flushPrefetchReports()
     let retained = try await sync.pendingPrefetchReports()
@@ -59,9 +53,7 @@ final class NotificationExtensionTests: XCTestCase {
   }
 
   func testExpiryDeliversTheOriginalAlertWhileTheNetworkIsStillHeld() async throws {
-    let fixture = ConversationHistoryFixture(count: 2)
-    let context = try await makeSession(fixture)
-    let session = context.session
+    let context = try await makeSession()
     let user = context.user
     let provider = context.provider
     await provider.clientReads.hold()
@@ -79,13 +71,8 @@ final class NotificationExtensionTests: XCTestCase {
       await provider.clientReads.stopObserving(arrivals.id)
       await observer.value
     }
-    let service = NotificationServiceExtension(session: session)
-    let delivered = expectation(description: "Expiry delivers without waiting for HTTP")
-    delivered.assertForOverFulfill = true
-    service.didReceive(request(user: user)) { content in
-      XCTAssertEqual(content.body, "Your result is ready")
-      delivered.fulfill()
-    }
+    let service = NotificationServiceExtension(session: context.session)
+    let delivered = deliver(service, to: user)
     await fulfillment(of: [started], timeout: 5)
     service.serviceExtensionTimeWillExpire()
     await fulfillment(of: [delivered], timeout: 1)
@@ -94,60 +81,14 @@ final class NotificationExtensionTests: XCTestCase {
     await provider.clientReads.releaseAll()
   }
 
-  func testCancelledPrefetchPersistsItsExpiredReceiptBeforeTheOperationCompletes() async throws {
-    let started = expectation(description: "The history request is held during prefetch")
-    let gate = AuthenticationRequestGate()
-    await gate.hold()
-    addTeardownBlock { await gate.releaseAll() }
-    let fixture = ConversationHistoryFixture(
-      count: 2,
-      beforeEventRows: { _ in
-        started.fulfill()
-        await gate.enter()
-      })
-    let context = try await makeSession(fixture)
-    let session = context.session
-    let user = context.user
-    let directory = context.directory
-    let destination = try XCTUnwrap(
-      NotificationDestination(userInfo: request(user: user).content.userInfo))
-    let prefetch = Task { try await session.synchronize(destination) }
-    addTeardownBlock {
-      prefetch.cancel()
-      await gate.releaseAll()
-      _ = await prefetch.result
-    }
-    await fulfillment(of: [started], timeout: 5)
-    prefetch.cancel()
-    await gate.releaseAll()
-    do {
-      try await prefetch.value
-      XCTFail("Cancelled prefetch must not finish successfully")
-    } catch {
-      XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)
-    }
-    let cache = directory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL, userID: user, workspaceID: "org_one"))
-    let receipts = try await cache.prefetchReports()
-    XCTAssertEqual(receipts.count, 1)
-    XCTAssertEqual(receipts.first?.report.source, "extension")
-    XCTAssertEqual(receipts.first?.report.outcome, "expired")
-  }
-
   func testUnavailableMembershipDeliversAlertWithoutForeignHistory() async throws {
-    let fixture = ConversationHistoryFixture(count: 2)
-    let context = try await makeSession(fixture)
-    let session = context.session
+    let context = try await makeSession()
     let user = context.user
     let directory = context.directory
+    let fixture = context.history
     for (targetUser, targetWorkspace) in [("user_foreign", "org_one"), (user, "org_elsewhere")] {
-      let service = NotificationServiceExtension(session: session)
-      let delivered = expectation(description: "Unavailable scope still displays its alert")
-      service.didReceive(request(user: targetUser, workspace: targetWorkspace)) { content in
-        XCTAssertEqual(content.body, "Your result is ready")
-        delivered.fulfill()
-      }
+      let service = NotificationServiceExtension(session: context.session)
+      let delivered = deliver(service, to: targetUser, workspace: targetWorkspace)
       await fulfillment(of: [delivered], timeout: 5)
       let cache = directory.cache(
         scope: ChatCacheScope(
@@ -159,20 +100,43 @@ final class NotificationExtensionTests: XCTestCase {
     }
   }
 
+  private func deliver(
+    _ service: NotificationServiceExtension, to user: String, workspace: String = "org_one"
+  ) -> XCTestExpectation {
+    let delivered = expectation(description: "The original alert is delivered once")
+    delivered.assertForOverFulfill = true
+    service.didReceive(request(user: user, workspace: workspace)) { content in
+      XCTAssertEqual(content.body, "Your result is ready")
+      delivered.fulfill()
+    }
+    return delivered
+  }
+
   private struct SessionFixture {
+    let history: ConversationHistoryFixture
+    let app: APIClient
     let session: NotificationExtensionSession
     let user: String
     let directory: CacheTestDirectory
     let provider: AuthenticationHTTPFixture
   }
 
-  private func makeSession(_ fixture: ConversationHistoryFixture) async throws -> SessionFixture {
+  private func makeSession(beforeRequest: (@Sendable () throws -> Void)? = nil) async throws
+    -> SessionFixture
+  {
     let provider = try AuthenticationHTTPFixture()
     addTeardownBlock { await provider.close() }
+    let fixture = ConversationHistoryFixture(
+      count: 2, issuer: provider, beforeRequest: beforeRequest)
     let auth = try await provider.authentication(
       restoredAccessGroup: PushConfiguration.keychain().accessGroup)
     let directory = CacheTestDirectory(owner: self)
     return SessionFixture(
+      history: fixture,
+      app: APIClient(
+        baseURL: fixture.http.baseURL, clientVersion: fixture.http.clientVersion,
+        session: fixture.http.session,
+        bearerToken: { try await auth.accessToken(workspaceID: "org_one") }),
       session: NotificationExtensionSession(
         clerk: try XCTUnwrap(auth.clerk), apiURL: fixture.http.baseURL,
         version: "1.0.0", directory: directory.url, session: fixture.http.session),

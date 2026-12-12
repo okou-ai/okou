@@ -13,8 +13,6 @@ final class DraftServer: Sendable {
     var remote = ComposerDraft()
     var networkError: URLError.Code?
     var rejection: ChatHTTPResponse?
-    var remainingRejections: Int?
-    var missingFile = false
     var paths: [String] = []
     var writes = 0
   }
@@ -29,7 +27,7 @@ final class DraftServer: Sendable {
     self.state = state
     directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url!.path
       let draftPaths = [
         "/api/chat-drafts/composer", "/api/chat-threads/\(draftThreadID)/composer-draft"
@@ -50,18 +48,8 @@ final class DraftServer: Sendable {
         return value.networkError
       }
       if let failure { throw URLError(failure) }
-      let rejection = state.value.withLock { value -> ChatHTTPResponse? in
-        if let remaining = value.remainingRejections {
-          guard remaining > 0 else { return nil }
-          value.remainingRejections = remaining - 1
-        }
-        return value.rejection
-      }
-      if let rejection { return rejection }
-      if path == "/api/web/file-url" {
-        return ChatHTTPResponse(
-          status: state.value.withLock { $0.missingFile } ? 404 : 200, body: "{}")
-      }
+      if let rejection = state.value.withLock({ $0.rejection }) { return rejection }
+      if path == "/api/web/file-url" { return ChatHTTPResponse(body: "{}") }
       if path == "/api/uploads/prepare" {
         return ChatHTTPResponse(
           status: 503, body: #"{"error":{"message":"Upload unavailable for the interrupted file"}}"#
@@ -107,12 +95,39 @@ final class DraftServerState: Sendable {
 
 let draftThreadID = "43000000-0000-4000-8000-000000000003"
 
-final class DraftGate: Sendable {
-  let stream: AsyncStream<Void>
-  let continuation: AsyncStream<Void>.Continuation
-  init() { (stream, continuation) = AsyncStream.makeStream() }
-  func wait() async { for await _ in stream { return } }
-  func open() { continuation.finish() }
+extension DraftServer {
+  var remote: ComposerDraft {
+    get { state.value.withLock { $0.remote } }
+    set { state.value.withLock { $0.remote = newValue } }
+  }
+
+  func readBack() async throws -> ComposerDraft {
+    try await ChatDraftRepository(client: http.client).load(.workspace)
+  }
+
+  func setOffline(_ offline: Bool) {
+    state.value.withLock { $0.networkError = offline ? .notConnectedToInternet : nil }
+  }
 }
 
-final class DraftReadCount: Sendable { let value = Mutex(0) }
+/// Hold just the first matching request. A replacement must be able to finish independently.
+final class DraftRequest: Sendable {
+  let sent: XCTestExpectation
+  private let pending = Mutex(true)
+  private let gate = HTTPResponseGate()
+
+  init(_ sent: XCTestExpectation) { self.sent = sent }
+
+  func intercept() async {
+    guard
+      pending.withLock({ first in
+        defer { first = false }
+        return first
+      })
+    else { return }
+    sent.fulfill()
+    await gate.wait()
+  }
+
+  func release() { gate.open() }
+}

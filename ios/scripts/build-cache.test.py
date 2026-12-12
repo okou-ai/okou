@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -152,6 +153,40 @@ class BuildCacheTests(unittest.TestCase):
             self.assertNotEqual(simulator[key], archive[key])
         self.assertEqual(simulator["toolchain-file"], archive["toolchain-file"])
 
+    def test_staging_reuses_only_compiler_inputs_in_its_own_namespace(self):
+        simulator = self.identity()
+        self.env["IOS_CACHE_TARGET"] = "archive"
+        archive = self.identity()
+        self.env["IOS_CACHE_TARGET"] = "staging"
+        seed = self.identity()
+        for other in (simulator, archive):
+            self.assertFalse(
+                seed["compilation-key"].startswith(other["compilation-prefix"])
+            )
+        self.assertNotIn("dependencies-key", seed)
+        self.assertEqual(seed["compilation-path"], archive["compilation-path"])
+        for directory in (
+            "OkouTests",
+            "Packages/ChatData/Tests/DataTests",
+            "Packages/ChatData/Sources/ChatDataTestSupport",
+        ):
+            tests = self.repo / "ios" / directory
+            tests.mkdir(parents=True)
+            (tests / "Test.swift").write_text("let value = 1")
+        self.commit()
+        self.assertEqual(self.identity()["compilation-key"], seed["compilation-key"])
+        app = self.repo / "ios/Okou"
+        app.mkdir()
+        (app / "Source.swift").write_text("let value = 1")
+        self.commit()
+        changed = self.identity()
+        self.assertNotEqual(changed["compilation-key"], seed["compilation-key"])
+        self.assertEqual(changed["compilation-prefix"], seed["compilation-prefix"])
+        self.resolved.write_text('{"pins": [{}]}')
+        self.assertNotEqual(
+            self.identity()["compilation-key"], changed["compilation-key"]
+        )
+
     def test_previously_captured_job_toolchain_avoids_another_native_probe(self):
         initial = self.identity()
         self.env["IOS_CACHE_TOOLCHAIN_FILE"] = initial["toolchain-file"]
@@ -233,32 +268,39 @@ class BuildCacheTests(unittest.TestCase):
                 for step in workflow["jobs"][job_name]["steps"]
                 if "if" in step
             }
-            for dependencies in ("true", "false", ""):
-                for compilation in ("true", "false", ""):
-                    prepare = dependencies != "true" or compilation != "true"
-                    needed = {
-                        "limit-compilation": compilation != "true",
-                        "prepare": prepare,
-                        "save-dependencies": dependencies != "true",
-                        "verify-dependencies": dependencies != "true",
-                        "compile": prepare
-                        if job_name == "warm-archive"
-                        else compilation != "true",
-                        "save-compilation": compilation != "true",
-                        "verify-compilation": compilation != "true",
-                    }
-                    for role, step in steps.items():
-                        condition = (
-                            step["if"]
-                            .replace(
-                                "steps.cache.outputs.dependencies-hit",
-                                repr(dependencies),
-                            )
-                            .replace(
-                                "steps.cache.outputs.compilation-hit", repr(compilation)
-                            )
+            for dependencies, compilation, staging in product(
+                ("true", "false", ""), repeat=3
+            ):
+                prepare = dependencies != "true" or compilation != "true"
+                needed = {
+                    "compile-staging": staging != "true",
+                    "save-staging": staging != "true",
+                    "verify-staging": staging != "true",
+                    "limit-compilation": compilation != "true",
+                    "prepare": prepare,
+                    "save-dependencies": dependencies != "true",
+                    "verify-dependencies": dependencies != "true",
+                    "compile": prepare
+                    if job_name == "warm-archive"
+                    else compilation != "true",
+                    "save-compilation": compilation != "true",
+                    "verify-compilation": compilation != "true",
+                }
+                for role, step in steps.items():
+                    condition = (
+                        step["if"]
+                        .replace(
+                            "steps.staging-cache.outputs.compilation-hit", repr(staging)
                         )
-                        self.assertEqual(compare_literals(condition), needed[role])
+                        .replace(
+                            "steps.cache.outputs.dependencies-hit",
+                            repr(dependencies),
+                        )
+                        .replace(
+                            "steps.cache.outputs.compilation-hit", repr(compilation)
+                        )
+                    )
+                    self.assertEqual(compare_literals(condition), needed[role])
 
     def test_cache_lookups_can_skip_downloads_only_for_complete_warm_hits(self):
         inputs = self.action["inputs"]
@@ -270,33 +312,33 @@ class BuildCacheTests(unittest.TestCase):
             lookup = steps[f"lookup-{role}"]
             self.assertTrue(lookup["with"]["lookup-only"])
             self.assertNotIn("restore-keys", lookup["with"])
-        for skip in ("true", "false"):
-            for restore_compilation in ("true", "false"):
-                for dependencies in ("true", "false", ""):
-                    for compilation in ("true", "false", ""):
-                        restore = (
-                            skip != "true"
-                            or dependencies != "true"
-                            or (restore_compilation == "true" and compilation != "true")
-                        )
-                        values = {
-                            "inputs.skip-restore-on-hit": skip,
-                            "inputs.restore-compilation": restore_compilation,
-                            "steps.lookup-dependencies.outputs.cache-hit": dependencies,
-                            "steps.lookup-compilation.outputs.cache-hit": compilation,
-                        }
-                        for role in ("dependencies", "compilation"):
-                            condition = steps[role]["if"]
-                            for name, value in values.items():
-                                condition = condition.replace(name, repr(value))
-                            self.assertEqual(
-                                compare_literals(condition),
-                                restore
-                                and (
-                                    role != "compilation"
-                                    or restore_compilation == "true"
-                                ),
-                            )
+        options = ("true", "false")
+        hits = ("true", "false", "")
+        for target, skip, compiler, deps, compiled in product(
+            ("simulator", "archive", "staging"), options, options, hits, hits
+        ):
+            want_sources = target != "staging"
+            want_compiler = compiler == "true"
+            restore = (
+                skip != "true"
+                or (want_sources and deps != "true")
+                or (want_compiler and compiled != "true")
+            )
+            values = {
+                "inputs.target": target,
+                "inputs.skip-restore-on-hit": skip,
+                "inputs.restore-compilation": compiler,
+                "steps.lookup-dependencies.outputs.cache-hit": deps,
+                "steps.lookup-compilation.outputs.cache-hit": compiled,
+            }
+            for role, wanted in (
+                ("dependencies", want_sources),
+                ("compilation", want_compiler),
+            ):
+                condition = steps[role]["if"]
+                for name, value in values.items():
+                    condition = condition.replace(name, repr(value))
+                self.assertEqual(compare_literals(condition), wanted and restore)
 
     def test_producer_and_restore_paths_and_keys_match(self):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
@@ -306,7 +348,14 @@ class BuildCacheTests(unittest.TestCase):
             if step.get("id") in ("dependencies", "compilation")
         }
         for job_name in ("warm", "warm-archive"):
-            for role in ("dependencies", "compilation"):
+            roles = (
+                ("dependencies", "compilation", "staging")
+                if job_name == "warm"
+                else ("dependencies", "compilation")
+            )
+            for role in roles:
+                source = "staging-cache" if role == "staging" else "cache"
+                restore = restores["compilation" if role == "staging" else role]
                 save = next(
                     step
                     for step in workflow["jobs"][job_name]["steps"]
@@ -314,15 +363,15 @@ class BuildCacheTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     save["with"]["path"].replace(
-                        "steps.cache.outputs.", "steps.identity.outputs."
+                        f"steps.{source}.outputs.", "steps.identity.outputs."
                     ),
-                    restores[role]["with"]["path"],
+                    restore["with"]["path"],
                 )
                 self.assertEqual(
                     save["with"]["key"].replace(
-                        "steps.cache.outputs.", "steps.identity.outputs."
+                        f"steps.{source}.outputs.", "steps.identity.outputs."
                     ),
-                    restores[role]["with"]["key"],
+                    restore["with"]["key"],
                 )
                 verify = next(
                     step

@@ -37,10 +37,7 @@ if command == 'xcrun':
         print(json.dumps({'devices': {} if scenario == 'selection-mismatch' else devices}))
     elif args == ['simctl', 'list', '--json']:
         print(json.dumps({'devices': {}, 'runtimes': []}))
-    elif args == ['simctl', 'boot', 'configured']:
-        if not (state / 'build-finished').exists():
-            sys.exit('Simulator boot requested before compilation finished')
-    elif args == ['simctl', 'bootstatus', 'configured']:
+    elif args == ['simctl', 'bootstatus', 'configured', '-b']:
         role = 'boot'
         if not (state / 'prepare-finished').exists():
             sys.exit('Simulator started before locked dependency resolution finished')

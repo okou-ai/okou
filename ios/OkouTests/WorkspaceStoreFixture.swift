@@ -6,24 +6,15 @@ import XCTest
 
 @testable import Okou
 
-/// Releases a suspended HTTP response without blocking URLProtocol's delivery queue.
-final class HTTPResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-
-  func open() {
-    continuation.yield(())
-    continuation.finish()
-  }
-
-  func wait() async {
-    for await _ in stream { return }
+extension HTTPResponseGate {
+  /// Install the cancellation observer before exposing the request to the test.
+  func wait(started: XCTestExpectation? = nil, cancelled: XCTestExpectation) async {
+    await withTaskCancellationHandler {
+      started?.fulfill()
+      await wait()
+    } onCancel: {
+      cancelled.fulfill()
+    }
   }
 }
 
@@ -36,7 +27,7 @@ let storeDate = "2026-09-17T10:00:00.000Z"
 func workspaceStoreFixture(
   file: StaticString = #filePath, line: UInt = #line, handler: @escaping ChatHTTPFixture.Handler
 ) -> ChatHTTPFixture {
-  ChatHTTPFixture(file: file, line: line) { request in
+  ChatHTTPFixture.api(file: file, line: line) { request in
     let path = request.url?.path ?? ""
     switch path {
     case "/api/chat-threads/snapshot":

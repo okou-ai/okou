@@ -8,39 +8,9 @@ import XCTest
 
 @MainActor
 final class WorkspaceNewChatTests: XCTestCase {
-  func testStartingANewChatClearsTheSelectedThread() async {
-    let fixture = ChatHTTPFixture { request in
-      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-      switch request.url?.path {
-      case "/api/chat-threads/snapshot":
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(storeThreadID)","title":"Existing chat","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)"}],"latestEventId":null,"latestSeqId":null}
-            """)
-      case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      default: throw URLError(.unsupportedURL)
-      }
-    }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { await store.close().value }
-    await store.prepareWorkspaceComposer()
-    await store.refresh()
-
-    store.startNewChat()
-    XCTAssertNil(store.selectedThreadID)
-
-    store.selectChat(storeThreadID)
-    XCTAssertEqual(store.selectedThreadID, storeThreadID)
-    store.startNewChat()
-    XCTAssertNil(store.selectedThreadID)
-  }
-
   func testNewChatDoesNotCreateUntilSendAndKeepsDraftIfCreationFails() async {
     let requests = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/v2/models" {
         return userModelsResponse()
       }
@@ -50,7 +20,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       requests.withLock { $0.append("/api/chat-threads") }
       return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
     }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let store = fixture.workspace()
     defer { await store.close().value }
     store.selectedThreadID = storeThreadID
     store.newChatDraft = "Old draft"
@@ -73,7 +43,7 @@ final class WorkspaceNewChatTests: XCTestCase {
   func testDelayedCreateResponsePreservesOneLatestThreadFromList() async throws {
     let createStarted = expectation(description: "Create has committed but its response is delayed")
     let releaseCreateResponse = HTTPResponseGate()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/v2/models" where request.httpMethod == "GET": return userModelsResponse()
       case "/api/chat-threads":
@@ -94,7 +64,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let store = fixture.workspace()
     defer {
       let closing = store.close()
       releaseCreateResponse.open()

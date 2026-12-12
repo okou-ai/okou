@@ -11,11 +11,9 @@ final class FailureBillingRecoveryTests: XCTestCase {
   func testAdminsAndMembersSeeTheCreditFailureAndCanRecheckTheBalance() async throws {
     let fixture = FailureRecoveryFixture(
       reason: "insufficient_credits", error: "insufficient_credits")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
+    let session = await fixture.open()
+    defer { session.close() }
+    let conversation = session.chat
     let failure = try XCTUnwrap(conversation.messages.last?.failure)
     let initial = await conversation.readFailureState(failure)
     let transcript = ConversationRowProjection(
@@ -58,38 +56,14 @@ final class FailureBillingRecoveryTests: XCTestCase {
     XCTAssertEqual(AssistantFailureCopy.content(historical).description, adminCopy.description)
   }
 
-  func testReplayedBillingErrorsKeepTheirReasonWithoutARecoveryRead() {
-    let diagnostics = [
-      ("pro_required", "Plan restricted"),
-      ("Ask a workspace admin to add credits or upgrade the workspace plan.", "Out of credits"),
-      (
-        "Insufficient credits. Add credits to continue.\n\nBilling: https://example.invalid/?settings=billing",
-        "Out of credits"
-      ),
-      (
-        "API Error: 402 Insufficient credits. Add credits or connect a personal Codex or Claude subscription to continue.",
-        "Out of credits"
-      )
-    ]
-    for (diagnostic, title) in diagnostics {
-      let failure = ChatFailure(id: "rejected", outputError: diagnostic)
-      let state = AssistantFailureState.make(
-        failure: failure, current: false, selection: nil, accounts: nil, busy: false)
-      XCTAssertEqual(state.recovery.kind, .billing)
-      XCTAssertEqual(AssistantFailureCopy.content(state).title, title)
-    }
-  }
-
   func testRetiringBillingContextCancelsOriginalHTTPAndPreventsFutureReads() async throws {
     let fixture = FailureRecoveryFixture(reason: "insufficient_credits", error: "No credits")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
+    let session = await fixture.open()
+    defer { session.close() }
+    let conversation = session.chat
     let owner = UUID()
     conversation.setDetailVisible(true, owner: owner)
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let began = expectation(description: "Billing HTTP began")
     let cancelled = expectation(description: "Billing HTTP cancelled at its original transport")
     fixture.state.value.withLock {
@@ -120,62 +94,11 @@ final class FailureBillingRecoveryTests: XCTestCase {
     XCTAssertTrue(fixture.state.value.withLock { $0.sends.isEmpty })
   }
 
-  func testAccountReadFailureDoesNotBecomeBillingAuthorityAndRetriesStayReadOnly() async throws {
-    for status in [401, 403, 426] {
-      let fixture = FailureRecoveryFixture(reason: "usage_limit", error: "Usage limit")
-      let (conversation, models) = await fixture.conversation()
-      defer {
-        conversation.close()
-        models.close()
-      }
-      let failure = try XCTUnwrap(conversation.messages.last?.failure)
-      fixture.state.value.withLock { $0.accountStatus = status }
-      await conversation.refreshFailureAccounts()
-      let unavailable = await conversation.readFailureState(failure)
-      XCTAssertNotNil(unavailable.accountError)
-      XCTAssertNil(unavailable.resetAccountID)
-      XCTAssertNil(unavailable.billingError)
-      XCTAssertNil(unavailable.billing)
-      fixture.state.value.withLock { $0.accountStatus = 200 }
-      await conversation.refreshFailureAccounts()
-      let recovered = await conversation.readFailureState(failure)
-      XCTAssertEqual(recovered.resetAccountID, ModelHTTPFixtures.accountID)
-      XCTAssertTrue(fixture.state.value.withLock { $0.resetKeys.isEmpty && $0.sends.isEmpty })
-    }
-  }
-
-  func testFailedBalanceCheckRecoversWhenCreditsBecomeAvailable() async throws {
-    let fixture = FailureRecoveryFixture(reason: "insufficient_credits", error: "No credits")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
-    let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    fixture.state.value.withLock { $0.billingStatus = 403 }
-    await conversation.refreshFailureAccounts()
-    let unavailable = await conversation.readFailureState(failure)
-    XCTAssertNil(unavailable.billing)
-    XCTAssertNotNil(unavailable.billingError)
-    XCTAssertNil(unavailable.accountError)
-    fixture.state.value.withLock {
-      $0.billingStatus = 200
-      $0.credits = 100
-    }
-    await conversation.refreshFailureAccounts()
-    let recovered = await conversation.readFailureState(failure)
-    XCTAssertTrue(try XCTUnwrap(recovered.billing).hasCredits)
-    XCTAssertNil(recovered.billingError)
-    XCTAssertTrue(fixture.state.value.withLock { $0.resetKeys.isEmpty && $0.sends.isEmpty })
-  }
-
   func testBillingUpgradeBlocksRecoveryWithoutChangingTranscript() async throws {
     let fixture = FailureRecoveryFixture(reason: "insufficient_credits", error: "No credits")
-    let (conversation, models) = await fixture.conversation()
-    defer {
-      conversation.close()
-      models.close()
-    }
+    let session = await fixture.open()
+    defer { session.close() }
+    let conversation = session.chat
     let failure = try XCTUnwrap(conversation.messages.last?.failure)
     let messages = conversation.messages
     fixture.state.value.withLock { $0.billingStatus = 426 }

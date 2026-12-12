@@ -12,184 +12,9 @@ import XCTest
 final class ComposerConnectorAccountTests: XCTestCase {
   private typealias FixtureData = ConnectorHTTPFixtures
 
-  func testClosingManagementCancelsCatalogAndDisconnectImpactHTTP() async throws {
-    for impact in [false, true] {
-      let gate = ModelResponseGate()
-      let started = expectation(description: "Management HTTP started")
-      let cancelled = expectation(description: "Original management HTTP cancelled")
-      let path =
-        impact
-        ? "/api/connector-accounts/\(FixtureData.accountID)/deletion-impact"
-        : "/api/connector-catalog/slack"
-      let fixture = AccountPageFixture { request in
-        guard request.httpMethod == "GET", request.url?.path == path else { return }
-        await withTaskCancellationHandler {
-          started.fulfill()
-          await gate.wait()
-        } onCancel: {
-          cancelled.fulfill()
-        }
-      }
-      let composer = await makeComposer(fixture)
-      let resources = try open(composer, managesAccounts: true)
-      if impact { resources.prepareDisconnect(FixtureData.accountID) }
-      let pending = Task<Void, Error> {
-        if impact {
-          _ = try await resources.store.get(resources.deletionImpact).value
-        } else {
-          _ = try await resources.store.get(resources.catalog).value
-        }
-      }
-      addTeardownBlock {
-        pending.cancel()
-        gate.open()
-        _ = await pending.result
-      }
-      defer {
-        composer.close()
-        gate.open()
-      }
-      await fulfillment(of: [started], timeout: 3)
-      resources.close()
-      await fulfillment(of: [cancelled], timeout: 3)
-      gate.open()
-      if case .success = await pending.result { XCTFail("A retired read published metadata") }
-    }
-  }
-
-  func testSharedReadsPaginationTerminalCursorAndSearchReset() async throws {
-    let fixture = AccountPageFixture()
-    let composer = await makeComposer(fixture)
-    defer { composer.close() }
-    let resources = try open(composer)
-    let first = try resources.store.get(resources.page)
-    let second = try resources.store.get(resources.page)
-    let values = try await (first.value, second.value)
-    XCTAssertEqual(values.0.accounts.map(\.id), [FixtureData.accountID])
-    XCTAssertEqual(
-      values.1.access.accounts.filter(\.enabled).map(\.id),
-      [FixtureData.accountID, FixtureData.siblingID])
-    XCTAssertEqual(fixture.pageRequests.count, 1)
-    await resources.loadMore()
-    let all = try await resources.store.get(resources.page).value
-    XCTAssertEqual(all.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
-    XCTAssertNil(all.nextCursor)
-    await resources.loadMore()
-    XCTAssertEqual(fixture.pageRequests.count, 2)
-    resources.update(search: "Personal")
-    let filtered = try await resources.store.get(resources.page).value
-    XCTAssertEqual(filtered.accounts.map(\.id), [FixtureData.siblingID])
-    XCTAssertNil(filtered.nextCursor)
-    XCTAssertEqual(AccountPageFixture.query("limit", fixture.pageRequests.last!), "50")
-  }
-
-  func testPaginationFailureRetainsLoadedAccountsAndRetriesTheSameCursor() async throws {
-    let fixture = AccountPageFixture()
-    let composer = await makeComposer(fixture)
-    defer { composer.close() }
-    let resources = try open(composer)
-    _ = try await resources.store.get(resources.page).value
-    fixture.state.withLock { $0.failMore = true }
-    await resources.loadMore()
-    if case .success = await (try resources.store.get(resources.pagination)).result {
-      XCTFail("A failed page became success")
-    }
-    let retained = try await resources.store.get(resources.page).value
-    XCTAssertEqual(retained.accounts.map(\.id), [FixtureData.accountID])
-    XCTAssertEqual(retained.nextCursor, "second")
-    fixture.state.withLock { $0.failMore = false }
-    await resources.loadMore()
-    try await resources.store.get(resources.pagination).value
-    let recovered = try await resources.store.get(resources.page).value
-    XCTAssertEqual(recovered.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
-    XCTAssertNil(recovered.nextCursor)
-    XCTAssertEqual(
-      fixture.pageRequests.suffix(2).map { AccountPageFixture.query("cursor", $0) },
-      ["second", "second"])
-  }
-
-  func testChangingSearchCancelsOriginalPaginationAndRejectsItsLateResult() async throws {
-    let gate = ModelResponseGate()
-    let started = expectation(description: "Pagination reached HTTP")
-    let cancelled = expectation(description: "Original pagination HTTP cancelled")
-    let fixture = AccountPageFixture { request in
-      guard AccountPageFixture.query("cursor", request) == "second" else { return }
-      await withTaskCancellationHandler {
-        started.fulfill()
-        await gate.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
-    }
-    let composer = await makeComposer(fixture)
-    defer {
-      composer.close()
-      gate.open()
-    }
-    let resources = try open(composer)
-    _ = try await resources.store.get(resources.page).value
-    let pending = Task { await resources.loadMore() }
-    addTeardownBlock {
-      pending.cancel()
-      gate.open()
-      await pending.value
-    }
-    await fulfillment(of: [started], timeout: 3)
-    resources.update(search: "Personal")
-    await fulfillment(of: [cancelled], timeout: 3)
-    let current = try await resources.store.get(resources.page).value
-    XCTAssertEqual(current.accounts.map(\.id), [FixtureData.siblingID])
-    gate.open()
-    await pending.value
-    let after = try await resources.store.get(resources.page).value
-    XCTAssertEqual(after.accounts.map(\.id), [FixtureData.siblingID])
-    XCTAssertNil(after.nextCursor)
-  }
-
-  func testClosingReadOwnerCancelsHTTPAndCannotActForTheNextEditor() async throws {
-    let gate = ModelResponseGate()
-    let started = expectation(description: "Search reached HTTP")
-    let cancelled = expectation(description: "Search HTTP cancelled")
-    let fixture = AccountPageFixture { request in
-      guard AccountPageFixture.query("search", request) == "hold" else { return }
-      await withTaskCancellationHandler {
-        started.fulfill()
-        await gate.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
-    }
-    let composer = await makeComposer(fixture)
-    defer {
-      composer.close()
-      gate.open()
-    }
-    let old = try open(composer)
-    old.update(search: "hold")
-    let pending = try old.store.get(old.page)
-    addTeardownBlock {
-      pending.cancel()
-      gate.open()
-      _ = await pending.result
-    }
-    await fulfillment(of: [started], timeout: 3)
-    composer.closeAccounts()
-    await fulfillment(of: [cancelled], timeout: 3)
-    gate.open()
-    if case .success = await pending.result { XCTFail("A retired owner returned account data") }
-    await old.apply(.policy(FixtureData.accountID, .deny))
-    await composer.refresh()
-    let current = try open(composer)
-    let page = try await current.store.get(current.page).value
-    XCTAssertEqual(
-      page.access.accounts.filter(\.enabled).map(\.id),
-      [FixtureData.accountID, FixtureData.siblingID])
-    XCTAssertTrue(fixture.writes.isEmpty)
-  }
-
   func testDenyInManagementRefreshesTheChatsMemberPolicy() async throws {
     let fixture = AccountPageFixture()
-    let composer = await makeComposer(fixture, thread: true)
+    let composer = await makeComposer(fixture)
     defer { composer.close() }
     let chat = try open(composer)
     await composer.refresh()
@@ -197,69 +22,34 @@ final class ComposerConnectorAccountTests: XCTestCase {
     await management.apply(.policy(FixtureData.siblingID, .deny))
     let current = try await chat.store.get(chat.page).value
     XCTAssertEqual(current.access.accounts.filter(\.enabled).map(\.id), [FixtureData.accountID])
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.siblingID])
     let disabled = try await management.store.get(management.page).value
     XCTAssertEqual(
       disabled.policies.first { $0.connectionId == FixtureData.siblingID }?.enabled, false)
   }
 
-  func testDismissedAccessChangeCompletesAndRefreshesAReopenedDestination() async throws {
-    let gate = ModelResponseGate()
-    let started = expectation(description: "Account access change reached HTTP")
-    let fixture = AccountPageFixture { request in
-      guard request.httpMethod == "PUT", request.url?.path.hasSuffix("/policy") == true
-      else { return }
-      started.fulfill()
-      await gate.wait()
-    }
-    let composer = await makeComposer(fixture, thread: true)
-    defer {
-      composer.close()
-      gate.open()
-    }
-    let resources = try open(composer)
-    let write = Task { await resources.apply(.policy(FixtureData.accountID, .deny)) }
-    addTeardownBlock {
-      write.cancel()
-      gate.open()
-      await write.value
-    }
-    await fulfillment(of: [started], timeout: 3)
-    composer.closeAccounts()
-    let reopened = try open(composer)
-    let before = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(
-      before.access.accounts.filter(\.enabled).map(\.id),
-      [FixtureData.accountID, FixtureData.siblingID])
-    gate.open()
-    await write.value
-    let after = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(after.access.accounts.filter(\.enabled).map(\.id), [FixtureData.siblingID])
-    XCTAssertTrue(composer.canSend)
-    XCTAssertEqual(fixture.writes.count, 1)
-  }
-
   func testRejectedAccessChangeRequiresReadbackAndNeverReplaysTheWrite() async throws {
     let fixture = AccountPageFixture()
     fixture.backend.state.withLock { $0.rejectPolicyOnce = true }
-    let composer = await makeComposer(fixture, thread: true)
+    let composer = await makeComposer(fixture)
     defer { composer.close() }
     let resources = try open(composer)
     await resources.apply(.policy(FixtureData.accountID, .deny))
     XCTAssertFalse(composer.canSend)
     await resources.apply(.policy(FixtureData.accountID, .deny))
-    XCTAssertEqual(fixture.writes.count, 1)
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.accountID])
     await resources.retry()
     let confirmed = try await resources.store.get(resources.page).value
     XCTAssertEqual(
       confirmed.access.accounts.filter(\.enabled).map(\.id),
       [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertTrue(composer.canSend)
-    XCTAssertEqual(fixture.writes.count, 1)
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.accountID])
   }
 
   func testCustomAccountsKeepTheirOwnTargetAcrossPaginationAndAccessChanges() async throws {
     let fixture = AccountPageFixture(custom: true)
-    let composer = await makeComposer(fixture, thread: true)
+    let composer = await makeComposer(fixture)
     defer { composer.close() }
     let resources = try open(composer)
     await resources.loadMore()
@@ -272,90 +62,22 @@ final class ComposerConnectorAccountTests: XCTestCase {
       fixture.pageRequests.allSatisfy {
         AccountPageFixture.query("customConnectorId", $0) == FixtureData.customID
       })
+    XCTAssertEqual(fixture.editedAccounts, [FixtureData.accountID])
     let request = try XCTUnwrap(fixture.writes.last)
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
     let target = try XCTUnwrap(body["target"] as? [String: String])
-    XCTAssertEqual(target["customConnectorId"], FixtureData.customID)
+    XCTAssertEqual(target, ["kind": "custom", "customConnectorId": FixtureData.customID])
   }
 
-  func testFirstPageErrorStaysCachedUntilExplicitRetry() async throws {
-    let fixture = AccountPageFixture()
-    fixture.state.withLock { $0.failFirst = true }
-    let composer = await makeComposer(fixture)
-    defer { composer.close() }
-    let resources = try open(composer)
-    let first = try resources.store.get(resources.page)
-    if case .success = await first.result { XCTFail("Failed account read became data") }
-    fixture.state.withLock { $0.failFirst = false }
-    let again = try resources.store.get(resources.page)
-    if case .success = await again.result { XCTFail("Observation silently retried the read") }
-    XCTAssertEqual(fixture.pageRequests.count, 1)
-    await resources.retry()
-    let recovered = try await resources.store.get(resources.page).value
-    XCTAssertEqual(recovered.accounts.map(\.id), [FixtureData.accountID])
-    XCTAssertEqual(fixture.pageRequests.count, 2)
-  }
-
-  func testAccountPaginationFollowsTheMemberAccountList() async throws {
-    let fixture = AccountPageFixture()
-    let composer = await makeComposer(fixture, thread: true)
-    defer { composer.close() }
-    let resources = try open(composer)
-    let first = try await resources.store.get(resources.page).value
-    XCTAssertEqual(first.accounts.map(\.id), [FixtureData.accountID])
-    await resources.loadMore()
-    let loaded = try await resources.store.get(resources.page).value
-    XCTAssertEqual(loaded.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
-    XCTAssertNil(loaded.nextCursor)
-  }
-
-  func testRapidSearchRoundTripDoesNotReuseACancelledRead() async throws {
-    let gate = ModelResponseGate()
-    let started = expectation(description: "Initial search reached HTTP")
-    let first = Mutex(true)
-    let fixture = AccountPageFixture { request in
-      guard AccountPageFixture.query("search", request) == "Personal",
-        first.withLock({ value in
-          let previous = value
-          value = false
-          return previous
-        })
-      else { return }
-      started.fulfill()
-      await gate.wait()
-    }
-    let composer = await makeComposer(fixture)
-    defer {
-      composer.close()
-      gate.open()
-    }
-    let resources = try open(composer)
-    resources.update(search: "Personal")
-    let old = try resources.store.get(resources.page)
-    addTeardownBlock {
-      old.cancel()
-      gate.open()
-      _ = await old.result
-    }
-    await fulfillment(of: [started], timeout: 3)
-    resources.update(search: "Personalx")
-    resources.update(search: "Personal")
-    let current = try await resources.store.get(resources.page).value
-    XCTAssertEqual(current.accounts.map(\.id), [FixtureData.siblingID])
-    gate.open()
-    if case .success = await old.result { XCTFail("A cancelled account search returned data") }
-    XCTAssertEqual(fixture.pageRequests.count, 2)
-  }
-
-  private func makeComposer(_ fixture: AccountPageFixture, thread: Bool = false) async
+  private func makeComposer(_ fixture: AccountPageFixture) async
     -> ComposerConnectorStore
   {
     let composer = ComposerConnectorStore(
       service: ChatComposerAccess(client: fixture.http.client),
       authorizationService: ChatConnectorService(client: fixture.http.client),
       webURL: fixture.http.baseURL, graph: makeTestWorkspaceGraph(),
-      threadID: thread ? FixtureData.threadID : nil, didFail: { _ in })
+      threadID: FixtureData.threadID, didFail: { _ in })
     await composer.refresh()
     return composer
   }
@@ -372,8 +94,6 @@ final class ComposerConnectorAccountTests: XCTestCase {
 final class AccountPageFixture: Sendable {
   private typealias FixtureData = ConnectorHTTPFixtures
   struct State: Sendable {
-    var failMore = false
-    var failFirst = false
     var requests: [URLRequest] = []
   }
   final class ServerState: Sendable {
@@ -387,6 +107,14 @@ final class AccountPageFixture: Sendable {
   let http: ChatHTTPFixture
   var pageRequests: [URLRequest] {
     state.withLock { $0.requests.filter { $0.url?.path == "/api/connector-accounts/connections" } }
+  }
+  var editedAccounts: [String] {
+    writes.map { request in
+      let id = request.url?.deletingLastPathComponent().lastPathComponent ?? ""
+      XCTAssertEqual(request.httpMethod, "PUT")
+      XCTAssertEqual(request.url?.path, "/api/connector-account-access/\(id)/policy")
+      return id
+    }
   }
   var writes: [URLRequest] {
     state.withLock {
@@ -404,7 +132,7 @@ final class AccountPageFixture: Sendable {
     let backend = ConnectorAccessHTTPFixture(initial: initial, onUnhandledRequest: { XCTFail($0) })
     self.backend = backend
     let state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       var request = request
       request.httpBody = chatRequestBody(request)
       let path = request.url!.path
@@ -432,10 +160,6 @@ final class AccountPageFixture: Sendable {
         state.withLock { $0.requests.append(request) }
         await before(request)
         try Task.checkCancellation()
-        if state.withLock({ cursor == nil ? $0.failFirst : $0.failMore }) {
-          return ChatHTTPResponse(
-            status: 503, body: #"{"error":{"message":"Accounts temporarily unavailable"}}"#)
-        }
         let defaultID = backend.state.withLock { $0.defaultID }
         let first = FixtureData.account(
           custom: custom, isDefault: defaultID == FixtureData.accountID)

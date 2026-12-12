@@ -7,7 +7,7 @@ import Testing
 @Test func remoteDeviceDirectoryListsDeviceConnections() async throws {
   let connectionID = UUID()
   let requests = Mutex<[String]>([])
-  let fixture = ChatHTTPFixture { request in
+  let fixture = ChatHTTPFixture.api { request in
     let path = try #require(request.url?.path)
     guard request.httpMethod == "GET", path == "/api/remote-devices/directory" else {
       throw URLError(.unsupportedURL)
@@ -34,7 +34,7 @@ import Testing
   let device = UUID()
   let requests = Mutex<[(request: String, body: Data)]>([])
   let path = "/api/remote-devices/\(device.uuidString.lowercased())"
-  let fixture = ChatHTTPFixture { request in
+  let fixture = ChatHTTPFixture.api { request in
     guard request.url?.path == path else { throw URLError(.unsupportedURL) }
     guard ["PATCH", "DELETE"].contains(request.httpMethod ?? "") else {
       throw URLError(.unsupportedURL)

@@ -114,6 +114,13 @@ test results, signing credentials, or the rest of DerivedData. Consumers still
 perform their required builds and tests. Main-owned caches are readable by PR and
 merge-group workflows; PR-scoped caches are not the shared baseline.
 
+Staging and Release have separate compiler namespaces. The simulator warmer
+also builds Staging from trusted main when a matching seed is missing. Staging
+selects a seed by toolchain, lockfile and non-test Swift sources. An older seed
+from the same toolchain may supply individual matching compilations. GitHub
+scopes PR cache writes to the PR merge ref. Neither the archive nor the cache
+counts as release or test evidence. A cold PR still runs every required step.
+
 `IOS_BUILD_CACHE_ENABLED=true` selects Xcode's official compiler cache settings
 for warming and simulator validation. Both use Xcode 27.1, system Git with locked
 packages, and disabled IDE indexing. Simulator validation restores the shared

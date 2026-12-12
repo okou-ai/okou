@@ -17,7 +17,7 @@ final class ChatAttachmentTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: file) }
     let paths = Mutex<[String]>([])
     let sent = Mutex<Data?>(nil)
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         paths.withLock { $0.append(request.url!.path) }
       },
@@ -53,7 +53,7 @@ final class ChatAttachmentTests: XCTestCase {
         default: throw URLError(.unsupportedURL)
         }
       })
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let attachment = try await commands.uploadAttachment(
       file: file, filename: "invoice.pdf", contentType: "application/pdf")
     let date = Date()
@@ -92,7 +92,15 @@ final class ChatAttachmentTests: XCTestCase {
     commands.closeFileCache()
   }
 
-  func testMultipartKeepsFourPartsInFlightAndRetriesOnlyTheFailedPart() async throws {
+  func testMultipartRetriesAndAbortsStayIsolatedBetweenConcurrentUploads() async throws {
+    // Separate origins, files and sessions intentionally receive the same remote upload ID.
+    // Aborting one transfer must not invalidate the other transfer's successful parts.
+    async let recovery: Void = Self.verifyAbortAndRestart()
+    try await verifyPartialRetry()
+    try await recovery
+  }
+
+  private func verifyPartialRetry() async throws {
     let partSize = 5 * 1024 * 1024
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     var contents = Data()
@@ -109,7 +117,7 @@ final class ChatAttachmentTests: XCTestCase {
     let attempts = Mutex<[Int: Int]>([:])
     let stored = Mutex<Set<Int>>([])
     let progress = Mutex<[Double]>([])
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/uploads/prepare" where request.httpMethod == "POST":
         return preparedUpload(request: request, partCount: 5)
@@ -145,13 +153,18 @@ final class ChatAttachmentTests: XCTestCase {
         return ChatHTTPResponse(body: "")
       }
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let upload = Task {
       try await commands.uploadAttachment(
         file: file, filename: "movie.mov", contentType: "video/quicktime"
       ) { fraction in
         progress.withLock { $0.append(fraction) }
       }
+    }
+    defer {
+      for gate in gates { gate.continuation.finish() }
+      upload.cancel()
+      _ = await upload.result
     }
     await fulfillment(of: [firstFour], timeout: 5)
     gates[3].continuation.finish()
@@ -165,13 +178,13 @@ final class ChatAttachmentTests: XCTestCase {
     XCTAssertEqual(fractions.last, 1)
   }
 
-  func testMultipartFailureAbortsAndExplicitRetryUploadsAllPartsBeforeCompletion() async throws {
+  private static func verifyAbortAndRestart() async throws {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try Data(repeating: 42, count: 5 * 1024 * 1024 + 1).write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     let paths = Mutex<[String]>([])
     let failureStatus = Mutex<Int?>(nil)
-    let fixture = ChatHTTPFixture(
+    let fixture = ChatHTTPFixture.api(
       onHandledRequest: { request in
         paths.withLock { $0.append(request.url!.path) }
       },
@@ -202,7 +215,7 @@ final class ChatAttachmentTests: XCTestCase {
         default: throw URLError(.unsupportedURL)
         }
       })
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     for (status, expectedAttempts) in [(503, 5), (403, 1)] {
       failureStatus.withLock { $0 = status }
       paths.withLock { $0 = [] }
@@ -243,7 +256,7 @@ final class ChatAttachmentTests: XCTestCase {
     started.expectedFulfillmentCount = 2
     let gates = (0..<2).map { _ in AsyncStream<Void>.makeStream() }
     defer { for gate in gates { gate.continuation.finish() } }
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/uploads/prepare" where request.httpMethod == "POST":
         return preparedUpload(request: request, partCount: 2)
@@ -263,7 +276,7 @@ final class ChatAttachmentTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let upload = Task {
       try await commands.uploadAttachment(
         file: file, filename: "movie.mov", contentType: "video/quicktime")
@@ -286,11 +299,11 @@ final class ChatAttachmentTests: XCTestCase {
     let handle = try FileHandle(forWritingTo: file)
     try handle.truncate(atOffset: UInt64(ChatAttachment.maximumUploadSize + 1))
     try handle.close()
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture.api { _ in
       XCTFail("Oversized files must not allocate remote storage")
       throw URLError(.unsupportedURL)
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     do {
       _ = try await commands.uploadAttachment(
         file: file, filename: "large.zip", contentType: "application/zip")

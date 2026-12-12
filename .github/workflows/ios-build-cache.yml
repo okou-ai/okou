@@ -141,6 +141,41 @@ jobs:
           lookup-only: true
           fail-on-cache-miss: true
 
+      # Use this trusted checkout and the remaining cold-seed budget. No PR
+      # artifacts or signing inputs enter a shared Staging compiler cache.
+      - name: Check main Staging compilation cache
+        id: staging-cache
+        uses: ./.github/actions/setup-ios-build-cache
+        with:
+          target: staging
+          toolchain-file: ${{ steps.cache.outputs.toolchain-file }}
+          skip-restore-on-hit: "true"
+      - name: Build and validate main Staging archive
+        id: compile-staging
+        if: steps.staging-cache.outputs.compilation-hit != 'true'
+        env:
+          OKOU_STAGING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PREVIEW }}
+        run: |
+          export IOS_ARCHIVE_DIR="$RUNNER_TEMP/okou-ios-promotion"
+          git config --global --add include.path "$IOS_ARCHIVE_DIR/package-sources.gitconfig"
+          bash ios/scripts/build-preview.sh
+      - name: Save main Staging compilation cache
+        id: save-staging
+        if: steps.staging-cache.outputs.compilation-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.staging-cache.outputs.compilation-path }}
+          key: ${{ steps.staging-cache.outputs.compilation-key }}
+      - name: Verify main Staging compilation cache
+        id: verify-staging
+        if: steps.staging-cache.outputs.compilation-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.staging-cache.outputs.compilation-path }}
+          key: ${{ steps.staging-cache.outputs.compilation-key }}
+          lookup-only: true
+          fail-on-cache-miss: true
+
   warm-archive:
     needs: detect
     if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' && needs.detect.outputs.needed == 'true'
