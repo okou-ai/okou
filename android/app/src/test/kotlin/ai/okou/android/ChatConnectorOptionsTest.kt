@@ -647,7 +647,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openPicker()
         val application = app
         val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         val repairBefore = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
         val policyBefore = compose.onNode(primaryPolicy).getUnclippedBoundsInRoot()
         application.connectors.rejectPolicyWrite = 503
@@ -686,6 +686,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         compose.onNodeWithText("Deny").performClick()
         val feedback = isPopup() and hasAnyDescendant(hasText(error))
         compose.waitUntilAtLeastOneExists(feedback, 10_000)
+        compose.waitUntilAtLeastOneExists(primaryPolicy and isEnabled(), 10_000)
         val snackbar = compose.onNode(feedback).fetchSemanticsNode()
         val restoredRow =
             compose.onNode(primaryPolicy).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
@@ -705,7 +706,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         app.connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
         openNewChat()
         openPicker()
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         app.connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
         compose.onNode(primaryPolicy).performClick()
         compose.onNodeWithText("Deny").performClick()
@@ -725,7 +726,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openPicker()
         val application = app
         val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         application.connectors.rejectPolicyWrite = 400
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save
@@ -755,7 +756,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openPicker()
         val application = app
         val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         application.connectors.losePolicyReply = true
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -70,6 +71,7 @@ internal enum class ConversationSharePanel {
 internal data class ConversationShareLink(
     val id: String,
     val audience: ConversationShareVisibilityAudience,
+    val accessConfirmed: Boolean = true,
 )
 
 internal data class ConversationShareState(
@@ -90,6 +92,13 @@ internal data class ConversationShareState(
                 panel == ConversationSharePanel.Access && link != null) &&
                 progress == null &&
                 !outcomeUnconfirmed
+
+    val canSaveAccess: Boolean
+        get() =
+            panel == ConversationSharePanel.Access &&
+                progress == null &&
+                link != null &&
+                (!link.accessConfirmed || audience != link.audience)
 
     val canCreate: Boolean
         get() =
@@ -315,7 +324,7 @@ internal class ConversationShareVisit(
         mutable.value =
             current.copy(
                 panel = ConversationSharePanel.Access,
-                audience = link.audience,
+                audience = if (link.accessConfirmed) link.audience else current.audience,
                 problem = null,
             )
     }
@@ -323,11 +332,10 @@ internal class ConversationShareVisit(
     fun saveAccess() {
         val current = mutable.value
         val link = current.link ?: return
-        if (current.panel != ConversationSharePanel.Access) return
-        if (current.audience == link.audience) return
+        if (!current.canSaveAccess) return
         launch(ConversationShareProgress.Saving) {
             val before = readLink(link.id)
-            if (before.audience != link.audience) {
+            if (before.audience != link.audience || before.audience == current.audience) {
                 adoptAccess(before, current.audience)
                 return@launch
             }
@@ -431,7 +439,14 @@ internal class ConversationShareVisit(
                         else -> ConversationShareProblem.CreateFailed
                     }
                 if (problem == ConversationShareProblem.Unavailable) unavailable(editingAccess)
-                else fail(problem)
+                else if (editingAccess && !error.definitivelyRejectedWrite()) {
+                    val state = mutable.value
+                    mutable.value =
+                        state.copy(
+                            link = state.link?.copy(accessConfirmed = false),
+                            problem = problem,
+                        )
+                } else fail(problem)
             } finally {
                 if (active()) mutable.value = mutable.value.copy(progress = null)
             }

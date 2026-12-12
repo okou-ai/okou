@@ -5,9 +5,9 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.ShareLinkAccess
 import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkChoiceGroup
-import ai.okou.android.ShareLinkCurrentAccess
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
@@ -377,7 +377,7 @@ private fun ArtifactLinkPanel(
             else stringResource(R.string.artifact_metadata, artifactTitle, version),
         )
         if (confirmed != null) {
-            ShareLinkCurrentAccess(confirmed.accessLabel())
+            ShareLinkAccess(confirmed.accessLabel(), confirmed = !state.accessUnconfirmed)
             if (manage && confirmed.canManage) {
                 ArtifactAccessChoices(confirmed, state, select, selectRole)
             }

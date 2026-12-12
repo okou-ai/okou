@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Ubah kebijakan untuk %1$s</string>
     <string name="connector_permissions_reset">Setel ulang ke bawaan</string>
     <string name="connector_permissions_apply">Terapkan</string>
-    <string name="connector_permissions_save_failed">Izin tidak dapat disimpan. Perubahan Anda tetap disimpan.</string>
+    <string name="connector_permissions_save_failed">Izin tidak dapat dikonfirmasi. Perubahan Anda tetap ada di formulir.</string>
     <string name="connector_permissions_catalog_changed">Izin yang tersedia telah berubah. Tinjau perubahan Anda dan coba lagi.</string>
     <string name="connector_account_connected">Terhubung</string>
     <string name="connector_account_unknown">Akun tersimpan</string>
@@ -122,7 +122,7 @@
     <string name="chat_options_model">Model</string>
     <string name="chat_connector_manage">Kelola konektor</string>
     <string name="chat_connector_policies_failed">Kebijakan akses tidak dapat dimuat.</string>
-    <string name="chat_connector_save_failed">Kebijakan akses tidak dapat disimpan.</string>
+    <string name="chat_connector_save_failed">Perubahan kebijakan akses tidak dapat dikonfirmasi.</string>
     <string name="connector_device_denied">Penyedia menolak otorisasi.</string>
     <string name="connector_device_expired">Kode perangkat telah kedaluwarsa. Mulai otorisasi lagi.</string>
     <string name="connector_device_failed">Otorisasi perangkat tidak dapat diselesaikan.</string>

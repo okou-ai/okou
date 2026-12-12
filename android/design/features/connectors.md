@@ -87,11 +87,11 @@ Disconnect, Back, or panel dismissal. Consecutive selections for the same
 account coalesce and save in order, settling only the submitted write
 while preserving newer choices. Safe recoverable failures follow
 [bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
-On explicit rejection, retry exhaustion, or a timeout or unknown outcome,
-revert only the unconfirmed policy to the latest confirmed value (applying
-missing-account or denied-access invalidation, and marking an uncertain
-outcome's policy cache for recheck on the next visit) and show one
-`Couldn’t save the access policy. Restored the previous policy.`
+After rejection or retry exhaustion, drop only the submitted change.
+If the outcome is unknown, invalidate the affected account's policy in both
+the directory and chat options. Refresh the open account view through its
+usual read or reload on reentry. Preserve newer choices. Show one
+`Couldn’t confirm the access policy change.`
 [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
 account panel, or in service detail if the panel has closed. Use the
 shared editor for account
@@ -178,9 +178,11 @@ Reuse confirmed catalog and grant reads within the workspace's ten-minute
 memory cache. Connector permission changes refresh visible approval cards
 and invalidate cached grants. Apply a background read in place while
 preserving edits and recalculating Apply against the new baseline. Keep
-editable drafts and show form feedback on recoverable save failure. Refresh
-the catalog after a stale rule is rejected. If access is lost, retire the
-grant data and edits and, when the catalog remains available, show its defaults.
+editable drafts and show form feedback on recoverable save failure. If the
+result is unknown, mark grants stale for the next normal read and describe
+the retained rules as edits. Refresh the catalog after a stale rule is
+rejected. If access is lost, retire the grant data and edits. Show catalog
+defaults when the catalog remains available.
 
 ## Authorization
 
@@ -291,19 +293,16 @@ submitted write while preserving newer choices. A successful save confirms
 that account's policy across chats, drafts, and service detail. Safe
 recoverable failures follow
 [bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
-When a save is explicitly rejected, exhausts its retries, or ends with a
-timeout or unknown outcome, revert only that unconfirmed change to the
-latest confirmed policy while access remains authorized and show one
-`Couldn’t save the access policy. Restored the previous policy.`
+On rejection, exhausted retries or a lost response, use the same policy
+invalidation and feedback as service detail. Show one
+`Couldn’t confirm the access policy change.`
 [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) owned by the open
 picker. Place it outside a sheet or centered panel when there is room.
 In full-screen compact panels or when there is insufficient room outside,
 overlay it at the bottom of the panel body. Keep the account rows in place
 while the Snackbar is visible.
 After closing, report in the originating conversation or new-chat draft.
-If the response was uncertain, mark that account's policy
-cache for recheck on the next visit so subsequent reads converge with the
-server. If the account is no longer available, invalidate and refresh the
+If the account is no longer available, invalidate and refresh the
 service's account list and the overview; if policy access is denied, evict
 that account's cached policy.
 
@@ -318,10 +317,8 @@ A policy receipt updates only the affected account's policy lifetime. When
 the overview reports a change in access alone, reuse the service's account
 list and recheck the affected policy.
 Connecting, repairing, renaming or disconnecting an account invalidates
-the affected service data. After settling the current UI for a policy
-write with an unknown outcome, or when a change reports a missing account,
-read the affected data on the next visit. Use the refreshed
-overview to scope new account reads. A denied read clears the affected cache,
+the affected service data. Recheck an unknown policy in the open picker
+or on reentry. Use the refreshed overview to scope new account reads. A denied read clears the affected cache,
 including cached accounts and policies when service detail loses access.
 Signing out or changing the signed-in account, workspace or membership
 permissions discards the workspace cache.
@@ -399,15 +396,15 @@ directly to the input, restoring draft, caret and keyboard.
   saving text, row height shifts, or disabled sibling/panel actions
   (`Rename`, `Disconnect`, `Manage connectors`, Back, dismissal, and Send).
   Make consecutive selections on the same account while a save is pending
-  and verify they coalesce to the latest choice. On explicit rejection,
-  exhausted safe retries, or timeout/unknown outcome, verify rollback to
-  the confirmed value (with missing-account or denied-access invalidation
-  and next-visit recheck for uncertain outcomes) and one
-  `Couldn’t save the access policy. Restored the previous policy.` Snackbar in the open panel or in the
+  and verify they coalesce to the latest choice. Reject a change and verify
+  the prior policy remains when still authorized. Lose a response after a
+  successful change. Verify the prior policy is unavailable until a fresh
+  read, other accounts stay usable and a newer choice survives. Check one
+  `Couldn’t confirm the access policy change.` Snackbar in the open panel or in the
   originating conversation, new-chat draft, or service detail after
   dismissal. With room above a phone sheet, verify the Snackbar appears
-  above the account rows and the restored policy remains visible. In a
-  full-screen picker or a sheet with insufficient outside space, verify the
+  above the account rows. In a full-screen picker or a sheet with
+  insufficient outside space, verify the
   bottom overlay keeps the list position. Verify position and focus across
   Back and refresh feedback with a visible list.
 - Compare single and multiple accounts in both themes and at 320dp and

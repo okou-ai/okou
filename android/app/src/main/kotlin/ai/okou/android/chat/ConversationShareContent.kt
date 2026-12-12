@@ -6,8 +6,8 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.ShareLinkAccess
 import ai.okou.android.ShareLinkChoice
-import ai.okou.android.ShareLinkCurrentAccess
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
@@ -417,8 +417,7 @@ internal fun ConversationShareSheet(
                         when (panel) {
                             ConversationSharePanel.Review -> state.canCreate
                             ConversationSharePanel.Link -> true
-                            ConversationSharePanel.Access ->
-                                state.link != null && state.audience != state.link.audience
+                            ConversationSharePanel.Access -> state.canSaveAccess
                         },
             )
         },
@@ -482,7 +481,7 @@ internal fun ConversationShareSheet(
             }
             ConversationSharePanel.Access -> {
                 state.link?.let { link ->
-                    ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
+                    ShareLinkAccess(link.scopeLabel(workspaceName), link.accessConfirmed)
                     ShareAudienceOptions(
                         state.audience,
                         state.canSelectAudience,
@@ -552,54 +551,59 @@ private fun ConversationShareResult(
     val reportNotice by rememberUpdatedState(showNotice)
     val url = remember(link.id) { conversationShareUrl(link.id).toString() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
-        ConfirmedShareLink(url)
-        if (link.audience == ConversationShareVisibilityAudience.PRIVATE) {
-            ShareLinkNote(stringResource(R.string.conversation_share_private_hint))
-        }
-        TextButton(
-            onClick = {
-                copyJob.launch(scope) {
-                    val notice =
-                        clipboard.copyPlainTextWithFeedback(
-                            url,
-                            R.string.artifact_link_copied,
-                            R.string.artifact_link_copy_failed,
-                        )
-                    ensureActive()
-                    reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
-                }
-            },
-        ) {
-            Text(stringResource(R.string.artifact_copy_link))
-        }
-        if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
+        ShareLinkAccess(link.scopeLabel(workspaceName), link.accessConfirmed)
+        if (link.accessConfirmed) {
+            ConfirmedShareLink(url)
+            if (link.audience == ConversationShareVisibilityAudience.PRIVATE) {
+                ShareLinkNote(stringResource(R.string.conversation_share_private_hint))
+            }
             TextButton(
                 onClick = {
-                    copyJob.cancel()
-                    val intent =
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, url)
-                        }
-                    val handoffFailed =
-                        try {
-                            context.startActivity(Intent.createChooser(intent, null))
-                            false
-                        } catch (_: ActivityNotFoundException) {
-                            true
-                        } catch (_: SecurityException) {
-                            true
-                        }
-                    reportNotice(
-                        if (handoffFailed) {
-                            ShareLinkNotice(R.string.artifact_link_handoff_failed, isError = true)
-                        } else null,
-                    )
+                    copyJob.launch(scope) {
+                        val notice =
+                            clipboard.copyPlainTextWithFeedback(
+                                url,
+                                R.string.artifact_link_copied,
+                                R.string.artifact_link_copy_failed,
+                            )
+                        ensureActive()
+                        reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
+                    }
                 },
             ) {
-                Text(stringResource(R.string.artifact_share_link))
+                Text(stringResource(R.string.artifact_copy_link))
             }
+            if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
+                TextButton(
+                    onClick = {
+                        copyJob.cancel()
+                        val intent =
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
+                            }
+                        val handoffFailed =
+                            try {
+                                context.startActivity(Intent.createChooser(intent, null))
+                                false
+                            } catch (_: ActivityNotFoundException) {
+                                true
+                            } catch (_: SecurityException) {
+                                true
+                            }
+                        reportNotice(
+                            if (handoffFailed) {
+                                ShareLinkNotice(
+                                    R.string.artifact_link_handoff_failed,
+                                    isError = true,
+                                )
+                            } else null,
+                        )
+                    },
+                ) {
+                    Text(stringResource(R.string.artifact_share_link))
+                }
+        }
         TextButton(
             onClick = {
                 copyJob.cancel()

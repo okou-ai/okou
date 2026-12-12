@@ -464,7 +464,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             if (request.path == "/api/artifacts/${fixture.checklist.id}/visibility") {
                 if (request.method == "GET") {
                     calls += "read"
-                    policy(fixture.checklist.id)
+                    policy(fixture.checklist.id, if ("write" in calls) "public" else "private")
                 } else {
                     calls += "write"
                     MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -476,11 +476,22 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         openAccess(fixture)
         compose.onNodeWithText("Anyone with the link").performClick()
         compose.onNodeWithText("Save").performClick()
-        awaitText("Couldn’t save access. Your changes are kept.")
-        compose.onNodeWithText("Current access · Invited people").assertIsDisplayed()
+        awaitText("Couldn’t confirm access. Your changes are kept.")
+        compose.onNodeWithText("Current access · Invited people").assertDoesNotExist()
+        compose.onNodeWithText("Last confirmed access · Invited people").assertIsDisplayed()
         compose.onNodeWithText("Anyone with the link").assertIsSelected()
         compose.onNodeWithText("Save").assertIsEnabled()
+        compose.onNodeWithText("Invited people").performScrollTo().performClick()
+        compose.onNodeWithText("Last confirmed access · Invited people").assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled()
         assertEquals(listOf("read", "write"), calls)
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("More actions").performClick()
+        awaitText("Share link")
+        compose.onNodeWithText("Share link").performClick()
+        awaitText("Current access · Anyone with the link")
+        assertEquals(listOf("read", "write", "read"), calls)
     }
 
     @Test
@@ -557,9 +568,12 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             releaseRoleSave.countDown()
         }
-        awaitText("Couldn’t save access. Your changes are kept.")
+        awaitText("Couldn’t confirm access. Your changes are kept.")
         editor.assertIsSelected()
-        compose.onNodeWithText(current).assertExists()
+        compose.onNodeWithText(current).assertDoesNotExist()
+        compose
+            .onNodeWithText("Last confirmed access · Anyone with the link · Link role · Viewer")
+            .assertExists()
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         awaitText("Current access · Anyone with the link · Link role · Editor")
         compose.onNodeWithText("Invited people").performScrollTo().performClick()

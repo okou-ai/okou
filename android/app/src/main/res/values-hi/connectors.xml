@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">%1$s की नीतियाँ बदलें</string>
     <string name="connector_permissions_reset">डिफ़ॉल्ट पर रीसेट करें</string>
     <string name="connector_permissions_apply">लागू करें</string>
-    <string name="connector_permissions_save_failed">अनुमतियाँ सेव नहीं हो सकीं। आपके बदलाव सुरक्षित हैं।</string>
+    <string name="connector_permissions_save_failed">अनुमतियों की पुष्टि नहीं हो पाई। आपके बदलाव बरकरार हैं।</string>
     <string name="connector_permissions_catalog_changed">उपलब्ध अनुमतियाँ बदल गई हैं। अपने बदलावों की समीक्षा करके फिर कोशिश करें।</string>
     <string name="connector_account_connected">कनेक्ट किया गया</string>
     <string name="connector_account_unknown">सेव किया गया खाता</string>
@@ -126,7 +126,7 @@
     <string name="chat_options_model">मॉडल</string>
     <string name="chat_connector_manage">कनेक्टर प्रबंधित करें</string>
     <string name="chat_connector_policies_failed">पहुँच नीतियाँ लोड नहीं हो सकीं।</string>
-    <string name="chat_connector_save_failed">पहुँच नीति सेव नहीं की जा सकी।</string>
+    <string name="chat_connector_save_failed">पहुँच नीति में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="connector_device_denied">सेवा प्रदाता ने अनुमति देने से मना कर दिया।</string>
     <string name="connector_device_expired">डिवाइस कोड की समय-सीमा समाप्त हो गई। अनुमति की प्रक्रिया फिर शुरू करें।</string>
     <string name="connector_device_failed">डिवाइस को अनुमति देने की प्रक्रिया पूरी नहीं हो सकी।</string>

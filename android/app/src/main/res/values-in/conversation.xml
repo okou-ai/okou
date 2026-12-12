@@ -54,7 +54,7 @@
         <item quantity="other">%d pesan yang cocok</item>
     </plurals>
     <string name="conversation_link_unavailable">Tautan percakapan ini tidak tersedia</string>
-    <string name="chat_model_save_failed">Model untuk chat ini tidak dapat disimpan.</string>
+    <string name="chat_model_save_failed">Perubahan model untuk chat ini tidak dapat dikonfirmasi.</string>
     <string name="conversation_code_generic">Kode</string>
     <string name="conversation_code_copy">Salin kode</string>
     <string name="conversation_code_copied">Kode disalin</string>

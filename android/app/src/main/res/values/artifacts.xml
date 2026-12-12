@@ -87,6 +87,7 @@
     <string name="artifact_share_link">Share link</string>
     <string name="artifact_manage_access">Manage access</string>
     <string name="artifact_link_current_access">Current access · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">Last confirmed access · %1$s</string>
     <string name="artifact_link_private">Invited people</string>
     <string name="artifact_link_workspace">Workspace members and invited people</string>
     <string name="artifact_link_public">Anyone with the link</string>
@@ -100,7 +101,7 @@
     <string name="artifact_link_loading">Checking access…</string>
     <string name="artifact_link_unavailable">Link access is unavailable.</string>
     <string name="artifact_link_load_failed">Couldn’t check link access.</string>
-    <string name="artifact_link_save_failed">Couldn’t save access. Your changes are kept.</string>
+    <string name="artifact_link_save_failed">Couldn’t confirm access. Your changes are kept.</string>
     <string name="artifact_link_handoff_failed">Couldn’t open Android sharing.</string>
     <string name="artifact_link_who_can_access">Who can access</string>
     <string name="artifact_workspace_link_hint">Members of %1$s and invited people can open this link.</string>

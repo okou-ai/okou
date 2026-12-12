@@ -76,7 +76,7 @@ class ConnectorPolicyFlowTest {
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
             val allowAlways = policyRow("Allow always")
-            val error = "Couldn’t save the access policy. Restored the previous policy."
+            val error = "Couldn’t confirm the access policy change."
             compose.onNode(allowAlways).assertIsDisplayed()
             val renameBounds = compose.onNodeWithText("Rename").getUnclippedBoundsInRoot()
             val disconnectBounds =
@@ -133,7 +133,7 @@ class ConnectorPolicyFlowTest {
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
             val allowAlways = policyRow("Allow always")
-            val error = "Couldn’t save the access policy. Restored the previous policy."
+            val error = "Couldn’t confirm the access policy change."
             fixture.losePolicyReply = true
             val gate = CountDownLatch(1)
             fixture.policyWriteReplyGate = gate
@@ -151,7 +151,9 @@ class ConnectorPolicyFlowTest {
             compose.waitUntilAtLeastOneExists(hasText(error), 10_000)
             compose.onNodeWithText(error).assertIsDisplayed()
             compose.onNodeWithText("工作日历").performClick()
-            compose.onNode(allowAlways).assertIsDisplayed()
+            compose.waitUntilAtLeastOneExists(policyRow("Deny"), 10_000)
+            compose.onNode(policyRow("Deny")).assertIsDisplayed()
+            compose.onNode(allowAlways).assertDoesNotExist()
             // Opening the account panel after the detail Snackbar appeared must not replay it.
             compose.onNodeWithText(error).assertDoesNotExist()
         }
@@ -201,7 +203,7 @@ class ConnectorPolicyFlowTest {
         withCalendar(allowSessionFailures = true) { fixture, model ->
             compose.onNodeWithText("工作日历").performClick()
             val allowAlways = policyRow("Allow always")
-            val policyError = "Couldn’t save the access policy. Restored the previous policy."
+            val policyError = "Couldn’t confirm the access policy change."
             val refreshError = "Couldn’t refresh. Showing the last loaded connectors."
 
             fixture.rejectPolicyWrite = 400

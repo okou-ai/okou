@@ -87,6 +87,7 @@
     <string name="artifact_share_link">링크 공유</string>
     <string name="artifact_manage_access">액세스 관리</string>
     <string name="artifact_link_current_access">현재 공개 범위 · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">마지막으로 확인한 공개 범위 · %1$s</string>
     <string name="artifact_link_private">초대받은 사람</string>
     <string name="artifact_link_workspace">워크스페이스 구성원 및 초대받은 사람</string>
     <string name="artifact_link_public">링크가 있는 모든 사용자</string>
@@ -100,7 +101,7 @@
     <string name="artifact_link_loading">액세스 확인 중…</string>
     <string name="artifact_link_unavailable">링크 액세스를 사용할 수 없습니다</string>
     <string name="artifact_link_load_failed">링크 액세스를 확인할 수 없습니다</string>
-    <string name="artifact_link_save_failed">액세스를 저장하지 못했습니다. 변경사항은 유지됩니다.</string>
+    <string name="artifact_link_save_failed">액세스 권한 변경을 확인하지 못했습니다. 수정 내용은 유지됩니다.</string>
     <string name="artifact_link_handoff_failed">Android 공유 패널을 열 수 없습니다</string>
     <string name="artifact_link_who_can_access">액세스할 수 있는 사람</string>
     <string name="artifact_workspace_link_hint">%1$s 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>

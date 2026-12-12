@@ -276,7 +276,9 @@ does not add a transcript notice.
 Send stays available while a workspace member connector policy is saving.
 Execution uses confirmed access and current authorization. If a model
 write is refused, exhausts its retries, or has an unknown result, roll
-back only that unconfirmed change. Keep newer valid settings, draft,
+back only that local change. Follow the
+[shared feedback pattern](../shared/state-and-feedback.md#error-copy-and-formatting).
+Keep newer valid settings, draft,
 attachments, panel and focus. Show one [model panel Snackbar](settings.md#model-panel),
 or a conversation Snackbar if the panel has closed.
 
@@ -693,7 +695,8 @@ position throughout.
 - Hold a save for an existing chat's model, reasoning effort, or fast
   mode. Verify the new selection appears immediately and Send remains
   available. Verify the panel stays silent while saving and a failed
-  save restores the confirmed value with one Snackbar. Compare submissions
+  save returns the control to its last confirmation. Lose a response and
+  check that one Snackbar reports uncertainty. Compare submissions
   that start new runs before and after the save reaches the server.
   Verify each uses the setting saved when the server processes the
   submission. Check that an active task keeps its launch settings.

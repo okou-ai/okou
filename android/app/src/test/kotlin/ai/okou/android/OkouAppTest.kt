@@ -776,7 +776,7 @@ class OkouAppTest {
             )
         val timezoneFailure =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_timezone_save_rejected),
+                compose.activity.getString(R.string.settings_timezone_save_failed),
             )
         appearanceFailure.assertIsDisplayed()
 

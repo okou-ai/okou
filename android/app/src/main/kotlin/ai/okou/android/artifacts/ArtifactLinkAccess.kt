@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ArtifactVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.api.generated.ArtifactVisibilityUpdate
@@ -137,7 +138,8 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
                 // A role-only retry must not reopen a scope restricted during backoff.
                 val latest = api.read { artifactVisibility(it, artifactId) }
                 if (
-                    latest.visibility.name != confirmed.audience.name ||
+                    draft == confirmed.draftFor() ||
+                        latest.visibility.name != confirmed.audience.name ||
                         latest.audienceRole != confirmed.audienceRole
                 )
                     return@retryArtifactOperation latest
@@ -284,19 +286,22 @@ internal data class ArtifactLinkState(
     val phase: ArtifactLinkPhase = ArtifactLinkPhase.Idle,
     val confirmed: ArtifactLink? = null,
     val draft: ArtifactAccessDraft? = confirmed?.draftFor(),
+    val accessUnconfirmed: Boolean = false,
 ) {
     val busy: Boolean
         get() = phase == ArtifactLinkPhase.Saving
 
     val usable: ArtifactLink?
-        get() = confirmed.takeIf {
+        get() = confirmed.takeIf { hasAccessData && !accessUnconfirmed }
+
+    private val hasAccessData: Boolean
+        get() =
             phase == ArtifactLinkPhase.Ready ||
                 phase == ArtifactLinkPhase.SaveFailed ||
                 phase == ArtifactLinkPhase.AccessChanged
-        }
 
     val canEdit: Boolean
-        get() = usable?.canManage == true
+        get() = hasAccessData && confirmed?.canManage == true
 
     val offersRoles: Boolean
         get() =
@@ -310,7 +315,7 @@ internal data class ArtifactLinkState(
         get() =
             canEdit &&
                 draft != null &&
-                draft != confirmed?.draftFor() &&
+                (accessUnconfirmed || draft != confirmed?.draftFor()) &&
                 (!offersRoles || draft.role != null)
 }
 
@@ -361,7 +366,7 @@ internal class ArtifactLinkEditor(
 
     fun save() {
         val current = mutable.value
-        val confirmed = current.usable ?: return
+        val confirmed = current.confirmed ?: return
         val draft = current.draft ?: return
         if (!current.canSave) return
         mutable.value = current.copy(phase = ArtifactLinkPhase.Saving)
@@ -382,7 +387,12 @@ internal class ArtifactLinkEditor(
                 onSessionFailure(error)
                 mutable.value =
                     if (error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
-                    else current.copy(phase = ArtifactLinkPhase.SaveFailed)
+                    else
+                        current.copy(
+                            phase = ArtifactLinkPhase.SaveFailed,
+                            accessUnconfirmed =
+                                current.accessUnconfirmed || !error.definitivelyRejectedWrite(),
+                        )
             }
         }
     }

@@ -87,6 +87,7 @@
     <string name="artifact_share_link">लिंक शेयर करें</string>
     <string name="artifact_manage_access">ऐक्सेस मैनेज करें</string>
     <string name="artifact_link_current_access">मौजूदा ऐक्सेस · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">पिछली बार पुष्टि किया गया ऐक्सेस · %1$s</string>
     <string name="artifact_link_private">आमंत्रित लोग</string>
     <string name="artifact_link_workspace">वर्कस्पेस के सदस्य और आमंत्रित लोग</string>
     <string name="artifact_link_public">लिंक वाला कोई भी व्यक्ति</string>
@@ -100,7 +101,7 @@
     <string name="artifact_link_loading">ऐक्सेस की जाँच हो रही है…</string>
     <string name="artifact_link_unavailable">लिंक का ऐक्सेस उपलब्ध नहीं है</string>
     <string name="artifact_link_load_failed">लिंक के ऐक्सेस की जाँच नहीं हो सकी</string>
-    <string name="artifact_link_save_failed">ऐक्सेस सहेजा नहीं जा सका। आपके बदलाव बरकरार हैं।</string>
+    <string name="artifact_link_save_failed">ऐक्सेस की पुष्टि नहीं हो पाई। आपके बदलाव बरकरार हैं।</string>
     <string name="artifact_link_handoff_failed">Android शेयर पैनल नहीं खुल सका</string>
     <string name="artifact_link_who_can_access">किसे ऐक्सेस है</string>
     <string name="artifact_workspace_link_hint">%1$s के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>

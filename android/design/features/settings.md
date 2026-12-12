@@ -116,7 +116,8 @@ Coalesce consecutive writes of one option to the latest remaining value.
 Settle only the submitted edit and preserve subsequent edits. Bounded
 retry applies to safe failures. On refusal, exhaustion or unknown result
 restore the latest confirmed value, or product default without one.
-Show one source Snackbar, for example `Couldn’t save the time zone. Restored the previous time zone.`.
+Follow the [shared write rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
+Show one source Snackbar, for example `Couldn’t confirm the time zone change.`
 Appearance keeps its current local value after sync failure and shows
 `Couldn’t sync appearance. Applied it to this device.`. Continue ordinary readback. Resume due fetch
 after leaving Settings and settling active writes. A newer authoritative
@@ -144,12 +145,9 @@ Suggestions continues to update its own schedule and delivery together.
 Use bounded retries for attempts known to be unexecuted. On refusal,
 retry exhaustion, or an unknown outcome, restore only the affected
 source to its latest confirmation, preserve later choices, and continue
-ordinary readback. Use one actionless Snackbar for the failed choice with
-the [shared rollback copy](../shared/state-and-feedback.md#error-copy-and-formatting).
-
-- `Couldn’t save What’s new. Restored the previous setting.`
-- `Couldn’t save Offers. Restored the previous setting.`
-- `Couldn’t save System updates. Restored the previous setting.`
+ordinary readback. Name the affected source in one actionless Snackbar
+using the [shared feedback pattern](../shared/state-and-feedback.md#error-copy-and-formatting),
+for example `Couldn’t confirm the change to Offers.`
 
 Refresh the [For You summary and visible cards](for-you.md) after a confirmed
 source change. Local saves and workspace feed notifications use the same
@@ -401,7 +399,7 @@ latest remaining target value, settling only the submitted write while
 preserving newer edits, and save silently in the background with
 bounded retry for safe failures. On refusal, exhaustion or unknown
 result restore the latest confirmed value and show one
-`Couldn’t save email subscription. Restored the previous setting.` Snackbar in the open panel, or
+`Couldn’t confirm the email subscription change.` Snackbar in the open panel, or
 one Settings Snackbar if the panel closed. Without a deliverable
 address, use `Email unavailable` and direct the user to verify the
 account email.
@@ -532,7 +530,7 @@ Use the shared bounded retry budget for a write known to have been refused
 before execution, including a failed connection or throttled request. On
 rejection, exhaustion or an unknown outcome, keep the last confirmed values,
 re-enable management controls and show one actionless
-`Couldn’t save feature switches.` Snackbar. Apply the same rule to Reset all.
+`Couldn’t confirm the feature switch changes.` Snackbar. Apply the same rule to Reset all.
 Ordinary entry and foreground refresh can update confirmed values later.
 Preserve the confirmed result of a successful write when a catalog refresh
 fails. With cached content, show `Couldn’t refresh feature switches. Showing the
@@ -618,14 +616,15 @@ installed catalog.
   sibling source and Suggestions. Verify only the chosen sources change
   and each pending choice settles independently. Reject a write, exhaust
   safe retries, and lose a response. Verify only the affected choice rolls
-  back, one actionless Snackbar uses the source title, and an ordinary
-  readback can reconcile an applied change. Turn off a source with visible
-  cards and verify For You refreshes its unread state and keeps those cards.
+  back locally, one Snackbar names the source without claiming a remote
+  rollback, and a normal read can reconcile an applied change. Turn off a
+  source with visible cards and verify For You refreshes its unread state
+  and keeps those cards.
 - Verify the Proactive card, explanation, switch labels and order in light and
   dark native views and at 320dp and 200% font scale. Check wrapping,
   scroll reachability, one accessible switch per row, keyboard activation,
   and Back restoration. Verify all 12 locales have the labels, supporting
-  text, delivery explanation and rollback messages.
+  text, delivery explanation and save feedback.
 - Open Built-in tools from Settings and return with Back. Verify that the
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed

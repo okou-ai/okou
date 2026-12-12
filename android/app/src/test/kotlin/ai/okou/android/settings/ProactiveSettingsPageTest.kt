@@ -176,7 +176,7 @@ class ProactiveSettingsPageTest {
             rows[2].assertIsOn().assertIsEnabled()
             write.countDown()
 
-            val failure = hasText("Couldn’t save Offers. Restored the previous setting.")
+            val failure = hasText("Couldn’t confirm the change to Offers.")
             compose.waitUntilExactlyOneExists(failure, 10_000)
             compose.onNode(failure).assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
@@ -356,7 +356,7 @@ class ProactiveSettingsPageTest {
         openProactiveWithMissingTimezone()
         chooseKathmandu()
 
-        val notice = hasText(app.getString(R.string.settings_timezone_save_rejected))
+        val notice = hasText(app.getString(R.string.settings_timezone_save_failed))
         compose.waitUntilExactlyOneExists(notice, 10_000)
         val trigger = compose.onNode(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
         trigger.assertIsDisplayed().assertIsEnabled().performClick()
