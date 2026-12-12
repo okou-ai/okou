@@ -340,13 +340,30 @@ test "$(cat "$case_dir/count")" -eq 2
 cmp "$test_root/test binary" "$destination"
 assert_exited "$case_dir" transfer
 
+# Hold the first local unlink so the owner's TERM reaches the foreground
+# process as well as staging. Let remote commands use the real rm.
+mkdir "$test_root/unlink-bin"
+ln -s "$test_root/bin/ssh" "$test_root/unlink-bin/ssh"
+cat >"$test_root/unlink-bin/rm" <<'RM'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${!#}" == "$TMPDIR/"* && ! -e "$CASE_DIR/cleanup.stat" ]]; then
+  cat "/proc/$$/stat" > "$CASE_DIR/cleanup.stat"
+  cat "/proc/$PPID/stat" > "$CASE_DIR/supervisor.stat"
+  echo ready > "$CASE_DIR/ready"
+  read -r _ < "$CASE_DIR/hold"
+fi
+exec /bin/rm "$@"
+RM
+chmod +x "$test_root/unlink-bin/rm"
+
 # Cancellation retires the external transfer rather than submitting again.
 check_cancellation() {
   local scenario=$1 bin=$2 binary=$3 case_dir="$test_root/$1" owner ready_marker status=0
-  mkdir -p "$case_dir/state"
+  mkdir -p "$case_dir/state" "$case_dir/tmp"
   mkfifo "$case_dir/hold" "$case_dir/ready"
   rm -f -- "$destination"
-  PATH="$test_root/$bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" \
+  PATH="$test_root/$bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" TMPDIR="$case_dir/tmp" \
     OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" RUNNER_TEMP="$case_dir" \
     bash "$helper" "$binary" metal@host.vm3.ai "$destination" \
     >"$case_dir/out" 2>&1 &
@@ -356,7 +373,7 @@ check_cancellation() {
     kill -TERM "$owner" 2>/dev/null || true
     wait "$owner" 2>/dev/null || true
     cat "$case_dir/out" >&2
-    echo "SSH did not become ready for $scenario" >&2
+    echo "staging did not become ready for $scenario" >&2
     exit 1
   fi
   if [ "$scenario" = cleanup-cancelled ]; then
@@ -374,7 +391,7 @@ check_cancellation() {
   fi
   assert_exited "$case_dir" supervisor
   case "$scenario" in
-    cleanup-cancelled)
+    cleanup-cancelled | unlink-cancelled)
       assert_exited "$case_dir" cleanup
       cmp "$binary" "$destination"
       ;;
@@ -400,13 +417,17 @@ check_cancellation() {
       fi
       ;;
   esac
-  if [ "$scenario" != cleanup-cancelled ]; then test ! -e "$destination"; fi
+  if [[ "$scenario" != cleanup-cancelled && "$scenario" != unlink-cancelled ]]; then
+    test ! -e "$destination"
+  fi
   assert_stage_removed "$scenario"
+  rmdir "$case_dir/tmp"
 }
 check_cancellation cancelled bin "$test_root/test binary"
 check_cancellation probe-cancelled guard-bin "$test_root/test binary"
 check_cancellation recovery-cancelled guard-bin "$test_root/test binary"
 check_cancellation mkdir-cancelled guard-bin "$large"
+check_cancellation unlink-cancelled unlink-bin "$large"
 check_cancellation cleanup-cancelled bin "$large"
 check_cancellation guarded-cancelled guard-bin "$large"
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'

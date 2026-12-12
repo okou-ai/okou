@@ -73,7 +73,16 @@ cleanup() {
     kill -KILL -- "-$pid" 2>/dev/null || true
   fi
   if [ -n "$chunk_file" ]; then
-    rm -f -- "$chunk_file"
+    # A first group signal during ordinary cleanup also reaches the foreground
+    # rm. Retry that unlink once after cancel disarms signals. A local failure
+    # must not skip remote cleanup or replace a prior failure.
+    rm -f -- "$chunk_file" || {
+      local remove_status=$?
+      case "$remove_status" in
+        129 | 130 | 143) rm -f -- "$chunk_file" || true ;;
+      esac
+      if [ "$exit_status" -eq 0 ]; then exit_status=$remove_status; fi
+    }
   fi
   if [ -n "$remote_stage" ]; then
     timeout --kill-after=3s "$cleanup_deadline" ssh -n "$remote" "rm -rf -- '$remote_stage'" >&2 ||
