@@ -16,6 +16,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+assert_stage_removed() {
+  if compgen -G "$destination.upload.*" >/dev/null; then
+    echo "staging directory leaked after $1" >&2
+    return 1
+  fi
+}
+
 assert_exited() {
   local case_dir=$1 role=$2 initial current pid
   local -a initial_fields current_fields
@@ -50,8 +57,31 @@ chmod +x "$test_root/test binary"
 cat >"$test_root/bin/ssh" <<'SSH'
 #!/usr/bin/env bash
 set -euo pipefail
-# The guarded transport's probe must leave the transfer's stdin untouched.
-if [ "${!#}" = true ]; then exit 0; fi
+record_process() {
+  local role=$1 pid=$2 stat
+  IFS= read -r stat < "/proc/$pid/stat"
+  printf '%s\n' "$stat" > "$CASE_DIR/$role.stat"
+}
+
+await_cancellation() {
+  record_process "$1" "$$"
+  record_process supervisor "$PPID"
+  echo ready > "$CASE_DIR/ready"
+  read -r _ < "$CASE_DIR/hold"
+}
+
+# Exercise cancellation both before and after a caller can be submitted.
+if [ "${!#}" = true ]; then
+  case "$SCENARIO" in
+    probe-cancelled) await_cancellation setup ;;
+    recovery-cancelled) exit 255 ;;
+  esac
+  exit 0
+fi
+if [ "$SCENARIO" = recovery-cancelled ] && [ "${!#}" = metal@host.vm3.ai ]; then
+  await_cancellation setup
+  exit 0
+fi
 if [ "$1" = -n ]; then shift; fi
 [ "$1" = metal@host.vm3.ai ]
 if [[ "$2" == *native-chunk* ]]; then
@@ -69,13 +99,18 @@ if [[ "$2" == *native-chunk* ]]; then
     fi
   fi
   stat -Lc %s "/proc/$$/fd/0" >> "$CASE_DIR/bytes"
+elif [ "$SCENARIO" = guarded-cancelled ]; then
+  # Let setup complete and stall the acknowledgement of directory removal.
+  # Only the chunk itself counts as an upload.
+  sh -c "$2"
+  if [ -f "$CASE_DIR/transfer.stat" ]; then
+    trap 'exit 143' TERM
+    record_process cleanup "$$"
+    record_process cleanup-supervisor "$PPID"
+    read -r _ < "$CASE_DIR/hold"
+  fi
+  exit 0
 fi
-
-record_process() {
-  local role=$1 pid=$2 stat
-  IFS= read -r stat < "/proc/$pid/stat"
-  printf '%s\n' "$stat" > "$CASE_DIR/$role.stat"
-}
 
 count=0
 if [ -f "$CASE_DIR/count" ]; then count=$(cat "$CASE_DIR/count"); fi
@@ -91,10 +126,7 @@ case "$SCENARIO" in
     else
       trap 'exit 143' TERM
     fi
-    record_process transfer "$$"
-    record_process supervisor "$PPID"
-    echo ready > "$CASE_DIR/ready"
-    read -r _ < "$CASE_DIR/hold"
+    await_cancellation transfer
     ;;
   guarded-timeout)
     if [ "$count" -eq 1 ]; then
@@ -233,10 +265,7 @@ test -x "$destination"
 printf "'%s'\n" 0 1 1 1 2 | cmp - "$case_dir/chunks"
 expected_bytes=$((size + 2 * 1048576))
 test "$(awk '{bytes += $1} END {print bytes}' "$case_dir/bytes")" -eq "$expected_bytes"
-if compgen -G "$destination.upload.*" >/dev/null; then
-  echo "chunk staging directory leaked" >&2
-  exit 1
-fi
+assert_stage_removed chunk-reset
 printf 'chunk-reset: %s bytes, 5 chunk attempts, %s seconds\n' \
   "$expected_bytes" "$((SECONDS - started))"
 rm -f -- "$destination"
@@ -254,10 +283,7 @@ fi
 test "$(wc -l <"$case_dir/chunks")" -eq 1
 assert_checksum_rejection "$case_dir/out" "native test chunk checksum mismatch"
 test ! -e "$destination"
-if compgen -G "$destination.upload.*" >/dev/null; then
-  echo "failed upload leaked staging files" >&2
-  exit 1
-fi
+assert_stage_removed chunk-corrupt
 
 # Exercise the real guarded SSH caller, including its cancellation cleanup.
 # Shorten only the external upload deadline; retain GNU timeout and the real
@@ -296,12 +322,13 @@ assert_exited "$case_dir" transfer
 
 # Cancellation retires the external transfer rather than submitting again.
 check_cancellation() {
-  local scenario=$1 bin=$2 case_dir="$test_root/$1" owner ready_marker status=0
+  local scenario=$1 bin=$2 binary=$3 case_dir="$test_root/$1" owner ready_marker status=0
   mkdir -p "$case_dir/state"
   mkfifo "$case_dir/hold" "$case_dir/ready"
+  rm -f -- "$destination"
   PATH="$test_root/$bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$scenario" \
     OKOU_CLOUDFLARE_SSH_STATE_DIR="$case_dir/state" RUNNER_TEMP="$case_dir" \
-    bash "$helper" "$test_root/test binary" metal@host.vm3.ai "$destination" \
+    bash "$helper" "$binary" metal@host.vm3.ai "$destination" \
     >"$case_dir/out" 2>&1 &
   owner=$!
   # read -t cannot bound the shell's preceding FIFO open if the child exits early.
@@ -309,7 +336,7 @@ check_cancellation() {
     kill -TERM "$owner" 2>/dev/null || true
     wait "$owner" 2>/dev/null || true
     cat "$case_dir/out" >&2
-    echo "upload did not become ready for $scenario" >&2
+    echo "SSH did not become ready for $scenario" >&2
     exit 1
   fi
   kill -TERM "$owner"
@@ -319,10 +346,28 @@ check_cancellation() {
     echo "$scenario transfer returned $status, expected 143" >&2
     exit 1
   fi
-  assert_exited "$case_dir" transfer
   assert_exited "$case_dir" supervisor
+  test ! -e "$destination"
+  if [[ "$scenario" = probe-cancelled || "$scenario" = recovery-cancelled ]]; then
+    assert_exited "$case_dir" setup
+    test ! -e "$case_dir/count"
+    if compgen -G "$case_dir/state/*.probe.*" >/dev/null; then
+      echo "temporary probe files leaked after $scenario" >&2
+      return 1
+    fi
+    return
+  fi
+  assert_exited "$case_dir" transfer
   test "$(cat "$case_dir/count")" -eq 1
+  if [ "$scenario" = guarded-cancelled ]; then
+    assert_exited "$case_dir" cleanup
+    assert_exited "$case_dir" cleanup-supervisor
+    assert_stage_removed "$scenario"
+    grep -Fq 'staging cleanup unconfirmed' "$case_dir/out"
+  fi
 }
-check_cancellation cancelled bin
-check_cancellation guarded-cancelled guard-bin
+check_cancellation cancelled bin "$test_root/test binary"
+check_cancellation probe-cancelled guard-bin "$test_root/test binary"
+check_cancellation recovery-cancelled guard-bin "$test_root/test binary"
+check_cancellation guarded-cancelled guard-bin "$large"
 echo 'stage-native-test-binary: verified publication, isolated writers and cancellation passed'

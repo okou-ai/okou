@@ -54,9 +54,10 @@ printf -v remote_command "bash -c '%s' native-test-stage '%s' '%s'" \
 child=""
 chunk_file=""
 remote_stage=""
+cleanup_timeout=(--kill-after=5s 5s)
 cleanup() {
   local status=$?
-  local pid=$child
+  local pid=$child removal=""
   trap - EXIT
   trap '' INT TERM HUP
   # Only one transfer or backoff is active. A signal can precede saving $!.
@@ -66,15 +67,23 @@ cleanup() {
   if [ -n "$pid" ]; then
     # Let timeout supervise escalation while guarded SSH retires its own group.
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  fi
+  if [ -n "$remote_stage" ]; then
+    # The private directory belongs only to this upload. Start its removal
+    # while the transfer exits so both guards share the owner's grace period.
+    timeout "${cleanup_timeout[@]}" ssh -n "$remote" "rm -rf -- '$remote_stage'" >&2 &
+    removal=$!
+  fi
+  if [ -n "$pid" ]; then
     wait "$pid" 2>/dev/null || true
     kill -KILL -- "-$pid" 2>/dev/null || true
   fi
+  if [ -n "$removal" ]; then
+    wait "$removal" ||
+      echo "Native binary staging cleanup unconfirmed for ${remote#*@}" >&2
+  fi
   if [ -n "$chunk_file" ]; then
     rm -f -- "$chunk_file"
-  fi
-  if [ -n "$remote_stage" ]; then
-    timeout --kill-after=5s 5s ssh -n "$remote" "rm -rf -- '$remote_stage'" >&2 ||
-      echo "Native binary staging cleanup unconfirmed for ${remote#*@}" >&2
   fi
   exit "$status"
 }
@@ -83,6 +92,9 @@ cancel() {
   # GNU timeout signals both this shell and its process group. A second
   # delivery during EXIT could abort cleanup before it reaches the transfer.
   trap '' INT TERM HUP
+  # Leave the guard its five seconds to retire a stalled removal, and
+  # finish before the owner's ten-second hard stop.
+  cleanup_timeout=(--kill-after=6s 3s)
   exit "$1"
 }
 trap cleanup EXIT

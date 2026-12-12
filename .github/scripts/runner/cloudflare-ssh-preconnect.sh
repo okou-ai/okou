@@ -4,6 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=.github/scripts/runner/cloudflare-ssh-diagnostics.sh
 . "${SCRIPT_DIR}/cloudflare-ssh-diagnostics.sh"
+# shellcheck source=.github/scripts/runner/cloudflare-ssh-setup.sh
+. "${SCRIPT_DIR}/cloudflare-ssh-setup.sh"
 
 usage() {
   echo "Usage: $0 [--control-path <path>] <ssh-user> <ssh-hosts> [require-all-hosts]" >&2
@@ -68,7 +70,7 @@ bounded_control_command() {
   if [ -n "$control_path" ]; then
     control_args=(-S "$control_path")
   fi
-  timeout \
+  cloudflare_ssh_run_setup timeout \
     --kill-after="${CONTROL_KILL_AFTER_SECONDS}s" \
     "${CONTROL_TIMEOUT_SECONDS}s" \
     "$CLOUDFLARE_SSH_BIN" "${control_args[@]}" -n -O "$operation" "$target"
@@ -152,7 +154,7 @@ preconnect_host() {
     # setting LogLevel alone would discard post-authentication diagnostics.
     OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${stderr_file}.proxies" \
       GITHUB_STEP_SUMMARY="" \
-      timeout \
+      cloudflare_ssh_run_setup timeout \
         --kill-after="${MASTER_START_KILL_AFTER_SECONDS}s" \
         "${MASTER_START_TIMEOUT_SECONDS}s" \
         "$CLOUDFLARE_SSH_BIN" "${control_args[@]}" -v -n -M -N -f "$target" \

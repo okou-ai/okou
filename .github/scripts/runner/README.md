@@ -26,6 +26,10 @@ artifact identity. Git, Bash, jq and the selected command's Cargo, AWS CLI, zstd
 SSH or Ansible dependencies must be available. Preserve structured stdout and
 GitHub output-file contracts, stderr diagnostics and original failure statuses.
 
+The Cloudflare SSH guard and preconnect scripts use `cloudflare-ssh-setup.sh`
+to stop and wait for an interrupted probe, reconnection or control command
+before the guard releases its transport lock.
+
 Binary publication shares one 180s deadline across compression, conditional binary
 PUT, retained HEAD/GET verification and run-reference PUT/GET verification. Each
 AWS request has a 60s ceiling, shortened to the remaining budget with 5s reserved
@@ -78,7 +82,11 @@ Inputs above 128 MiB use a private upload directory and independently verified
 the previously accepted chunks. Finalization verifies the assembled executable
 against the original SHA-256 before the atomic rename. All requests share the
 400-second staging deadline. Cleanup removes the upload directory when the
-host is reachable and reports an unconfirmed cleanup otherwise.
+host is reachable and reports an unconfirmed cleanup otherwise. On cancellation,
+removal runs while the interrupted transfer exits. Staging waits for both.
+The removal request gets three seconds plus six seconds for termination, within
+the owner's ten-second grace. Normal removal keeps its five-second deadline
+and five-second termination grace.
 
 ## Runner host architecture probe
 

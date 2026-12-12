@@ -345,6 +345,7 @@ jobs:
             .github/scripts/runner/cloudflare-ssh-command.sh \
             .github/scripts/runner/cloudflare-ssh-diagnostics.sh \
             .github/scripts/runner/cloudflare-ssh-preconnect.sh \
+            .github/scripts/runner/cloudflare-ssh-setup.sh \
             .github/scripts/download-verified.sh \
             .github/scripts/deploy-pipe-worker.sh \
             .github/scripts/neon-preview-branch.sh \
