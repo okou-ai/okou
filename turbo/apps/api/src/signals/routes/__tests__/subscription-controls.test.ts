@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
@@ -252,6 +252,82 @@ describe("personal subscription controls", () => {
       }),
       [404],
     );
+  });
+
+  it("refreshes a Claude window at its known reset even when its percentage is unknown", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const resetAt = new Date(start + 60_000).toISOString();
+    let reads = 0;
+    anthropic(() => {
+      reads += 1;
+      return reads === 1
+        ? HttpResponse.json({
+            five_hour: { utilization: null, resets_at: resetAt },
+            seven_day: {
+              utilization: 24,
+              resets_at: new Date(start + 86_400_000).toISOString(),
+            },
+          })
+        : claudeUsage(0, 25);
+    });
+    const member = user();
+    const connected = await connectClaude(member);
+    const detail = await accept(
+      subscription.get({ headers, params: { id: connected.body.provider.id } }),
+      [200],
+    );
+    mockNow(start + 59_999);
+    const [cached] = await listSubscriptions(member);
+    for (const entry of [detail.body, cached]) {
+      expect(entry?.subscriptionUsage).toMatchObject({
+        fiveHour: { usedPercent: null, remainingPercent: null, resetAt },
+        weekly: { remainingPercent: 76 },
+      });
+    }
+    expect(reads).toBe(1);
+
+    mockNow(start + 60_000);
+    const [refreshed] = await listSubscriptions(member);
+    expect(refreshed?.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 100 },
+      weekly: { remainingPercent: 75 },
+    });
+    expect(reads).toBe(2);
+  });
+
+  it("does not treat a Claude reset time alone as a quota reading or proof of recovery", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const resetAt = new Date(start + 86_400_000).toISOString();
+    let reads = 0;
+    anthropic(() => {
+      reads += 1;
+      return HttpResponse.json({
+        five_hour: reads === 3 ? { utilization: 10 } : null,
+        seven_day: {
+          utilization: reads === 2 ? 100 : null,
+          resets_at: resetAt,
+        },
+      });
+    });
+    const member = user();
+    await connectClaude(member);
+    const [unknown] = await listSubscriptions(member);
+    expect(unknown).toMatchObject({
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsageCachedAt: null,
+    });
+    const exhausted = { remainingPercent: 0, resetAt };
+    const [measured] = await listSubscriptions(member);
+    expect(measured?.subscriptionUsage?.weekly).toMatchObject(exhausted);
+    mockNow(start + 1000);
+    const [partial] = await listSubscriptions(member, true);
+    expect(partial?.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 90 },
+      weekly: exhausted,
+    });
+    expect(reads).toBe(3);
   });
 
   it("subscription-controls-006 (1/2) hides a member's subscriptions from a colleague in the same organization", async () => {

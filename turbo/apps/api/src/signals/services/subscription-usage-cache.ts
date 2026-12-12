@@ -45,12 +45,23 @@ type UsageWindow = NonNullable<
   ModelProviderResponse["subscriptionUsage"]
 >["fiveHour"];
 
-function usableWindow(window: UsageWindow | undefined, nowMs: number) {
-  return window &&
-    (window.remainingPercent !== null || window.usedPercent !== null) &&
-    (!window.resetAt || Date.parse(window.resetAt) > nowMs)
-    ? window
-    : null;
+function hasPercentage(window: UsageWindow) {
+  return (
+    window !== null &&
+    (window.remainingPercent !== null || window.usedPercent !== null)
+  );
+}
+
+// A provider can report a reset without reporting the percentage. That
+// deadline still limits the cache lifetime when the other window has quota.
+function currentWindow(window: UsageWindow | undefined, nowMs: number) {
+  if (!window) {
+    return null;
+  }
+  if (window.resetAt) {
+    return Date.parse(window.resetAt) > nowMs ? window : null;
+  }
+  return hasPercentage(window) ? window : null;
 }
 
 function fresh(cachedAtMs: number | undefined, nowMs: number) {
@@ -113,9 +124,10 @@ export function subscriptionUsageDue(
   const retained = snapshot?.retainedExhaustion;
   return (
     !fresh(cachedAtMs, nowMs) ||
-    (!usage?.fiveHour && !usage?.weekly) ||
-    (usage.fiveHour !== null && !usableWindow(usage.fiveHour, nowMs)) ||
-    (usage.weekly !== null && !usableWindow(usage.weekly, nowMs)) ||
+    !usage ||
+    (!hasPercentage(usage.fiveHour) && !hasPercentage(usage.weekly)) ||
+    (usage.fiveHour !== null && !currentWindow(usage.fiveHour, nowMs)) ||
+    (usage.weekly !== null && !currentWindow(usage.weekly, nowMs)) ||
     (retained !== undefined && !activeExhaustion(retained, nowMs))
   );
 }
@@ -144,18 +156,18 @@ function quotaReading(
   hasUsage: boolean,
 ) {
   const retained = snapshot?.retainedExhaustion;
-  if (retained?.period === period) {
-    return activeExhaustion(retained, nowMs) ? retained : undefined;
+  if (retained?.period === period && activeExhaustion(retained, nowMs)) {
+    return retained;
   }
   const value = snapshot?.subscriptionUsage?.[period];
   if (!value || cachedAtMs === undefined) {
     return undefined;
   }
   const reading = { period, value, cachedAtMs };
-  return (hasUsage && fresh(cachedAtMs, nowMs) && usableWindow(value, nowMs)) ||
-    activeExhaustion(reading, nowMs)
-    ? reading
-    : undefined;
+  if (hasUsage && fresh(cachedAtMs, nowMs) && currentWindow(value, nowMs)) {
+    return reading;
+  }
+  return activeExhaustion(reading, nowMs) ? reading : undefined;
 }
 
 interface ObservedSubscription {
@@ -174,12 +186,14 @@ function mergeUsage(
   // the response omits it and the next request still sees that it is due.
   const { snapshot, startedAtMs } = observation;
   const usage = snapshot.subscriptionUsage;
-  const fiveHour = usableWindow(usage?.fiveHour, startedAtMs);
-  const weekly = usableWindow(usage?.weekly, startedAtMs);
-  if (!fiveHour && !weekly) {
+  const fiveHour = currentWindow(usage?.fiveHour, startedAtMs);
+  const weekly = currentWindow(usage?.weekly, startedAtMs);
+  const hasFiveHour = hasPercentage(fiveHour);
+  const hasWeekly = hasPercentage(weekly);
+  if (!hasFiveHour && !hasWeekly) {
     return null;
   }
-  const missing = !fiveHour ? "fiveHour" : !weekly ? "weekly" : undefined;
+  const missing = !hasFiveHour ? "fiveHour" : !hasWeekly ? "weekly" : undefined;
   return {
     subscriptionUsage: { fiveHour, weekly },
     retainedExhaustion:
