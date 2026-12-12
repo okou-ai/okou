@@ -17,10 +17,8 @@ struct ChatThreadPreview: View {
   var body: some View {
     Group {
       if let resource = preview ?? workspace.threadPreview, resource.threadID == thread.id {
-        StoreProvider(resource.store) {
-          ChatThreadPreviewBody(resource: resource)
-        }
-        .id(ObjectIdentifier(resource))
+        ChatThreadPreviewBody(resource: resource)
+          .id(ObjectIdentifier(resource))
       } else {
         OkouLoadingRow("Loading chat")
       }

@@ -505,7 +505,11 @@ struct ChatSidebarView: View {
           pinNeighbors: pinNeighbors,
           archive: { _ = await store.setArchived($0.id, archived: !$0.isArchived) }))
     } preview: {
-      ChatThreadPreview(thread: thread, workspace: store)
+      // UIKit hosts the context-menu preview separately. Supply the workspace graph
+      // before the first reader resolves the selected preview, including its initial nil.
+      StoreProvider(store.graph) {
+        ChatThreadPreview(thread: thread, workspace: store)
+      }
     }
     .menuOrder(.fixed)
     // Icons only, as Messages draws them; each title stays the action's accessible name.
