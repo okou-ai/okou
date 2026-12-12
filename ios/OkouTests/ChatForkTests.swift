@@ -201,6 +201,7 @@ private final class ForkFixture: Sendable {
         """
       ],
       send: { request in
+        try requireChatEventTarget(request, threadID: writes.value.withLock { $0.threadID })
         let count = writes.value.withLock { state in
           state.messages.append(chatRequestBody(request))
           return state.messages.count
@@ -229,13 +230,13 @@ private final class ForkFixture: Sendable {
           ])
         case ("POST", "/api/uploads/prepare/private"):
           let url = try XCTUnwrap(
-            request.url?.deletingLastPathComponent().appendingPathComponent("voice-object"))
+            URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
           return try ChatHTTPResponse(json: [
             "id": MessageJSON.string(ForkFixture.voiceClipID),
             "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
             "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
           ])
-        case ("PUT", "/api/uploads/prepare/voice-object"):
+        case ("PUT", "/voice-object") where request.url?.query == nil:
           return ChatHTTPResponse(body: "")
         case ("GET", "/api/web/file-url"):
           // The draft's voice chip resolves the uploaded clip to show its length.

@@ -22,10 +22,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
             ],"latestEventId":"\(projectID(1))","latestSeqId":1}
             """)
       case "/api/projects/events":
-        guard changed.withLock({ $0 }), projectCursor(request) == 1 else {
-          return projectPage([])
-        }
-        return projectPage([
+        let events = [
           """
           {"id":"\(projectID(2))","seqId":2,"projectId":"\(projectID(102))","kind":"sort_updated","name":null,"sortOrder":"Zz","createdAt":"2026-11-15T00:00:00Z"}
           """,
@@ -35,7 +32,9 @@ final class ProjectIncrementalSyncTests: XCTestCase {
           """
           {"id":"\(projectID(4))","seqId":4,"projectId":"\(projectID(103))","kind":"created","name":"Tie","sortOrder":"Zz","createdAt":"2026-11-15T02:00:00Z"}
           """
-        ])
+        ]
+        return try listEventsResponse(
+          request, path: "/api/projects/events", events: changed.withLock { $0 } ? events : [])
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -62,7 +61,8 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       case "/api/projects/snapshot":
         return projectBaseline()
       case "/api/projects/events":
-        let cursor = projectCursor(request)
+        let cursor = try listEventsCursor(request, path: "/api/projects/events")
+        guard (1...4).contains(cursor) else { throw URLError(.unsupportedURL) }
         cursors.withLock { $0.append(cursor) }
         switch cursor {
         case 1: return projectPage([projectEvent(2, name: "Renamed")], more: true)
@@ -100,17 +100,19 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
-        let url = request.url!.deletingLastPathComponent().appendingPathComponent("archive.json")
+        let url = try XCTUnwrap(URL(string: "/archive.json", relativeTo: request.url)?.absoluteURL)
         return ChatHTTPResponse(
           body: """
             {"url":"\(url.absoluteString)","latestEventId":"\(projectID(1))","latestSeqId":1}
             """)
-      case "/api/projects/archive.json":
+      case "/archive.json" where request.httpMethod == "GET" && request.url?.query == nil:
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Session-Id"))
         return projectBaseline()
       case "/api/projects/events":
-        XCTAssertEqual(projectCursor(request), 1)
+        guard try listEventsCursor(request, path: "/api/projects/events") == 1 else {
+          throw URLError(.unsupportedURL)
+        }
         return projectPage([projectEvent(2, name: "Archive catch-up")])
       default: throw URLError(.unsupportedURL)
       }
@@ -127,7 +129,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       case "/api/projects/snapshot":
         return projectBaseline(sequence: expired.withLock { $0 } ? 5 : 1)
       case "/api/projects/events":
-        let cursor = projectCursor(request)
+        let cursor = try listEventsCursor(request, path: "/api/projects/events")
         if expired.withLock({ $0 }), cursor == 1 {
           return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Snapshot required"}}"#)
         }
@@ -152,13 +154,17 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
       case "/api/projects/events":
-        let cursor = projectCursor(request)
-        if phase.withLock({ $0 }) == 0 { return projectPage([]) }
-        if cursor == 1 { return projectPage([projectEvent(2, name: "Renamed")], more: true) }
-        if cursor == 2, phase.withLock({ $0 }) == 1 {
+        let cursor = try listEventsCursor(request, path: "/api/projects/events")
+        let current = phase.withLock { $0 }
+        if cursor == 2, current == 1 {
           return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#)
         }
-        return projectPage([projectEvent(3, kind: "created", project: 2, name: "Other")])
+        let events = [
+          projectEvent(2, name: "Renamed"),
+          projectEvent(3, kind: "created", project: 2, name: "Other")
+        ]
+        return try listEventsResponse(
+          request, path: "/api/projects/events", events: current == 0 ? [] : events, pageSize: 1)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -186,6 +192,8 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
       case "/api/projects/events":
+        let cursor = try listEventsCursor(request, path: "/api/projects/events")
+        guard (1...3).contains(cursor) else { throw URLError(.unsupportedURL) }
         let number = reads.withLock {
           $0 += 1
           return $0
@@ -194,11 +202,12 @@ final class ProjectIncrementalSyncTests: XCTestCase {
         if number == 2 {
           started.fulfill()
           await gate.wait()
-          return projectPage([projectEvent(2, name: "Older")])
+          return try listEventsResponse(
+            request, path: "/api/projects/events", events: [projectEvent(2, name: "Older")])
         }
-        return projectPage(
-          projectCursor(request) == 1
-            ? [projectEvent(2, name: "Older"), projectEvent(3, name: "Newest")] : [])
+        return try listEventsResponse(
+          request, path: "/api/projects/events",
+          events: [projectEvent(2, name: "Older"), projectEvent(3, name: "Newest")])
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -233,12 +242,14 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
       case "/api/projects/events":
+        guard try listEventsCursor(request, path: "/api/projects/events") == 1 else {
+          throw URLError(.unsupportedURL)
+        }
         if hold.withLock({ $0 }) {
           started.fulfill()
           await gate.wait()
           returned.fulfill()
         }
-        XCTAssertEqual(projectCursor(request), 1)
         return projectPage([])
       default: throw URLError(.unsupportedURL)
       }
@@ -308,12 +319,6 @@ private func projectID(_ value: Int) -> String {
 
 private func projectScope(_ fixture: ChatHTTPFixture) -> ChatCacheScope {
   ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "project-reader", workspaceID: "scope")
-}
-
-private func projectCursor(_ request: URLRequest) -> Int {
-  let value = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
-    .queryItems?.first { $0.name == "sinceSeqId" }?.value
-  return value.flatMap(Int.init) ?? -1
 }
 
 private func projectBaseline(sequence: Int = 1) -> ChatHTTPResponse {

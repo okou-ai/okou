@@ -395,7 +395,7 @@ final class AccountPageFixture: Sendable {
   }
 
   init(
-    custom: Bool = false, upgradeRequiredPath: String? = nil,
+    custom: Bool = false,
     before: @escaping @Sendable (URLRequest) async -> Void = { _ in }
   ) {
     var initial = ConnectorAccessHTTPFixture.State()
@@ -407,15 +407,13 @@ final class AccountPageFixture: Sendable {
     http = ChatHTTPFixture { request in
       var request = request
       request.httpBody = chatRequestBody(request)
-      state.withLock { $0.requests.append(request) }
-      await before(request)
       let path = request.url!.path
-      if path == upgradeRequiredPath {
-        return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Update required"}}"#)
-      }
       if request.httpMethod == "GET",
         path == "/api/connector-accounts/\(FixtureData.accountID)/deletion-impact"
       {
+        state.withLock { $0.requests.append(request) }
+        await before(request)
+        try Task.checkCancellation()
         return ChatHTTPResponse(
           body: """
             {"connectionId":"\(FixtureData.accountID)","explicitSelectionCount":0,"hasSibling":true}
@@ -428,6 +426,12 @@ final class AccountPageFixture: Sendable {
         else { throw URLError(.unsupportedURL) }
         let cursor = Self.query("cursor", request)
         let search = Self.query("search", request) ?? ""
+        guard cursor == nil || (cursor == "second" && search.isEmpty) else {
+          throw URLError(.unsupportedURL)
+        }
+        state.withLock { $0.requests.append(request) }
+        await before(request)
+        try Task.checkCancellation()
         if state.withLock({ cursor == nil ? $0.failFirst : $0.failMore }) {
           return ChatHTTPResponse(
             status: 503, body: #"{"error":{"message":"Accounts temporarily unavailable"}}"#)
@@ -459,6 +463,9 @@ final class AccountPageFixture: Sendable {
         string: request.url!.path + (request.url!.query.map { "?" + $0 } ?? ""),
         relativeTo: backend.http.baseURL)!
       let (data, response) = try await backend.http.session.data(for: forwarded)
+      state.withLock { $0.requests.append(request) }
+      await before(request)
+      try Task.checkCancellation()
       return ChatHTTPResponse(
         status: (response as! HTTPURLResponse).statusCode,
         body: try XCTUnwrap(String(data: data, encoding: .utf8)))

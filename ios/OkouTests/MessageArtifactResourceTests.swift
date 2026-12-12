@@ -574,7 +574,7 @@ private struct ArtifactReadFixture {
       UIColor.systemIndigo.setFill()
       context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
     }
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
       state.value.withLock { $0.transfers += 1 }
       return .init(headers: ["Content-Type": "image/png"], body: bytes)
     }

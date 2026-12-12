@@ -10,7 +10,6 @@ import XCTest
 final class FailureRecoveryFixture: Sendable {
   struct State {
     var rows: [String]
-    var lastID = FailureRecoveryFixture.failureID
     var model = "codex-model"
     var modelResponses: [String: ChatHTTPResponse] = [:]
     var metadataStatus = 200
@@ -98,19 +97,8 @@ final class FailureRecoveryFixture: Sendable {
       case ("GET", "/api/chat-threads/events"):
         return try await Self.threadEventsResponse(request, state: state)
       case ("GET", threadPath + "/event-rows"):
-        return try state.value.withLock { value in
-          let page = try requireChatEventRowsRequest(request, threadID: threadID) { seq in
-            guard seq <= value.rows.count else { return nil }
-            struct Row: Decodable { let id: String }
-            return try JSONDecoder().decode(Row.self, from: Data(value.rows[seq - 1].utf8)).id
-          }
-          let last = value.rows.count
-          let id = value.lastID
-          return ChatHTTPResponse(
-            body:
-              "{\"rows\":[\(value.rows.dropFirst(page.after).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(id)\",\"lastSeqId\":\(last)},\"hasMore\":false}"
-          )
-        }
+        return try chatEventRowsResponse(
+          request, threadID: threadID, rows: state.value.withLock { $0.rows })
       case ("PATCH", threadPath + "/composer-draft"):
         let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
         state.value.withLock { $0.draft = draft }
@@ -209,17 +197,7 @@ final class FailureRecoveryFixture: Sendable {
     _ request: URLRequest, state: FailureRecoveryState
   ) async throws -> ChatHTTPResponse {
     let path = "/api/chat-threads/events"
-    let since: Int
-    if matchesChatRequest(request, method: "GET", path: path) {
-      since = 0
-    } else {
-      guard let url = request.url,
-        let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
-        let seq = Int(raw), seq > 0,
-        matchesChatRequest(request, method: "GET", path: path, query: ["sinceSeqId": String(seq)])
-      else { throw URLError(.unsupportedURL) }
-      since = seq
-    }
+    let since = try listEventsCursor(request, path: path)
     let (response, gate, requested) = try state.value.withLock { value in
       guard since <= value.threadEvents.count else { throw URLError(.unsupportedURL) }
       let response = ChatHTTPResponse(
@@ -321,7 +299,6 @@ final class FailureRecoveryFixture: Sendable {
           Self.row(
             value.rows.count + 1, type: "input.prompt",
             payload: String(data: document, encoding: .utf8)!, id: id))
-        value.lastID = id
         if value.failNextSend {
           value.failNextSend = false
           let seq = value.rows.count + 1
@@ -329,7 +306,6 @@ final class FailureRecoveryFixture: Sendable {
             Self.row(
               seq, type: "run.failed",
               payload: #"{"error":"Unavailable"}"#, failureReason: "provider_server_error"))
-          value.lastID = Self.id(seq)
         }
       }
       return value.sendStatus == 200

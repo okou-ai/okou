@@ -6,11 +6,13 @@ import XCTest
 extension ChatHTTPFixture {
   convenience init(
     clientVersion: String = "1.2.3", file: StaticString = #filePath,
-    line: UInt = #line, handler: @escaping Handler
+    line: UInt = #line, onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil,
+    handler: @escaping Handler
   ) {
     self.init(
       clientVersion: clientVersion,
-      onUnhandledRequest: { XCTFail($0, file: file, line: line) }, handler: handler)
+      onUnhandledRequest: { XCTFail($0, file: file, line: line) },
+      onHandledRequest: onHandledRequest, handler: handler)
   }
 
   var client: APIClient {

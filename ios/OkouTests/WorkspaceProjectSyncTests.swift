@@ -236,12 +236,8 @@ private final class ProjectSyncFixture {
               "createdAt":"2026-11-09T01:00:00Z","updatedAt":"2026-11-09T01:00:00Z"}]}
               """)
         case ("GET", "/api/projects/events"):
+          let since = try listEventsCursor(request, path: "/api/projects/events")
           state.projectReads.withLock { $0 += 1 }
-          let components = request.url.flatMap {
-            URLComponents(url: $0, resolvingAgainstBaseURL: false)
-          }
-          let cursor = components?.queryItems?.first { $0.name == "sinceSeqId" }?.value
-          let since = Int(cursor ?? "0") ?? 0
           let version = state.remote.withLock { $0 }
           let events = (1...2).filter { $0 > since && $0 <= version }.map { sequence in
             """

@@ -176,9 +176,10 @@ private final class SidebarProjectionFixture: Sendable {
             {"latestEventId":null,"latestSeqId":0,"projects":[\(Self.projectRecord(Self.id(201), name: "Empty", createdAt: Self.timestamp)),
             \(Self.projectRecord(Self.project, name: server.name))]}
             """)
-      case "/api/projects/\(Self.project)":
-        let name = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))[
-          "name"]!
+      case "/api/projects/\(Self.project)" where request.httpMethod == "PATCH":
+        struct Rename: Decodable { let name: String }
+        guard let name = try? JSONDecoder().decode(Rename.self, from: chatRequestBody(request)).name
+        else { throw URLError(.unsupportedURL) }
         state.value.withLock { $0.name = name }
         return ChatHTTPResponse(body: Self.projectRecord(Self.project, name: name))
       case "/api/chat-threads/snapshot":

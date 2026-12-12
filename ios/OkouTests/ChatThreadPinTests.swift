@@ -432,10 +432,7 @@ private final class PinOrderFixture: Sendable {
             "{\"chatThreads\":[\(rows.joined(separator: ","))],\"latestEventId\":null,\"latestSeqId\":null}"
         )
       case ("GET", "/api/chat-threads/events"):
-        let since =
-          Int(
-            URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
-              .queryItems?.first { $0.name == "sinceSeqId" }?.value ?? "0") ?? 0
+        let since = try listEventsCursor(request, path: "/api/chat-threads/events")
         let events = state.value.withLock { Array($0.events.dropFirst(since)) }
         return ChatHTTPResponse(
           body: "{\"events\":[\(events.joined(separator: ","))],\"hasMore\":false}")
@@ -530,11 +527,7 @@ private final class PinFixture: Sendable {
             ],"latestEventId":null,"latestSeqId":null}
             """)
       case ("GET", "/api/chat-threads/events"):
-        let since =
-          Int(
-            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first {
-              $0.name == "sinceSeqId"
-            }?.value ?? "0") ?? 0
+        let since = try listEventsCursor(request, path: "/api/chat-threads/events")
         return ChatHTTPResponse(
           body:
             "{\"events\":[\(state.value.withLock { Array($0.events.dropFirst(since)).joined(separator: ",") })],\"hasMore\":false}"

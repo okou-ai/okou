@@ -63,16 +63,17 @@ final class VoiceInputTests: XCTestCase {
       case ("GET", "/api/voice-io/quota"):
         return ChatHTTPResponse(body: #"{"allowed":true,"count":0,"limit":60}"#)
       case ("POST", "/api/voice-io/transcribe/segment"):
+        let upload = try FixtureVoiceSegment(request)
         let number = state.withLock { value in
           value.requests += 1
           return value.requests
         }
         let options = try JSONDecoder().decode(
-          SegmentOptions.self, from: voicePart("options", request: request))
+          SegmentOptions.self, from: upload.options)
         let context = try JSONDecoder().decode(
-          VoiceEditorContext.self, from: voicePart("editorContext", request: request))
+          VoiceEditorContext.self, from: XCTUnwrap(upload.editorContext))
         XCTAssertEqual(context.before, "Existing notes ")
-        let wav = try voicePart("file", request: request)
+        let wav = upload.file
         XCTAssertEqual(String(data: wav.prefix(4), encoding: .utf8), "RIFF")
         XCTAssertEqual(wav[22], 1)
         XCTAssertEqual(Array(wav[24..<28]), [0x80, 0x3e, 0, 0])
@@ -138,7 +139,7 @@ final class VoiceInputTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
       let sent = try JSONDecoder().decode(
-        VoiceEditorContext.self, from: voicePart("editorContext", request: request))
+        VoiceEditorContext.self, from: XCTUnwrap(FixtureVoiceSegment(request).editorContext))
       XCTAssertLessThanOrEqual(sent.before.utf16.count, 1_000)
       XCTAssertLessThanOrEqual(sent.after.utf16.count, 1_000)
       XCTAssertEqual(sent.selected, "中英 mixed")
@@ -243,7 +244,7 @@ private func voiceRecoveryHTTPFixture() -> ChatHTTPFixture {
     guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
     switch (request.httpMethod, url.path) {
     case ("POST", "/api/voice-io/transcribe/segment"):
-      let wav = try voicePart("file", request: request)
+      let wav = try FixtureVoiceSegment(request).file
       XCTAssertEqual(wav.count, 44 + 32_000)
       return ChatHTTPResponse(body: #"{"transcript":"Recovered speech","language":"en"}"#)
     case ("POST", "/api/voice-io/polish/segments"):
@@ -251,18 +252,6 @@ private func voiceRecoveryHTTPFixture() -> ChatHTTPFixture {
     default: throw URLError(.unsupportedURL)
     }
   }
-}
-
-private func voicePart(_ name: String, request: URLRequest) throws -> Data {
-  let type = try XCTUnwrap(request.value(forHTTPHeaderField: "Content-Type"))
-  let boundary = try XCTUnwrap(type.components(separatedBy: "boundary=").last)
-  let data = chatRequestBody(request)
-  let nameRange = try XCTUnwrap(data.range(of: Data("name=\"\(name)\"".utf8)))
-  let header = try XCTUnwrap(
-    data.range(of: Data("\r\n\r\n".utf8), in: nameRange.upperBound..<data.endIndex))
-  let end = try XCTUnwrap(
-    data.range(of: Data("\r\n--\(boundary)".utf8), in: header.upperBound..<data.endIndex))
-  return data.subdata(in: header.upperBound..<end.lowerBound)
 }
 
 // Model inference is an external native capability; protocol/storage tests keep

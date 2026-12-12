@@ -527,6 +527,31 @@ private final class ComputerAuthorizationFixture: Sendable {
             .contains(path))
           || (request.httpMethod == "POST" && path == "/api/chat/events")
       else { throw URLError(.unsupportedURL) }
+      var input: [String: MessageJSON]?
+      var history: ChatHTTPResponse?
+      if path == "/api/chat/events" {
+        guard
+          let body = try? JSONDecoder().decode(
+            [String: MessageJSON].self, from: chatRequestBody(request)),
+          body["threadId"]?.string == Self.threadID,
+          body["clientEventId"]?.string?.lowercased() == Self.requestID,
+          body["chatThreadSortEventId"]?.string?.lowercased() == Self.requestID,
+          body["userMessage"] != nil
+        else { throw URLError(.unsupportedURL) }
+        input = body
+      } else if path == threadPath + "/event-rows" {
+        let rows = try state.withLock { value in
+          try value.inputs.enumerated().map { index, input in
+            try JSONEncoder().encodeString([
+              "id": input["clientEventId"]!, "chatThreadId": .string(Self.threadID),
+              "seqId": .number(Decimal(index + 1)), "createdAt": .string("2026-11-10T00:00:00Z"),
+              "eventType": .string("input.prompt"),
+              "payload": .object(["userMessage": input["userMessage"]!])
+            ])
+          }
+        }
+        history = try chatEventRowsResponse(request, threadID: Self.threadID, rows: rows)
+      }
       await beforeRequest(request)
       try Task.checkCancellation()
       return try state.withLock { value in
@@ -556,25 +581,11 @@ private final class ComputerAuthorizationFixture: Sendable {
               "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
           )
         }
-        if path == threadPath + "/event-rows" {
-          let rows = value.inputs.map { input -> [String: MessageJSON] in
-            [
-              "id": .string(Self.requestID), "chatThreadId": .string(Self.threadID),
-              "seqId": .number(1), "createdAt": .string("2026-11-10T00:00:00Z"),
-              "eventType": .string("input.prompt"),
-              "payload": .object(["userMessage": input["userMessage"] ?? .object([:])])
-            ]
+        if let history { return history }
+        if let input {
+          if !value.inputs.contains(where: { $0["clientEventId"] == input["clientEventId"] }) {
+            value.inputs.append(input)
           }
-          let data = try JSONEncoder().encode(rows)
-          return ChatHTTPResponse(
-            body:
-              "{\"rows\":\(String(data: data, encoding: .utf8)!),\"cursor\":{\"lastEventId\":\(rows.isEmpty ? "null" : "\"\(Self.requestID)\""),\"lastSeqId\":\(rows.count)},\"hasMore\":false}"
-          )
-        }
-        if path == "/api/chat/events" {
-          let input = try JSONDecoder().decode(
-            [String: MessageJSON].self, from: chatRequestBody(request))
-          value.inputs.append(input)
           if value.loseInputResponse {
             value.loseInputResponse = false
             return ChatHTTPResponse(

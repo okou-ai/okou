@@ -13,7 +13,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
   func testCancelledCellKeepsSharedThumbnailAvailableWithoutFurtherNetworkRequests() async throws {
     let bytes = imageData()
     let transfers = Mutex(0)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
       transfers.withLock { $0 += 1 }
       return .init(body: bytes)
     }
@@ -76,7 +76,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
 
   func testDetailExitDiscardsLoadedThumbnailsAndCancelsPendingThumbnails() async throws {
     let bytes = imageData()
-    let server = try ChatFileHTTPServer { _ in .init(body: bytes) }
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in .init(body: bytes) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let entered = expectation(description: "Second thumbnail authorization started")
@@ -130,7 +130,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
 
   func testFailedThumbnailCanRetryAndRenderedFileNeedsItsOwnAuthorization() async throws {
     let bytes = imageData()
-    let server = try ChatFileHTTPServer { _ in .init(body: bytes) }
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in .init(body: bytes) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let unavailable = Mutex(true)
@@ -167,7 +167,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
   func testLoadedImageOpensAndReopensWithoutRetransferringOriginalBytes() async throws {
     let bytes = imageData()
     let transfers = Mutex(0)
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/image", "/download"]) { _ in
       transfers.withLock { $0 += 1 }
       return .init(body: bytes)
     }
@@ -208,7 +208,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
     let poster = imageData()
     let original = imageData(color: .systemOrange)
     let paths = Mutex<[String]>([])
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/image", "/download", "/poster"]) { request in
       let path = request.url!.path
       paths.withLock { $0.append(path) }
       return .init(body: path == "/poster" ? poster : original)
@@ -239,7 +239,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
 
   func testCachedOriginalCannotBeOpenedAfterAccessIsRevoked() async throws {
     let bytes = imageData()
-    let server = try ChatFileHTTPServer { _ in .init(body: bytes) }
+    let server = try ChatFileHTTPServer(paths: ["/image", "/download"]) { _ in .init(body: bytes) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let denied = Mutex(false)
@@ -276,7 +276,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
 
   func testSharedThumbnailFailureCanRetryWithoutReplacingItsResource() async throws {
     let bytes = imageData()
-    let server = try ChatFileHTTPServer { _ in .init(body: bytes) }
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in .init(body: bytes) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let unavailable = Mutex(true)
@@ -317,7 +317,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
 
   func testRetiredThumbnailResourceCannotReturnItsPreviousImage() async throws {
     let bytes = imageData()
-    let server = try ChatFileHTTPServer { _ in .init(body: bytes) }
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in .init(body: bytes) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let denied = Mutex(false)
