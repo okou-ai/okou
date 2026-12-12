@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.10.0](https://github.com/okou-ai/okou/compare/desktop-v1.9.1...desktop-v1.10.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
 ## [1.9.1](https://github.com/okou-ai/okou/compare/desktop-v1.9.0...desktop-v1.9.1) (2026-12-12)
 
 

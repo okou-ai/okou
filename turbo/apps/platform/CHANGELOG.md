@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1267.0](https://github.com/okou-ai/okou/compare/app-v0.1266.0...app-v0.1267.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.22.0
+    * @okouai/core bumped to 8.947.0
+    * @okouai/ui bumped to 1.28.24
+
 ## [0.1266.0](https://github.com/okou-ai/okou/compare/app-v0.1265.1...app-v0.1266.0) (2026-12-12)
 
 
