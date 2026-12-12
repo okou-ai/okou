@@ -50,7 +50,8 @@ private const val DETAIL_TOP_BAR_ACTIONS = "actions"
 internal fun WorkspaceDetailTopBar(
     title: String,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
+    subtitle: (@Composable () -> Unit)? = null,
+    titleModifier: Modifier = Modifier,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
     wrapTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
@@ -88,24 +89,19 @@ internal fun WorkspaceDetailTopBar(
                         )
                     }
                 }
-                Column(Modifier.layoutId(DETAIL_TOP_BAR_TITLE)) {
+                Column(
+                    Modifier.layoutId(DETAIL_TOP_BAR_TITLE).then(titleModifier),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(
                         title,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier.semantics(mergeDescendants = true) { heading() },
                         style = titleStyle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (wrapTitle) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (subtitle != null) {
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    subtitle?.invoke()
                 }
                 if (actions != null) {
                     Row(

@@ -23,6 +23,7 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerTarget
@@ -73,11 +74,13 @@ import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.attachmentFocusMessage
+import ai.okou.android.chat.chatModelSelector
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
+import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.chat.rememberListedChat
@@ -394,7 +397,6 @@ internal fun OkouApp(
     val animateNavigation = deepLinkEpoch == renderedDeepLinkEpoch
     if (!animateNavigation) SideEffect { renderedDeepLinkEpoch = deepLinkEpoch }
     var recoveryNewChatOrigin by rememberRecoveryNewChatOrigin()
-    var recoveryModelPickerThread by remember(chats) { mutableStateOf<String?>(null) }
     var linkPosition by rememberConversationLinkPosition()
     var linkFocusKey by remember(chats) { mutableStateOf<String?>(null) }
     var chatConnectorVisit by rememberChatConnectorVisit()
@@ -966,7 +968,6 @@ internal fun OkouApp(
 
     fun clearConversationLinks() {
         recoveryNewChatOrigin = null
-        recoveryModelPickerThread = null
         conversationNavigationErrors.clear()
         if (linkReturns.isNotEmpty()) {
             val retired = linkReturns
@@ -2159,6 +2160,7 @@ internal fun OkouApp(
     val newTarget = draftTarget(target)
     val activeComposerKey =
         (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" } ?: newTarget?.key
+    var openModelDirectly by remember(chats, activeComposerKey) { mutableStateOf(false) }
     LaunchedEffect(activeComposerKey) {
         if (connectorPermissionsReturnKey != activeComposerKey) {
             connectorPermissionsReturnKey = null
@@ -2501,8 +2503,9 @@ internal fun OkouApp(
             resourcesId == null &&
             inlineArtifactLink == null &&
             workflowGuards?.let { !it.writing && !it.dirty } != false
-    DisposableEffect(defaultModel, visibleConversationId != null) {
-        defaultModel?.showConversation(visibleConversationId != null)
+    val modelVisible = visibleConversationId != null || (detailPaneVisible && newTarget != null)
+    DisposableEffect(defaultModel, modelVisible) {
+        defaultModel?.showConversation(modelVisible)
         onDispose { defaultModel?.showConversation(false) }
     }
     DisposableEffect(recovery, visibleConversationId != null) {
@@ -2863,6 +2866,25 @@ internal fun OkouApp(
             .value
     val useConversationTitleStyle =
         settings == null && target != WorkspaceTarget.ForYou && shareVisit == null
+    val conversationModel =
+        if (chats != null && actionableThread != null) {
+            val edits by
+                remember(listState, actionableThread.id) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        listState.value.conversationModelEdits[actionableThread.id]
+                    }
+                }
+            ConversationModelControls(chats, actionableThread, edits)
+        } else null
+    val modelPicker =
+        rememberChatModelPicker(defaultModel, conversationModel, newTarget, composerInput)
+    val barModel = modelPicker?.takeIf {
+        useConversationTitleStyle &&
+            workspaceReady &&
+            it.visible &&
+            it.selectionKnown &&
+            (newTarget != null || pendingNewChat == null)
+    }
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
     val conversationTitleStyle =
         remember(baseConversationTitleStyle) {
@@ -2879,7 +2901,7 @@ internal fun OkouApp(
     val appBarHeight =
         with(LocalDensity.current) {
             val textHeight =
-                if (projectSubtitle == null) titleLineHeight.toDp()
+                if (projectSubtitle == null && barModel == null) titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
@@ -3158,7 +3180,8 @@ internal fun OkouApp(
                 title =
                     if (shareVisit != null) stringResource(R.string.conversation_share_title)
                     else title,
-                subtitle = projectSubtitle,
+                titleModifier = Modifier.chatModelSelector(barModel) { openModelDirectly = true },
+                subtitle = { ChatModelSubtitle(barModel, projectSubtitle) },
                 titleStyle =
                     if (useConversationTitleStyle) conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,
@@ -4645,10 +4668,7 @@ internal fun OkouApp(
                                                         startNewChat(thread?.projectId)
                                                         recoveryNewChatOrigin = origin
                                                     },
-                                                    onChangeModel = {
-                                                        recoveryModelPickerThread =
-                                                            confirmedTarget.threadId
-                                                    },
+                                                    onChangeModel = { openModelDirectly = true },
                                                     listState = listState,
                                                 )
                                             else
@@ -4781,24 +4801,6 @@ internal fun OkouApp(
                                     )
                                 } else if (hasComposer) {
                                     val composerId = chatTarget?.id ?: composerTarget.key
-                                    val conversationModel =
-                                        if (chats != null && actionableThread != null) {
-                                            val modelEdits by
-                                                remember(
-                                                    listState,
-                                                    actionableThread.id,
-                                                ) {
-                                                    derivedStateOf {
-                                                        listState.value.conversationModelEdits[
-                                                                actionableThread.id]
-                                                    }
-                                                }
-                                            ConversationModelControls(
-                                                chats,
-                                                actionableThread,
-                                                modelEdits,
-                                            )
-                                        } else null
                                     conversations.ComposerContent(composerId) {
                                         ChatComposerField(
                                             composer,
@@ -4844,14 +4846,9 @@ internal fun OkouApp(
                                                 defaultModel.takeIf {
                                                     newTarget != null || confirmedTarget != null
                                                 },
-                                            conversationModel = conversationModel,
-                                            openModelFromRecovery =
-                                                recoveryModelPickerThread != null &&
-                                                    recoveryModelPickerThread ==
-                                                        confirmedTarget?.threadId,
-                                            onRecoveryModelOpened = {
-                                                recoveryModelPickerThread = null
-                                            },
+                                            modelPicker = modelPicker,
+                                            openModelDirectly = openModelDirectly,
+                                            onDirectModelOpened = { openModelDirectly = false },
                                             conversationSnackbar =
                                                 conversationSnackbar.takeIf {
                                                     firstSendFeedbackTarget != null ||

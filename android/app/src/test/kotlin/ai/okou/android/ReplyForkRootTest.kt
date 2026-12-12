@@ -2,18 +2,23 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
@@ -38,6 +43,7 @@ class ReplyForkTestApplication : TestOkouApplication() {
         val disk = Dispatchers.IO.limitedParallelism(1)
         disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
         journalStore = ComposerJournalStore(this, dispatcher = disk)
+        DefaultModelApiFixture(fixture.chats)
         SettingsApiFixture(fixture.chats).enabledFeatureSwitches = listOf("chatThreadFork")
         chatService = fixture.service
         recoveryService = fixture.service
@@ -90,6 +96,21 @@ class ReplyForkRootTest {
         compose.onNodeWithText("Forked from Personal chat").assertIsDisplayed()
         assertTrue(app.fixture.created.isEmpty())
         compose.onNode(editor and sheet).performTextInput("Try another approach")
+        compose.onNode(hasTestTag("chat-options-button") and sheet).performClick()
+        val row = hasTestTag("chat-options-model") and isEnabled()
+        compose.waitUntilExactlyOneExists(row, 10_000)
+        compose.onNode(row).performClick()
+        val picker = hasTestTag("model-picker")
+        val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
+        compose.waitUntilExactlyOneExists(choice, 10_000)
+        compose.onNode(choice).performClick()
+        compose
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                    hasAnyAncestor(hasAnyDescendant(picker)),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitUntilDoesNotExist(picker, 10_000)
         compose.activityRule.scenario.recreate()
         compose.waitUntilExactlyOneExists(
             editor and sheet and hasText("Try another approach"),
@@ -101,6 +122,7 @@ class ReplyForkRootTest {
         assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
         assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
         assertEquals(JsonPrimitive("Try another approach"), wire["prompt"])
+        assertEquals(JsonPrimitive("claude-test"), wire["model"])
         compose.onNode(editor).assertTextContains("Keep my notes")
         compose.onNodeWithText("Native history reply").assertIsDisplayed()
         compose.onNodeWithText("Open").performClick()
