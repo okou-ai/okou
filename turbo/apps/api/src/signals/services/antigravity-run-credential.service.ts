@@ -33,6 +33,7 @@ import {
 import {
   markPersonalSubscriptionGrantRejected$,
   persistPersonalSubscriptionRefresh$,
+  runSubscriptionQuery$,
 } from "./personal-subscription-refresh-persistence.service";
 
 type AntigravityAccountUnavailableReason = "reconnect_required" | "missing";
@@ -226,11 +227,12 @@ const readAntigravityAccountCiphertexts$ = command(
       sourceId: args.accountId,
       ...(args.runId === undefined ? {} : { runId: args.runId }),
     });
-    const rows = await get(db$)
+    const read = get(db$)
       .select(plan.columns)
       .from(plan.from)
       .leftJoin(plan.join.table, plan.join.on)
       .where(plan.where);
+    const rows = await get(runSubscriptionQuery$)(read, signal);
     signal.throwIfAborted();
     return personalSubscriptionAccountCiphertextsFromRows(rows);
   },

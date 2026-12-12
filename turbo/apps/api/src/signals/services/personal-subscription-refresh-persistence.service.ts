@@ -3,7 +3,7 @@ import {
   modelProviderAccounts,
   modelProviderAccountSecrets,
 } from "@okouai/db/schema/model-provider-account";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   and,
   count,
@@ -13,16 +13,36 @@ import {
   notExists,
   sql,
   type AnyColumn,
+  type QueryPromise,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { settleIncludingAbort } from "../utils";
 import { encryptStoredSecretValue } from "./crypto.utils";
 import {
   personalSubscriptionAccountAccessCondition,
   type PersonalSubscriptionProviderType,
 } from "./model-provider-account.service";
+
+// Each HTTP request has its own store. A Google credential read or renewal can
+// finish alongside another account's quota. Start only one lazy Drizzle
+// statement at a time, leaving provider and KMS calls outside this sequence.
+export const runSubscriptionQuery$ = computed(() => {
+  let previous: Promise<unknown> = Promise.resolve();
+  return <T>(query: QueryPromise<T>, signal: AbortSignal): Promise<T> => {
+    const result = (async () => {
+      await previous;
+      signal.throwIfAborted();
+      return await query.execute();
+    })();
+    // The caller receives the original rejection. A different account only
+    // needs to wait for this statement to finish.
+    previous = settleIncludingAbort(result);
+    return result;
+  };
+});
 
 export interface PersonalSubscriptionRefreshScope {
   readonly orgId: string;
@@ -142,7 +162,7 @@ function encryptedSecretValuesSql(
  */
 export const persistPersonalSubscriptionRefresh$ = command(
   async (
-    { set },
+    { get, set },
     args: PersonalSubscriptionRefreshScope & {
       readonly expectedRefreshSecret: ExpectedRefreshSecret;
       readonly requireNotNeedsReconnect?: boolean;
@@ -233,7 +253,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
         })
         .returning({ id: modelProviderAccountSecrets.id }),
     );
-    const [persisted] = await db
+    const persist = db
       .with(account, matchingGrant, updatedAccount, upsertedSecrets)
       .select({
         id: updatedAccount.id,
@@ -241,6 +261,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
       })
       .from(updatedAccount)
       .where(gte(db.select({ count: count() }).from(upsertedSecrets), 0));
+    const [persisted] = await get(runSubscriptionQuery$)(persist, signal);
     signal.throwIfAborted();
     return persisted ?? null;
   },
@@ -254,7 +275,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
  */
 export const markPersonalSubscriptionGrantRejected$ = command(
   async (
-    { set },
+    { get, set },
     args: PersonalSubscriptionRefreshScope & {
       readonly refreshSecretName: string;
       readonly expectedRefreshSecretEncryptedValue: string | null;
@@ -323,7 +344,7 @@ export const markPersonalSubscriptionGrantRejected$ = command(
           )
           .returning({ id: modelProviderAccountSecrets.id }),
       );
-    const [marked] = await db
+    const rejectGrant = db
       .with(account, matchingGrant, clearedAccessToken)
       .update(modelProviderAccounts)
       .set({
@@ -347,6 +368,7 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         id: modelProviderAccounts.id,
         disconnectedAt: modelProviderAccounts.disconnectedAt,
       });
+    const [marked] = await get(runSubscriptionQuery$)(rejectGrant, signal);
     signal.throwIfAborted();
     return marked ?? null;
   },

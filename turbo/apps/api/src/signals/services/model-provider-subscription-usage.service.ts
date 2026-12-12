@@ -27,7 +27,7 @@ import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
-import { settle } from "../utils";
+import { joinAll, settle } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
 import {
   AntigravityAccountUnavailable,
@@ -46,6 +46,7 @@ import {
   type CodexRateLimitResetCreditOutcome,
 } from "./codex-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import { runSubscriptionQuery$ } from "./personal-subscription-refresh-persistence.service";
 import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
@@ -725,17 +726,36 @@ const observeSubscription$ = command(
   },
 );
 
-const publishSubscription$ = command(
+const refreshSubscription$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly list: SubscriptionListRead;
       readonly pendingRead: PendingRead;
-      readonly entry: UsageObservation;
+      readonly credentials: PersonalSubscriptionAccountCiphertexts;
+      readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
   ) => {
-    const { list, entry, pendingRead } = args;
+    const { list, pendingRead, credentials } = args;
+    // An empty cache may have been rebound before admission. Use the
+    // account read with the credentials, not the original list entry.
+    const { account } = credentials;
+    const entry = await set(
+      observeSubscription$,
+      {
+        orgId: list.orgId,
+        userId: list.userId,
+        provider: accountResponse({
+          account,
+          provider: { id: account.modelProviderId },
+        }),
+        prefetchedCiphertexts: credentials,
+        featureSwitchContext: args.featureSwitchContext,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
     const previous = list.usageCacheByAccountId.get(entry.provider.id);
     const nowMs = now();
     const result = subscriptionReadResult({
@@ -753,7 +773,7 @@ const publishSubscription$ = command(
     const cache = modelProviderAccounts.subscriptionUsageCache;
     // Reset, rebinding and terminal refresh failures clear or replace the
     // snapshot. Ordinary token renewal leaves this attempt intact.
-    const [updated] = await set(writeDb$)
+    const publish = set(writeDb$)
       .update(modelProviderAccounts)
       .set({
         subscriptionUsageCache: {
@@ -779,6 +799,7 @@ const publishSubscription$ = command(
         ),
       )
       .returning({ id: modelProviderAccounts.id });
+    const [updated] = await get(runSubscriptionQuery$)(publish, signal);
     signal.throwIfAborted();
     return updated ? result : null;
   },
@@ -862,51 +883,36 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       : null;
     signal.throwIfAborted();
 
-    // Only the provider reads run concurrently. Publish as each one
-    // finishes, using one database connection at a time for this list.
-    const reads = new Map<string, Promise<UsageObservation>>();
+    // Publish each result as soon as its provider responds. Credential and
+    // quota statements share the same per-request execution order.
     if (started && now() < pendingRead.expiresAtMs) {
-      for (const provider of candidates) {
-        const prefetchedCiphertexts = started.credentials.get(provider.id);
+      const reads: Promise<SubscriptionResult | null>[] = [];
+      for (const credentials of started.credentials.values()) {
         if (
-          prefetchedCiphertexts?.account.subscriptionUsageCache?.pendingRead
-            ?.id !== pendingRead.id
+          credentials.account.subscriptionUsageCache?.pendingRead?.id !==
+          pendingRead.id
         ) {
           continue;
         }
-        // The account may have been rebound from one empty cache to
-        // another before admission. Use the row read with these credentials.
-        const { account } = prefetchedCiphertexts;
-        reads.set(
-          provider.id,
+        reads.push(
           set(
-            observeSubscription$,
+            refreshSubscription$,
             {
-              orgId: args.orgId,
-              userId: args.userId,
-              provider: accountResponse({
-                account,
-                provider: { id: account.modelProviderId },
-              }),
-              prefetchedCiphertexts,
+              list: args,
+              pendingRead,
+              credentials,
               featureSwitchContext: started.featureSwitchContext,
             },
             signal,
           ),
         );
       }
-    }
-    while (reads.size) {
-      const entry = await Promise.race(reads.values());
+      const completed = await joinAll(reads);
       signal.throwIfAborted();
-      reads.delete(entry.provider.id);
-      const response = await set(
-        publishSubscription$,
-        { list: args, entry, pendingRead },
-        signal,
-      );
-      if (response) {
-        responses.set(response.provider.id, response);
+      for (const response of completed) {
+        if (response) {
+          responses.set(response.provider.id, response);
+        }
       }
     }
 
