@@ -10,7 +10,6 @@ final class AuthenticationStartupTests: XCTestCase {
     let fixture = try AuthenticationHTTPFixture()
     addTeardownBlock { await fixture.close() }
     let authentication = try await fixture.authentication()
-    addTeardownBlock { @MainActor in try? await authentication.signOut() }
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let bundleURL = directory.appending(path: "Startup.bundle")
     try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
@@ -59,6 +58,7 @@ final class AuthenticationStartupTests: XCTestCase {
     let resolved = try XCTUnwrap(
       notifications.data(
         authentication: authentication, configuration: configuration, session: fixture.api.session))
+    XCTAssertEqual(resolved.scopeID, data.scopeID)
     XCTAssertEqual(data.scopeID, authentication.scopeID)
     XCTAssertEqual(store.newChatDraft, "Draft written before identity verification")
     _ = try await resolved.client.data("/api/feature-switches/enabled")

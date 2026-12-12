@@ -71,8 +71,8 @@ final class ChatComposerPasteTests: XCTestCase {
 
   func testLateProviderCannotEnterReplacementWorkspaceDraft() async throws {
     let fixture = AttachmentFlowFixture()
-    let oldWorkspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    let replacement = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let oldWorkspace = fixture.http.workspace()
+    let replacement = fixture.http.workspace()
     defer {
       let closing = oldWorkspace.close()
       await replacement.close().value

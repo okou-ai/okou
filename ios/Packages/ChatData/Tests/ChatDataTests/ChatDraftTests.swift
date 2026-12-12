@@ -10,7 +10,7 @@ final class ChatDraftTests: XCTestCase {
   func testAtomicStorageReopensAndIsolatesOriginUserOrganizationAndThread() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let origin = URL(string: "https://api.example.invalid")!
+    let origin = URL(string: "https://\(UUID().uuidString).example.invalid")!
     let scope = ChatCacheScope(apiBaseURL: origin, userID: "user", workspaceID: "org")
     var document = ChatDraftDocument()
     document.replaceText("Restored after restart")
@@ -39,8 +39,24 @@ final class ChatDraftTests: XCTestCase {
         try ChatDraftStorage(scope: other, directory: directory).load(
           workspace.key, as: ComposerDraft.self))
     }
+    try reopened.save(draft, key: thread.key)
     try reopened.save(ComposerDraft(), key: workspace.key)
+    let verified = ChatDraftStorage(scope: scope, directory: directory)
+    XCTAssertEqual(try verified.load(thread.key, as: ComposerDraft.self), draft)
     XCTAssertEqual(try reopened.load(workspace.key, as: ComposerDraft.self), ComposerDraft())
+  }
+
+  func testTruncatedRemoteDraftIsNotAnInstructionToClearLocalInput() async throws {
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/chat-drafts/composer") else {
+        throw URLError(.unsupportedURL)
+      }
+      return ChatHTTPResponse(body: #"{"draftUserMessage":null}"#)
+    }
+    do {
+      _ = try await ChatDraftRepository(client: fixture.client).load(.workspace)
+      XCTFail("An incomplete response cannot substitute for an empty draft")
+    } catch APIClientError.incompatibleData {}
   }
 
   func testOnlyCanonicalThreadDraftMissesRetireTheParent() async throws {

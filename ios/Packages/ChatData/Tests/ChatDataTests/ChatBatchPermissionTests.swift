@@ -8,7 +8,9 @@ import XCTest
 final class ChatBatchPermissionTests: XCTestCase {
   private typealias FixtureData = PermissionBatchHTTPFixture
 
-  func testForeignMalformedAndMismatchedBatchLinksCannotBecomeActions() {
+  func testForeignMalformedAndMismatchedBatchLinksCannotBecomeActions() throws {
+    let accepted = try action()
+    XCTAssertEqual(accepted.threadID, FixtureData.threadID)
     let valid = FixtureData.actionURL()
     let rejected = [
       "https://evil.invalid" + valid,
@@ -51,7 +53,6 @@ final class ChatBatchPermissionTests: XCTestCase {
       originalExpiry)
     let requests = fixture.state.withLock { $0.requests.filter { $0.httpMethod == "PUT" } }
     XCTAssertEqual(requests.count, 2)
-    let request = try XCTUnwrap(requests.first)
     XCTAssertTrue(requests.allSatisfy { $0.url?.path == "/api/connector-permissions" })
     let bodies = try requests.map {
       try JSONSerialization.jsonObject(with: chatRequestBody($0)) as! [String: Any]
@@ -66,7 +67,11 @@ final class ChatBatchPermissionTests: XCTestCase {
     let grants = bodies.flatMap { $0["grants"] as! [[String: String]] }
     XCTAssertEqual(grants.count, 3)
     XCTAssertTrue(grants.allSatisfy { $0["action"] == "allow" && $0["expiresIn"] == "7d" })
-    XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Type"), "iOS")
+    for request in requests {
+      XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Type"), "iOS")
+      XCTAssertEqual(
+        request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
+    }
     fixture.state.withLock { $0.grantReadStatus = 200 }
     let saved = try await service.load(action)
     XCTAssertTrue(saved.allAllowed)
@@ -83,7 +88,7 @@ final class ChatBatchPermissionTests: XCTestCase {
     let service = ChatBatchPermissions(client: fixture.http.client)
     let own = try action()
     let reviewed = try await service.load(own)
-    let count = fixture.state.withLock { $0.requests.count }
+    let reads = fixture.state.withLock { $0.requests }
     for id in [ChatHTTPFixture.workspaceID, ChatHTTPFixture.userID] {
       let other = try action(
         FixtureData.actionURL().replacingOccurrences(of: id, with: id + "_other"))
@@ -96,7 +101,27 @@ final class ChatBatchPermissionTests: XCTestCase {
         XCTFail("A foreign batch cannot be confirmed")
       } catch ChatError.invalidContract {}
     }
-    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, count)
+    XCTAssertEqual(fixture.state.withLock { $0.requests }, reads)
+    fixture.state.withLock { $0.metadataThreadID = UUID().uuidString }
+    do {
+      _ = try await service.apply(own, duration: .hour, reviewing: reviewed)
+      XCTFail("An old review cannot grant access after the chat changes")
+    } catch ChatError.invalidContract {}
+    XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
+  }
+
+  func testAMissingConnectorBlocksTheWholeBatchBeforeTheFirstWrite() async throws {
+    var state = FixtureData.State()
+    state.metadataStatus["google-drive"] = 404
+    let server = fixture(state)
+    let service = ChatBatchPermissions(client: server.http.client)
+    let batch = try action()
+    let reviewed = try await service.load(batch)
+    do {
+      _ = try await service.apply(batch, duration: .hour, reviewing: reviewed)
+      XCTFail("A missing connector must not leave a partial grant")
+    } catch ChatError.invalidContract {}
+    XCTAssertTrue(server.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 
   private func fixture(_ state: FixtureData.State = .init()) -> FixtureData {

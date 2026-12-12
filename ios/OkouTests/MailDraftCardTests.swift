@@ -8,22 +8,9 @@ import XCTest
 
 @MainActor
 final class MailDraftCardTests: XCTestCase {
-  private func conversation(_ fixture: MailDraftHTTPFixture) -> ConversationStore {
-    let sync = ChatSync(client: fixture.http.client)
-    let commands = ChatCommands(client: fixture.http.client, sync: sync)
-    let thread = ChatThread(
-      id: "63000000-0000-4000-8000-000000000002",
-      title: "Mail review",
-      createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
-    return ConversationStore(
-      thread: thread, sync: sync, commands: commands, graph: makeTestWorkspaceGraph(),
-      webURL: fixture.http.baseURL,
-      messageMarkdown: MessageMarkdownCache(baseURL: fixture.http.baseURL),
-      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
-  }
-
   private func setup(_ fixture: MailDraftHTTPFixture) -> (ConversationStore, MailDraftCardStore) {
-    let conversation = conversation(fixture)
+    let conversation = fixture.http.approvalConversation(
+      threadID: "63000000-0000-4000-8000-000000000002")
     conversation.approvals.activate()
     return (conversation, conversation.approvals.mailDraft(MailDraftHTTPFixture.id))
   }
@@ -48,8 +35,7 @@ final class MailDraftCardTests: XCTestCase {
       await card.refresh()
       let refreshedStatus = try await card.read()?.status.rawValue
       XCTAssertEqual(refreshedStatus, status)
-      XCTAssertEqual(
-        fixture.state.withLock { $0.requests.filter { $0.httpMethod == "POST" }.count }, 1)
+      XCTAssertEqual(fixture.writes, ["POST"])
     }
   }
 
@@ -67,14 +53,12 @@ final class MailDraftCardTests: XCTestCase {
     await reused.load()
     await reused.send()
     XCTAssertTrue(reused.requiresReadback)
-    XCTAssertEqual(
-      fixture.state.withLock { $0.requests.filter { $0.httpMethod == "POST" }.count }, 1)
+    XCTAssertEqual(fixture.writes, ["POST"])
     await reused.refresh()
     let reconciledStatus = try await reused.read()?.status
     XCTAssertEqual(reconciledStatus, .sent)
     await reused.send()
-    XCTAssertEqual(
-      fixture.state.withLock { $0.requests.filter { $0.httpMethod == "POST" }.count }, 1)
+    XCTAssertEqual(fixture.writes, ["POST"])
   }
 
   func testProviderRejectionReconcilesWithGETAndRequiresANewExplicitSend() async throws {
@@ -90,13 +74,13 @@ final class MailDraftCardTests: XCTestCase {
       XCTAssertNotNil(card.error)
       let reconciledStatus = try await card.read()?.status.rawValue
       XCTAssertEqual(reconciledStatus, status == 400 ? "draft" : "deleted")
-      XCTAssertEqual(
-        fixture.state.withLock { $0.requests.filter { $0.httpMethod == "POST" }.count }, 1)
+      XCTAssertEqual(fixture.writes, ["POST"])
       if status == 400 {
         fixture.state.withLock { $0.sendResult = "sent" }
         await card.send()
         let sentStatus = try await card.read()?.status
         XCTAssertEqual(sentStatus, .sent)
+        XCTAssertEqual(fixture.writes, ["POST", "POST"])
       }
     }
   }
@@ -114,8 +98,7 @@ final class MailDraftCardTests: XCTestCase {
     let discardedStatus = try await card.read()?.status
     XCTAssertEqual(discardedStatus, .deleted)
     await card.discard()
-    XCTAssertEqual(
-      fixture.state.withLock { $0.requests.filter { $0.httpMethod == "DELETE" }.count }, 1)
+    XCTAssertEqual(fixture.writes, ["DELETE"])
   }
 
   func testConversationCloseCancelsOriginalSendAndRejectsAllFutureMailWork() async throws {
@@ -164,6 +147,10 @@ final class MailDraftCardTests: XCTestCase {
 }
 
 private final class MailDraftHTTPFixture: Sendable {
+  var writes: [String] {
+    state.withLock { $0.requests.compactMap(\.httpMethod).filter { $0 != "GET" } }
+  }
+
   static let id = "63000000-0000-4000-8000-0000000000aa"
   static let path = "/api/mail/drafts/\(id)"
   struct State: Sendable {

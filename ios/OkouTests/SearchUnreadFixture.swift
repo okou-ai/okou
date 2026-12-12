@@ -229,7 +229,7 @@ final class SearchUnreadFixture: Sendable {
   }
 
   @MainActor func workspace() -> WorkspaceStore {
-    WorkspaceStore(client: http.client, webURL: http.baseURL)
+    http.workspace()
   }
   static func id(_ index: Int) -> String { String(format: "62000000-0000-4000-8000-%012d", index) }
   static func rowID(_ index: Int) -> String {

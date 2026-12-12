@@ -10,6 +10,7 @@ final class AuthenticationScopeTests: XCTestCase {
   func testTokenQueuedBehindRestorationCannotFollowAnIdentityChange() async throws {
     for signingOut in [true, false] {
       let (provider, service) = try await session()
+      defer { await provider.closeIdentity() }
       let old = try XCTUnwrap(service.presentationScopeID)
       let reads = provider.clientReads
       let refresh = try await pausedRefresh(service, at: reads)
@@ -166,6 +167,7 @@ final class AuthenticationMembershipTests: XCTestCase {
         $0.failMemberships = !activation
         $0.failActivation = activation
       }
+      defer { await provider.closeIdentity() }
       await authentication.refresh()
       XCTAssertNil(authentication.scopeID)
       XCTAssertNotNil(authentication.errorMessage)
@@ -395,30 +397,7 @@ extension XCTestCase {
     let provider = try AuthenticationHTTPFixture()
     addTeardownBlock { await provider.close() }
     provider.state.withLock { configure(&$0) }
-    let authentication = try await provider.authentication()
-    addTeardownBlock { @MainActor in
-      try await Self.authenticationStep("sign out fixture session") {
-        if authentication.clerk?.session != nil { try await authentication.signOut() }
-      }
-      try await Self.authenticationStep("clear fixture keychain") {
-        try await Clerk.clearAllKeychainItemsAndWait()
-      }
-    }
-    return (provider, authentication)
-  }
-
-  fileprivate static func authenticationStep<Value>(
-    _ name: String, file: StaticString = #filePath, line: UInt = #line,
-    operation: @MainActor () async throws -> Value
-  ) async throws -> Value {
-    do {
-      return try await operation()
-    } catch {
-      XCTFail(
-        "Authentication step '\(name)' threw \(error); caller cancelled: \(Task.isCancelled)",
-        file: file, line: line)
-      throw error
-    }
+    return (provider, try await provider.authentication())
   }
 
   func assertToken(_ authentication: AuthenticationService) async throws {

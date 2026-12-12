@@ -249,7 +249,7 @@ final class ChatSearchUnreadTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let store = fixture.workspace()
     addTeardownBlock { @MainActor in
       gate.open()
       freshGate.open()

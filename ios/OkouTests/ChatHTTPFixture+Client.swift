@@ -7,6 +7,16 @@ import XCTest
 @testable import Okou
 
 extension ChatHTTPFixture {
+  var memberScope: ChatCacheScope {
+    ChatCacheScope(apiBaseURL: baseURL, userID: Self.userID, workspaceID: Self.workspaceID)
+  }
+
+  @MainActor
+  func workspace(draftsIn directory: CacheTestDirectory? = nil) -> WorkspaceStore {
+    let storage = directory.map { ChatDraftStorage(scope: memberScope, directory: $0.url) }
+    return WorkspaceStore(client: client, webURL: baseURL, draftStorage: storage)
+  }
+
   @MainActor
   func approvalConversation(threadID: String) -> ConversationStore {
     let api = client
@@ -32,12 +42,18 @@ extension ChatHTTPFixture {
   }
 
   static func api(
+    issuer: AuthenticationHTTPFixture? = nil,
     clientVersion: String = "1.2.3", file: StaticString = #filePath, line: UInt = #line,
     onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil, handler: @escaping Handler
   ) -> ChatHTTPFixture {
     ChatHTTPFixture(
       clientVersion: clientVersion, file: file, line: line, onHandledRequest: onHandledRequest,
-      handler: scopedAPI(version: clientVersion, handler: handler))
+      handler: scopedAPI(
+        version: clientVersion,
+        acceptsBearer: { header in
+          if let issuer { return issuer.recognizes(header) }
+          return header == "Bearer local-test-session"
+        }, handler: handler))
   }
 
   var client: APIClient {

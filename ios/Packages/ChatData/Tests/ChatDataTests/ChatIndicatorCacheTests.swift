@@ -7,6 +7,54 @@ import XCTest
 
 @MainActor
 final class ChatIndicatorCacheTests: XCTestCase {
+  func testNewerReadWinsAcrossAppAndExtensionAndOnlyUnreadSurvivesRestart() async throws {
+    let started = expectation(description: "First device read reached the server")
+    let gate = IndicatorResponseGate()
+    let reads = Mutex(0)
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
+        return try indicatorMetadata(request)
+      }
+      let first = reads.withLock {
+        $0 += 1
+        return $0 == 1
+      }
+      if first {
+        started.fulfill()
+        await gate.wait()
+      }
+      return unreadResponse(later: !first, running: true)
+    }
+    let directory = CacheTestDirectory(owner: self)
+    let scope = indicatorScope(fixture)
+    func open(_ identity: ChatCacheScope) -> ChatSync {
+      ChatSync(client: fixture.client, cache: directory.cache(scope: identity))
+    }
+    let app = open(scope)
+    try await app.prefetchThreadList()
+    let slow = Task { try await app.indicators() }
+    defer {
+      gate.open()
+      slow.cancel()
+      _ = await slow.result
+    }
+    await fulfillment(of: [started], timeout: 2)
+    let current = try await open(scope).indicators()
+    XCTAssertEqual(current.threads[indicatorOtherThread], .active)
+    XCTAssertEqual(current.unreadAt[indicatorThread], indicatorLaterDate)
+    gate.open()
+    let late = try await slow.value
+    XCTAssertEqual(late.unreadAt[indicatorThread], indicatorLaterDate)
+    let saved = await open(scope).cachedIndicators()
+    XCTAssertEqual(saved?.indicators.threads, [indicatorThread: .unread])
+    XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
+    let other = ChatCacheScope(
+      apiBaseURL: fixture.baseURL, userID: "another-user", workspaceID: scope.workspaceID)
+    let foreign = await open(other).cachedIndicators()
+    XCTAssertNil(foreign)
+    XCTAssertEqual(reads.withLock { $0 }, 2)
+  }
+
   func testLateExtensionResponseCannotRestoreAConfirmedReadAndANewerReplyCan() async throws {
     let started = expectation(description: "Old extension unread response held")
     let gate = IndicatorResponseGate()

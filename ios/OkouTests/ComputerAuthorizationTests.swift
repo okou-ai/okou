@@ -8,119 +8,107 @@ import XCTest
 
 @MainActor
 final class ComputerAuthorizationTests: XCTestCase {
-  func testAllThreeAccessCardsGrantAndContinueWithTheServerRequestIdentity() async throws {
+  func testGrantContinuesOnlyWhenRequestedAndKeepsTheServerIdentity() async throws {
     for kind in ChatComputerAuthorizationAction.Kind.allCasesForTesting {
-      let fixture = ComputerAuthorizationFixture(kind: kind)
-      let card = try fixture.card(callback: true)
+      for callback in [false, true] {
+        let server = ComputerAuthorizationFixture(kind: kind)
+        let card = try server.card(callback: callback)
+        defer { card.close() }
+        card.activate()
+        await card.decide(.approve)
+        await card.decide(.approve)
+        await card.refresh()
+        let request = try await card.read()
+        XCTAssertEqual(request.status, .approved)
+        XCTAssertEqual(server.state.withLock { $0.grantWrites }, 1)
+        let messages = server.state.withLock { $0.inputs }
+        XCTAssertEqual(messages.count, callback ? 1 : 0)
+        guard callback else { continue }
+        let message = try XCTUnwrap(messages.first)
+        for field in ["clientEventId", "chatThreadSortEventId"] {
+          XCTAssertEqual(message[field]?.string, ComputerAuthorizationFixture.requestID)
+        }
+        XCTAssertEqual(message["prompt"]?.string, "Continue + screenshot")
+        XCTAssertNil(message["cloudBrowserEnabled"])
+        XCTAssertNil(message["computerUseHostId"])
+      }
+    }
+  }
+
+  func testDenialRevocationAndExpiryNeverContinueAnAccessRequest() async throws {
+    for kind in ChatComputerAuthorizationAction.Kind.allCasesForTesting {
+      let server = ComputerAuthorizationFixture(kind: kind)
+      server.state.withLock { $0.expired = true }
+      let card = try server.card(callback: true)
       defer { card.close() }
       card.activate()
       await card.decide(.approve)
-      await card.decide(.approve)
-      await card.refresh()
       let request = try await card.read()
-      XCTAssertEqual(request.status, .approved)
-      let writes = fixture.state.withLock { $0.inputs }
-      XCTAssertEqual(writes.count, 1)
-      let input = try XCTUnwrap(writes.first)
-      XCTAssertEqual(input["clientEventId"]?.string, ComputerAuthorizationFixture.requestID)
-      XCTAssertEqual(input["chatThreadSortEventId"]?.string, ComputerAuthorizationFixture.requestID)
-      XCTAssertEqual(input["prompt"]?.string, "Continue + screenshot")
-      // The approval already saved the chat's access; the continuation does not restate it.
-      XCTAssertNil(input["cloudBrowserEnabled"])
-      XCTAssertNil(input["computerUseHostId"])
-      XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
+      XCTAssertEqual(request.effectiveStatus(at: .now), .expired)
+      XCTAssertEqual(server.state.withLock { $0.grantWrites }, 0)
+      XCTAssertTrue(server.state.withLock { $0.inputs.isEmpty })
     }
-  }
-
-  func testCrossChatAndMalformedCallbacksCannotGrantAccess() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .browser)
-    let card = try fixture.card(callback: true)
-    defer { card.close() }
-    card.activate()
-    fixture.state.withLock { $0.threadID = UUID().uuidString }
-    await card.decide(.approve)
-    XCTAssertNotNil(card.error)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-
-    let malformed = try fixture.card(callback: true, querySuffix: "&threadId=other-chat")
-    defer { malformed.close() }
-    malformed.activate()
-    await malformed.decide(.approve)
-    XCTAssertNotNil(malformed.error)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-  }
-
-  func testComputerChoiceMustStillBeOnlineWhenAuthorizing() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .computerUse)
-    fixture.state.withLock { $0.online = false }
-    let card = try fixture.card(callback: true)
-    defer { card.close() }
-    card.activate()
-    await card.decide(.approve)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-    fixture.state.withLock { $0.online = true }
-    await card.decide(.approve)
-    let approved = try await card.read()
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertEqual(fixture.state.withLock { $0.appliedHostID }, ComputerAuthorizationFixture.hostID)
-  }
-
-  func testUncertainGrantWaitsForExplicitRetryAndDoesNotGrantTwice() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .computerUse)
-    fixture.state.withLock { $0.loseGrantResponse = true }
-    let card = try fixture.card(callback: true)
-    defer { card.close() }
-    card.activate()
-    await card.decide(.approve)
-    let approved = try await card.read()
-    XCTAssertEqual(approved.status, .approved)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-    await card.decide(.approve)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.inputs.count }, 1)
-  }
-
-  func testLostContinuationResponseIsReconciledBeforeRetry() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .shell)
-    fixture.state.withLock { $0.loseInputResponse = true }
-    let card = try fixture.card(callback: true)
-    defer { card.close() }
-    card.activate()
-    await card.decide(.approve)
-    XCTAssertNotNil(card.error)
-    await card.decide(.approve)
-    XCTAssertEqual(fixture.state.withLock { $0.inputs.count }, 1)
-    XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
-  }
-
-  func testExpiredRequestAndGrantCannotContinue() async throws {
-    for kind in ChatComputerAuthorizationAction.Kind.allCasesForTesting {
-      let fixture = ComputerAuthorizationFixture(kind: kind)
-      fixture.state.withLock { $0.expired = true }
-      let card = try fixture.card(callback: true)
-      defer { card.close() }
-      card.activate()
-      await card.decide(.approve)
-      let expired = try await card.read()
-      XCTAssertEqual(expired.effectiveStatus(at: .now), .expired)
-      XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
-      XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 0)
-    }
-  }
-
-  func testShellDenyAndRevokeDoNotContinue() async throws {
-    let fixture = ComputerAuthorizationFixture(kind: .shell)
-    let card = try fixture.card(callback: true)
+    let server = ComputerAuthorizationFixture(kind: .shell)
+    let card = try server.card(callback: true)
     defer { card.close() }
     card.activate()
     await card.decide(.deny)
     let denied = try await card.read()
     XCTAssertEqual(denied.status, .denied)
-    fixture.state.withLock { $0.status = "approved" }
+    server.state.withLock { $0.status = "approved" }
     await card.decide(.revoke)
     let revoked = try await card.read()
     XCTAssertEqual(revoked.status, .revoked)
-    XCTAssertTrue(fixture.state.withLock { $0.inputs.isEmpty })
+    XCTAssertTrue(server.state.withLock { $0.inputs.isEmpty })
+  }
+
+  func testGrantRequiresBothTheAddressedChatAndAnAvailableHost() async throws {
+    for suffix in ["", "&threadId=other-chat"] {
+      let server = ComputerAuthorizationFixture(kind: .browser)
+      let card = try server.card(callback: true, querySuffix: suffix)
+      defer { card.close() }
+      card.activate()
+      if suffix.isEmpty { server.state.withLock { $0.threadID = UUID().uuidString } }
+      await card.decide(.approve)
+      XCTAssertNotNil(card.error)
+      XCTAssertTrue(server.state.withLock { $0.grantWrites == 0 && $0.inputs.isEmpty })
+    }
+    let server = ComputerAuthorizationFixture(kind: .computerUse)
+    server.state.withLock { $0.online = false }
+    let card = try server.card(callback: true)
+    defer { card.close() }
+    card.activate()
+    await card.decide(.approve)
+    XCTAssertTrue(server.state.withLock { $0.grantWrites == 0 && $0.inputs.isEmpty })
+    server.state.withLock { $0.online = true }
+    await card.decide(.approve)
+    let granted = try await card.read()
+    XCTAssertEqual(granted.status, .approved)
+    XCTAssertEqual(server.state.withLock { $0.appliedHostID }, ComputerAuthorizationFixture.hostID)
+  }
+
+  func testLostGrantAndContinuationReceiptsReconcileWithoutRepeatingEitherAction() async throws {
+    for lostGrant in [false, true] {
+      let server = ComputerAuthorizationFixture(kind: lostGrant ? .computerUse : .shell)
+      server.state.withLock {
+        $0.loseGrantResponse = lostGrant
+        $0.loseInputResponse = !lostGrant
+      }
+      let card = try server.card(callback: true)
+      defer { card.close() }
+      card.activate()
+      await card.decide(.approve)
+      if lostGrant {
+        let grant = try await card.read()
+        XCTAssertEqual(grant.status, .approved)
+        XCTAssertTrue(server.state.withLock { $0.inputs.isEmpty })
+      } else {
+        XCTAssertNotNil(card.error)
+      }
+      await card.decide(.approve)
+      XCTAssertEqual(server.state.withLock { $0.inputs.count }, 1)
+      XCTAssertEqual(server.state.withLock { $0.grantWrites }, 1)
+    }
   }
 
   func testClosingDuringAuthorizationCannotContinueARetiredChat() async throws {
@@ -416,15 +404,6 @@ private final class ComputerAuthorizationFixture: Sendable {
   }
 
   @MainActor func conversation() -> ConversationStore {
-    let sync = ChatSync(client: http.client)
-    let commands = ChatCommands(client: http.client, sync: sync)
-    let thread = ChatThread(
-      id: Self.threadID, title: "Access", createdAt: .now,
-      updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
-    return ConversationStore(
-      thread: thread, sync: sync, commands: commands, graph: makeTestWorkspaceGraph(),
-      webURL: http.baseURL,
-      messageMarkdown: MessageMarkdownCache(baseURL: http.baseURL), isVisible: { true },
-      didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
+    http.approvalConversation(threadID: Self.threadID)
   }
 }

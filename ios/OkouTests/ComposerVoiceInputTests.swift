@@ -300,16 +300,19 @@ final class VoiceAudioCaptureTests: XCTestCase {
       channels[0][index] = value
       channels[1][index] = value
     }
-    // Feed consecutive buffers to exercise resampling across buffer boundaries.
-    let encoder = try VoicePCMEncoder(format: format)
-    let body = try encoder.convert(input)
-    let second = try encoder.convert(input)
-    let tail = try encoder.convert(nil)
-    let bytes = body.pcm.count + second.pcm.count + tail.pcm.count
-    XCTAssertEqual(Double(body.pcm.count) / 32_000, 1, accuracy: 0.02)
-    XCTAssertEqual(Double(bytes) / 32_000, 2, accuracy: 0.02)
-    XCTAssertGreaterThan(second.level, 0.1)
-    XCTAssertGreaterThan(body.level, 0.1)
+    // Resampling can hold frames until end of stream. Check the complete
+    // recording for both a single buffer and a continuation across buffers.
+    for buffers in [1, 2] {
+      let encoder = try VoicePCMEncoder(format: format)
+      var bytes = 0
+      for _ in 0..<buffers {
+        let chunk = try encoder.convert(input)
+        XCTAssertGreaterThan(chunk.level, 0.1)
+        bytes += chunk.pcm.count
+      }
+      bytes += try encoder.convert(nil).pcm.count
+      XCTAssertEqual(Double(bytes) / 32_000, Double(buffers), accuracy: 0.02)
+    }
   }
 
   func testSuspensionDrainsFinalAudioBeforeTheSavedRecordingCanBeUsed() async throws {

@@ -8,43 +8,38 @@ import Synchronization
 
 /// Mixed variable-height messages served through the real event-decoding and replay boundary.
 final class ConversationHistoryFixture: Sendable {
-  struct UsageResponse: Sendable {
-    let runIDs: Set<String>
-    let respond: @Sendable ([String]) async throws -> ChatHTTPResponse
-  }
-
   static let threadID = "60000000-0000-4000-8000-000000000001"
   let http: ChatHTTPFixture
   let requests = HistoryRequests()
   private let rows: HistoryRows
 
   convenience init(
-    count: Int = 100, beforeRequest: (@Sendable () throws -> Void)? = nil,
+    count: Int = 100, issuer: AuthenticationHTTPFixture? = nil,
+    beforeRequest: (@Sendable () throws -> Void)? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
-    additional: ChatHTTPFixture.Handler? = nil,
-    indicators: ChatHTTPFixture.Handler? = nil
+    additional: ChatHTTPFixture.Handler? = nil
   ) {
     self.init(
-      rows: (0..<count).map { Self.row($0 + 1) }, beforeRequest: beforeRequest, snapshot: snapshot,
+      rows: (0..<count).map { Self.row($0 + 1) }, issuer: issuer, beforeRequest: beforeRequest,
+      snapshot: snapshot,
       threadSnapshot: threadSnapshot,
       beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus,
-      additional: additional, indicators: indicators)
+      additional: additional)
   }
 
   init(
-    rows initial: [String], beforeRequest: (@Sendable () throws -> Void)? = nil,
+    rows initial: [String], issuer: AuthenticationHTTPFixture? = nil,
+    beforeRequest: (@Sendable () throws -> Void)? = nil,
     file: (id: String, url: URL)? = nil,
-    usage: UsageResponse? = nil, artifactResources: ChatHTTPFixture.Handler? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil, send: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
     followup: ChatHTTPFixture.Handler? = nil,
-    additional: ChatHTTPFixture.Handler? = nil,
-    indicators: ChatHTTPFixture.Handler? = nil
+    additional: ChatHTTPFixture.Handler? = nil
   ) {
     let rows = HistoryRows(initial)
     self.rows = rows
@@ -52,6 +47,7 @@ final class ConversationHistoryFixture: Sendable {
     let path = "/api/chat-threads/\(Self.threadID)"
     let methods = Self.expectedMethods(for: path)
     http = ChatHTTPFixture.api(
+      issuer: issuer, clientVersion: issuer == nil ? "1.2.3" : "1.0.0",
       onHandledRequest: { request in
         requests.values.withLock {
           $0.append("\(request.httpMethod ?? "GET") \(request.url!.path)")
@@ -65,11 +61,6 @@ final class ConversationHistoryFixture: Sendable {
         if let method = methods[requestPath], request.httpMethod != method {
           throw URLError(.unsupportedURL)
         }
-        let artifactPath =
-          requestPath.hasPrefix("/api/artifact-references/")
-          || requestPath == "/api/artifacts/by-url"
-        let artifactRequest = artifactResources != nil && artifactPath
-        if artifactRequest, request.httpMethod != "GET" { throw URLError(.unsupportedURL) }
         let page =
           requestPath.hasSuffix("/event-rows")
           ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
@@ -78,25 +69,18 @@ final class ConversationHistoryFixture: Sendable {
         let fileResponse =
           requestPath == "/api/web/file-url"
           ? try file.map { try fixtureFileURLResponse(request, id: $0.id, url: $0.url) } : nil
-        let usageIDs =
-          requestPath == path + "/usage"
-          ? try runUsageRequestIDs(request, threadID: Self.threadID, allowedIDs: usage?.runIDs)
-          : nil
         try beforeRequest?()
-        if let usageIDs {
-          if let usage { return try await usage.respond(usageIDs) }
+        if requestPath == path + "/usage" {
+          _ = try runUsageRequestIDs(request, threadID: Self.threadID)
           return ChatHTTPResponse(body: #"{"runs":[]}"#)
         }
         if let page {
           try await beforeEventRows?(request)
           return try Self.eventRowsResponse(rows: rows, page: page, status: eventRowsStatus())
         }
-        if let artifactResources, artifactRequest {
-          return try await artifactResources(request)
-        }
         if let response = try await Self.navigationResponse(
           request, path: path, threadSnapshot: threadSnapshot,
-          indicators: indicators, additional: additional)
+          additional: additional)
         {
           return response
         }
@@ -143,11 +127,10 @@ final class ConversationHistoryFixture: Sendable {
 
   private static func navigationResponse(
     _ request: URLRequest, path: String, threadSnapshot: ChatHTTPFixture.Handler?,
-    indicators: ChatHTTPFixture.Handler?, additional: ChatHTTPFixture.Handler?
+    additional: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
     switch request.url?.path {
     case "/api/indicators":
-      if let indicators { return try await indicators(request) }
       if let additional { return try await additional(request) }
       return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
     case "/api/chat-threads/snapshot":

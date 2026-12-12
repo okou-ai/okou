@@ -34,7 +34,7 @@ final class WorkspaceStartupTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let store = fixture.workspace()
     store.newChatDraft = "Input entered before navigation finishes"
     let startup = Task { await store.start(userID: "user", workspaceID: "workspace") }
     addTeardownBlock { @MainActor in

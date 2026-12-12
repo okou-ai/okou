@@ -65,7 +65,7 @@ final class ChatModelCommandTests: XCTestCase {
           return response
         }
       }
-      let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+      let workspace = fixture.workspace()
       defer {
         gate.open()
         await workspace.close().value

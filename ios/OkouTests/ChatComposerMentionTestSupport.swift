@@ -105,7 +105,7 @@ final class MentionNavigationFixture: Sendable {
   }
 
   @MainActor func workspace() async throws -> WorkspaceStore {
-    let store = WorkspaceStore(client: http.client, webURL: http.baseURL)
+    let store = http.workspace()
     await store.prepareWorkspaceComposer()
     await store.list.refresh()
     XCTAssertNil(store.list.error)

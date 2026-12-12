@@ -155,7 +155,7 @@ final class ChatProjectStoreTests: XCTestCase {
       }
       return projectList(name: "Retired project")
     }
-    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let workspace = fixture.workspace()
     let pending = Task { await workspace.projects.activate() }
     defer {
       let closing = workspace.close()
@@ -220,7 +220,7 @@ final class ChatProjectStoreTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let workspace = fixture.workspace()
     await workspace.projects.activate()
     workspace.startNewChat(projectID: Self.project)
     workspace.newChatDraft = "Keep this draft"
@@ -258,7 +258,7 @@ final class ChatProjectStoreTests: XCTestCase {
         }
         return projectList(name: "Confirmed project")
       }
-      let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+      let workspace = fixture.workspace()
       defer { await workspace.close().value }
       await workspace.projects.activate()
       denied.withLock { $0 = true }

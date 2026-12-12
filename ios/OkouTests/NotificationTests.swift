@@ -119,7 +119,6 @@ final class NotificationTests: XCTestCase {
       $0.activeWorkspaceID = nil
     }
     let authentication = try await identity.authentication()
-    addTeardownBlock { try? await authentication.signOut() }
     let service = notifications()
     let chat = ChatLinkFixture()
     let initial = chat.workspace()
@@ -173,13 +172,6 @@ final class NotificationTests: XCTestCase {
     let defaults = UserDefaults(suiteName: suite)!
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     return NotificationService(system: system, defaults: defaults)
-  }
-
-  private func directory() -> URL {
-    let directory = FileManager.default.temporaryDirectory.appending(
-      path: "notification-tests-" + UUID().uuidString)
-    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-    return directory
   }
 
   private func workspace(_ fixture: ConversationHistoryFixture) -> NotificationWorkspace {

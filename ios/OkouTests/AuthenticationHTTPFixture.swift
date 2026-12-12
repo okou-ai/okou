@@ -9,6 +9,12 @@ import XCTest
 
 /// Isolated Clerk HTTP; SDK session restoration, decoding, and native routing stay real.
 final class AuthenticationHTTPFixture: Sendable {
+  private let issued = Mutex<Set<String>>([])
+
+  func recognizes(_ authorization: String) -> Bool {
+    issued.withLock { $0.contains(authorization) }
+  }
+
   struct State {
     var userID = "user_startup_" + UUID().uuidString
     var sessionID = "sess_startup_" + UUID().uuidString
@@ -58,6 +64,7 @@ final class AuthenticationHTTPFixture: Sendable {
   var publishableKey: String { "pk_test_" + Data((host + "$").utf8).base64EncodedString() }
 
   @MainActor private var configuredClerk: Clerk?
+  @MainActor private var restoredService: AuthenticationService?
   private let listener: NWListener
   private let connections = Mutex<[NWConnection]>([])
   private let tasks = Mutex<[Task<Void, Never>]>([])
@@ -74,7 +81,7 @@ final class AuthenticationHTTPFixture: Sendable {
   }
 
   @MainActor
-  func authentication(resetPersistedIdentity: Bool = false, restoredAccessGroup: String? = nil)
+  func authentication(restoredAccessGroup: String? = nil)
     async throws -> AuthenticationService
   {
     let url = try await withCheckedThrowingContinuation { continuation in
@@ -111,18 +118,12 @@ final class AuthenticationHTTPFixture: Sendable {
     }
     let clerk = Clerk.configure(publishableKey: publishableKey, options: options)
     configuredClerk = clerk
-    if resetPersistedIdentity { try await Clerk.clearAllKeychainItemsAndWait() }
     _ = try await clerk.auth.signInWithPassword(
       identifier: "startup@example.invalid", password: "synthetic-password")
     state.withLock { $0 = snapshot }
     try await clerk.refreshClient()
     try await clerk.refreshEnvironment()
-    // Retire this fixture's runtime and drain its queued Keychain writes before replacing it.
-    // `runtime.shutdown()` would also await the SDK's cancelled tasks; session polling runs at
-    // background priority, which a busy simulator can leave unscheduled for tens of seconds.
-    clerk.runtime.state.retire()
-    clerk.runtime.stop()
-    await clerk.runtime.dependencies.cacheWrites.waitForPendingWrites()
+    await retire(clerk)
     // Recreate the SDK with its real persisted session, as on a cold launch.
     let restoredOptions = Clerk.Options(
       telemetryEnabled: false,
@@ -134,7 +135,9 @@ final class AuthenticationHTTPFixture: Sendable {
     XCTAssertEqual(
       restored.session?.id, snapshot.signedOut ? nil : snapshot.sessionID,
       "The SDK must restore the committed session in its configured access group")
-    return AuthenticationService(clerk: restored)
+    let service = AuthenticationService(clerk: restored)
+    restoredService = service
+    return service
   }
 
   @MainActor
@@ -251,20 +254,36 @@ final class AuthenticationHTTPFixture: Sendable {
     for task in pending { await task.value }
   }
 
+  // Mirror Clerk.reconfigure. A poll can be awaiting a shared token fetch even
+  // after sign-out. Drain it before the next fixture installs a new HTTP proxy.
   @MainActor
-  private func closeIdentity() async {
+  private func retire(_ clerk: Clerk) async {
+    await SessionTokenFetcher.shared.reset()
+    await clerk.runtime.shutdown()
+  }
+
+  @MainActor
+  func closeIdentity() async {
     guard let clerk = configuredClerk else { return }
     configuredClerk = nil
+    defer { restoredService = nil }
     // End SDK-owned session work while its HTTP provider can still answer it.
     // Clear only this fixture's currently configured identity, after queued writes drain.
     guard Clerk.shared === clerk else { return }
     identityOverride.withLock { $0 = nil }
     do {
-      if clerk.session != nil { try await clerk.auth.signOut() }
+      if clerk.session != nil {
+        if let restoredService {
+          try await restoredService.signOut()
+        } else {
+          try await clerk.auth.signOut()
+        }
+      }
       try await Clerk.clearAllKeychainItemsAndWait()
     } catch {
       XCTFail("Cannot close the fixture's Clerk session: \(error)")
     }
+    await retire(clerk)
   }
 
   func response(_ request: URLRequest) async throws -> ChatHTTPResponse {
@@ -367,7 +386,9 @@ final class AuthenticationHTTPFixture: Sendable {
       if let workspace = identity.activeWorkspaceID { claims["o"] = ["id": workspace] }
       let payload = try JSONSerialization.data(withJSONObject: claims).base64EncodedString()
         .replacingOccurrences(of: "=", with: "")
-      return ChatHTTPResponse(body: "{\"jwt\":\"eyJhbGciOiJub25lIn0.\(payload).signature\"}")
+      let token = "eyJhbGciOiJub25lIn0.\(payload).signature"
+      _ = issued.withLock { $0.insert("Bearer " + token) }
+      return try ChatHTTPResponse(json: ["jwt": token])
     case .nativeAuth:
       throw URLError(.unsupportedURL)
     }

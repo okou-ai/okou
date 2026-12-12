@@ -14,7 +14,6 @@ final class RealtimeHTTPFixture: Sendable {
   private enum Admission: Equatable {
     case accept
     /// Going Away before CONNECTED, as when the service cannot be reached.
-    case refuse
     /// A connection ERROR instead of CONNECTED, which the SDK treats as FAILED.
     case fail(statusCode: Int)
   }
@@ -135,11 +134,6 @@ final class RealtimeHTTPFixture: Sendable {
     for connection in sockets { goAway(connection) }
   }
 
-  /// Closes each new transport before CONNECTED, so the SDK waits for its own retry timer.
-  func refuseConnections() {
-    state.withLock { $0.admission = .refuse }
-  }
-
   /// Fails the current transport and each new one with a connection ERROR. The SDK never
   /// leaves FAILED by itself.
   func failConnections(statusCode: Int) throws {
@@ -192,9 +186,6 @@ final class RealtimeHTTPFixture: Sendable {
             "maxIdleInterval": 120_000, "maxMessageSize": 65_536
           ]
         ], connection: connection)
-    case .refuse:
-      goAway(connection)
-      return false
     case .fail(let statusCode):
       try send(Self.connectionError(statusCode), connection: connection)
     }

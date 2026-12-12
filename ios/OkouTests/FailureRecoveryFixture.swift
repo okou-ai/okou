@@ -362,30 +362,50 @@ final class FailureRecoveryFixture: Sendable {
     }
   }
 
-  @MainActor func conversation(
+  @MainActor struct Session {
+    let chat: ConversationStore
+    let models: ChatModelStore
+
+    func close() {
+      chat.close()
+      models.close()
+    }
+  }
+
+  struct Send: Decodable {
+    let clientEventId: String
+    let prompt: String
+  }
+
+  func sent() throws -> [Send] {
+    try state.value.withLock { $0.sends }.map { try JSONDecoder().decode(Send.self, from: $0) }
+  }
+
+  @MainActor func open(
     cache: ChatCache? = nil, draftStorage: ChatDraftStorage? = nil,
     isVisible: @escaping @MainActor () -> Bool = { false }
-  ) async -> (ConversationStore, ChatModelStore) {
+  ) async -> Session {
+    let client = http.client
     let resource = ChatModelStore(
-      client: http.client, webURL: http.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
+      client: client, webURL: http.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
     let thread = ChatThread(
       id: ModelHTTPFixtures.threadID,
       title: "Failure recovery", selectedModel: "codex-model", createdAt: .now, updatedAt: .now,
       sortAt: .now)
     let selection = ChatModelSelectionStore(models: resource, thread: thread)
     await selection.open()
-    let sync = ChatSync(client: http.client, cache: cache)
+    let sync = ChatSync(client: client, cache: cache)
     let conversation = ConversationStore(
-      thread: thread, sync: sync, commands: ChatCommands(client: http.client, sync: sync),
+      thread: thread, sync: sync, commands: ChatCommands(client: client, sync: sync),
       graph: makeTestWorkspaceGraph(),
       webURL: http.baseURL, messageMarkdown: MessageMarkdownCache(baseURL: http.baseURL),
       isVisible: isVisible, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {},
       modelSelection: selection,
-      draftRepository: ChatDraftRepository(client: http.client), draftStorage: draftStorage)
+      draftRepository: ChatDraftRepository(client: client), draftStorage: draftStorage)
     await conversation.refresh()
     await conversation.composer.synchronize()
     await conversation.refreshFailureAccounts()
-    return (conversation, resource)
+    return Session(chat: conversation, models: resource)
   }
 
   static func id(_ seq: Int) -> String { String(format: "99000000-0000-4000-8000-%012d", seq) }

@@ -78,7 +78,7 @@ final class AttachmentDraftTests: XCTestCase {
       started.fulfill()
       for await _ in stream { break }
     })
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let store = fixture.http.workspace()
     defer {
       let closing = store.close()
       continuation.finish()
@@ -150,7 +150,7 @@ final class AttachmentDraftTests: XCTestCase {
 final class NewChatAttachmentTests: XCTestCase {
   func testNewChatCanSendOnlyFilesAndRemoveDraftFilesWithoutDeletingOriginals() async throws {
     let fixture = AttachmentFlowFixture()
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let store = fixture.http.workspace()
     defer { await store.close().value }
     let source = try makeFile()
     store.newAttachmentDraft.importFiles([source])
@@ -183,7 +183,7 @@ final class NewChatAttachmentTests: XCTestCase {
       for await _ in responses { break }
       return true
     })
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let store = fixture.http.workspace()
     defer {
       let closing = store.close()
       release.finish()
@@ -246,7 +246,7 @@ final class NewChatAttachmentTests: XCTestCase {
         sending.fulfill()
         for await _ in sends { break }
       })
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let store = fixture.http.workspace()
     defer {
       let closing = store.close()
       releaseSend.finish()
@@ -294,7 +294,7 @@ final class NewChatAttachmentTests: XCTestCase {
       for await _ in gate.stream {}
       return false
     })
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let store = fixture.http.workspace()
     defer {
       let closing = store.close()
       gate.continuation.finish()
@@ -330,7 +330,7 @@ final class NewChatAttachmentTests: XCTestCase {
       for await _ in stream { break }
       return false
     })
-    let store = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let store = fixture.http.workspace()
     defer {
       let closing = store.close()
       continuation.finish()

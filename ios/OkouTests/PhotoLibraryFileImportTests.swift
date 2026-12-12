@@ -6,42 +6,41 @@ import XCTest
 
 @MainActor
 final class PhotoLibraryFileImportTests: XCTestCase {
-  func testPhotoImportPreservesEncodedBytesAndRemovesItsIntermediateDirectory() async throws {
+  func testPhotoImportPreservesTheOriginalBytesAndCleansUpOnlyOwnedFiles() async throws {
     let root = try directory()
     let importer = AttachmentFileImporter(temporaryDirectory: root)
     let data = try imageData()
-    let file = try await importer.photo(data, filename: "Edited Photo.png")
-    addTeardownBlock { file.remove() }
-
-    XCTAssertEqual(try Data(contentsOf: file.url), data)
-    XCTAssertEqual(file.filename, "Edited Photo.png")
-    XCTAssertEqual(file.contentType, "image/png")
-    XCTAssertEqual(file.size, data.count)
+    let target = root.appending(path: "OkouAttachments")
+    let previous = Data("existing file".utf8)
+    try previous.write(to: target)
+    do {
+      _ = try await importer.photo(data, filename: "Photo.png")
+      XCTFail("An occupied destination cannot retain a photo")
+    } catch { XCTAssertFalse(error is CancellationError) }
     XCTAssertEqual(try contents(root), ["OkouAttachments"])
-    XCTAssertEqual(try contents(file.url.deletingLastPathComponent()), [file.filename])
-    file.remove()
-    XCTAssertEqual(try contents(root.appending(path: "OkouAttachments")), [])
-  }
+    XCTAssertEqual(try Data(contentsOf: target), previous)
+    try FileManager.default.removeItem(at: target)
 
-  func testCancelledImportCreatesNoPhotoFiles() async throws {
-    let root = try directory()
-    let importer = AttachmentFileImporter(temporaryDirectory: root)
-    let data = try imageData()
-    let task = Task {
+    let cancelled = Task {
       withUnsafeCurrentTask { $0?.cancel() }
       return try await importer.photo(data, filename: "Photo.png")
     }
-    addTeardownBlock {
-      task.cancel()
-      _ = await task.result
-    }
     do {
-      _ = try await task.value
-      XCTFail("A cancelled import must not retain files")
-    } catch {
-      XCTAssertTrue(error is CancellationError)
-    }
+      _ = try await cancelled.value
+      XCTFail("Cancelled work must not retain a photo")
+    } catch is CancellationError {}
     XCTAssertEqual(try contents(root), [])
+
+    let photo = try await importer.photo(data, filename: "Edited Photo.png")
+    defer { photo.remove() }
+    XCTAssertEqual(try Data(contentsOf: photo.url), data)
+    XCTAssertEqual(photo.filename, "Edited Photo.png")
+    XCTAssertEqual(photo.contentType, "image/png")
+    XCTAssertEqual(photo.size, data.count)
+    XCTAssertEqual(try contents(root), ["OkouAttachments"])
+    XCTAssertEqual(try contents(photo.url.deletingLastPathComponent()), [photo.filename])
+    photo.remove()
+    XCTAssertEqual(try contents(target), [])
   }
 
   private func directory() throws -> URL {

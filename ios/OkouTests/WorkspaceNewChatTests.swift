@@ -20,7 +20,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       requests.withLock { $0.append("/api/chat-threads") }
       return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
     }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let store = fixture.workspace()
     defer { await store.close().value }
     store.selectedThreadID = storeThreadID
     store.newChatDraft = "Old draft"
@@ -64,7 +64,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+    let store = fixture.workspace()
     defer {
       let closing = store.close()
       releaseCreateResponse.open()

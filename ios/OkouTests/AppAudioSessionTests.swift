@@ -5,44 +5,43 @@ import XCTest
 @testable import Okou
 
 final class AppAudioSessionTests: XCTestCase {
-  func testRecordingKeepsMicrophoneUntilItsCurrentClaimEndsWhilePlaybackContinues() async throws {
+  func testAudioOwnershipSurvivesPlaybackFailureAndRetiringRecorders() async throws {
     let system = AudioSessionRecorder()
     let session = AppAudioSession(system: system)
-    let retired = UUID()
-    let recording = UUID()
-    let playback = UUID()
-
-    try await session.acquire(.recording, owner: retired)
-    try await session.acquire(.recording, owner: recording)
+    let play = UUID()
     try await session.preparePlayback()
-    try await session.acquire(.playback, owner: playback)
-    await session.release(owner: retired)
-    XCTAssertEqual(system.state, .init(use: .recording, active: true))
-    await session.release(owner: recording)
-    XCTAssertEqual(system.state, .init(use: .playback, active: true))
-    await session.release(owner: playback)
     XCTAssertEqual(system.state, .init(use: .playback, active: false))
-  }
+    try await session.acquire(.playback, owner: play)
+    XCTAssertEqual(system.state, .init(use: .playback, active: true))
+    await session.release(owner: play)
+    XCTAssertEqual(system.state, .init(use: .playback, active: false))
 
-  func testFailedPlaybackActivationLeavesRecordingClaimInPlace() async throws {
-    let system = AudioSessionRecorder()
-    let session = AppAudioSession(system: system)
-    let recording = UUID()
-    let playback = UUID()
-    try await session.acquire(.recording, owner: recording)
+    let first = UUID()
+    try await session.acquire(.recording, owner: first)
     system.failsActivation = true
-
     do {
-      try await session.acquire(.playback, owner: playback)
+      try await session.acquire(.playback, owner: play)
       XCTFail("Expected playback activation to fail")
     } catch {
       XCTAssertEqual((error as NSError).code, AudioSessionRecorder.activationFailure)
     }
     system.failsActivation = false
-    await session.release(owner: playback)
+    await session.release(owner: play)
     XCTAssertEqual(system.state, .init(use: .recording, active: true))
-    await session.release(owner: recording)
+    await session.release(owner: first)
     XCTAssertEqual(system.state, .init(use: .recording, active: false))
+
+    let next = UUID()
+    try await session.acquire(.recording, owner: first)
+    try await session.acquire(.recording, owner: next)
+    try await session.preparePlayback()
+    try await session.acquire(.playback, owner: play)
+    await session.release(owner: first)
+    XCTAssertEqual(system.state, .init(use: .recording, active: true))
+    await session.release(owner: next)
+    XCTAssertEqual(system.state, .init(use: .playback, active: true))
+    await session.release(owner: play)
+    XCTAssertEqual(system.state, .init(use: .playback, active: false))
   }
 }
 

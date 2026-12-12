@@ -10,7 +10,7 @@ import XCTest
 final class ChatSyncRecoveryTests: XCTestCase {
   func testContinuityGapAndManualRefreshReadChangesAfterAPreservedResume() async {
     let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
+    let store = fixture.workspace()
     defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh([.startup])
@@ -29,7 +29,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
 
   func testExhaustedReadRetriesKeepChatsAvailableAndManualRetryClearsTheSyncError() async {
     let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
+    let store = fixture.workspace()
     defer { await store.close().value }
     await store.refresh([.threadList])
     store.selectChat(SyncRecoveryFixture.threadID)
@@ -77,7 +77,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
     ]
     for (path, invalidation) in paths {
       let fixture = SyncRecoveryFixture()
-      let store = fixture.workspace { _ in }
+      let store = fixture.workspace()
       let response = SyncRecoveryGate()
       defer {
         let closing = store.close()
@@ -139,7 +139,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
 
   func testActionFailureIsNotResubmittedOrErasedBySuccessfulAutomaticReads() async throws {
     let fixture = SyncRecoveryFixture()
-    let store = fixture.workspace { _ in }
+    let store = fixture.workspace()
     defer { await store.close().value }
     await store.refresh([.threadList])
     let thread = try XCTUnwrap(store.list.threads.first)
@@ -151,6 +151,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
     XCTAssertNil(store.list.syncError)
 
     await store.refresh([.threadList])
+    XCTAssertEqual(fixture.state.value.withLock { $0.renameRequests }, 1)
     XCTAssertNotNil(store.list.actionError)
     XCTAssertNil(store.list.syncError)
     store.list.dismissError()
@@ -262,10 +263,8 @@ private final class SyncRecoveryFixture: Sendable {
   }
 
   @MainActor
-  func workspace(
-    sleep: @escaping @Sendable (Duration) async throws -> Void
-  ) -> WorkspaceStore {
-    WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, readRetrySleep: sleep)
+  func workspace() -> WorkspaceStore {
+    WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in })
   }
 }
 

@@ -74,7 +74,7 @@ final class ChatComposerMentionTests: XCTestCase {
     async throws
   {
     let fixture = AttachmentFlowFixture(failSend: true)
-    let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let workspace = fixture.http.workspace()
     addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     let navigation = MentionNavigationFixture()

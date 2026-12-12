@@ -14,7 +14,7 @@ final class AppLifecycleTests: XCTestCase {
     addTeardownBlock { await identity.close() }
     let authentication = try await identity.authentication()
     await authentication.refresh()
-    let fixture = LifecycleHTTPFixture()
+    let fixture = LifecycleHTTPFixture(identity: identity)
     let lifecycle = try lifecycle(authentication, fixture)
     addTeardownBlock { @MainActor in lifecycle.close() }
     lifecycle.setPhase(.active)
@@ -58,16 +58,18 @@ final class AppLifecycleTests: XCTestCase {
     let held = expectation(description: "First workspace navigation is held")
     let gate = HTTPResponseGate()
     let first = Mutex(true)
-    let fixture = LifecycleHTTPFixture(beforeIndicators: {
-      if first.withLock({ value in
-        let wasFirst = value
-        value = false
-        return wasFirst
-      }) {
-        held.fulfill()
-        await gate.wait()
-      }
-    })
+    let fixture = LifecycleHTTPFixture(
+      identity: identity,
+      beforeIndicators: {
+        if first.withLock({ value in
+          let wasFirst = value
+          value = false
+          return wasFirst
+        }) {
+          held.fulfill()
+          await gate.wait()
+        }
+      })
     let lifecycle = try lifecycle(authentication, fixture)
     lifecycle.setPhase(.active)
     await lifecycle.updateScope()
@@ -104,14 +106,16 @@ final class AppLifecycleTests: XCTestCase {
     let held = expectation(description: "Workspace HTTP is held")
     let cancelled = expectation(description: "Original HTTP is cancelled before its reply")
     let gate = HTTPResponseGate()
-    let fixture = LifecycleHTTPFixture(beforeIndicators: {
-      held.fulfill()
-      await withTaskCancellationHandler {
-        await gate.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
-    })
+    let fixture = LifecycleHTTPFixture(
+      identity: identity,
+      beforeIndicators: {
+        held.fulfill()
+        await withTaskCancellationHandler {
+          await gate.wait()
+        } onCancel: {
+          cancelled.fulfill()
+        }
+      })
     let lifecycle = try lifecycle(authentication, fixture)
     let root = Task { await lifecycle.run() }
     lifecycle.setPhase(.active)
@@ -141,7 +145,7 @@ final class AppLifecycleTests: XCTestCase {
     addTeardownBlock { await identity.close() }
     let authentication = try await identity.authentication()
     await authentication.refresh()
-    let fixture = LifecycleHTTPFixture()
+    let fixture = LifecycleHTTPFixture(identity: identity)
     let lifecycle = try lifecycle(authentication, fixture)
     addTeardownBlock { @MainActor in lifecycle.close() }
     lifecycle.setPhase(.active)
@@ -270,12 +274,13 @@ private final class LifecycleHTTPFixture: Sendable {
   var indicatorWorkspaces: [String] { state.indicatorWorkspaces.withLock { $0 } }
 
   init(
+    identity: AuthenticationHTTPFixture,
     beforeIndicators: (@Sendable () async -> Void)? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil
   ) {
     let state = state
     history = ConversationHistoryFixture(
-      count: 2,
+      count: 2, issuer: identity,
       beforeEventRows: beforeEventRows,
       additional: { request in
         if let response = ModelHTTPFixtures.matchingResponse(request) { return response }

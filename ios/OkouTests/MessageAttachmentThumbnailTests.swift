@@ -47,12 +47,6 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
     }
   }
 
-  private func previewFile(in viewer: MessageAttachmentStore) async throws -> ChatAttachmentFile {
-    let preview = try XCTUnwrap(viewer.preview)
-    let result = try await preview.store.get(preview.file).value
-    return try XCTUnwrap(result)
-  }
-
   private func readThumbnail(_ attachment: ChatMessageAttachment, viewer: MessageAttachmentStore)
     async throws -> UIImage?
   {

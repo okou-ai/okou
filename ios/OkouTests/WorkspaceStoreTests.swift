@@ -32,14 +32,7 @@ final class WorkspaceStoreTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace"),
-      directory: directory)
-    let store = WorkspaceStore(
-      client: fixture.client, webURL: fixture.baseURL, draftStorage: storage)
+    let store = fixture.workspace(draftsIn: CacheTestDirectory(owner: self))
     defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh()
@@ -123,7 +116,7 @@ final class WorkspaceStoreTests: XCTestCase {
         default: throw URLError(.unsupportedURL)
         }
       }
-      let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+      let store = fixture.workspace()
       defer { await store.close().value }
       await store.refresh()
       let thread = try XCTUnwrap(store.list.threads.first)
@@ -187,10 +180,7 @@ final class WorkspaceStoreTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
     }
-    let cache = cacheDirectory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.baseURL,
-        userID: "user", workspaceID: "workspace"))
+    let cache = cacheDirectory.cache(scope: fixture.memberScope)
     let store = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL,
       cache: cache, conversationLimit: 1)
@@ -236,7 +226,7 @@ final class WorkspaceStoreTests: XCTestCase {
         default: throw URLError(.unsupportedURL)
         }
       }
-      let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
+      let store = fixture.workspace()
       defer { await store.close().value }
       if endpoint == "/api/indicators" {
         await store.refresh()
@@ -285,14 +275,7 @@ final class WorkspaceRefreshTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace"),
-      directory: directory)
-    let store = WorkspaceStore(
-      client: fixture.client, webURL: fixture.baseURL, draftStorage: storage)
+    let store = fixture.workspace(draftsIn: CacheTestDirectory(owner: self))
     defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh()

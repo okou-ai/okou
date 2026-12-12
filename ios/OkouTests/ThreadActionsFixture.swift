@@ -37,7 +37,7 @@ final class ThreadActionsFixture: Sendable {
   var writes: [Write] { state.value.withLock { $0.writes } }
   @MainActor
   func open(prepareComposer: Bool = false) async -> WorkspaceStore {
-    let store = WorkspaceStore(client: http.client, webURL: http.baseURL)
+    let store = http.workspace()
     if prepareComposer { await store.prepareWorkspaceComposer() }
     await store.refresh()
     return store

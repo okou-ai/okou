@@ -8,6 +8,30 @@ import XCTest
 
 @MainActor
 final class ChatClientTests: XCTestCase {
+  func testInstallationChannelAndSessionAreScopedToTheClient() async throws {
+    let seen = Mutex<[URLRequest]>([])
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") else {
+        throw URLError(.unsupportedURL)
+      }
+      seen.withLock { $0.append(request) }
+      return ChatHTTPResponse(body: "{}")
+    }
+    var sessions = Set<String>()
+    for channel in ClientDistribution.allCases {
+      let client = APIClient(
+        baseURL: fixture.baseURL, clientVersion: fixture.clientVersion,
+        session: fixture.session, distribution: { channel }, bearerToken: { "local-test-session" })
+      _ = try await client.data("/api/feature-switches/enabled")
+      let request = try XCTUnwrap(seen.withLock { $0.last })
+      XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Distribution"), channel.rawValue)
+      let id = try XCTUnwrap(request.value(forHTTPHeaderField: "X-Client-Session-Id"))
+      XCTAssertNotNil(UUID(uuidString: id))
+      XCTAssertTrue(sessions.insert(id).inserted)
+    }
+    XCTAssertEqual(seen.withLock { $0.count }, ClientDistribution.allCases.count)
+  }
+
   func testPaymentRequiredResponsesShowTheLimitForTheRequestedAction() async throws {
     let cases = [
       (

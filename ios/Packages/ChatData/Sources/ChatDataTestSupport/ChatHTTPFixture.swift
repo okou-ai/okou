@@ -39,14 +39,18 @@ public final class ChatHTTPFixture: Sendable {
 
   /// Enforce the credential boundary before a route can mutate or return server state.
   /// Signed downloads share the session but must not receive first-party headers.
-  public static func scopedAPI(version: String, handler: @escaping Handler) -> Handler {
+  public static func scopedAPI(
+    version: String,
+    acceptsBearer: @escaping @Sendable (String) -> Bool = { $0 == "Bearer local-test-session" },
+    handler: @escaping Handler
+  ) -> Handler {
     { request in
       let authorization = request.value(forHTTPHeaderField: "Authorization")
       let client = request.value(forHTTPHeaderField: "X-Client-Type")
       let build = request.value(forHTTPHeaderField: "X-Client-Version")
       guard let url = request.url else { throw URLError(.unsupportedURL) }
       if url.path.hasPrefix("/api/") {
-        guard authorization == "Bearer local-test-session", client == "iOS", build == version
+        guard let authorization, acceptsBearer(authorization), client == "iOS", build == version
         else { throw URLError(.unsupportedURL) }
       } else {
         guard authorization == nil, client == nil, build == nil,
